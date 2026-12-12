@@ -4,7 +4,25 @@ import { schemaSources, schemaSetKey, schemaGate, validateWithSchemas } from "./
 import { parseDocument } from "./tei-document.js";
 import { targetDocument, usesInlineGND } from "./interchange.js";
 import { withWorkspaceDefaults } from "./workspace-registry.js";
-import { projectReferenceIssue } from "./project-references.js";
+import { projectReferenceIssue, requireReferences } from "./project-references.js";
+
+function projectedRaw(entry) {
+  const project = withWorkspaceDefaults(projectForSnapshot(entry));
+  return usesInlineGND(project) ? targetDocument(parseDocument(entry.raw), project).raw : entry.raw;
+}
+
+export function checkDocumentOutput(collection, name, raw, outputName = name) {
+  const documents = collection ? collection.documents.map(entry => ({
+    name: entry.name, raw: entry.id === collection.activeId ? raw : projectedRaw(entry),
+  })) : [{ name: name || "edition.xml", raw }];
+  // Inline-GND downloads can introduce a second spelling for the same target.
+  if (outputName && outputName !== (name || "edition.xml")) {
+    if (documents.some(entry => entry.name === outputName)) throw new Error(`Conflicting output filename: ${outputName}`);
+    documents.push({ name: outputName, raw });
+  }
+  // Bare fragments in standalone drafts retain the editor's advisory policy.
+  requireReferences(documents, docs => projectReferenceIssue(docs, { includeFragments: !!collection }));
+}
 
 /** Every XML file receives its own schema decision before the single download. */
 export function createProjectOutputController(ctx, { validate = validateWithSchemas, inspect = projectReferenceIssue } = {}) {
@@ -24,13 +42,10 @@ export function createProjectOutputController(ctx, { validate = validateWithSche
       captured = ctx.capture();
       if (!captured?.snapshot) throw new Error("There are no project documents to export.");
       const snapshot = restoreProjectDocuments(captured.snapshot);
-      for (const entry of snapshot.documents) {
-        const project = withWorkspaceDefaults(projectForSnapshot(entry));
-        if (usesInlineGND(project)) entry.raw = targetDocument(parseDocument(entry.raw), project).raw;
-      }
+      for (const entry of snapshot.documents) entry.raw = projectedRaw(entry);
       const current = () => operation === controller && !controller.signal.aborted && captured.isCurrent();
       const result = await createProjectBundle(snapshot, {
-        signal: controller.signal, isCurrent: current,
+        signal: controller.signal, isCurrent: current, inspect,
         authorize: async (entry) => {
           if (!current()) return null;
           const sources = sourcesFor(entry), key = schemaSetKey(sources);
@@ -55,15 +70,7 @@ export function createProjectOutputController(ctx, { validate = validateWithSche
       requested = true;
       const recovered = await ctx.persist();
       if (current() && recovered) {
-        let issue;
-        try { issue = inspect(snapshot.documents); }
-        catch {
-          ctx.status("Project package download requested. Cross-file reference check unavailable.");
-          return true;
-        }
-        ctx.status(issue
-          ? `Project package download requested. Check ${issue.source}: the target ${issue.file}#${issue.id} is ${issue.count ? "ambiguous" : "missing"}.`
-          : `Project package download requested: ${snapshot.documents.length} validated XML ${snapshot.documents.length === 1 ? "file" : "files"} in ${result.name}. Local recovery is retained.`);
+        ctx.status(`Project package download requested: ${snapshot.documents.length} validated XML ${snapshot.documents.length === 1 ? "file" : "files"} in ${result.name}. Local recovery is retained.`);
       }
       return true;
     } catch (error) {

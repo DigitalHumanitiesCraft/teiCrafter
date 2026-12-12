@@ -1,6 +1,9 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { teiFromPlaintext } from "../../docs/js/editor/plaintext-import.js";
+import { checkpointFromProjectDocuments } from "../../docs/js/editor/project-documents.js";
+import { decodeProjectBundle } from "../../docs/js/editor/project-bundle.js";
+import { encodeWorkingCopy } from "../../docs/js/editor/working-copy.js";
 import { parseDocument, teiElementsByLocal } from "../../docs/js/editor/tei-document.js";
 import { COLD_SCHEMA_OUTPUT_TIMEOUT_MS, SCHEMA_WORKFLOW_TIMEOUT_MS } from "./helpers/schema-output-timing.js";
 
@@ -40,6 +43,59 @@ async function selectPlaceName(page, cell) {
   expect(await page.evaluate(() => window.getSelection().toString())).toBe("Wien");
   await page.keyboard.press("Enter");
 }
+
+async function openLinked(page, target) {
+  const raw = source.replace('<p><anchor', '<p xml:id="a"><lb/>Wien</p><p xml:id="b"><lb/><anchor');
+  const documents = [
+    { id: "letter", name: "letter.xml", raw },
+    { id: "index", name: "index.xml", raw: source.replace("#start #label", target) },
+  ];
+  const record = checkpointFromProjectDocuments({ version: 1, activeId: "letter", documents });
+  await page.goto("/editor.html");
+  const chooser = page.waitForEvent("filechooser");
+  await page.locator("#btn-open-working-copy").click();
+  await (await chooser).setFiles({ name: "project.teicrafter.json", mimeType: "application/json",
+    buffer: Buffer.from(await encodeWorkingCopy(record)) });
+  await expect(page.locator("#ed-docstrip")).toContainText("letter.xml");
+  return documents.map(entry => entry.raw);
+}
+
+test("linked paragraph survives a refused merge and package reopening", async ({ page, context }) => {
+  test.setTimeout(SCHEMA_WORKFLOW_TIMEOUT_MS);
+  const expected = await openLinked(page, "letter.xml#b");
+  const refuse = async editor => {
+    await editor.locator(".ed-w").filter({ hasText: "14/2" }).first().click({ button: "right" });
+    await editor.getByRole("menuitem", { name: "Merge with previous" }).click();
+    await expect(editor.locator("#ed-status")).toContainText("b is still referenced");
+    await expect(editor.locator("#btn-undo")).toBeDisabled();
+  };
+  await refuse(page);
+  const event = page.waitForEvent("download", { timeout: COLD_SCHEMA_OUTPUT_TIMEOUT_MS });
+  await page.locator("#btn-project-package").click();
+  const buffer = readFileSync(await (await event).path());
+  expect(decodeProjectBundle(buffer).documents.map(entry => entry.raw)).toEqual(expected);
+  const reopened = await context.newPage();
+  await reopened.goto("/editor.html");
+  await reopened.locator("#btn-load").click();
+  const chooser = reopened.waitForEvent("filechooser");
+  await reopened.locator("#menu-project-package").click();
+  await (await chooser).setFiles({ name: "project.zip", mimeType: "application/zip", buffer });
+  await refuse(reopened);
+  expect((await download(reopened)).toString()).toBe(expected[0]);
+});
+
+test("broken companion blocks single and package output", async ({ page }) => {
+  test.setTimeout(SCHEMA_WORKFLOW_TIMEOUT_MS);
+  await openLinked(page, "letter.xml#lost");
+  const downloads = [];
+  page.on("download", item => downloads.push(item));
+  for (const [button, action] of [["save", "Save"], ["download", "Download"], ["project-package", "Project export"]]) {
+    await page.locator("#btn-" + button).click();
+    await expect(page.locator("#ed-status")).toContainText(action + " blocked: Check index.xml: the target letter.xml#lost is missing",
+      { timeout: COLD_SCHEMA_OUTPUT_TIMEOUT_MS });
+  }
+  expect(downloads).toEqual([]);
+});
 
 test("a merge across a referenced anchor is refused without an edit", async ({ page }) => {
   const raw = source.replace('<p><anchor xml:id="start"/>', '<p><lb/>Wien</p><anchor xml:id="start"/><p><lb/>');

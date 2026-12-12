@@ -12,6 +12,16 @@ const find = (doc, local) => {
 };
 const content = (doc, el) => doc.raw.slice(el.contentStart, el.contentEnd);
 
+{
+  const raw = '<TEI xmlns="http://www.tei-c.org/ns/1.0"><text><body><p xml:id="a">A</p><p xml:id="b">B</p></body></text></TEI>';
+  const doc = parseDocument(raw);
+  const [a, b] = find(doc, "p");
+  const index = { name: "index.xml", raw: raw.replace(">A<", '><ptr target="letter.xml#lost letter.xml#b"/><') };
+  assert.throws(() => mergeElements(doc, a, b, "letter.xml", [index]), /referenced/);
+  assert.equal(doc.serialize(), raw);
+  assert.ok(mergeElements(doc, a, b, "other.xml", [index]).raw.includes(">AB</p>"));
+}
+
 let n = 0;
 const ok = (msg) => { n++; console.log("  ok -", msg); };
 

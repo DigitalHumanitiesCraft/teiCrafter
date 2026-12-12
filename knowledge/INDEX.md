@@ -42,7 +42,7 @@ The required process document is the decision [journal](journal.md). Its `## Ope
 | [Project](project.md) | What problem does teiCrafter solve, for whom, and within which boundaries? |
 | [Data](data.md) | Which input, output, manifest, provenance, review, and stand-off forms does the tool preserve or create? |
 | [Specification](specification.md) | Which behaviours and constraints are normative? |
-| [Architecture](architecture.md) | How do inventory, profiles, navigation, mutations, validation, and browser boundaries compose? |
+| [Architecture](architecture.md) | How do inventory, profiles, navigation, mutations, validation, attached references, and browser boundaries compose? |
 | [Design](design.md) | How does the interface expose document structure, risk, provenance, and review? |
 | [Views](views.md) | Which surfaces present a document in the source-first editor, on what comparison evidence, and what carries over from the prototypes? |
 | [Testing](testing.md) | Which evidence supports each technical and editorial claim? |

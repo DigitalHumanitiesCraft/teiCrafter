@@ -35,7 +35,7 @@ export function createValidationView(ctx) {
   }
 
   function computeValidation() {
-    if (valCache && valCache.doc === app.state.doc) return valCache;
+    if (valCache && valCache.doc === app.state.doc && valCache.name === app.docName) return valCache;
     const raw = serialize(app.state);
     const summary = structuralSummary(app.state);
     const rows = [];
@@ -58,7 +58,7 @@ export function createValidationView(ctx) {
       if (cellDelta) rows.push(["info", `${Math.abs(cellDelta)} ${unit}(s) ${cellDelta > 0 ? "added" : "removed"} by your edits`]);
     }
 
-    const issue = localReferenceIssue(app.state.doc);
+    const issue = localReferenceIssue(app.state.doc, app.docName);
     if (issue) rows.push(["warn", `Check @${issue.attribute}: local target #${issue.id} is ${issue.reason}.`]);
 
     const drift = [];
@@ -70,7 +70,7 @@ export function createValidationView(ctx) {
     rows.push(drift.length
       ? ["info", `Element counts changed by your edits: ${drift.join("; ")}`]
       : ["ok", "Element counts unchanged"]);
-    valCache = { doc: app.state.doc, rows, summary };
+    valCache = { doc: app.state.doc, name: app.docName, rows, summary };
     return valCache;
   }
 

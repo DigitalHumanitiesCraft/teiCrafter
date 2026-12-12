@@ -1,3 +1,4 @@
+import { requireReferences } from "./project-references.js";
 import { encodeXmlBytes, decodeXmlBytes } from "./file-encoding.js";
 import { restoreProjectDocuments, projectPathKey } from "./project-documents.js";
 
@@ -71,6 +72,8 @@ export async function createProjectBundle(input, ctx) {
     authorizations.push({ entry, token });
     check();
   }
+  requireReferences(snapshot.documents, ctx.inspect);
+  check();
   const files = new Map();
   const add = (name, bytes) => {
     const key = projectPathKey(name);

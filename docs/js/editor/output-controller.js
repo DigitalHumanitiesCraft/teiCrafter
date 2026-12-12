@@ -9,7 +9,7 @@ import { fileVersion, fileVersionChanged } from "./file-version.js";
 /**
  * @param {{ capture: (kind: string) => OutputSnapshot | null, sessionId: () => number,
  * resolveStaged: (action: string) => boolean, hasStaged: () => boolean,
- * authorize: (raw: string, action: string) => Promise<unknown>, authorizationCurrent: (authorization: unknown) => boolean,
+ * authorize: (raw: string, action: string, name: string) => Promise<unknown>, authorizationCurrent: (authorization: unknown) => boolean,
  * prepareSaveTarget: () => Promise<void>, target: () => OutputTarget,
  * setFileSnapshot: (handle: OutputHandle, snapshot: ReturnType<typeof fileVersion>) => void,
  * persistImages: (directory: any) => Promise<{ written: number, failed: number }>, countImages: () => number,
@@ -34,7 +34,7 @@ export function createOutputController(ctx) {
     try { snapshot = ctx.capture(kind); }
     catch (error) { ctx.status(`${action} failed while preparing the output format: ${error.message}`); return null; }
     if (!snapshot) return null;
-    const authorization = await ctx.authorize(snapshot.raw, action);
+    const authorization = await ctx.authorize(snapshot.raw, action, snapshot.name);
     if (!authorization || !check(snapshot, authorization, action)) return null;
     return { snapshot, authorization };
   }

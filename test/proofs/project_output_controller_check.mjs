@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { createProjectOutputController } from "../../docs/js/editor/project-output-controller.js";
+import { checkDocumentOutput, createProjectOutputController } from "../../docs/js/editor/project-output-controller.js";
 import { captureProjectDocuments, snapshotProjectDocument } from "../../docs/js/editor/project-documents.js";
 import { decodeProjectBundle } from "../../docs/js/editor/project-bundle.js";
-import { projectReferenceIssue } from "../../docs/js/editor/project-references.js";
+import { localReferenceIssue, projectReferenceIssue } from "../../docs/js/editor/project-references.js";
+import { parseDocument } from "../../docs/js/editor/tei-document.js";
 
 const raw = '<TEI xmlns="http://www.tei-c.org/ns/1.0"><text><body><p>A&amp;B</p></body></text></TEI>';
 const app = { state: { doc: { raw } }, docName: "codex.xml", fileEncoding: { bom: true }, dirty: true,
@@ -38,14 +39,15 @@ assert.equal(positive.opened.length, 1);
 assert.equal(positive.opened[0].projectDocuments.documents.length, 2);
 assert.equal(positive.opened[0].authorization, undefined);
 const refusedOpen = harness(valid, { restore: async () => false });
-let requested = false;
+let requested;
 const inspectionFailure = harness(valid, {}, () => {
   requested = inspectionFailure.downloads.length === 1;
   throw new Error("inspection failed");
 });
-assert.equal(await inspectionFailure.controller.download(), true);
-assert.ok(requested);
-assert.match(inspectionFailure.statuses.at(-1), /reference check unavailable/);
+assert.equal(await inspectionFailure.controller.download(), false);
+assert.equal(requested, false);
+assert.equal(inspectionFailure.downloads.length, 0);
+assert.match(inspectionFailure.statuses.at(-1), /inspection failed/);
 assert.equal(await refusedOpen.controller.open(new Blob([positive.downloads[0][0]])), false);
 
 let invocation = 0;
@@ -97,7 +99,7 @@ const linked = structuredClone(snapshot);
 const [letter, register] = linked.documents;
 letter.name = "letters/letter.xml";
 register.name = "index/places list.xml";
-letter.raw = raw.replace("A&amp;B", '<name ref="#here ../index/places%20list.xml#%77ien">Wien</name>');
+letter.raw = raw.replace("A&amp;B", '<name xml:id="here" ref="#here ../index/places%20list.xml#%77ien">Wien</name>');
 register.raw = raw.replace("<p>", '<p xml:id="wien">');
 assert.equal(projectReferenceIssue(linked.documents), null);
 register.raw = register.raw.replace("</p>", '</p><p xml:id="wien"/>');
@@ -107,15 +109,39 @@ assert.deepEqual(projectReferenceIssue(linked.documents), {
   file: register.name, source: letter.name, id: "wien", count: 0,
 });
 const warning = harness(valid, { capture: () => ({ snapshot: linked, isCurrent: () => true }) });
-assert.equal(await warning.controller.download(), true);
+assert.equal(await warning.controller.download(), false);
 assert.match(warning.statuses.at(-1), /places list\.xml#wien is missing/);
-assert.equal(decodeProjectBundle(warning.downloads[0][0]).documents[0].raw, letter.raw);
+assert.equal(warning.downloads.length, 0);
 for (const replacement of [
   'xml:base="https://example.org/" ref="../index/places%20list.xml#wien"',
-  'ref="outside.xml#other https://example.org/places.xml#wien #wien"',
+  'ref="outside.xml#other https://example.org/places.xml#wien #here"',
   'ref="../../index/places%20list.xml#wien ../index/places%20list.xml#%ZZ"',
 ]) {
   const external = { ...letter, raw: letter.raw.replace(/ref="[^"]+"/, replacement) };
   assert.equal(projectReferenceIssue([external, register]), null);
 }
-console.log("PASS: the project controller independently validates each schema set, binds all results to the project revision, and gives truthful failure and cancellation outcomes.");
+const single = structuredClone(snapshot);
+single.documents.pop();
+const [member] = single.documents;
+member.name = "letters/letter.xml";
+for (const target of ["letter.xml#lost", "./letter.xml#%6Cost", "#lost"]) {
+  member.raw = raw.replace("A&amp;B", `<ptr target="${target}"/>`);
+  assert.equal(localReferenceIssue(parseDocument(member.raw), member.name)?.id, "lost");
+  assert.equal(projectReferenceIssue(single.documents)?.id, "lost");
+  const blocked = harness(valid, { capture: () => ({ snapshot: single, isCurrent: () => true }) });
+  assert.equal(await blocked.controller.download(), false);
+  assert.equal(blocked.downloads.length, 0);
+}
+member.raw = raw.replace("A&amp;B", '<anchor xml:id="b"/><ptr target="letter.xml#b"/>');
+assert.equal(projectReferenceIssue(single.documents), null);
+assert.throws(() => checkDocumentOutput(null, member.name, member.raw.replace("#b", "#lost")), /lost is missing/);
+assert.throws(() => checkDocumentOutput(single, member.name, member.raw.replace('xml:id="b"', "")), /#b is missing/);
+assert.doesNotThrow(() => checkDocumentOutput(single, member.name, member.raw));
+const finalName = "letters/letter_final.xml";
+for (const collection of [null, single]) {
+  const projected = member.raw.replace("letter.xml#b", "letter_final.xml#b");
+  assert.doesNotThrow(() => checkDocumentOutput(collection, member.name, projected, finalName));
+  assert.throws(() => checkDocumentOutput(collection, member.name, projected.replace("#b", "#lost"), finalName),
+    /letter_final\.xml#lost is missing/);
+}
+console.log("PASS: schema and reference checks precede project download and reject stale or broken output.");

@@ -82,7 +82,7 @@ import { createWitnessWorkspace } from "./witness-workspace.js";
 import { createEntryWorkspace } from "./entry-workspace.js";
 import { canStartEntryCollection, hasEntryWorkspace, resolveEntry } from "./entry-model.js";
 import { captureProjectDocuments, restoreProjectDocuments, projectHasUnsavedDocuments } from "./project-documents.js";
-import { createProjectOutputController } from "./project-output-controller.js";
+import { createProjectOutputController, checkDocumentOutput } from "./project-output-controller.js";
 import { editionFromDocument } from "./edition.js";
 import { listWorkspaces, modelFeaturesAllowed, withWorkspaceDefaults, workspaceExamples, workspaceFor, workspaceForStagedMode } from "./workspace-registry.js";
 import { hasResponsibility, isPendingProposal } from "./proposal-provenance.js";
@@ -1641,7 +1641,7 @@ function authorMergePrev(cell) {
       const sibs = (second.parent.children || []).filter((c) => c.type === "element" && c.localName === second.localName);
       const i = sibs.indexOf(second);
       const first = i > 0 ? sibs[i - 1] : null;
-      return first ? mergeElements(doc, first, second) : doc;
+      return first ? mergeElements(doc, first, second, app.docName, app.projectDocuments?.documents) : doc;
     },
     { label: `Merged <${key.localName}> into the previous one`, failPrefix: "Merge",
       noopLabel: "No previous same-kind line to merge with" },
@@ -2133,13 +2133,16 @@ function highlightMentions(entity) {
 
 // ---- save / download -------------------------------------------------------
 
-async function authorizeOutput(raw, action) {
+async function authorizeOutput(raw, action, outputName) {
   const sessionId = app.sessionId;
+  const collection = app.projectDocuments;
+  try { checkDocumentOutput(collection, app.docName, raw, outputName); }
+  catch (error) { setStatus(`${action} blocked: ${error.message}`); return null; }
   setStatus(`Validating the configured schema set before ${action.toLowerCase()}...`);
   try {
     const result = await validationView.requireValidForOutput(raw, action);
     if (sessionId !== app.sessionId) return null;
-    if (result.ok) return result.authorization;
+    if (result.ok) return { collection, token: result.authorization };
     setStatus(result.message);
     validationView.showDetails();
   } catch (err) {
@@ -2619,7 +2622,7 @@ const outputController = createOutputController({
   resolveStaged: resolveStagedOutput,
   hasStaged: () => stagedInput.hasChanges(),
   authorize: authorizeOutput,
-  authorizationCurrent: (authorization) => validationView.isOutputAuthorizationCurrent(authorization),
+  authorizationCurrent: ({ collection, token }) => collection === app.projectDocuments && validationView.isOutputAuthorizationCurrent(token),
   prepareSaveTarget: async () => {
     if (!app.fileHandle && !app.saveTarget?.dir && app.projectFolder?.dir && pageImageStore.countUnpersisted()) {
       app.saveTarget = { dir: app.projectFolder.dir, name: app.docName };

@@ -17,6 +17,7 @@
 
 import { spliceDocument, getAttrObj, getXmlId, isTeiElement, XML_NAMESPACE, decodeEntities, walk } from "./tei-document.js";
 import { assertCurrent, hasReferenceTo } from "./xml-records.js";
+import { projectReferencesId } from "./project-references.js";
 import { uniquify, collectIds } from "./standoff.js";
 
 /** The whitespace+newline that indents `el` (reused so a split line lines up). */
@@ -57,7 +58,7 @@ export function splitElement(doc, el, rawCaret) {
  * Join compatible siblings. Only plain XML whitespace is disposable. A TEI
  * page break between paragraphs moves inside the paragraph without rewriting it.
  */
-export function mergeElements(doc, firstEl, secondEl) {
+export function mergeElements(doc, firstEl, secondEl, name = "", documents = []) {
   if (!firstEl || !secondEl || firstEl.type !== "element" || secondEl.type !== "element") return doc;
   if (firstEl.parent !== secondEl.parent || firstEl.qname !== secondEl.qname
     || firstEl.namespaceURI !== secondEl.namespaceURI) return doc;
@@ -66,7 +67,7 @@ export function mergeElements(doc, firstEl, secondEl) {
   assertCurrent(doc, firstEl);
   assertCurrent(doc, secondEl);
   const secondId = getXmlId(secondEl);
-  if (secondId && hasReferenceTo(doc, secondId)) {
+  if (secondId && (hasReferenceTo(doc, secondId) || projectReferencesId(doc, name, documents, secondId))) {
     throw new Error(`The identifier ${secondId} is still referenced. Edit the XML instead.`);
   }
   const attributes = el => el.attrs.filter(a => a.namespaceURI !== XML_NAMESPACE || a.localName !== "id");

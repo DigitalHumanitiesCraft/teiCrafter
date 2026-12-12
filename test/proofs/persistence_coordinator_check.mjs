@@ -95,6 +95,15 @@ function fixture(overrides = {}) {
 }
 
 {
+  const f = fixture({ authorize: async (_raw, _action, name) => {
+    assert.equal(name, "inline-gnd.xml");
+    return null;
+  } });
+  assert.equal(await f.output.download("inline-gnd"), false);
+  assert.deepEqual(f.state.downloads, []);
+}
+
+{
   const f = fixture();
   assert.equal(await f.output.save(), true);
   assert.equal(f.state.saved, 1);

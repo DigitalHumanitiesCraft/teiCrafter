@@ -25,29 +25,44 @@ function visitPointers(doc, visit) {
   });
 }
 
-export function localReferenceIssue(doc) {
+function destination(name, path) {
+  return path ? projectMemberPath(name, path) : name;
+}
+
+export function projectReferencesId(doc, name, documents, id) {
+  function pointsHere(source, parsed) {
+    let found = false;
+    visitPointers(parsed, (path, target) => {
+      if (target === id && destination(source, path) === name) found = true;
+    });
+    return found;
+  }
+  return pointsHere(name, doc) || documents.some(entry =>
+    entry.name !== name && pointsHere(entry.name, parseDocument(entry.raw)));
+}
+
+export function localReferenceIssue(doc, name = "") {
   if (!doc.raw.includes("#") && !doc.raw.includes("&")) return null;
   let ids;
   let issue = null;
   visitPointers(doc, (path, id, attribute) => {
-    if (path || issue) return;
+    if (issue || destination(name, path) !== name) return;
     ids ??= idIndex(doc);
     if (!ids.get(id)) issue = { attribute, id, reason: ids.has(id) ? "ambiguous" : "missing" };
   });
   return issue;
 }
 
-/** Inspect simple TEI pointers only between known output members. Never open a URI. */
-export function projectReferenceIssue(documents) {
-  if (documents.length < 2) return null;
+/** Never dereference a URI outside the captured output. */
+export function projectReferenceIssue(documents, { includeFragments = true } = {}) {
   const members = new Map(documents.map((entry) => [entry.name, entry]));
   const targets = new Map();
   for (const { name, raw } of documents) {
     if (!raw.includes("#") && !raw.includes("&")) continue;
     visitPointers(parseDocument(raw), (path, id) => {
-      if (!path) return;
-      const file = projectMemberPath(name, path);
-      if (file === name || !members.has(file)) return;
+      if (!path && !includeFragments) return;
+      const file = destination(name, path);
+      if (!members.has(file)) return;
       if (!targets.has(file)) targets.set(file, new Map());
       const ids = targets.get(file);
       if (!ids.has(id)) ids.set(id, { source: name, count: 0 });
@@ -65,4 +80,9 @@ export function projectReferenceIssue(documents) {
     }
   }
   return null;
+}
+
+export function requireReferences(documents, inspect = projectReferenceIssue) {
+  const issue = inspect(documents);
+  if (issue) throw new Error(`Check ${issue.source}: the target ${issue.file}#${issue.id} is ${issue.count ? "ambiguous" : "missing"}.`);
 }
