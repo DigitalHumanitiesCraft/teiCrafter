@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/index
 status: complete
 created: 2026-05-27
-updated: 2026-11-05
+updated: 2026-12-12
 language: en
 version: "0.23"
 topics: ["[[TEI XML]]", "[[Knowledge Base]]", "[[Promptotyping]]"]
@@ -21,9 +21,9 @@ related: [project, data, specification, architecture, design, views, plan, journ
 
 # teiCrafter Knowledge Base
 
-teiCrafter is a client-side, byte-faithful TEI editor. Its current model derives an editing surface from each document, enriches that evidence with conservative schema information, and lets a project manifest state explicit policy. Save and TEI Download require every configured schema to pass for the exact projected bytes. Working copy preserves unfinished work and attached documents. Project package validates each XML document before producing one delivery archive.
+teiCrafter is a client-side, byte-faithful TEI editor. Its current model derives an editing surface from each document, enriches that evidence with conservative schema information, and lets a project manifest state explicit policy. Save and Download require every effective schema to pass for the exact projected bytes. Working copy preserves unfinished work and attached documents. Project package validates each XML document before producing one delivery archive.
 
-This model describes the legacy application under `docs/`, which is also the base from which project-specific versions are derived. Beside it, `src/` holds a tested core library for a source-first editor, with its requirements in the [specification](specification.md); the rebuild that would put an application on it is paused, and its dormant steps are in the [plan](plan.md#rebuild-phase). Derivations take two observed forms, a Git fork that merges the base and a standalone editor with one source configuration, which [derivation](derivation.md) registers as cases. The operator decided on 2026-11-05 to develop `docs/` as the product; the remaining questions from the workshop audit are in the [plan](plan.md#operator-decisions-from-the-workshop-audit).
+This model describes the application under `docs/`, which is the product and the derivable base. [Derivation](derivation.md) distinguishes configuration of the base from the observed adaptations in separate repositories. The [plan](plan.md) records the paused rebuild and open decisions. The [source-first specification](specification.md) applies to the separate core under `src/`.
 
 ## Documentation maintenance
 
@@ -56,7 +56,7 @@ The required process document is the decision [journal](journal.md). Its `## Ope
 
 ## Reading routes
 
-Start with the [user overview](../README.md) for workflows and setup, [test guide](../test/README.md) for executable checks, and [report index](../reports/README.md) for dated evidence and release planning. Requirements in a plan are not claims that the feature is complete. A passing run certifies its recorded revision, fixtures and environment only.
+For an edition with an existing manifest, start by [opening the edition project](../README.md#open-an-edition-project). See the [test guide](../test/README.md) for executable checks and the [report index](../reports/README.md) for dated evidence and release planning. Requirements in a plan are not claims that the feature is complete. A passing run certifies its recorded revision, fixtures and environment only.
 
 For session re-entry, read [CLAUDE.md](../CLAUDE.md), this index, the `## Open` section of the journal and the latest journal decision. Follow their links to the owning contract and the [editorial completion report](../reports/editorial-completion-2026-09-11.md). Check Git for the actual branch, revision and uncommitted changes before continuing.
 

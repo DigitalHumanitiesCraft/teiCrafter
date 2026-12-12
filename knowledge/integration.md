@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/integration
 status: complete
 created: 2026-06-07
-updated: 2026-10-30
+updated: 2026-12-12
 language: en
 topics: ["[[TEI XML]]", "[[Data Flow]]", "[[HTR Pipelines]]"]
 related: [project, data, specification, architecture, design, testing, derivation]
@@ -38,7 +38,7 @@ upstream source
 
 ## Project folder and schema handoff
 
-A granted project folder can supply independently openable TEI, plaintext, `teicrafter.project.json`, schema resources, model-mapping Markdown and local images. The manifest binds filenames to document types and supplies project defaults. [The manifest contract](data.md#project-manifest) defines the canonical fields and ordered schema set. Mapping text is declarative source context and cannot execute code.
+A granted project folder can supply independently openable TEI, plaintext, schema resources, model-mapping Markdown and local images. `teicrafter.project.json` belongs at the granted root. Its `files` keys use paths relative to that root, including directories for nested documents. [The manifest contract](data.md#project-manifest) defines the document types, defaults and ordered schema set. Mapping text is declarative source context and cannot execute code. A malformed manifest produces a status message and the folder opens without its settings. See [the editor workflow](../README.md#open-an-edition-project) for opening an existing folder.
 
 Upstream producers encode real navigation anchors. Page milestones and surfaces support page or facsimile navigation; entries, article divisions, speech turns, records, corpus members and source documents retain their TEI structures. Several channels can coexist. `uiProfile` can choose among available channels or suppress an inappropriate capability. An unsupported requested channel produces an issue and a source-backed fallback.
 
@@ -50,7 +50,7 @@ An uploaded override belongs to its document and replaces that document's projec
 
 ## Deriving a project version
 
-The application under `docs/` is the base from which project-specific versions are derived, either as a Git fork that merges the base or as a standalone editor with one source configuration. [Derivation](derivation.md) owns the derivation contract, the base coupling a derivation meets, the integration traps and the register of observed cases.
+The [derivation notes](derivation.md) distinguish configuration of the unmodified application under `docs/` from code adaptations in separate repositories. They record the base paths relevant to a fork and the boundaries of asset reuse by a standalone editor.
 
 ## Downstream editorial evidence
 
@@ -100,8 +100,6 @@ Local facsimile graphics can be granted separately. They remain external resourc
 The upstream combination of catalogue TEI and handwriting-recognition Page-JSON requires deterministic conversion before editor intake. [Converter reference](converter-reference.md) owns the frozen byte-level contract. The converter remains a separate boundary so extraction changes cannot silently redefine editor semantics.
 
 Converted TEI uses the same source profiles, metadata, review, annotation and output gate as other documents. A manifest can add type-specific markup, schemas, images and model mapping. [Worked examples](worked-examples.md) connects these exchanges to concrete objects.
-
-GAMS serves a IIIF Presentation 2 manifest for each object at `https://gams.uni-graz.at/{pid}/sdef:IIIF/getManifest`, with Image API level 2 services and permissive CORS. It is a stronger facsimile route for SZD than the plain `IMG.n` image URLs, as the SZD derivation `szd-teiCrafter` shows.
 
 ## Model and authority services
 

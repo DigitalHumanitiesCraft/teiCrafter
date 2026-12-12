@@ -2,13 +2,9 @@
 
 A browser editor for creating, reading and editing TEI XML with exact source preservation.
 
-[Open the published editor](https://digitalhumanitiescraft.github.io/teiCrafter/) | [Start with the workflows](knowledge/worked-examples.md) | [Project knowledge](knowledge/INDEX.md)
+[Open the published editor](https://digitalhumanitiescraft.github.io/teiCrafter/) | [Open an edition project](#open-an-edition-project) | [Project knowledge](knowledge/INDEX.md)
 
-**Research preview.** teiCrafter is a research prototype developed with coding agents. It is not a finished or supported product, and its results need checking before any reuse. Feedback belongs in the [issues of the repository](https://github.com/DigitalHumanitiesCraft/teiCrafter/issues). The working implementation targets **0.2.0**; package metadata remains **0.1.0**. The published site may differ from this repository revision. The [editorial workspace report](reports/editorial-completion-2026-09-11.md) records the current implementation and verification boundary, extending the [Wenzelsbibel workflow report](reports/wenzelsbibel-workflow-2026-09-11.md). The [0.2.0 plan](reports/implementation-plan-0.2.0.md) describes the broader product target.
-
-## Source-first core
-
-A source-first TEI XML editor was begun in `src/`, and its rebuild is paused: the editor in `docs/` is developed as the product. `src/` is a tested core library in which the XML source in a code editor is the primary surface for creating TEI from plain text, editing existing TEI and reading it, with continuous well-formedness checks, schema validation on demand and optional model proposals that an editor accepts or rejects. The comparison of three viewer prototypes chose a source view with a hidden-markup text level as the editor surface ([views](knowledge/views.md)). The [specification](knowledge/specification.md) describes the target behaviour. The published editor and the sections below describe the application in `docs/`, which is also the base from which project-specific versions are derived, as Git forks or as standalone editors, as [derivation](knowledge/derivation.md) describes.
+teiCrafter is a research preview developed with coding agents. It is not a finished or supported product, and its results need checking before any reuse. Feedback belongs in the [issues of the repository](https://github.com/DigitalHumanitiesCraft/teiCrafter/issues). The published application is developed in `docs/` and may differ from this checkout. See the [verification reports](reports/README.md) for what has been tested and the [0.2.0 plan](reports/implementation-plan-0.2.0.md) for the release target.
 
 ## What editors can do
 
@@ -27,10 +23,10 @@ The interface derives its navigation and editing capabilities from actual TEI st
 
 ## Quick start
 
-1. Open a TEI file, or choose Load... > New document... for a deterministic draft. Supply historical facts explicitly; the starters do not infer them.
+1. Choose Load... > Open TEI or text... to open a single file, or Load... > New document... for a deterministic starter. To use an existing project manifest, [open the edition folder](#open-an-edition-project).
 2. Inspect the source-derived navigation and the Source context panel. Double-click a supported text run, or focus it and press F2, to edit. Use XML source for operations without a safe form mapping.
 3. Use Metadata for the complete header and Index for supported registers. Select reading text to annotate it. Apply, cancel or reset unfinished fields before changing their context.
-4. Save or Download validates the exact project output against every configured schema. Invalid, unavailable or stale validation blocks that TEI output.
+4. Save or Download validates the exact TEI output against every effective schema. Invalid, unavailable or stale validation blocks output. A successful result does not record editorial review.
 5. Use Working copy whenever unfinished input, unavailable schemas or attached images need preservation. A requested download does not establish a durable savepoint or remove recovery.
 
 Open project folder and in-place Save use the browser's optional File System Access capability. The portable file-input and download workflow is exercised in Chromium and Firefox. Local recovery is independent of native file handles. Reopening a working copy recreates image URLs and requires renewed permission for project files.
@@ -43,7 +39,7 @@ Attach the companion codex, image annotations or registers under **Linked projec
 
 Use **Project package** for one ZIP containing the attached XML documents and eligible loaded images. Every XML file must pass its configured schemas before any package is downloaded. **Working copy** remains available for unfinished or invalid material. In-place Save affects the active document and does not write all companions to disk.
 
-The bundled image Schematron is an explicitly authored editorial profile. Its editing phase permits unfinished records; its review phase checks completeness. The original Bilderfassung.sch was unavailable. The [Wenzelsbibel contract and walkthrough](knowledge/wenzelsbibel.md) explains the encodings, sources and practical boundaries. The Wenzelsbibel code lives in the project folder `docs/js/projects/wenzelsbibel/`. The first derived version, [wenzelsbibel-teiCrafter](https://github.com/DigitalHumanitiesCraft/wenzelsbibel-teiCrafter), develops the project tool for the edition team from this base.
+The bundled image Schematron is an explicitly authored editorial profile. Its editing phase permits unfinished records; its review phase checks completeness. The original Bilderfassung.sch was unavailable. The [Wenzelsbibel contract and walkthrough](knowledge/wenzelsbibel.md) explains the encodings, sources and practical boundaries of the workspace in this repository.
 
 ## Preservation and support boundaries
 
@@ -55,15 +51,17 @@ Entry forms support TEI dictionary entries and article divisions with the declar
 
 Review records retain their history and identify the reviewed source scope. A later change can make that review stale. Schema validation, human review and annotation coverage answer different questions; none establishes scholarly correctness by itself.
 
-## Derive an editor for your edition
+<a id="derive-an-editor-for-your-edition"></a>
 
-teiCrafter can be the starting point for an editor that serves one edition. Three routes exist, in increasing effort.
+## Open an edition project
 
-1. **Configuration only.** Place a `teicrafter.project.json` beside your TEI files and open the folder with Open project folder (Chromium-based browsers). The manifest binds files to document types and declares schemas, markup, registers, images and the primary navigation, without code changes. [Data](knowledge/data.md#project-manifest) documents its fields; `docs/data/editor/szd/teicrafter.project.json` is a minimal example.
-2. **Fork with upstream merge.** Fork this repository, keep it as the `upstream` remote and add a project folder under `docs/js/projects/<id>/` with its entry file and registration. A fork still edits two base files, the registration list and a stylesheet link in `editor.html`, which [derivation](knowledge/derivation.md#base-coupling-a-derivation-meets) lists with the other project-specific parts of the base.
-3. **Standalone editor.** Write a small editor of your own after the base's rules: the raw XML string stays canonical, saving keeps every byte outside deliberate edits, schema validation runs locally, and there is no backend. Nothing is merged from the base.
+Use the existing project manifest with the generic editor in `docs/`. This workflow requires no code changes or fork.
 
-[Derivation](knowledge/derivation.md) records the observed cases of routes 2 and 3, the rules they share and the traps found so far. It is a register of observations, not a step-by-step guide. Of the registered cases, the [Wenzelsbibel fork](https://github.com/DigitalHumanitiesCraft/wenzelsbibel-teiCrafter) is public and still builds its new interface; the SZD standalone editor is a private repository.
+1. Keep `teicrafter.project.json` at the root of the local edition folder. Keep the TEI and any local resources it references under that root. The [shipped letter manifest](docs/data/editor/szd/teicrafter.project.json) shows a minimal file-to-document-type assignment. The [manifest reference](knowledge/data.md#project-manifest) documents the available settings.
+2. In a Chromium-based browser with File System Access, choose Load... > Open project folder... and grant access to that folder. Open a document in the Project panel and check its document type and effective schemas before editing.
+3. Use Save or Download for schema-checked TEI and Working copy to preserve unfinished edits. Without directory access, use Load... > Open TEI or text... for individual files and Download for output. Opening a file on its own does not load the folder's manifest or its local schema dependencies.
+
+If the manifest cannot express a required interaction, see the [derivation notes](knowledge/derivation.md#forms-of-derivation) for the two observed code adaptations. An upstream merge is an explicit Git operation. A standalone editor maintains its own implementation.
 
 ## Optional model assistance and data handling
 
@@ -96,7 +94,7 @@ The required gate runs Node proofs, the Python harness, JavaScript checking, Bio
 
 The local [SZD mapping view](docs/szd-mapping.html) compares recorded rule and Jev proposals against source text and scans. It edits role assignments and exact spans, then opens a page-level draft in the existing editor. Prepare the local files with the [fixture instructions](docs/data/editor/szd-mapping-local/README.md), run `npm run dev`, and open `/szd-mapping.html` on that server. It makes no live model requests and is not included in the production build. The [mapping report](reports/szd-mapping-closeout-2026-09-19.md) states the verification and scholarly limits.
 
-Start at [knowledge/INDEX.md](knowledge/INDEX.md). Each knowledge document owns one question: product, formats, requirements, architecture, design, testing, integration or examples. The [journal](knowledge/journal.md) records decisions and their reasons. Its [Open section](knowledge/journal.md#open) lists pending work. [reports/README.md](reports/README.md) separates release requirements and implementation evidence from historical observations. Run-specific outcomes belong in dated reports.
+Start at the [knowledge index](knowledge/INDEX.md) or follow the [worked examples](knowledge/worked-examples.md). The [project plan](knowledge/plan.md) records open decisions and the paused source-first rebuild. Its separate core in `src/` has no application shell and is not required to run `docs/`.
 
 The original prototype was developed in 2023 and presented at FORGE using Hugo Schuchardt correspondence. Digital Humanities Craft maintains the current open-source tool for editorial projects using the Promptotyping method. Project manifests support configuration; the knowledge base supports deeper adaptations through ordinary development or a coding agent. See [project identity and history](knowledge/project.md).
 

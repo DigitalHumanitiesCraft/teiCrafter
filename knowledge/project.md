@@ -12,10 +12,10 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/project
 status: complete
 created: 2026-02-05
-updated: 2026-10-30
+updated: 2026-12-12
 language: en
 topics: ["[[Digital Scholarly Editing]]", "[[TEI XML]]", "[[Scholar-Centered Design]]"]
-related: [data, specification, architecture, design, journal, integration, testing, worked-examples, wenzelsbibel]
+related: [data, specification, architecture, design, journal, integration, plan, testing, worked-examples, wenzelsbibel]
 ---
 
 # teiCrafter Project Overview
@@ -26,7 +26,7 @@ teiCrafter is a client-side editor for existing TEI documents and deterministic 
 
 The tool serves editors who must correct, annotate, review, and return heterogeneous TEI without first translating every project into one internal edition type. Its central contribution is a compositional Source Profile. The profile derives capabilities and navigation from the loaded TEI, can receive conservative Schema Profile evidence, and accepts explicit project policy from a manifest.
 
-Since 2026-10-04 teiCrafter is rebuilt as a source-first TEI XML editor under `src/`, whose primary surface is the XML source in a code editor and whose requirements the [specification](specification.md) states. Until that editor carries an application, the editor under `docs/` described in this document remains the published application and the derivable base for project-specific versions, which [integration](integration.md#deriving-a-project-version) describes. The first derived version is wenzelsbibel-teiCrafter.
+The application under `docs/` is the published product. Editors can use it with an [existing project manifest](../README.md#open-an-edition-project). It also serves as a base for [code adaptations](integration.md#deriving-a-project-version). The separate source-first core under `src/` has no application shell, and its [rebuild is paused](plan.md#rebuild-phase).
 
 ## Product promise
 
@@ -55,13 +55,13 @@ Cross-structure or discontinuous selections can use stand-off spans within one d
 
 ## Output trust boundary
 
-Save and TEI Download validate the exact projected output against every effective schema. An invalid, unavailable, missing or stale result blocks output. TEI All supplies the default when the project provides no schema. Currentness and schema-runtime limits are defined in [specification.md](specification.md) and implemented as described in [architecture.md](architecture.md).
+Save and Download validate the exact projected TEI against every effective schema. An invalid, unavailable, missing or stale result blocks output. TEI All supplies the default when the project provides no schema. [Data](data.md#schema-set-and-validation-result) defines the schema precedence and what each result applies to. Schema success authorizes output without recording editorial review or establishing scholarly adequacy.
 
 Working copy preserves unfinished input and attached project documents independently of schema validity. Project package validates each XML member before producing one ZIP. Native Save writes the active file. Requesting a download preserves recovery because the browser cannot establish that the user saved the artifact. [Data](data.md) owns the portable formats; [testing](testing.md) distinguishes output authorization from independent fidelity evidence.
 
 ## Browser and deployment model
 
-teiCrafter is a static application with no mandatory server. It targets the Browserslist `baseline widely available` set. The browser suite covers the fallback path in Chromium and Firefox; the [current report](../reports/editorial-completion-2026-09-11.md) records execution evidence and performance limits. File input and direct download provide the portable path. Native File System Access remains capability-gated and enables in-place project and file workflows where the browser provides it.
+teiCrafter is a static application with no mandatory server. It targets the Browserslist `baseline widely available` set. The browser suite covers the fallback path in Chromium and Firefox. File input and direct download provide the portable path. Native File System Access remains capability-gated and enables in-place project and file workflows where the browser provides it.
 
 The [deployment contract](integration.md#browser-files-and-deployment) states how GitHub Pages publishes the application and how the checks workflow builds and packages `dist/`. All built-in examples are available on local development hosts; the public editor opens the researcher's local files through Load and offers the freely licensed Stefan Zweig Digital letter as its one public example. Both forms of delivery use the same local XML and schema-worker model.
 

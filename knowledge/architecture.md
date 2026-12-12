@@ -141,6 +141,12 @@ In `docs/js/projects/wenzelsbibel/`, `wenzels-workspace.js` composes the project
 
 ## Annotation and review projections
 
+The [incoming reference index](../docs/js/editor/xml-records.js) is built on demand for each parsed document. Deletion checks ignore references inside the removed subtree. Register checks use fragment-only links. Entries and witnesses also conservatively protect matching fragments in URI references without resolving their destinations.
+
+`progress-panel.js` projects markup and review independently. It builds navigation buttons only while the list is open. The editor rechecks the session, revision, current unit and write access when a reviewer confirms. A model proposal cannot supply the reserved acceptance token in `ana`.
+
+The reading projection finds the first cell intersecting each resolved span by binary search in document order. Text corrections use the XML layer's decoded-to-raw offsets to keep the original spelling of unchanged edge whitespace, including character references and CRLF.
+
 `span-annotations.js` turns exact, non-overlapping text segments into prefix-faithful boundary anchors and a TEI-level span group. `span-projection.js` resolves those pointers into reading ranges. Group identity travels with every segment so relinking and removal affect the complete discontinuous annotation. Cleanup removes only unreferenced anchors. An interchange projection can refuse shapes its target vocabulary cannot represent.
 
 `annotation-progress.js` derives the Markup navigator from existing layer and note indexes. Filtering changes local UI state only. Result navigation uses the normal staged-input guard; deferred scrolling or focus checks the captured session, revision and view context.
@@ -158,6 +164,8 @@ In `docs/js/projects/wenzelsbibel/`, `wenzels-workspace.js` composes the project
 `validation-view.js` binds results to session, revision, document object, projected source and ordered schema key. A custom-schema chooser captures a selection generation and session before reading its file. Replacement, reset and restore invalidate previous choices and abort active validation. Late completion can update only its owning controller and current snapshot. Manual validation clears a prior result so cancellation or runtime failure can be retried.
 
 ## Output and file operations
+
+The [package reference check](../docs/js/editor/project-references.js) compares simple relative TEI pointers with IDs in other included output documents. The download status reports the first missing or ambiguous target found. This is advisory, separate from schema authorization. It skips external resources, absent files, subtrees with an explicit XML base and complex fragment syntax. It never fetches a target.
 
 The output transaction resolves staged input, derives the exact target projection, validates every effective schema and rechecks the captured authorization before delivery. The schema set must be nonempty and every result valid. An unavailable dependency or stale result blocks output.
 

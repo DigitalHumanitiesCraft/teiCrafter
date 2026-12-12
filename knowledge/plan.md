@@ -13,14 +13,14 @@ template:
   alias: https://dhcraft.org/Promptotyping/#promptotyping-document-plan
 status: active
 created: 2026-10-10
-updated: 2026-11-06
+updated: 2026-12-12
 language: en
-related: [architecture, specification, testing, wenzelsbibel, derivation, views, journal, INDEX]
+related: [project, architecture, specification, testing, wenzelsbibel, derivation, views, journal, INDEX]
 ---
 
 # Plan
 
-This plan orders the work that remains planned for teiCrafter. The legacy application under `docs/` is the derivable base for project-specific versions, and the source-first editor under `src/` is rebuilt beside it. The decision that keeps the legacy application as base is recorded in the [specification](specification.md#legacy-application-as-derivable-base-2026-10-10).
+The application under `docs/` is the product and the base for project-specific versions. Edition projects with a compatible manifest can [use the base directly](../README.md#open-an-edition-project). The [source-first rebuild](#rebuild-phase) under `src/` is paused.
 
 ## Completed
 
@@ -41,35 +41,33 @@ The generic code and tests still carry project-specific parts. [Derivation](deri
 
 ## Operator decisions from the workshop audit
 
-Decided on 2026-11-05: the source-first rebuild is paused, and the application under `docs/` is developed as the product and stays the derivable base. `src/` remains a tested core library without an application shell; the [rebuild phase](#rebuild-phase) below is dormant. The reasons are in the [journal](journal.md) and the [specification](specification.md#rebuild-paused-2026-11-05).
+The [decision to pause the rebuild](specification.md#rebuild-paused-2026-11-05) settled which application to develop. The [journal](journal.md#2026-11-05--decided--rebuild-paused-the-legacy-application-is-the-product) records why.
 
-Decided on 2026-11-06: szd-teiCrafter becomes public and is served with GitHub Pages from its `docs/` folder, so the workshop and the gallery can link a working, freely licensed derivation. Switching the visibility and enabling Pages stay with the operator; the URL enters `docs/data/derivations.json` once the site is live.
+The [decision to publish the SZD standalone editor](journal.md#2026-11-10--compacted--maintenance-check-against-the-repository-state) is separate from deployment. The operator controls repository visibility and Pages. The base gallery currently supplies no launch link for that case.
 
 The questions below remain open. Each can be answered with yes or no. The recommendation is the yes; the reasons and the evidence follow it.
 
 | Question | Yes (recommended) | No | Evidence |
 | --- | --- | --- | --- |
-| Keep Save and Download bound to a valid schema result (fail-closed) in the legacy editor? | Invalid XML never leaves the editor through Save; Working copy keeps unfinished work. | Save always and show the state, with one confirmation, as the SZD derivation does. | Specification [open decision on Save](specification.md#open-decision-on-save); the audit found the gate working and explained; the SZD case's ADR-008 ([derivation](derivation.md#teicrafter-szd-standalone-editor)) |
-| Present teiCrafter in the workshop as an editor to try and as a model for one's own tool, rather than as a fork template? | The site text names the editor and the three routes the README describes. | Keep "template to fork" and write a step-by-step fork guide first. | Only one public derivation exists and its interface is not built; the README section "Derive an editor for your edition"; the site text lives outside this repository |
+| Keep Save and Download bound to a current valid schema result in the base? | Keep the current output gate and preserve unfinished work in Working copy. A schema result does not record editorial review. | Allow saving in every validation state, with the state visible and an explicit confirmation. | [Output contract](project.md#output-trust-boundary); the [Save decision for the separate source-first core](specification.md#open-decision-on-save) is also open. |
+| Present teiCrafter in the workshop as an editor to try and as a model for one's own tool, rather than as a fork template? | Present the editor and the manifest workflow, with links to code adaptations. | Present a fork template with a step-by-step fork guide. | The [README](../README.md#open-an-edition-project) documents a setup that requires no fork. The workshop site text lives outside this repository. |
 | Accept a Node and npm version range in `npm run verify`, keeping the exact pin only for `npm run evaluate:editorial` and CI? | Contributors and forks can run the gate with any Node 24 release. | Every gate keeps the exact pin. | `test/verify.mjs` refuses any version but 24.13.0 and 11.6.2; every gate step passed under Node 24.20.0 in the audit run |
 | Keep the model features on by default on the public site? | Without a key nothing is sent, and the dialog says that a key is needed. | The public build hides them until a user switches them on. | `FEATURES.llmOnRamp` and the per-user setting in `docs/js/utils/constants.js`; the audit found no request without a key |
 | Change the generated-draft banner to say that the whole document is model-generated, instead of marking each element violet? | The banner is accurate for the document-level provenance the file records. | Record and mark provenance per element. | `generated-provenance.js` writes `resp="#ai"` on the root only; the banner says that AI output is marked violet |
 | Keep resolving staged metadata input on output while unparseable XML source blocks it? | The output transaction applies staged input that applies cleanly, as [architecture](architecture.md#output-and-file-operations) states. | Every staged input needs an explicit Apply before output. | The audit saw a staged title enter the download and a broken XML edit block it |
-| Leave the legacy editor light until the rebuild decision, rather than opting it into the dark scheme now? | No second token review for surfaces that may be replaced. | Check every editor surface in the dark scheme and opt the editor in. | Only the start page opts in ([design](design.md#public-start-page)); the contrast proof covers dark muted text only |
+| Keep the editor in a light colour scheme? | Keep the current editor theme. | Check every editor surface in the dark scheme and opt the editor in. | Only the start page opts in ([design](design.md#public-start-page)); the contrast proof covers dark muted text only. |
 
 ## Open defects in the base
 
 These defects of the published editor under `docs/` are known and not yet corrected. Each is a bug fix or an accessibility repair, which the [specification](specification.md#legacy-application-as-derivable-base-2026-10-10) admits in the base.
 
-- Annotating a selection needs a pointer: keyboard selection inside a reading line selects nothing, so the annotate popover cannot open from the keyboard.
-- An authority id is stored as typed; a value that is not a GND number is accepted as a GND id.
-- Metadata labels show raw element names such as `title` or `p` beside the named fields, and the annotate popover clips its rows.
+- Check remaining raw metadata labels outside the common header paths and clipping of long annotation rows. The [reading surface](design.md#reading-surface) supports keyboard selection inside a reading. The shared authority form checks typed identifiers for shape only.
 - At 800 by 600 pixels the facsimile pane stacks under the reading pane and leaves about three lines of text.
 - The Firefox browser scenarios that restore staged input after a reload fail intermittently, under several workers and also in serial runs. After a failed reload the empty editor lists no checkpoint, so the record written before the reload is missing then; whether the write is still queued at unload or later removed is not established. The failures appeared at revision `ad9eccf` already and more often after the second audit round in repeated serial runs.
 
 ## Rebuild phase
 
-The rebuild is dormant since the operator decision of 2026-11-05 and resumes only by a new decision; the steps below record where it stopped. While it rests, `src/` is a tested core library and writes nothing into `docs/`. The switch of the GitHub Pages source, the retirement of `docs/`, the legacy tests and the cluster-specific knowledge documents wait until the new editor can also serve as derivable base. [Design](design.md), [testing](testing.md) and [project](project.md) describe the legacy editor until then.
+The [rebuild decision](specification.md#rebuild-paused-2026-11-05) leaves `src/` as a tested core library without an application shell. It writes nothing into `docs/`. The steps below are dormant and require a new decision to resume. They do not authorize a Pages migration, retirement of the current application or removal of its tests or knowledge documents.
 
 The comparison of prototypes A, B and C is complete. The editor is A's source view plus a hidden-markup text level on the same `EditorState`, and [views](views.md) owns the evidence, the reasons and the list of what carries over. Automatic closing tags are switched off in `src/editor/xml-editor.ts`.
 

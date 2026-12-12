@@ -98,6 +98,8 @@ An unsatisfied manifest request or ambiguous interpretation remains visible besi
 
 ## Reading surface
 
+Within a focused reading, Shift with Left, Right, Home or End extends the selection. Enter on a selection opens annotation. Escape returns to the selected reading. Without a selection Enter retains the ordinary editing action.
+
 A plain click positions the cursor. Double-click opens exact text or dual-reading editing with the clicked word selected, so typing replaces that word; F2 or Enter opens it with the caret at the end. Existing annotation layers open their inspector; right-click and text selection expose scholarly actions. Selection stays visibly painted while a popover holds focus. A selection popover opens below the selection, or above it when only the space above holds it. When neither side holds it, the reading pane scrolls the selection towards its top so the popover shows as much as possible without covering the selection. Keyboard arrows traverse cells, and F2 or Enter opens a supported editor. Composition input cannot commit prematurely.
 
 Local cells determine the edit controls. Encoded tokens expose their text and reading attributes; other readable content uses exact text runs. Mixed documents retain both forms. The reading preserves source adjacency and selects the appropriate encoded choice branch. The [reading representations](data.md) define the source contract.
@@ -116,6 +118,10 @@ For inline-GND output, the interface explains which crossing, overlapping or dis
 
 ## Metadata and exact XML
 
+The form lists structural parents under XML containers by path instead of repeating their descendants' text. Elements with their own mixed text retain their read-only preview.
+
+The import header distinguishes publication and source paragraphs by their parent paths. In the register, a missing authority ID is distinct from the local XML identifier. Adding a typed identifier checks its shape or accepts an HTTP(S) URL. Search by name remains an explicit lookup. Neither action verifies the editorial attribution.
+
 Metadata presents the complete TEI header inventory. Familiar fields keep their labels and grouping; project-specific fields remain discoverable by generated label and exact path.
 
 An editable field means that a lossless inverse is available. Structured, mixed, self-closing or namespace-sensitive content displays **XML-only** with an exact XML route. Inspecting an unchanged field preserves its source spelling. Dedicated witness actions follow their bounded contract even when their records occur inside the header.
@@ -123,6 +129,8 @@ An editable field means that a lossless inverse is available. Structured, mixed,
 XML source exposes the current navigation range where a safe boundary exists, otherwise the complete document. Check and Apply evaluate the complete substituted XML. Find, replace, line navigation, indentation assistance, context completion and keyboard Apply support source work. Automatic reformatting would rewrite unrelated source and is outside this surface's interaction contract.
 
 ## Review and progress
+
+The shared unit label gives the denominator of both counters. Markup counts units with annotation. Reviewed counts current human reviews, regardless of schema success.
 
 The Markup navigator offers All and Notes filters with an explicit pressed state. Notes limits the unit list to detected notes while the main total continues to describe all annotations. A result opens its source unit and focuses an available marker. Empty results are explained, and document replacement resets the filter.
 
