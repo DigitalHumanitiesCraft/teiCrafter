@@ -5,7 +5,7 @@ import {
   schemaDependencyRefs,
   schemaPathExtension,
 } from "./schema-set.js";
-import { projectPath } from "./project-path.js";
+import { projectMemberPath, projectPath } from "./project-path.js";
 
 const DEFINITIONS = Object.freeze({
   relaxng: { type: "relaxng", extensions: [".rng"] },
@@ -19,13 +19,6 @@ function isFlat(name) {
     && normalized !== "."
     && normalized !== ".."
     && !/[?#]/.test(normalized);
-}
-
-function dependencyPath(parent, href) {
-  try {
-    if (/^(?:\/|[a-z][a-z0-9+.-]*:)/i.test(href)) return null;
-    return projectPath(parent.replace(/[^/]+$/, "").split("/").map(encodeURIComponent).join("/") + href);
-  } catch { return null; }
 }
 
 export function projectSchemaRequests(schema) {
@@ -82,7 +75,7 @@ export async function loadProjectSchemaFiles(schema, read) {
       if (request.type !== "relaxng" && request.type !== "xsd") continue;
       for (const dependency of schemaDependencyRefs(text, request.type)) {
         if (dependency.missing) continue;
-        const path = dependencyPath(safePath, dependency.href);
+        const path = projectMemberPath(safePath, dependency.href);
         if (path === null) continue;
         const key = `${request.type}\u0000${path}`;
         if (queued.has(key)) continue;

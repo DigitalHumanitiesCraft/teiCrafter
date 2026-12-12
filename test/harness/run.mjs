@@ -1,23 +1,21 @@
 /**
  * teiCrafter eval-harness orchestrator.
  *
- * For each configured fixture: produce a candidate via a transform, validate it
- * with validate.py, and collect the JSON report into test/reports/. This is the
- * reusable feedback loop: today the transform is the identity round-trip (proves
- * the plumbing); later it becomes the real Editor-path load -> segment -> save,
- * and the same harness measures every change.
+ * Round-trip each fixture through the editor's XML byte and edition model APIs.
+ * Require exact bytes before comparing text, structure and schema evidence
+ * with the independent validator.
  *
  * Usage:  node test/harness/run.mjs [--rng test/schemas/tei_all.rng]
  */
-import { mkdirSync, copyFileSync, writeFileSync, existsSync, readFileSync } from "node:fs";
+import { mkdirSync, writeFileSync, existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runValidate } from "./_validate_runner.mjs";
+import { assertExactBytes, openEditionBytes, serializeEditionBytes } from "./_edition_bytes.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const TEST = resolve(HERE, "..");
-const REPO = resolve(TEST, "..");
-const REPORTS = join(TEST, "reports");
+const REPORTS = resolve(process.env.TCR_REPORTS_DIR || join(TEST, "reports"));
 
 const argv = process.argv.slice(2);
 const rngArg = argFlag("--rng");
@@ -37,14 +35,12 @@ const FIXTURES = [
     manifest: join(TIERS, "tier3-20folio.manifest.json"), sch: join(TIERS, "Bilderfassung.sch") },
 ];
 
-/**
- * The round-trip transform. MILESTONE 1 = identity (Option C: null transform):
- * a candidate that should be byte/structure identical to the input, proving the
- * load+save plumbing is lossless before any real enrichment is wired.
- * Swap this for a driver that imports the shared Editor-path module once it exists.
- */
-function roundTrip(inputPath, candidatePath) {
-  copyFileSync(inputPath, candidatePath);
+function roundTrip(fx, candidatePath) {
+  const input = readFileSync(fx.input);
+  const { state, bom } = openEditionBytes(input);
+  const candidate = serializeEditionBytes(state, bom);
+  assertExactBytes(candidate, input, fx.id);
+  writeFileSync(candidatePath, candidate);
 }
 
 function validate(fx, candidatePath, outPath) {
@@ -52,9 +48,10 @@ function validate(fx, candidatePath, outPath) {
     "--manifest", fx.manifest, "--json-out", outPath, "--quiet"];
   if (fx.sch) args.push("--sch", fx.sch);
   const rng = rngArg || join(TEST, "schemas", "tei_all.rng");
-  if (existsSync(rng)) args.push("--rng", rng);
+  if (rngArg || existsSync(rng)) args.push("--rng", rng);
   const code = runValidate(args);
-  return { code, report: existsSync(outPath) ? JSON.parse(readFileSync(outPath, "utf-8")) : null };
+  const reported = code === 0 || code === 2 || code === 3;
+  return { code, report: reported ? JSON.parse(readFileSync(outPath, "utf-8")) : null };
 }
 
 let failures = 0;
@@ -64,9 +61,9 @@ for (const fx of FIXTURES) {
   mkdirSync(dir, { recursive: true });
   const candidatePath = join(dir, "candidate.xml");
   const reportPath = join(dir, "report.json");
-  roundTrip(fx.input, candidatePath);
-  const { report } = validate(fx, candidatePath, reportPath);
-  const verdict = report?.verdict ?? "error";
+  roundTrip(fx, candidatePath);
+  const { code, report } = validate(fx, candidatePath, reportPath);
+  const verdict = code === 0 && report?.verdict === "pass" ? "pass" : report?.verdict === "fail" ? "fail" : "error";
   if (verdict !== "pass") failures++;
   summary.push({ fixture: fx.id, verdict, score: report?.score,
     L1: report?.levels?.L1?.pass, L3: report?.levels?.L3?.countsPreserved,

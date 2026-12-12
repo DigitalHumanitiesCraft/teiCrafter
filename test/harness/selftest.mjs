@@ -3,15 +3,18 @@
  * problems. If this passes, the "other side" is trustworthy before we measure
  * any real round-trip with it.
  *
- *   identity candidate  (copy of fixture) -> MUST gate PASS
- *   corrupted candidate (one <w> removed) -> MUST gate FAIL at L1 and L3
+ *   unedited editor candidate -> MUST pass exact bytes and validator gates
+ *   one <w> removed           -> MUST fail the validator at L1 and L3
+ *   processing instruction lost -> MUST fail exact bytes alone
  *
  * Usage: node test/harness/selftest.mjs
  */
+import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runValidate } from "./_validate_runner.mjs";
+import { assertExactBytes, openEditionBytes, serializeEditionBytes } from "./_edition_bytes.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const TEST = resolve(HERE, "..");
@@ -19,14 +22,17 @@ const TEST = resolve(HERE, "..");
 const fixture = join(TEST, "fixtures-synthetic", "wb-synthetic-folio.xml");
 const manifest = join(TEST, "fixtures-synthetic", "manifest.json");
 const sch = join(TEST, "fixtures-synthetic", "Bilderfassung-synthetic.sch");
-const work = join(TEST, "reports", "selftest");
+const work = resolve(process.env.TCR_REPORTS_DIR || join(TEST, "reports"), "selftest");
 mkdirSync(work, { recursive: true });
 
-const src = readFileSync(fixture, "utf-8");
+const input = readFileSync(fixture);
+const { state, bom } = openEditionBytes(input);
+const bytes = serializeEditionBytes(state, bom);
+assertExactBytes(bytes, input, "unedited candidate");
 
-// identity
 const identity = join(work, "identity.xml");
-writeFileSync(identity, src, "utf-8");
+writeFileSync(identity, bytes);
+const src = bytes.toString("utf-8");
 
 // corrupted: drop the first <w ...>...</w> (removes one word + one xml:id, unreferenced)
 const corrupted = join(work, "corrupted.xml");
@@ -34,11 +40,18 @@ const broken = src.replace(/<w xml:id="w_1_1">In<\/w>\s*/, "");
 if (broken === src) { console.error("SELFTEST SETUP ERROR: could not corrupt fixture"); process.exit(4); }
 writeFileSync(corrupted, broken, "utf-8");
 
+// Loss of an XML model hint need not disturb the comparative validator.
+const noModel = Buffer.from(src.replace(/^<\?xml-model[^\r\n]*\?>\r?\n/m, ""), "utf-8");
+const metadataLoss = join(work, "metadata-loss.xml");
+assert.throws(() => assertExactBytes(noModel, input, "missing XML model"), /XML bytes differ/);
+writeFileSync(metadataLoss, noModel);
+
 function run(candidate, tag) {
   const out = join(work, `${tag}.report.json`);
   const args = ["--input", fixture, "--candidate", candidate,
     "--manifest", manifest, "--sch", sch, "--json-out", out, "--quiet"];
   const code = runValidate(args);
+  assert.ok(code === 0 || code === 2, `${tag}: unexpected validator exit code ${code}`);
   return { code, report: JSON.parse(readFileSync(out, "utf-8")) };
 }
 
@@ -62,6 +75,10 @@ expect("corrupted: L3 counts NOT preserved", cor.report.levels.L3.countsPreserve
 expect("corrupted: w delta is -1", cor.report.levels.L3.counts.w.delta === -1);
 expect("corrupted: lostWords names the removed word 'In'", cor.report.levels.L1.lostWords.includes("In"));
 expect("corrupted: firstDivergence is the deletion at index 0", cor.report.levels.L1.firstDivergence && cor.report.levels.L1.firstDivergence.index === 0);
+
+const metadata = run(metadataLoss, "metadata-loss");
+expect("metadata loss: exact-byte check rejects it although the validator passes",
+  metadata.code === 0 && metadata.report.verdict === "pass");
 
 console.log("\nHarness self-test");
 console.log("=".repeat(60));

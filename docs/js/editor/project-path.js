@@ -18,6 +18,14 @@ export function projectPath(path, decoded = false) {
   return parts.join("/");
 }
 
+/** Resolve a relative reference against an already decoded project member. */
+export function projectMemberPath(parent, href) {
+  try {
+    if (/^(?:\/|[a-z][a-z0-9+.-]*:)/i.test(href)) return null;
+    return projectPath(parent.replace(/[^/]+$/, "").split("/").map(encodeURIComponent).join("/") + href);
+  } catch { return null; }
+}
+
 export async function projectFile(root, path, decoded = false) {
   const parts = projectPath(path, decoded).split("/");
   const name = parts.pop();

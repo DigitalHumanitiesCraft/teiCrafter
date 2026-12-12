@@ -5,6 +5,10 @@ const ACCEPTED_PREFIX = "urn:teicrafter:proposal:accepted:";
 const tokens = (value) => String(value || "").trim().split(/\s+/).filter(Boolean);
 const acceptedToken = (responsibility) => ACCEPTED_PREFIX + encodeURIComponent(responsibility);
 
+export function hasProposalAcceptanceMarker(value) {
+  return tokens(value).some((token) => token.startsWith(ACCEPTED_PREFIX));
+}
+
 export function hasResponsibility(element, responsibility) {
   return tokens(getUnqualifiedAttr(element, "resp")).includes(responsibility);
 }

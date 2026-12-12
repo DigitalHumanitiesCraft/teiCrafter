@@ -19,6 +19,7 @@ import { folioSourceSlice, parseEdition, rawRangeForDisplay } from "./edition.js
 import { wrapRange, addNoteForNode, AI_RESP } from "./standoff.js";
 import { escapeAttr } from "./tei-document.js";
 import { proposalGapMarkup } from "./proposal-gap.js";
+import { hasProposalAcceptanceMarker } from "./proposal-provenance.js";
 
 // Entity type -> the TEI name element a proposed mention is wrapped in. A proposed
 // entity is an inline, resp-marked name wrap (not a standOff entry): lossless, shows
@@ -138,6 +139,10 @@ export function applyProposals(state, proposals, opts = {}) {
   const applied = [];
   const skipped = [];
   for (const p of Array.isArray(proposals) ? proposals : []) {
+    if (p.kind === "markup" && hasProposalAcceptanceMarker(p.attributes?.ana)) {
+      skipped.push({ proposal: p, reason: "reserved-provenance" });
+      continue;
+    }
     const st = parseEdition(raw);
     const located = locate(st, p.span, scope);
     if (!located.match) { skipped.push({ proposal: p, reason: located.reason }); continue; }

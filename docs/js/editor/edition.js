@@ -37,6 +37,7 @@ import {
   hasAttrQName,
   escapeText,
   decodeEntities,
+  rawOffsetForDisplay,
   splitEdge,
 } from "./tei-document.js";
 import { resolveSourceProfile } from "./source-profile.js";
@@ -48,14 +49,11 @@ export const escapeXmlText = escapeText;
 export const unescapeXmlText = decodeEntities;
 // splitEdge now lives in the shared core (used by the cell editor and the
 // textual-critical wrappers); re-export it so existing importers keep working.
-export { splitEdge } from "./tei-document.js";
+export { rawOffsetForDisplay, rawRangeForDisplay, splitEdge } from "./tei-document.js";
 
 function stripHash(v) {
   return v ? v.replace(/^#/, "") : v;
 }
-
-// Entity tokens decodeEntities resolves, for the display->raw offset scanner.
-const RE_ENTITY_TOKEN = /&(?:lt|gt|quot|apos|amp|#x[0-9a-fA-F]+|#\d+);/y;
 
 // Block-level reading containers whose start begins a new render line, so the
 // first (bare, <lb>-less) line of a paragraph does not merge with the previous
@@ -73,53 +71,6 @@ const STRUCTURAL_LOCALS = new Set(["p", "head", "lg", "ab", "l", "div", "body", 
 // A hash pointer denotes the internal entity layer; external authority pointers
 // remain ordinary markup until an interchange profile explicitly lifts them.
 const MENTION_LOCALS = new Set(["name", "persName", "placeName", "orgName", "rs"]);
-
-/**
- * Map a DISPLAY range (offsets into the decoded text the renderer shows, i.e.
- * textOf()/cell.text) back to RAW offsets relative to the text node's slice.
- * Scans the raw slice once; an entity reference counts as its decoded length
- * in display units (UTF-16). Returns [relFrom, relTo] or null when the range
- * does not land on scannable positions. The caller should verify the decoded
- * raw slice equals the selected text before splicing.
- */
-export function rawRangeForDisplay(rawSlice, dFrom, dTo) {
-  if (!(Number.isInteger(dFrom) && Number.isInteger(dTo)) || dFrom < 0 || dFrom >= dTo) return null;
-  let rawPos = 0, dispPos = 0, relFrom = -1, relTo = -1;
-  while (rawPos <= rawSlice.length) {
-    if (dispPos === dFrom && relFrom < 0) relFrom = rawPos;
-    if (dispPos === dTo) { relTo = rawPos; break; }
-    if (rawPos === rawSlice.length) break;
-    RE_ENTITY_TOKEN.lastIndex = rawPos;
-    const m = RE_ENTITY_TOKEN.exec(rawSlice);
-    if (m) {
-      dispPos += decodeEntities(m[0]).length;
-      rawPos += m[0].length;
-    } else {
-      dispPos += 1;
-      rawPos += 1;
-    }
-  }
-  return relFrom >= 0 && relTo > relFrom ? [relFrom, relTo] : null;
-}
-
-/**
- * Zero-width sibling of rawRangeForDisplay: map a single DISPLAY caret offset to
- * a RAW offset relative to the text node's slice (for Author-mode structural
- * splices that act at a caret, not a selection). Returns the raw position or null
- * when the offset is past the decoded end.
- */
-export function rawOffsetForDisplay(rawSlice, dOff) {
-  if (!Number.isInteger(dOff) || dOff < 0) return null;
-  let rawPos = 0, dispPos = 0;
-  while (true) {
-    if (dispPos === dOff) return rawPos;
-    if (rawPos >= rawSlice.length) return null;
-    RE_ENTITY_TOKEN.lastIndex = rawPos;
-    const m = RE_ENTITY_TOKEN.exec(rawSlice);
-    if (m) { dispPos += decodeEntities(m[0]).length; rawPos += m[0].length; }
-    else { dispPos += 1; rawPos += 1; }
-  }
-}
 
 /**
  * Map a caret offset expressed in a CELL's displayed text to an ABSOLUTE raw
@@ -423,13 +374,24 @@ function buildState(doc) {
   // Stand-off entity spans project onto the same cells as inline mentions. The
   // span remains the editable layer; its anchor interval supplies the coverage.
   const standOffGroups = doc.raw.includes("spanGrp") ? resolvedSpanGroups(doc) : [];
+  let spanCells = null;
   for (const group of standOffGroups) {
     if (group.type !== "entity") continue;
     for (const range of group.ranges) {
       const ref = spanEntityId(range);
       if (!ref) continue;
-      for (const cell of cells) {
-        if (cell.gap || cell.end <= range.start || cell.start >= range.end) continue;
+      // Text cells are disjoint source slices in offset order. Gap markers can
+      // enclose text cells in the lenient reader, so exclude them before searching.
+      spanCells ??= cells.filter((cell) => !cell.gap);
+      let low = 0;
+      let high = spanCells.length;
+      while (low < high) {
+        const mid = low + Math.floor((high - low) / 2);
+        if (spanCells[mid].end <= range.start) low = mid + 1;
+        else high = mid;
+      }
+      for (let i = low; i < spanCells.length && spanCells[i].start < range.end; i++) {
+        const cell = spanCells[i];
         cell.layers.push({
           kind: "mention",
           localName: "span",

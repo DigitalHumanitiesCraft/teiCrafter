@@ -583,6 +583,70 @@ export function splitEdge(text) {
   return [lead, text.slice(lead.length, text.length - trail.length), trail];
 }
 
+// Entity tokens decodeEntities resolves, for the display->raw offset scanner.
+const RE_ENTITY_TOKEN = /&(?:lt|gt|quot|apos|amp|#x[0-9a-fA-F]+|#\d+);/y;
+
+/**
+ * Map a DISPLAY range (offsets into the decoded text the renderer shows, i.e.
+ * textOf()/cell.text) back to RAW offsets relative to the text node's slice.
+ * Scans the raw slice once; an entity reference counts as its decoded length
+ * in display units (UTF-16). Returns [relFrom, relTo] or null when the range
+ * does not land on scannable positions. The caller should verify the decoded
+ * raw slice equals the selected text before splicing.
+ */
+export function rawRangeForDisplay(rawSlice, dFrom, dTo) {
+  if (!(Number.isInteger(dFrom) && Number.isInteger(dTo)) || dFrom < 0 || dFrom >= dTo) return null;
+  let rawPos = 0, dispPos = 0, relFrom = -1, relTo = -1;
+  while (rawPos <= rawSlice.length) {
+    if (dispPos === dFrom && relFrom < 0) relFrom = rawPos;
+    if (dispPos === dTo) { relTo = rawPos; break; }
+    if (rawPos === rawSlice.length) break;
+    RE_ENTITY_TOKEN.lastIndex = rawPos;
+    const m = RE_ENTITY_TOKEN.exec(rawSlice);
+    if (m) {
+      dispPos += decodeEntities(m[0]).length;
+      rawPos += m[0].length;
+    } else {
+      dispPos += 1;
+      rawPos += 1;
+    }
+  }
+  return relFrom >= 0 && relTo > relFrom ? [relFrom, relTo] : null;
+}
+
+/**
+ * Zero-width sibling of rawRangeForDisplay: map a single DISPLAY caret offset to
+ * a RAW offset relative to the text node's slice (for Author-mode structural
+ * splices that act at a caret, not a selection). Returns the raw position or null
+ * when the offset is past the decoded end.
+ */
+export function rawOffsetForDisplay(rawSlice, dOff) {
+  if (!Number.isInteger(dOff) || dOff < 0) return null;
+  let rawPos = 0, dispPos = 0;
+  while (true) {
+    if (dispPos === dOff) return rawPos;
+    if (rawPos >= rawSlice.length) return null;
+    RE_ENTITY_TOKEN.lastIndex = rawPos;
+    const m = RE_ENTITY_TOKEN.exec(rawSlice);
+    if (m) { dispPos += decodeEntities(m[0]).length; rawPos += m[0].length; }
+    else { dispPos += 1; rawPos += 1; }
+  }
+}
+
+// Preserve the original spelling of indentation outside a corrected reading.
+function editedText(raw, value) {
+  const previous = decodeEntities(raw);
+  if (previous === value) return raw;
+  assertEditableEntities(raw);
+  const [lead, core, trail] = splitEdge(previous);
+  if (core && (lead || trail) && value.length >= lead.length + trail.length
+    && value.startsWith(lead) && value.endsWith(trail)) {
+    const [start, end] = rawRangeForDisplay(raw, lead.length, lead.length + core.length);
+    return raw.slice(0, start) + escapeText(value.slice(lead.length, value.length - trail.length)) + raw.slice(end);
+  }
+  return escapeText(value);
+}
+
 /** Nearest ancestor element (exclusive of node) satisfying pred, or null.
  * @param {TeiNode} node The node to start from.
  * @param {(el: TeiNode) => boolean} pred Predicate tested on each ancestor element.
@@ -622,11 +686,7 @@ export function editTextNode(doc, node, newText) {
     return parseDocument(splice(doc.raw, node.start, node.end, escapeText(newText)));
   }
   const rawSlice = doc.raw.slice(node.start, node.end);
-  // Semantic no-op: the user's text decodes to exactly what is already there, so
-  // re-serializing would only churn entity spellings. Leave the bytes untouched.
-  if (decodeEntities(rawSlice) === String(newText)) return doc;
-  assertEditableEntities(rawSlice);
-  const escaped = escapeText(newText);
+  const escaped = editedText(rawSlice, String(newText));
   if (escaped === rawSlice) return doc;
   return parseDocument(splice(doc.raw, node.start, node.end, escaped));
 }
@@ -876,10 +936,8 @@ export function editTextAndAttrs(doc, el, { text, set } = {}) {
   if (wantText) {
     const child = el.children[0];
     const rawSlice = doc.raw.slice(child.start, child.end);
-    if (decodeEntities(rawSlice) !== text) assertEditableEntities(rawSlice);
-    const escaped = escapeText(text);
-    // Same semantic no-op guard as editTextNode.
-    if (!(decodeEntities(rawSlice) === text || escaped === rawSlice)) {
+    const escaped = editedText(rawSlice, text);
+    if (escaped !== rawSlice) {
       splices.push({ start: child.start, end: child.end, repl: escaped });
     }
   }

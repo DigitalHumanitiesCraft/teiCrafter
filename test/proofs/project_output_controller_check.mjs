@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createProjectOutputController } from "../../docs/js/editor/project-output-controller.js";
 import { captureProjectDocuments, snapshotProjectDocument } from "../../docs/js/editor/project-documents.js";
 import { decodeProjectBundle } from "../../docs/js/editor/project-bundle.js";
+import { projectReferenceIssue } from "../../docs/js/editor/project-references.js";
 
 const raw = '<TEI xmlns="http://www.tei-c.org/ns/1.0"><text><body><p>A&amp;B</p></body></text></TEI>';
 const app = { state: { doc: { raw } }, docName: "codex.xml", fileEncoding: { bom: true }, dirty: true,
@@ -83,4 +84,30 @@ assert.match(failedStorage.statuses.at(-1), /download was requested.*quota/);
 const writeFailure = harness(valid, { download: () => { throw new Error("download unavailable"); } });
 assert.equal(await writeFailure.controller.download(), false);
 assert.match(writeFailure.statuses.at(-1), /download unavailable/);
+
+const linked = structuredClone(snapshot);
+const [letter, register] = linked.documents;
+letter.name = "letters/letter.xml";
+register.name = "index/places list.xml";
+letter.raw = raw.replace("A&amp;B", '<name ref="#here ../index/places%20list.xml#%77ien">Wien</name>');
+register.raw = raw.replace("<p>", '<p xml:id="wien">');
+assert.equal(projectReferenceIssue(linked.documents), null);
+register.raw = register.raw.replace("</p>", '</p><p xml:id="wien"/>');
+assert.equal(projectReferenceIssue(linked.documents).count, 2);
+register.raw = raw;
+assert.deepEqual(projectReferenceIssue(linked.documents), {
+  file: register.name, source: letter.name, id: "wien", count: 0,
+});
+const warning = harness(valid, { capture: () => ({ snapshot: linked, isCurrent: () => true }) });
+assert.equal(await warning.controller.download(), true);
+assert.match(warning.statuses.at(-1), /places list\.xml#wien is missing/);
+assert.equal(decodeProjectBundle(warning.downloads[0][0]).documents[0].raw, letter.raw);
+for (const replacement of [
+  'xml:base="https://example.org/" ref="../index/places%20list.xml#wien"',
+  'ref="outside.xml#other https://example.org/places.xml#wien #wien"',
+  'ref="../../index/places%20list.xml#wien ../index/places%20list.xml#%ZZ"',
+]) {
+  const external = { ...letter, raw: letter.raw.replace(/ref="[^"]+"/, replacement) };
+  assert.equal(projectReferenceIssue([external, register]), null);
+}
 console.log("PASS: the project controller independently validates each schema set, binds all results to the project revision, and gives truthful failure and cancellation outcomes.");
