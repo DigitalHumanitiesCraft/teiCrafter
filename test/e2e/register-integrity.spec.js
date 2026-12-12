@@ -34,6 +34,74 @@ async function download(page) {
   return bytes;
 }
 
+async function selectPlaceName(page, cell) {
+  await cell.focus();
+  for (const _ of "Wien") await page.keyboard.press("Shift+ArrowRight");
+  expect(await page.evaluate(() => window.getSelection().toString())).toBe("Wien");
+  await page.keyboard.press("Enter");
+}
+
+test("the configured letter folder saves and reopens its linked place", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", "Project folders require File System Access");
+  test.setTimeout(SCHEMA_WORKFLOW_TIMEOUT_MS);
+  const stem = "brief-benndorf-1879";
+  const original = stem + ".txt";
+  const output = stem + ".xml";
+  const files = [original, "mapping.md", "teicrafter.project.json"].map(name =>
+    [name, readFileSync("docs/data/editor/hsa-7711/" + name, "utf8")]);
+  await page.goto("/editor.html");
+  // Only the picker is substituted. Chromium creates and writes actual sandboxed files.
+  await page.evaluate(async entries => {
+    const root = await navigator.storage.getDirectory();
+    for (const [name, content] of entries) {
+      const handle = await root.getFileHandle(name, { create: true });
+      const writer = await handle.createWritable();
+      await writer.write(content);
+      await writer.close();
+    }
+    window.showDirectoryPicker = async () => root;
+  }, files);
+  const bytes = async name => Buffer.from(await page.evaluate(async filename => {
+    const root = await navigator.storage.getDirectory();
+    const handle = await root.getFileHandle(filename);
+    return Array.from(new Uint8Array(await (await handle.getFile()).arrayBuffer()));
+  }, name));
+  await page.locator("#btn-load").click();
+  await page.locator("#menu-open-project").click();
+  await expect(page.locator(".ed-proj-file-name")).toHaveText(original);
+  await expect(page.locator(".ed-proj-file-type")).toHaveText("Letter");
+  await selectPlaceName(page, page.locator(".ed-w").filter({ hasText: "Wien" }).first());
+  await page.getByRole("button", { name: "new place", exact: true }).click();
+  await page.locator("#btn-save").click();
+  await expect(page.locator("#ed-status")).toContainText("Saved in place", { timeout: COLD_SCHEMA_OUTPUT_TIMEOUT_MS });
+  expect(await bytes(original)).toEqual(Buffer.from(letter));
+  const saved = await bytes(output);
+  expect(saved.toString()).toContain('<name ref="#plc_wien">Wien</name>');
+  const xml = page.getByRole("button", { name: output, exact: true });
+  await expect(xml.locator(".ed-proj-file-type")).toHaveText("Letter");
+  await xml.click();
+  await expect(page.locator("#ed-status")).toContainText("type: Letter");
+  await page.getByRole("tab", { name: "Index", exact: true }).click();
+  await expect(page.locator(".ed-idx-id")).toHaveText("plc_wien");
+  expect(await download(page)).toEqual(saved);
+});
+
+test("an orphaned local pointer is visible even when the schema passes", async ({ page }) => {
+  test.setTimeout(SCHEMA_WORKFLOW_TIMEOUT_MS);
+  const broken = source.replace("#start #label", "#start #lost");
+  await open(page, broken);
+  const chip = page.locator("#ed-val-chip");
+  await expect(chip).toHaveText("check references");
+  await chip.click();
+  await expect(page.locator(".ed-val-warn").filter({ hasText: "#lost" })).toContainText("local target #lost is missing");
+  await chip.click();
+  const event = page.waitForEvent("download", { timeout: COLD_SCHEMA_OUTPUT_TIMEOUT_MS });
+  await page.locator("#btn-download").click();
+  expect(readFileSync(await (await event).path())).toEqual(Buffer.from(broken));
+  await expect(chip).toHaveText("schema passed, check references");
+  await expect(page.locator("#ed-review-summary")).toHaveText(/^Reviewed 0\//);
+});
+
 test("opening a multiline correction leaves the original CRLF unchanged", async ({ page }) => {
   const lines = letter.split(/\r?\n/).slice(0, 2).join("\r\n");
   await open(page, source.replace(/<p><anchor.*?<\/p>/, "<p>" + lines + "</p>"));
@@ -95,10 +163,7 @@ for (const touch of [false, true]) {
       expect((await page.locator("#ed-docstrip").innerText()).match(/unsaved/g)).toHaveLength(1);
       const cell = page.locator(".ed-w").filter({ hasText: "Wien" }).first();
       if (!touch) {
-        await cell.focus();
-        for (const _ of "Wien") await page.keyboard.press("Shift+ArrowRight");
-        expect(await page.evaluate(() => window.getSelection().toString())).toBe("Wien");
-        await page.keyboard.press("Enter");
+        await selectPlaceName(page, cell);
         await page.keyboard.press("Escape");
         await expect(cell).toBeFocused();
         await page.keyboard.press("Enter");

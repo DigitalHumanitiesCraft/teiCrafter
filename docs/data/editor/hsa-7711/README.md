@@ -1,9 +1,15 @@
 # HSA sample letter (project folder demo)
 
-A small project folder for the plaintext-to-TEI workflow: open this folder via
-"Load... > Open project folder...", click the .txt to get a deterministic
-line-level draft, annotate, then save to create an unused .xml filename next to
-the source. An existing XML file with the same stem is not overwritten.
+## Try the letter locally
+
+1. With Python 3 available, run `python -m http.server 8000 --bind 127.0.0.1 --directory docs` at the repository root and open `http://127.0.0.1:8000/editor.html` in a Chromium browser with folder access. This route needs no npm installation, model or account. The [development guide](../../../../README.md#development-and-verification) also describes the Vite option.
+2. In an empty working folder, place the supplied `.txt` transcription, `teicrafter.project.json` and `mapping.md` together. The manifest assigns the source and its expected XML filename to the document type `letter`. The mapping is configuration, not a document to edit.
+3. Choose Load... > Open project folder... and grant read and write access to the working folder, not the repository. The transcription opens automatically. Check that the Project panel shows Letter. A single file opened outside the folder does not load the manifest.
+4. Select Wien in the first line and choose new place. Save creates an XML file beside the unchanged text. Click that XML in Project and check Index for Wien with the local identifier `plc_wien`. Download should reproduce the saved XML. Schema success does not mark the page as reviewed.
+
+For another transcription, edit the `files` keys in the working copy of the [manifest](teicrafter.project.json) to match both the text and XML filenames. Keep the type key `letter` if its markup fits. When an XML filename is occupied, the first save chooses an unused name. A numbered filename needs its own mapping if it is to retain that type on reopening.
+
+## Source
 
 Source: Friedrich August Otto Benndorf to Hugo Schuchardt (02-00932), Vienna,
 1879-02-14. Edited by Hubert Szemethy (2022). In: Bernhard Hurch (ed.):

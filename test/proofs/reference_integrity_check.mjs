@@ -4,6 +4,7 @@ import { deleteEntity } from "../../docs/js/editor/standoff.js";
 import { parseDocument, teiElementsByLocal } from "../../docs/js/editor/tei-document.js";
 import { deleteWitness, updateWitness, updateWitnessXml, witnessReferenceUses } from "../../docs/js/editor/witness-model.js";
 import { incomingReferences } from "../../docs/js/editor/xml-records.js";
+import { localReferenceIssue } from "../../docs/js/editor/project-references.js";
 import { XmlDocument } from "../../docs/vendor/libxml2-wasm/lib/index.mjs";
 
 const wrap = (record, outside = "", header = "") => parseDocument(
@@ -56,6 +57,13 @@ assert.equal(reopened.raw, linked.raw.replace("Alpha", "Changed"));
 assert.throws(() => deleteWitness(reopened, "A"), /referenced/);
 
 const ambiguous = wrap(entry, `<seg xml:id="detail"/>${ptr("#detail")}`);
+assert.deepEqual(localReferenceIssue(ambiguous), { attribute: "target", id: "detail", reason: "ambiguous" });
+assert.deepEqual(localReferenceIssue(wrap(entry, ptr("#detail #l%6Fst"))),
+  { attribute: "target", id: "lost", reason: "missing" });
+assert.equal(localReferenceIssue(wrap(entry, ptr("#detail other.xml#lost https://example.org/#lost"))), null);
+assert.equal(localReferenceIssue(wrap(entry, '<seg xml:base="other.xml"><ptr target="#lost"/></seg>')), null);
+assert.equal(localReferenceIssue(wrap(entry, '<ptr xmlns="urn:other" target="#lost"/>')), null);
+assert.equal(localReferenceIssue(wrap(entry, '<ptr xmlns:x="urn:other" x:target="#lost"/>')), null);
 assert.throws(() => deleteEntry(ambiguous, "term"), /Deletion is blocked/);
 assert.throws(() => deleteEntry(wrap(entry, entry), "term"), /ambiguous/);
 assert.throws(() => deleteWitness(wrap(list, '<seg xml:id="A"/>'), "A"), /unambiguous/);

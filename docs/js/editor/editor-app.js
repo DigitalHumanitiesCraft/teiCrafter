@@ -2623,7 +2623,10 @@ const outputController = createOutputController({
   setFileSnapshot: (handle, snapshot) => { if (app.fileHandle === handle) app.fileSnapshot = snapshot; },
   persistImages: (directory) => pageImageStore.persist(directory),
   countImages: () => pageImageStore.countUnpersisted(),
-  markSaved: () => setDirty(false),
+  markSaved: () => {
+    setDirty(false);
+    if (app.panel === "project") renderActivePanel();
+  },
   markDirty: () => setDirty(true),
   persistRecovery: () => documentFacts.persistDraftIfNeeded(),
   clearRecovery: (id) => app.projectDocuments?.documents.length > 1

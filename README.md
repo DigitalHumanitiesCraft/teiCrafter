@@ -57,7 +57,7 @@ Review records retain their history and identify the reviewed source scope. A la
 
 Use the existing project manifest with the generic editor in `docs/`. This workflow requires no code changes or fork.
 
-1. Keep `teicrafter.project.json` at the root of the local edition folder. Keep the TEI and any local resources it references under that root. The [shipped letter manifest](docs/data/editor/szd/teicrafter.project.json) shows a minimal file-to-document-type assignment. The [manifest reference](knowledge/data.md#project-manifest) documents the available settings.
+1. Keep `teicrafter.project.json` at the root of the local edition folder. Keep the TEI and any local resources it references under that root. The [sample letter](docs/data/editor/hsa-7711/README.md) provides a reproducible first project. The [manifest reference](knowledge/data.md#project-manifest) documents the available settings.
 2. In a Chromium-based browser with File System Access, choose Load... > Open project folder... and grant access to that folder. Open a document in the Project panel and check its document type and effective schemas before editing.
 3. Use Save or Download for schema-checked TEI and Working copy to preserve unfinished edits. Without directory access, use Load... > Open TEI or text... for individual files and Download for output. Opening a file on its own does not load the folder's manifest or its local schema dependencies.
 
@@ -80,7 +80,7 @@ npm ci
 npm run dev
 ```
 
-Vite prints the local URL. For direct source inspection, run `python -m http.server 8000 --directory docs` and open `http://localhost:8000/editor.html`. Browser file capabilities require a secure context such as localhost; opening editor.html through file:// is insufficient. Built-in examples appear on local development hosts.
+Open `/editor.html` at the local URL printed by Vite. For direct source inspection, run `python -m http.server 8000 --bind 127.0.0.1 --directory docs` and open `http://127.0.0.1:8000/editor.html`. Browser file capabilities require a secure context such as localhost; opening editor.html through file:// is insufficient. Built-in examples appear on local development hosts.
 
 ```bash
 npm run verify

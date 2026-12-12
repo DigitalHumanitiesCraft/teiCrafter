@@ -98,6 +98,8 @@ Current facts belong to their owning knowledge document. Reports retain historic
 
 ## Evidence boundary
 
+The [sample letter setup](../docs/data/editor/hsa-7711/README.md) pairs a transcription with its project configuration. The [browser checks](testing.md#fidelity-and-adversarial-checks) distinguish saving into a granted folder from downloading a single file.
+
 The [editorial completion report](../reports/editorial-completion-2026-09-11.md) owns the full local run with real Wenzelsbibel sources, the independent Linux CI result, exact revisions, input hashes, toolchain, omissions and measured validation latency. The local run exercises both Chromium and Firefox. CI uses redistributable fixtures and explicitly records missing rights-local inputs.
 
 Historical real UFBAS runs remain prior evidence; the final local editorial run did not have that source. Passing code and schema checks establish the recorded technical behavior. Scholarly adequacy, a complete review of the edition and user acceptance remain separate. [Testing](testing.md) defines how these claims are evaluated and reproduced.

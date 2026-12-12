@@ -165,6 +165,8 @@ The reading projection finds the first cell intersecting each resolved span by b
 
 ## Output and file operations
 
+Live checks and package inspection share the [TEI pointer reader](../docs/js/editor/project-references.js). Live checks report the first missing or ambiguous simple fragment in the active XML, including an orphan already present on import. The ID index covers the entire document, including the header and registers. This check is independent of changes to the reading baseline and of schema authorization.
+
 The [package reference check](../docs/js/editor/project-references.js) compares simple relative TEI pointers with IDs in other included output documents. The download status reports the first missing or ambiguous target found. This is advisory, separate from schema authorization. It skips external resources, absent files, subtrees with an explicit XML base and complex fragment syntax. It never fetches a target.
 
 The output transaction resolves staged input, derives the exact target projection, validates every effective schema and rechecks the captured authorization before delivery. The schema set must be nonempty and every result valid. An unavailable dependency or stale result blocks output.

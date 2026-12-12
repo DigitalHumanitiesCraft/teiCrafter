@@ -7,6 +7,7 @@ import { el, clear } from "./dom.js";
 import { serialize, structuralSummary, xmlIdSet } from "./edition.js";
 import { requireCtx } from "./ctx.js";
 import { wellFormedError } from "./xml-errors.js";
+import { localReferenceIssue } from "./project-references.js";
 import {
   customSchemaFromFile,
   schemaGate,
@@ -56,6 +57,9 @@ export function createValidationView(ctx) {
       if (added) rows.push(["info", `${added} new xml:id(s) added by your edits`]);
       if (cellDelta) rows.push(["info", `${Math.abs(cellDelta)} ${unit}(s) ${cellDelta > 0 ? "added" : "removed"} by your edits`]);
     }
+
+    const issue = localReferenceIssue(app.state.doc);
+    if (issue) rows.push(["warn", `Check @${issue.attribute}: local target #${issue.id} is ${issue.reason}.`]);
 
     const drift = [];
     for (const tag of Object.keys(base.counts)) {
@@ -148,9 +152,11 @@ export function createValidationView(ctx) {
         ? `${inFlight.phase || "Validating schemas"}...`
         : liveErrors
           ? "checks failing"
-          : record
-            ? "schema and structural checks passed"
-            : "structural checks passed";
+          : liveWarnings
+            ? record ? "schema passed, check references" : "check references"
+            : record
+              ? "schema and structural checks passed"
+              : "structural checks passed";
     chip.title = "Automatic checks cover XML structure. Save and Download require every configured schema to validate the current document revision.";
 
     clear(pop);
