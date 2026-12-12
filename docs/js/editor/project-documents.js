@@ -1,5 +1,6 @@
 import { encodeXmlBytes } from "./file-encoding.js";
 import { parseManifest } from "./project-manifest.js";
+import { portablePathKey } from "./project-path.js";
 
 export const PROJECT_DOCUMENTS_VERSION = 1;
 const clone = (value) => value == null ? null : structuredClone(value);
@@ -13,7 +14,7 @@ export function projectPathKey(name) {
       || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(part))) {
     throw new Error("Project files require safe, unambiguous relative paths.");
   }
-  return name.normalize("NFC").toLowerCase();
+  return portablePathKey(name);
 }
 
 export function projectForSnapshot(entry) {

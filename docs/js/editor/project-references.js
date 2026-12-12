@@ -1,5 +1,5 @@
 import { getAttrObjInNamespace, getXmlId, isTeiElement, parseDocument, walk, XML_NAMESPACE } from "./tei-document.js";
-import { projectMemberPath } from "./project-path.js";
+import { portablePathKey, projectMemberPath } from "./project-path.js";
 import { hasReferenceTo, idIndex, referenceTokens, requireId } from "./xml-records.js";
 
 const links = new Set(["ref", "target", "corresp", "facs", "from", "to", "wit", "resp", "ana",
@@ -23,6 +23,7 @@ function pointerFile(name, node, path) {
   }
   let file = name;
   for (const base of bases.reverse()) {
+    if (base.includes("//") || base.includes("\\")) return undefined;
     const directory = /(?:^|\/)\.{0,2}$/.test(base);
     const resolved = projectMemberPath(file, directory ? base + "/_" : base);
     if (!resolved) return undefined;
@@ -65,6 +66,12 @@ function visitPointers(doc, name, visit, includeFiles = false) {
         const location = pointerFile(name, node, path);
         if (location === null) continue;
         const file = location?.file;
+        // The folder resolver collapses separators that URI paths retain.
+        // Keep the candidate name only to distinguish members from unrelated files.
+        if (location && (path.includes("//") || path.includes("\\") || path.endsWith("/"))) {
+          visit({ file, attribute, problem: `Cannot resolve @${attribute} in ${name}: check path separators in ${path}.` });
+          continue;
+        }
         if (hash < 0 && location) { visit(location); continue; }
         const ids = fragmentIds(token.slice(hash + 1));
         if (file === undefined || !ids) {
@@ -81,22 +88,40 @@ function visitPointers(doc, name, visit, includeFiles = false) {
 // A numbered first-save name must not turn a self-link into a link to the
 // occupied file, or make an unrelated path refer to the newly created file.
 export function canRenameOutput(raw, name, candidate) {
-  const key = path => path.normalize("NFC").toLowerCase();
+  const names = new Set([portablePathKey(name), portablePathKey(candidate)]);
   let safe = true;
   visitPointers(parseDocument(raw), name, ({ file, qualified, problem }) => {
-    if (problem || (qualified && (key(file) === key(name) || key(file) === key(candidate)))) safe = false;
+    if (problem || (qualified && names.has(portablePathKey(file)))) safe = false;
   }, true);
   return safe;
 }
 
+function filenameMismatch(source, file, expected) {
+  return `Filename mismatch in ${source}: ${file} differs from ${expected}. Check the exact path before continuing.`;
+}
+
+function memberIndex(documents) {
+  const members = new Map();
+  for (const entry of documents) {
+    const key = portablePathKey(entry.name);
+    if (members.has(key)) throw new Error(`Ambiguous project filenames: ${members.get(key).name} and ${entry.name}.`);
+    members.set(key, entry);
+  }
+  return members;
+}
+
 export function projectReferencesId(doc, name, documents, id) {
+  const key = portablePathKey(name);
+  const active = memberIndex(documents).get(key);
+  if (active && active.name !== name) throw new Error(`Ambiguous project filenames: ${name} and ${active.name}.`);
   // Keep the conservative local guard for attributes outside the TEI reader.
   if (id && hasReferenceTo(doc, id, covered)) return true;
   function pointsHere(source, parsed) {
     let found = false;
     visitPointers(parsed, source, pointer => {
-      if (pointer.file !== undefined && pointer.file !== name) return;
+      if (pointer.file !== undefined && portablePathKey(pointer.file) !== key) return;
       if (pointer.problem) throw new Error(pointer.problem);
+      if (pointer.id === id && pointer.file !== name) throw new Error(filenameMismatch(source, pointer.file, name));
       if (pointer.id === id) found = true;
     });
     return found;
@@ -110,8 +135,9 @@ export function localReferenceIssue(doc, name = "") {
   let ids;
   let issue = null;
   visitPointers(doc, name, ({ file, id, attribute, problem }) => {
-    if (issue || (file !== undefined && file !== name)) return;
+    if (issue || (file !== undefined && portablePathKey(file) !== portablePathKey(name))) return;
     if (problem) { issue = { problem }; return; }
+    if (file !== name) { issue = { problem: filenameMismatch(name, file, name), id, attribute }; return; }
     ids ??= idIndex(doc);
     if (!ids.get(id)) issue = { attribute, id, reason: ids.has(id) ? "ambiguous" : "missing" };
   });
@@ -120,22 +146,24 @@ export function localReferenceIssue(doc, name = "") {
 
 /** Never dereference a URI outside the captured output. */
 export function projectReferenceIssue(documents, { includeFragments = true } = {}) {
-  const members = new Map(documents.map((entry) => [entry.name, entry]));
+  const members = memberIndex(documents);
   const targets = new Map();
   for (const { name, raw } of documents) {
     if (!raw.includes("#") && !raw.includes("&")) continue;
     visitPointers(parseDocument(raw), name, ({ file, id, qualified, problem }) => {
-      if (file !== undefined && !members.has(file)) return;
+      const member = file === undefined ? null : members.get(portablePathKey(file));
+      if (file !== undefined && !member) return;
       if (problem) throw new Error(problem);
       if (!qualified && !includeFragments) return;
-      if (!targets.has(file)) targets.set(file, new Map());
-      const ids = targets.get(file);
+      if (member.name !== file) throw new Error(filenameMismatch(name, file, member.name));
+      if (!targets.has(member)) targets.set(member, new Map());
+      const ids = targets.get(member);
       if (!ids.has(id)) ids.set(id, { source: name, count: 0 });
     });
   }
   // Retain requested IDs, not the parsed trees of a large edition.
-  for (const [file, ids] of targets) {
-    walk(parseDocument(members.get(file).raw).root, (node) => {
+  for (const [{ name: file, raw }, ids] of targets) {
+    walk(parseDocument(raw).root, (node) => {
       if (node.type !== "element") return;
       const target = ids.get(getXmlId(node));
       if (target) target.count++;

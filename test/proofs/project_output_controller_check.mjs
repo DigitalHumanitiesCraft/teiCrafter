@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { checkDocumentOutput, createProjectOutputController } from "../../docs/js/editor/project-output-controller.js";
 import { captureProjectDocuments, snapshotProjectDocument } from "../../docs/js/editor/project-documents.js";
 import { decodeProjectBundle } from "../../docs/js/editor/project-bundle.js";
@@ -127,6 +128,16 @@ const nested = { ...letter, raw: raw.replace("A&amp;B",
   '<seg xml:base="../"><ptr xml:base="index/" next="places%20list.xml#wien"/></seg>') };
 assert.equal(projectReferenceIssue([nested, register])?.id, "wien");
 assert.equal(projectReferenceIssue([nested]), null, "do not fetch an unattached file");
+for (const path of ["../index//places%20list.xml", "../index/places%20list.xml/"]) {
+  const unsafe = structuredClone(linked);
+  unsafe.documents[0].raw = raw.replace("A&amp;B", `<ptr target="${path}#wien"/>`);
+  unsafe.documents[1].raw = raw.replace("<p>", '<p xml:id="wien">');
+  const refused = harness(valid, { capture: () => ({ snapshot: unsafe, isCurrent: () => true }) });
+  assert.equal(await refused.controller.download(), false);
+  assert.equal(refused.downloads.length, 0);
+  assert.match(refused.statuses.at(-1), /path separator/i);
+  assert.equal(projectReferenceIssue([unsafe.documents[0]]), null);
+}
 for (const replacement of [
   'next="../index/places%20list.xml#wien"',
   'prev="../index/places%20list.xml#wien"',
@@ -183,4 +194,39 @@ for (const collection of [null, single]) {
   assert.throws(() => checkDocumentOutput(collection, member.name, projected.replace("#b", "#lost"), finalName),
     /letter_final\.xml#lost is missing/);
 }
+const example = structuredClone(snapshot);
+const [brief, pages] = example.documents;
+brief.name = "o_szd.1079.tei.xml";
+brief.raw = readFileSync(new URL("../../docs/data/editor/szd/o_szd.1079.tei.xml", import.meta.url), "utf8");
+pages.name = "pages.xml";
+const withLink = target => raw.replace("A&amp;B", `<ptr target="${target}"/>`);
+const exportExample = () => harness(valid, { capture: () => ({ snapshot: example, isCurrent: () => true }) });
+for (const target of ["O_SZD.1079.TEI.XML#lost", "./O_SZD.1079.TEI.XML#surf_2", "%4F_szd.1079.tei.xml#surf_2"]) {
+  const self = brief.raw.replace('facs="#surf_2"', `facs="${target}"`);
+  assert.match(localReferenceIssue(parseDocument(self), brief.name)?.problem || "", /filename mismatch/i);
+  assert.throws(() => checkDocumentOutput(null, brief.name, self), /filename mismatch/i);
+  pages.raw = withLink(target);
+  assert.throws(() => checkDocumentOutput(example, brief.name, brief.raw), /filename mismatch/i);
+  const mismatch = exportExample();
+  assert.equal(await mismatch.controller.download(), false);
+  assert.equal(mismatch.downloads.length, 0);
+  assert.match(mismatch.statuses.at(-1), /filename mismatch/i);
+}
+pages.raw = withLink(brief.name + "#lost");
+assert.equal(projectReferenceIssue(example.documents).count, 0);
+pages.raw = withLink(brief.name + "#SURF_2");
+assert.equal(projectReferenceIssue(example.documents).count, 0, "ID spelling stays exact");
+pages.raw = withLink(brief.name + "#surf_2 other/O_SZD.1079.TEI.XML#lost https://example.org/O_SZD.1079.TEI.XML#lost");
+const exact = exportExample();
+assert.equal(await exact.controller.download(), true);
+assert.deepEqual(decodeProjectBundle(exact.downloads[0][0]).documents.map(entry => entry.raw), [brief.raw, pages.raw]);
+const upper = { ...brief, name: brief.name.toUpperCase() };
+assert.equal(projectReferenceIssue([upper, { ...pages, raw: withLink(upper.name + "#surf_2") }]), null);
+example.documents.push({ ...brief, id: "alias", name: brief.name.toUpperCase(), role: null });
+assert.throws(() => checkDocumentOutput(example, brief.name, brief.raw), /ambiguous/i);
+const ambiguous = exportExample();
+assert.equal(await ambiguous.controller.download(), false);
+assert.equal(ambiguous.downloads.length, 0);
+assert.match(ambiguous.statuses.at(-1), /duplicate/i);
+
 console.log("PASS: schema and reference checks precede project download and reject stale or broken output.");

@@ -148,6 +148,29 @@ test("public letter and page index survive failed export, repair and reload", as
   await exportCollection(reopened, [expected, index]);
 });
 
+test("filename mismatch blocks a linked merge and output without rewriting the letter", async ({ page }) => {
+  test.setTimeout(SCHEMA_WORKFLOW_TIMEOUT_MS);
+  const expected = await openLinked(page, "LETTER.XML#b");
+  const requested = [];
+  page.on("download", item => requested.push(item));
+  await page.locator(".ed-w").filter({ hasText: "14/2" }).first().click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Merge with previous" }).click();
+  const status = page.locator("#ed-status");
+  await expect(status).toContainText("Filename mismatch in index.xml: LETTER.XML differs from letter.xml");
+  await expect(page.locator("#btn-undo")).toBeDisabled();
+  for (const [button, action] of [["save", "Save"], ["download", "Download"], ["project-package", "Project export"]]) {
+    await page.locator("#btn-" + button).click();
+    await expect(status).toContainText(action + " blocked: Filename mismatch in index.xml", { timeout: COLD_SCHEMA_OUTPUT_TIMEOUT_MS });
+  }
+  expect(requested).toHaveLength(0);
+  const recovery = page.waitForEvent("download");
+  await page.locator("#btn-working-copy").click();
+  const record = JSON.parse(readFileSync(await (await recovery).path(), "utf8")).record;
+  expect(record.raw).toBe(expected[0]);
+  expect(record.projectDocuments.documents.find(entry => entry.name === "index.xml").raw).toBe(expected[1]);
+  expect(requested).toHaveLength(1);
+});
+
 test("broken companion blocks single and package output", async ({ page }) => {
   test.setTimeout(SCHEMA_WORKFLOW_TIMEOUT_MS);
   await openLinked(page, "letter.xml#lost");

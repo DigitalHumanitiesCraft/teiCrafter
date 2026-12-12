@@ -9,7 +9,7 @@ Start with a Git clone containing the handoff commit. Check out that commit in a
 ```bash
 npm ci
 npx playwright install chromium firefox
-npm run test:e2e -- --grep "public letter and page index|linked paragraph|broken companion|orphaned local|project folders expose" --workers=2
+npm run test:e2e -- --grep "public letter and page index|filename mismatch|linked paragraph|broken companion|orphaned local|project folders expose" --workers=2
 ```
 
 With the locked npm packages and browser binaries already cached, use `npm ci --offline --no-audit --no-fund` and skip browser installation. Leave port 4173 free. Playwright builds and serves the editor on localhost. Both desktop browsers must pass every selected case without retries or skips.

@@ -1,3 +1,8 @@
+/** A collision key for portable filenames, never a substitute for an exact URI path. */
+export function portablePathKey(name) {
+  return name.normalize("NFC").toLowerCase();
+}
+
 /** Resolve paths only within a directory explicitly granted by the editor. */
 export function projectPath(path, decoded = false) {
   const value = String(path || "").replace(/\\/g, "/");

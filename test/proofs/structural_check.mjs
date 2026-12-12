@@ -19,6 +19,19 @@ const content = (doc, el) => doc.raw.slice(el.contentStart, el.contentEnd);
   const index = { name: "index.xml", raw: raw.replace(">A<", '><ptr target="letter.xml#lost letter.xml#b"/><') };
   assert.throws(() => mergeElements(doc, a, b, "letter.xml", [index]), /referenced/);
   assert.equal(doc.serialize(), raw);
+  const incoming = target => ({ ...index, raw: raw.replace(">A<", `><ptr target="${target}"/><`) });
+  for (const target of ["LETTER.XML#b", "./%4Cetter.xml#b"]) {
+    assert.throws(() => mergeElements(doc, a, b, "letter.xml", [incoming(target)]), /filename mismatch/i);
+    assert.equal(doc.serialize(), raw);
+  }
+  const aliases = [{ name: "letter.xml", raw }, { name: "LETTER.XML", raw }];
+  for (const path of ["letters//letter.xml", "letters/letter.xml/"]) {
+    assert.throws(() => mergeElements(doc, a, b, "letters/letter.xml", [incoming(path + "#b")]), /path separator/i);
+  }
+  assert.throws(() => mergeElements(doc, a, b, "letter.xml", [...aliases, incoming("letter.xml#b")]), /ambiguous/i);
+  for (const target of ["letter.xml#a", "other/LETTER.XML#b", "https://example.org/LETTER.XML#b"]) {
+    assert.ok(mergeElements(doc, a, b, "letter.xml", [incoming(target)]).raw.includes(">AB</p>"));
+  }
   const elsewhere = parseDocument(raw.replace(">A<", '><ptr xml:base="../indexes/reading.xml" target="#b"/><'));
   assert.ok(mergeElements(elsewhere, ...find(elsewhere, "p"), "letters/letter.xml").raw.includes("/>B</p>"));
   const external = parseDocument(raw.replace(">A<", '><ptr target="https://example.invalid/AT&amp;T;archive#b"/><'));
