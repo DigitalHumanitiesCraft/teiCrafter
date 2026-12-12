@@ -8,7 +8,7 @@ Use [knowledge/INDEX.md](../knowledge/INDEX.md) for current product and technica
 | --- | --- |
 | [HEDIT demo protocol run](hedit-demo-run-2026-10-02.md) | SZD conversion, editor output gate and recorded role proposals checked as workshop demo material; public-deployment limits of the examples. |
 | [Local SZD mapping closeout](szd-mapping-closeout-2026-09-19.md) | Recorded proposals, exact source mapping, page-level TEI drafts and local editor handoff; bounded technical checks and remaining scholarly review. |
-| [Editorial completion and evaluation](editorial-completion-2026-09-11.md) | Follow-up implementation of witnesses, entries, batch changes and persistent project packages; current evaluation boundary. |
+| [Editorial completion and evaluation](editorial-completion-2026-09-11.md) | Follow-up implementation of witnesses, entries, batch changes and persistent project packages; September evaluation. See the [letter and page index](../test/README.md#letter-and-page-index) for later regression checks. |
 | [Knowledge consolidation](documentation-report-2026-09-11.md) | Complete knowledge-folder reconciliation, decision-journal compaction, process inbox and reproducible documentation checks. |
 | [Wenzelsbibel workflow](wenzelsbibel-workflow-2026-09-11.md) | Initial specialization, branch integration and real-source findings before the editorial-completion follow-up. |
 | [Session close and re-entry](session-close-2026-09-05.md) | Earlier development checkpoint; the editorial completion report supplies current implementation and verification evidence. |

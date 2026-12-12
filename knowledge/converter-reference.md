@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/reference
 status: complete
 created: 2026-06-08
-updated: 2026-09-11
+updated: 2026-12-12
 language: en
 version: 0.6.1
 topics: ["[[Converter]]", "[[SZD]]", "[[Page-JSON]]", "[[TEI]]"]
@@ -348,6 +348,8 @@ zones in pixels, place/work entities, authority idno, line-level model, byte-ide
 round-trip) is `node test/proofs/szd_demo_check.mjs`.
 
 Port parity is checked by `node test/proofs/port_parity.mjs`. It compares output from
-the Python port with the reference prototype over available local sources.
+the Python port with the reference prototype over available local sources. The comparison
+reads both output files even if the JavaScript generator exits with an error.
+Equal bytes alone do not establish that the engine checks passed.
 Record the executed revision and missing inputs with the run result; the freeze's
 sample observations do not establish that an upstream source is available today.

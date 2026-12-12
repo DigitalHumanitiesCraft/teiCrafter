@@ -30,6 +30,7 @@ upstream source
   -> TEI with optional project configuration
   -> editorial work on canonical source
   -> exact target projection
+  -> supported pointer checks against the projected XML and attached companions
   -> authorization by every effective schema
   -> native file or portable download
 ```

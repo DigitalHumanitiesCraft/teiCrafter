@@ -5,7 +5,7 @@ This directory holds a generated dataset and facsimiles for the development-only
 Run the builder from the teiCrafter repository with the path to the existing frozen result directory:
 
 ```powershell
-node test/tools/make_szd_mapping_fixture.mjs C:/Users/Chrisi/Documents/PROJECTS/typesafe-lab/results/szd-blind-2026-09-19
+node test/tools/make_szd_mapping_fixture.mjs "<frozen-result-directory>"
 ```
 
 The builder verifies the frozen plan and scan hashes, source identity, recorded choices and selected text spans. It converts source codepoint offsets into JavaScript UTF-16 offsets. Output consists of `dataset.json` and one JPG per displayed page. These payloads remain gitignored; this README is tracked. The builder reads only the specified frozen records and makes no API calls. It does not modify the experiment.

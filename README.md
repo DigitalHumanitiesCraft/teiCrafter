@@ -26,18 +26,22 @@ The interface derives its navigation and editing capabilities from actual TEI st
 1. Choose Load... > Open TEI or text... to open a single file, or Load... > New document... for a deterministic starter. To use an existing project manifest, [open the edition folder](#open-an-edition-project).
 2. Inspect the source-derived navigation and the Source context panel. Double-click a supported text run, or focus it and press F2, to edit. Use XML source for operations without a safe form mapping.
 3. Use Metadata for the complete header and Index for supported registers. Select reading text to annotate it. Apply, cancel or reset unfinished fields before changing their context.
-4. Save or Download validates the exact TEI output against every effective schema. Invalid, unavailable or stale validation blocks output. A successful result does not record editorial review.
+4. Save or Download validates the exact TEI output against every effective schema. Invalid, unavailable or stale validation blocks output. A successful result does not record editorial review. [Reference checks](#output-and-reference-checks) can also block a schema-valid file.
 5. Use Working copy whenever unfinished input, unavailable schemas or attached images need preservation. A requested download does not establish a durable savepoint or remove recovery.
 
 Open project folder and in-place Save use the browser's optional File System Access capability. The portable file-input and download workflow is exercised in Chromium and Firefox. Local recovery is independent of native file handles. Reopening a working copy recreates image URLs and requires renewed permission for project files.
+
+## Output and reference checks
+
+Use **Project package** for one ZIP containing the attached XML documents and eligible loaded images. Every XML file must pass its configured schemas before package download. In-place Save writes only the active document. **Working copy** preserves unfinished or invalid material.
+
+Save, Download and Project package check [supported TEI pointers](docs/js/editor/project-references.js) against the documents included in the check. With a collection, a missing or ambiguous local target blocks output. Without a collection, a missing bare fragment such as `#lost` is advisory, but an explicit link to the same file such as `letter.xml#lost` still blocks output. Use exact filenames: a case-only mismatch with a known file is not a safe match. Opening a folder does not attach its other XML files. The check cannot verify unattached documents, remote targets or editorial correctness.
 
 ## Work with the Wenzelsbibel
 
 Open the codex or Bildannotationen.xml. Its project identifier selects the Wenzelsbibel workspace; project manifests can explicitly declare `"workspace": "wenzelsbibel"`. The specialized pane supports paired word readings, multilingual apparatus comments, Vulgate verse references, image descriptions, artist attributions, ICONCLASS concepts and shared persons, places and peoples registers.
 
 Attach the companion codex, image annotations or registers under **Linked project documents** for word-range selection, image-zone lookup and reference checks. **Project checks** reports cross-file problems and editorial completeness. **Import PAGE XML** converts selected Transkribus PAGE files, with optional METS ordering, into a separate TEI draft. Switching documents retains their edited source and settings in recovery and Working copy. Reattach a companion when its external source file changes.
-
-Use **Project package** for one ZIP containing the attached XML documents and eligible loaded images. Every XML file must pass its configured schemas before any package is downloaded. Save, Download and Project package also check simple TEI links within the attached collection. A missing or ambiguous ID blocks output. Opening a folder does not attach its other XML files. **Working copy** remains available for unfinished or invalid material. In-place Save affects the active document and does not write all companions to disk.
 
 The bundled image Schematron is an explicitly authored editorial profile. Its editing phase permits unfinished records; its review phase checks completeness. The original Bilderfassung.sch was unavailable. The [Wenzelsbibel contract and walkthrough](knowledge/wenzelsbibel.md) explains the encodings, sources and practical boundaries of the workspace in this repository.
 

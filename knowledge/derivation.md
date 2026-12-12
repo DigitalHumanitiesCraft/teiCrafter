@@ -20,7 +20,7 @@ related: [integration, architecture, specification, plan, wenzelsbibel, journal]
 
 # Derived project versions
 
-An edition can [use the generic application with its existing manifest](../README.md#open-an-edition-project). A derivation is a separate editor for one edition. The forms and common properties below describe the registered cases and establish no requirement to fork, share modules or migrate.
+An edition can [use the generic application with its existing manifest](../README.md#open-an-edition-project). A derivation is a separate editor for one edition. The forms and common properties below describe the registered cases and establish no requirement to fork, share modules or migrate. Verify reference checks and save behaviour in each editor independently.
 
 ## Overview
 

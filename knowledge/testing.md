@@ -37,7 +37,7 @@ Technical claims require evidence at the layer where the behaviour occurs. Pure 
 
 ## Fidelity and adversarial checks
 
-The [reference index test](../test/proofs/reference_integrity_check.mjs) and [structural proof](../test/proofs/structural_check.mjs) cover an ID used as the starting point of an `element()` pointer, including a percent-encoded child path. The guard protects that ID without evaluating the path. It does not evaluate arbitrary XPointer expressions. The [collection reader](architecture.md#output-and-file-operations) checks named targets and refuses unsupported expressions into known members.
+The [reference index test](../test/proofs/reference_integrity_check.mjs) covers `element(id)`. The [structural proof](../test/proofs/structural_check.mjs) also covers `element(id/1)` and its percent-encoded form. The guard protects that ID without evaluating the path. It does not evaluate arbitrary XPointer expressions. The [collection reader](architecture.md#output-and-file-operations) checks named targets and refuses unsupported expressions into known members.
 
 For [VC-AUTHOR-2](../test/acceptance/BROWSER-CHECKS.md#vc-author-2-merge-with-previous), run `node test/proofs/structural_check.mjs` and `npx playwright test register-integrity --grep "paragraph merges|merge across a referenced anchor"`. The structural proof compares the ordered original page references with the reopened result. The browser test joins paragraphs first on one page, then across a page break in the public letter. It compares the downloaded XML with the source minus the intended wrapper boundaries, then checks the next download byte for byte. The anchor case checks refusal before an undo step. Comparing only the two exports would miss damage introduced before the first export.
 
@@ -143,6 +143,8 @@ npm run evaluate:editorial
 This is the strict local and CI completion gate. It runs required Node proofs, the independent harness and negative self-test, curated JavaScript typechecking, Biome, the production build and the complete browser matrix. It uses one browser worker, zero retries and forbids focused-only tests. A retry that later passes cannot hide the first failure.
 
 Only exact source-dependent omissions and the Chromium instance of the Firefox-specific scenario are allowed. Their names and source-presence conditions are encoded in [evaluation-inputs.mjs](../test/evaluation-inputs.mjs) and [evaluation-results.mjs](../test/evaluation-results.mjs). Unexpected skips, missing executions, interruptions, flaky outcomes or infrastructure failures fail the evaluator. Optional full-corpus sweeps remain outside the default gate and run through `npm run verify:full-corpus`.
+
+At `7458720`, the [configured letter folder scenario](../test/e2e/register-integrity.spec.js) skips Firefox by design. That skip is not on the strict evaluator’s allowlist. A focused Chromium pass therefore cannot establish a clean full evaluation. This discrepancy was identified by inspecting the definitions.
 
 For the real Wenzelsbibel evaluation, provide all required originals explicitly.
 

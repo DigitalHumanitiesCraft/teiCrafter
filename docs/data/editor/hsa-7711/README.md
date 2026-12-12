@@ -7,7 +7,7 @@
 3. Choose Load... > Open project folder... and grant read and write access to the working folder, not the repository. The transcription opens automatically. Check that the Project panel shows Letter. A single file opened outside the folder does not load the manifest.
 4. Select Wien in the first line and choose new place. Save creates an XML file beside the unchanged text. Click that XML in Project and check Index for Wien with the local identifier `plc_wien`. Download should reproduce the saved XML. Schema success does not mark the page as reviewed.
 
-For another transcription, edit the `files` keys in the working copy of the [manifest](teicrafter.project.json) to match both the text and XML filenames. Keep the type key `letter` if its markup fits. When an XML filename is occupied, the first save chooses an unused name. A numbered filename needs its own mapping if it is to retain that type on reopening.
+For another transcription, edit the `files` keys in the working copy of the [manifest](teicrafter.project.json) to match both the text and XML filenames. Keep the type key `letter` if its markup fits. When an XML filename is occupied, first save can choose an unused name only without an attached collection and when renaming is safe for self-links. A numbered filename needs its own mapping if it is to retain that type on reopening.
 
 ## Source
 

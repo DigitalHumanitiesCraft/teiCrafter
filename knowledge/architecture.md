@@ -167,7 +167,9 @@ The reading projection finds the first cell intersecting each resolved span by b
 
 ## Output and file operations
 
-Live checks and package inspection share the [TEI pointer reader](../docs/js/editor/project-references.js). Live checks report the first missing or ambiguous simple fragment in the active XML, including an orphan already present on import. The ID index covers the entire document, including the header and registers. This check is independent of changes to the reading baseline and of schema authorization.
+Live checks and package inspection share the [TEI pointer reader](../docs/js/editor/project-references.js). Live checks report the first missing or ambiguous simple fragment in the active XML, including an orphan already present on import. The ID index covers the entire document, including the header and registers. This check is independent of changes to the reading baseline and of schema authorization. A removed pointer leaves nothing to resolve. Detecting its loss requires comparison with the input.
+
+The [split operation](../docs/js/editor/structural.js) changes the first attribute whose [local name is `id`](../docs/js/editor/tei-document.js) in the cloned start tag. If another namespace supplies that attribute before `xml:id`, the clone can retain the original XML ID. This is a code inspection finding, not a tested preservation guarantee.
 
 The [package reference check](../docs/js/editor/project-references.js) requires exactly one target for each supported simple pointer within the captured XML collection. It resolves bare fragments, relative self-links and links between members in unqualified `ref`, `target`, `corresp`, `facs`, `from`, `to`, `wit`, `sameAs`, `copyOf`, `resp`, `ana`, `next`, `prev`, `synch`, `exclude` and `select` on TEI elements. The [bundle builder](../docs/js/editor/project-bundle.js) checks the projected documents before assembling the ZIP. Save and single XML downloads check the active output XML against the projected companions before schema authorization. A failed check blocks delivery. Working copy remains available for recovery.
 

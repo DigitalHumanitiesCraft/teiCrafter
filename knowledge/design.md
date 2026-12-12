@@ -142,7 +142,7 @@ The review dialog requests reviewer identity and rationale, identifies its defau
 
 ## Output schema gate
 
-The validation details identify the effective repository, project or session schema set. Results retain configured order and show schema names, categorical validity, diagnostics and applicable runtime limits. Unsupported rules or unresolved dependencies appear as **unavailable**, with a concrete recovery route such as supplying the dependency or compiled XSLT.
+The validation details identify the effective repository, project or session schema set. Results retain configured order and show schema names, categorical validity, diagnostics and applicable runtime limits. Unsupported rules or unresolved dependencies appear as **unavailable**, with a concrete recovery route such as supplying the dependency or compiled XSLT. Live fragment warnings differ from [output checks](architecture.md#output-and-file-operations), which can block an ambiguous filename or an unsupported pointer into a known document.
 
 A reference failure names the source file and the missing or ambiguous target in the status message. A schema result can remain valid while the [reference check](architecture.md#output-and-file-operations) blocks delivery. Working copy remains available for unfinished work.
 

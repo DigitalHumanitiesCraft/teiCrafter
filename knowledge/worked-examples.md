@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/worked-example
 status: complete
 created: 2026-06-08
-updated: 2026-10-10
+updated: 2026-12-12
 language: en
 topics: ["[[Worked Example]]", "[[TEI XML]]", "[[Source Profiles]]", "[[Digital Scholarly Editing]]"]
 related: [project, specification, testing, integration, wenzelsbibel, converter-reference]
@@ -36,7 +36,7 @@ These recipes use invented sample content unless a named local source is explici
 | Read an unfamiliar TEI | Open it and enable read-only mode; navigate, inspect metadata/source and select explicit witness readings where encoded | Editing controls cannot mutate the document; missing witness attribution does not imply agreement with the base text |
 | Edit a legal source's metadata and indices | Inspect every header field, apply supported scalar edits, use XML for structured fields, edit existing entities and follow occurrences | An entity index is not a complete project-wide legal vocabulary or cross-document reference manager |
 | Preserve interrupted work | Leave an inline, XML, metadata or specialized form edit unfinished; reload and restore its checkpoint, or export/reopen Working copy | Invalid staged XML survives as staged input; attached project documents retain their source and settings |
-| Deliver an attached project | Choose Project package after editing attached documents and resolving visible input | Every XML file must pass its own schemas before one ZIP is requested; native Save remains scoped to the active file |
+| Deliver an attached project | Choose Project package after editing attached documents and resolving visible input | Every XML file must pass its own schemas and the collection must pass [reference checks](architecture.md#output-and-file-operations) before one ZIP is requested; native Save remains scoped to the active file |
 
 Actual menu labels and fixture assertions are exercised by the browser suite. The [editorial completion report](../reports/editorial-completion-2026-09-11.md) owns the current full local and CI evidence. [Testing](testing.md) defines reproduction, omissions and failure criteria.
 

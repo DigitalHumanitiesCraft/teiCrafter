@@ -56,7 +56,7 @@ The required process document is the decision [journal](journal.md). Its `## Ope
 
 ## Reading routes
 
-For an edition with an existing manifest, start by [opening the edition project](../README.md#open-an-edition-project). See the [test guide](../test/README.md) for executable checks and the [report index](../reports/README.md) for dated evidence and release planning. Requirements in a plan are not claims that the feature is complete. A passing run certifies its recorded revision, fixtures and environment only.
+For an edition with an existing manifest, start by [opening the edition project](../README.md#open-an-edition-project). See the [test guide](../test/README.md) for executable checks and the [report index](../reports/README.md) for dated evidence and release planning. Requirements in a plan are not claims that the feature is complete. A passing run certifies its recorded revision, fixtures and environment only. For current reference checks see [testing](testing.md) and the [letter and page index](../test/README.md#letter-and-page-index).
 
 For session re-entry, read [CLAUDE.md](../CLAUDE.md), this index, the `## Open` section of the journal and the latest journal decision. Follow their links to the owning contract and the [editorial completion report](../reports/editorial-completion-2026-09-11.md). Check Git for the actual branch, revision and uncommitted changes before continuing.
 
