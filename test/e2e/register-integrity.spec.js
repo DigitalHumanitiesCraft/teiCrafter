@@ -4,7 +4,7 @@ import { teiFromPlaintext } from "../../docs/js/editor/plaintext-import.js";
 import { checkpointFromProjectDocuments } from "../../docs/js/editor/project-documents.js";
 import { decodeProjectBundle } from "../../docs/js/editor/project-bundle.js";
 import { encodeWorkingCopy } from "../../docs/js/editor/working-copy.js";
-import { parseDocument, teiElementsByLocal } from "../../docs/js/editor/tei-document.js";
+import { getAttr, getXmlId, parseDocument, teiElementsByLocal } from "../../docs/js/editor/tei-document.js";
 import { COLD_SCHEMA_OUTPUT_TIMEOUT_MS, SCHEMA_WORKFLOW_TIMEOUT_MS } from "./helpers/schema-output-timing.js";
 
 // Public-domain dateline, HSA 7711. The register and links are test annotations.
@@ -50,14 +50,36 @@ async function openLinked(page, target) {
     { id: "letter", name: "letter.xml", raw },
     { id: "index", name: "index.xml", raw: source.replace("#start #label", target) },
   ];
+  return openCollection(page, documents);
+}
+
+async function openCollection(page, documents) {
   const record = checkpointFromProjectDocuments({ version: 1, activeId: "letter", documents });
   await page.goto("/editor.html");
   const chooser = page.waitForEvent("filechooser");
   await page.locator("#btn-open-working-copy").click();
   await (await chooser).setFiles({ name: "project.teicrafter.json", mimeType: "application/json",
     buffer: Buffer.from(await encodeWorkingCopy(record)) });
-  await expect(page.locator("#ed-docstrip")).toContainText("letter.xml");
+  await expect(page.locator("#ed-docstrip")).toContainText(record.docName);
   return documents.map(entry => entry.raw);
+}
+
+async function exportCollection(page, expected) {
+  const event = page.waitForEvent("download", { timeout: COLD_SCHEMA_OUTPUT_TIMEOUT_MS });
+  await page.locator("#btn-project-package").click();
+  const buffer = readFileSync(await (await event).path());
+  expect(decodeProjectBundle(buffer).documents.map(entry => entry.raw)).toEqual(expected);
+  return buffer;
+}
+
+async function reopenCollection(context, buffer) {
+  const reopened = await context.newPage();
+  await reopened.goto("/editor.html");
+  await reopened.locator("#btn-load").click();
+  const chooser = reopened.waitForEvent("filechooser");
+  await reopened.locator("#menu-project-package").click();
+  await (await chooser).setFiles({ name: "project.zip", mimeType: "application/zip", buffer });
+  return reopened;
 }
 
 test("linked paragraph survives a refused merge and package reopening", async ({ page, context }) => {
@@ -70,18 +92,60 @@ test("linked paragraph survives a refused merge and package reopening", async ({
     await expect(editor.locator("#btn-undo")).toBeDisabled();
   };
   await refuse(page);
-  const event = page.waitForEvent("download", { timeout: COLD_SCHEMA_OUTPUT_TIMEOUT_MS });
-  await page.locator("#btn-project-package").click();
-  const buffer = readFileSync(await (await event).path());
-  expect(decodeProjectBundle(buffer).documents.map(entry => entry.raw)).toEqual(expected);
-  const reopened = await context.newPage();
-  await reopened.goto("/editor.html");
-  await reopened.locator("#btn-load").click();
-  const chooser = reopened.waitForEvent("filechooser");
-  await reopened.locator("#menu-project-package").click();
-  await (await chooser).setFiles({ name: "project.zip", mimeType: "application/zip", buffer });
+  const reopened = await reopenCollection(context, await exportCollection(page, expected));
   await refuse(reopened);
   expect((await download(reopened)).toString()).toBe(expected[0]);
+});
+
+test("public letter and page index survive failed export, repair and reload", async ({ page, context }) => {
+  test.setTimeout(2 * SCHEMA_WORKFLOW_TIMEOUT_MS);
+  await context.route(/^https?:\/\/(?!127\.0\.0\.1:)/, route => route.abort());
+  const name = "o_szd.1079.tei.xml";
+  const original = readFileSync("docs/data/editor/szd/" + name, "utf8");
+  const surfaces = teiElementsByLocal(parseDocument(original).root, "surface");
+  // Only the address ID, self-link and companion index are test annotations.
+  const raw = original.replace(/<p>(\s*)<lb\/>Komotau/, `<p xml:id="address">$1<lb corresp="${name}#surf_1"/>Komotau`);
+  const entries = surfaces.map(surface => {
+    const url = getAttr(teiElementsByLocal(surface, "graphic")[0], "url");
+    return `<item><ptr target="${name}#${getXmlId(surface)} ${url}"/></item>`;
+  });
+  const index = '<TEI xmlns="http://www.tei-c.org/ns/1.0"><teiHeader><fileDesc>'
+    + '<titleStmt><title>Page index</title></titleStmt><publicationStmt><p>Test only</p></publicationStmt>'
+    + `<sourceDesc><p>${name}</p></sourceDesc></fileDesc></teiHeader><text><body>`
+    + `<p><ptr target="${name}#address"/></p><list>${entries.join("")}</list></body></text></TEI>`;
+  expect(index).toContain(name + "#surf_2");
+  await openCollection(page, [{ id: "letter", name, raw }, { id: "pages", name: "pages.xml", raw: index }]);
+  const merge = async (editor, text, message) => {
+    await editor.locator(".ed-w").filter({ hasText: text }).first().click({ button: "right" });
+    await editor.getByRole("menuitem", { name: "Merge with previous" }).click();
+    await expect(editor.locator("#ed-status")).toContainText(message);
+  };
+  await merge(page, "Komotau", "address is still referenced");
+  await expect(page.locator("#btn-undo")).toBeDisabled();
+  await merge(page, "Schriftsteller", "Merged <p>");
+  const joined = raw.replace(/<\/p>\s*<p>/, "");
+  expect(joined).not.toBe(raw);
+  await exportCollection(page, [joined, index]);
+  await page.locator("#view-xml").click();
+  const input = page.locator(".ed-src-ta");
+  await input.fill((await input.inputValue()).replace(name + "#surf_1", name + "#lost"));
+  await page.getByRole("button", { name: "Apply", exact: true }).click();
+  await expect(page.locator("#ed-val-chip")).toContainText("check references");
+  const downloads = [];
+  page.on("download", item => downloads.push(item));
+  await page.locator("#btn-project-package").click();
+  await expect(page.locator("#ed-status")).toContainText(name + "#lost is missing", { timeout: COLD_SCHEMA_OUTPUT_TIMEOUT_MS });
+  expect(downloads).toHaveLength(0);
+  await page.locator("#btn-undo").click();
+  const repaired = await exportCollection(page, [joined, index]);
+  expect(downloads).toHaveLength(1);
+  const reopened = await reopenCollection(context, repaired);
+  await merge(reopened, "Komotau", "address is still referenced");
+  await reopened.locator("#btn-next").click();
+  await merge(reopened, "STEFAN ZWEIG", "Merged <p>");
+  const expected = joined.replace(/<\/p>(\s*<pb n="2" facs="#surf_2"\/>\s*)<p>/, "$1");
+  expect(expected).not.toBe(joined);
+  await exportCollection(reopened, [expected, index]);
 });
 
 test("broken companion blocks single and package output", async ({ page }) => {

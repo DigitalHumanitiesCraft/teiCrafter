@@ -2,6 +2,22 @@
 
 Run commands from the repository root. The acceptance method and evidence limits belong to [knowledge/testing.md](../knowledge/testing.md); browser gestures and operator observations belong to [acceptance/BROWSER-CHECKS.md](acceptance/BROWSER-CHECKS.md).
 
+## Letter and page index
+
+Start with a Git clone containing the handoff commit. Check out that commit in a fresh clone and compare `git rev-parse HEAD` with the supplied revision. A source ZIP omits the index used by the build. Use Node 24.13.0 and npm 11.6.2. No external edition, model account or API key is needed.
+
+```bash
+npm ci
+npx playwright install chromium firefox
+npm run test:e2e -- register-integrity --grep "public letter and page index|linked paragraph|broken companion" --workers=2
+```
+
+With the locked npm packages and browser binaries already cached, use `npm ci --offline --no-audit --no-fund` and skip browser installation. Leave port 4173 free. Playwright builds and serves the editor on localhost. Both desktop browsers must pass every selected case without retries or skips.
+
+The [browser test](e2e/register-integrity.spec.js) derives a page index in memory from the public letter. It adds a paragraph ID and a self-link to a copy. A protected merge must fail without an undo step. A permitted merge must change only the expected boundaries. A broken self-link must stop the ZIP request. Undo must restore both XML payloads. After reopening, the paragraph must still be protected and a cross-page join must preserve the page break. The companion case checks Save, Download and Project package separately. Files merely present in the same folder are not attached.
+
+For the broader offline checks, activate a Python 3.12 environment with `lxml==5.4.0` and run `npm run verify`. The focused browser check does not require Python or replace the full editorial evaluation.
+
 ## Required checks
 
 Use the Node/npm versions in [package.json](../package.json) and Python with lxml 5.4.0. Install dependencies and the pinned browsers:

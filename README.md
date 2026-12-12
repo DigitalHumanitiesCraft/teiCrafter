@@ -73,7 +73,7 @@ teiCrafter has no application backend or account system. The browser retains rec
 
 ## Development and verification
 
-Use **Node 24.13.0**, **npm 11.6.2**, and Python with **lxml 5.4.0**, matching the repository's verification setup. `npm run verify` and `npm run evaluate:editorial` check the exact Node and npm versions and stop with any other.
+Use a Git checkout, not a source archive. The build uses the Git index to select runtime assets. Use **Node 24.13.0**, **npm 11.6.2**, and Python with **lxml 5.4.0**, matching the repository's verification setup. `npm run verify` and `npm run evaluate:editorial` check the exact Node and npm versions and stop with any other. For an independent package check, follow the [letter and page index procedure](test/README.md#letter-and-page-index).
 
 ```bash
 npm ci
