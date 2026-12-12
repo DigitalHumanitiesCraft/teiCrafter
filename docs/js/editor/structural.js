@@ -15,7 +15,8 @@
  * that stays out, behind a later flag).
  */
 
-import { spliceDocument, getAttrObj, decodeEntities, walk } from "./tei-document.js";
+import { spliceDocument, getAttrObj, getXmlId, isTeiElement, XML_NAMESPACE, decodeEntities, walk } from "./tei-document.js";
+import { assertCurrent, hasReferenceTo } from "./xml-records.js";
 import { uniquify, collectIds } from "./standoff.js";
 
 /** The whitespace+newline that indents `el` (reused so a split line lines up). */
@@ -53,17 +54,39 @@ export function splitElement(doc, el, rawCaret) {
 }
 
 /**
- * Merge two adjacent sibling elements of the same name: delete the first's end
- * tag, the inter-element whitespace, and the second's start tag, so the two
- * contents join inside the first element (which keeps its id; the second's id is
- * dropped). No-op unless both are non-self-closing, same-named, and ordered.
+ * Join compatible siblings. Only plain XML whitespace is disposable. A TEI
+ * page break between paragraphs moves inside the paragraph without rewriting it.
  */
 export function mergeElements(doc, firstEl, secondEl) {
   if (!firstEl || !secondEl || firstEl.type !== "element" || secondEl.type !== "element") return doc;
-  if (firstEl.localName !== secondEl.localName) return doc;
+  if (firstEl.parent !== secondEl.parent || firstEl.qname !== secondEl.qname
+    || firstEl.namespaceURI !== secondEl.namespaceURI) return doc;
   if (firstEl.contentEnd == null || secondEl.contentStart == null) return doc;
   if (firstEl.outerEnd == null || secondEl.outerStart == null || firstEl.outerEnd > secondEl.outerStart) return doc;
-  return spliceDocument(doc, firstEl.contentEnd, secondEl.contentStart, "");
+  assertCurrent(doc, firstEl);
+  assertCurrent(doc, secondEl);
+  const secondId = getXmlId(secondEl);
+  if (secondId && hasReferenceTo(doc, secondId)) {
+    throw new Error(`The identifier ${secondId} is still referenced. Edit the XML instead.`);
+  }
+  const attributes = el => el.attrs.filter(a => a.namespaceURI !== XML_NAMESPACE || a.localName !== "id");
+  const left = attributes(firstEl);
+  const right = attributes(secondEl);
+  if (left.length !== right.length || left.some(a => !right.some(b => a.name === b.name && a.value === b.value))) {
+    throw new Error("The elements have different attributes. Edit the XML instead.");
+  }
+  const between = doc.raw.slice(firstEl.outerEnd, secondEl.outerStart);
+  const whitespace = /^[ \t\r\n]*$/;
+  if (whitespace.test(between)) return spliceDocument(doc, firstEl.contentEnd, secondEl.contentStart, "");
+
+  const siblings = firstEl.parent.children;
+  const gap = siblings.slice(siblings.indexOf(firstEl) + 1, siblings.indexOf(secondEl));
+  const safe = isTeiElement(firstEl, "p") && !left.length
+    && gap.some(el => isTeiElement(el, "pb"))
+    && gap.every(el => el.type === "text" ? whitespace.test(doc.raw.slice(el.start, el.end))
+      : isTeiElement(el, "pb") && !el.children.length);
+  if (!safe) throw new Error("Intervening content cannot be merged safely. Edit the XML instead.");
+  return spliceDocument(doc, firstEl.contentEnd, secondEl.contentStart, between);
 }
 
 /** The innermost element whose content span encloses an absolute raw offset, or

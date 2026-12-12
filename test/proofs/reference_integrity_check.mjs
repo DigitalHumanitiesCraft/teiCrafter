@@ -17,7 +17,7 @@ const register = `<standOff><listPerson>${person}</listPerson></standOff>`;
 const witness = '<witness xml:id="A">Alpha <hi xml:id="detail">detail</hi></witness>';
 const list = `<listWit xml:id="group">${witness}<witness xml:id="B">Beta</witness></listWit>`;
 
-for (const value of ["#detail", "#missing #d%65tail", "#missing #range(missing, detail) #other",
+for (const value of ["#detail", "#element(detail)", "#missing #d%65tail", "#missing #range(missing, detail) #other",
   "#range(detail,missing)", "#xpointer(id('detail'))", '#xpointer(id("detail"))',
   "#xpointer%28id%28%27detail%27%29%29", "#range%28missing%2Cdetail%29"]) {
   const document = wrap(entry, ptr(value));

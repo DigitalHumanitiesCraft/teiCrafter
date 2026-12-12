@@ -1,6 +1,7 @@
 // Headless proof for the Author-mode structural primitives (structural.js).
 // Run: node test/proofs/structural_check.mjs
 import assert from "node:assert";
+import { readFileSync } from "node:fs";
 import { parseDocument, walk, getAttr } from "../../docs/js/editor/tei-document.js";
 import { splitElement, mergeElements, insertLb, deleteElement } from "../../docs/js/editor/structural.js";
 
@@ -13,6 +14,39 @@ const content = (doc, el) => doc.raw.slice(el.contentStart, el.contentEnd);
 
 let n = 0;
 const ok = (msg) => { n++; console.log("  ok -", msg); };
+
+{
+  const raw = readFileSync(new URL("../../docs/data/editor/szd/o_szd.1079.tei.xml", import.meta.url), "utf8");
+  const doc = parseDocument(raw);
+  const milestone = find(doc, "pb")[1];
+  const paragraphs = find(doc, "p").filter(p => p.parent === milestone.parent);
+  const i = paragraphs.findIndex(p => p.outerStart > milestone.outerEnd);
+  const merged = mergeElements(doc, paragraphs[i - 1], paragraphs[i]);
+  const reopened = parseDocument(merged.serialize());
+  assert.deepEqual(find(reopened, "pb").map(pb => getAttr(pb, "facs")),
+    find(doc, "pb").map(pb => getAttr(pb, "facs")), "preserve the original sequence of page references");
+  assert.equal(reopened.raw, raw.replace(/<\/p>(\s*<pb n="2" facs="#surf_2"\/>\s*)<p>/, "$1"));
+  ok("the letter retains its page break and facsimile reference inside the joined paragraph");
+}
+
+{
+  const join = xml => {
+    const doc = parseDocument(`<TEI xmlns="http://www.tei-c.org/ns/1.0"><text><body>${xml}</body></text></TEI>`);
+    const [a, b] = find(doc, "p");
+    return mergeElements(doc, a, b);
+  };
+  const page = "<pb xml:id='boundary' n='2' facs='#surf_2' break='no' />";
+  assert.ok(join(`<p>A</p>${page}<p>B</p>`).raw.includes(`<p>A${page}B</p>`));
+  for (const gap of ["<anchor xml:id='x'/>", "<note>keep</note>", "<!--keep-->", "text", "<pb xmlns='urn:other'/>"]) {
+    assert.throws(() => join(`<p>A</p>${gap}<p>B</p>`), /Intervening content/);
+  }
+  assert.throws(() => join('<p>A</p><p xml:id="b"><ref target="#b">B</ref></p>'), /referenced/);
+  for (const target of ["#element(b/1)", "#element%28b%2F1%29"]) {
+    assert.throws(() => join(`<p>A</p><p xml:id="b"><hi>B</hi></p><ptr target="${target}"/>`), /referenced/);
+  }
+  assert.throws(() => join('<p>A</p><p xml:lang="de">B</p>'), /different attributes/);
+  ok("keep milestone attributes and refuse destructive joins");
+}
 
 // 1. split an <l xml:id> at the caret -> two <l>, ids preserved/regenerated.
 {

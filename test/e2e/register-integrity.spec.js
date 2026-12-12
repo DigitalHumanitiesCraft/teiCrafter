@@ -41,6 +41,46 @@ async function selectPlaceName(page, cell) {
   await page.keyboard.press("Enter");
 }
 
+test("a merge across a referenced anchor is refused without an edit", async ({ page }) => {
+  const raw = source.replace('<p><anchor xml:id="start"/>', '<p><lb/>Wien</p><anchor xml:id="start"/><p><lb/>');
+  await open(page, raw);
+  const cell = page.locator(".ed-w").filter({ hasText: "14/2" }).first();
+  await cell.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Merge with previous" }).click();
+  await expect(page.locator("#ed-status")).toContainText("Intervening content cannot be merged safely");
+  await expect(page.locator("#btn-undo")).toBeDisabled();
+  await expect(cell).toBeVisible();
+});
+
+test("paragraph merges preserve the letter's page break through download and reopening", async ({ page, context }) => {
+  test.setTimeout(SCHEMA_WORKFLOW_TIMEOUT_MS);
+  const name = "o_szd.1079.tei.xml";
+  const raw = readFileSync("docs/data/editor/szd/" + name, "utf8");
+  await context.route(/^https?:\/\/(?!127\.0\.0\.1:)/, route => route.abort());
+  await open(page, raw, name);
+  const merge = async cell => {
+    await cell.click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Merge with previous" }).click();
+    await expect(page.locator("#ed-status")).toContainText("Merged <p>");
+  };
+  await merge(page.locator(".ed-w").filter({ hasText: "Schriftsteller" }).first());
+  const samePage = raw.replace(/<\/p>\s*<p>/, "");
+  expect(samePage).not.toBe(raw);
+  await page.locator("#btn-next").click();
+  await merge(page.locator(".ed-w").first());
+  await expect(page.locator("#ed-folio-label")).toHaveText("page 2/5");
+  const expected = samePage.replace(/<\/p>(\s*<pb n="2" facs="#surf_2"\/>\s*)<p>/, "$1");
+  expect(expected).not.toBe(samePage);
+  const saved = await download(page);
+  expect(saved.toString()).toBe(expected);
+  const reopened = await context.newPage();
+  await open(reopened, saved, name);
+  await reopened.locator("#btn-next").click();
+  await expect(reopened.locator("#ed-folio-label")).toHaveText("page 2/5");
+  await expect(reopened.locator("#ed-reading")).toContainText("STEFAN ZWEIG");
+  expect((await download(reopened)).equals(saved)).toBe(true);
+});
+
 test.describe("facsimile", () => {
   test.use({ hasTouch: true });
 

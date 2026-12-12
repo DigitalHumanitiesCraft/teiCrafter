@@ -150,6 +150,9 @@ function referenceIndex(doc) {
         const pointer = /^xpointer\(id\((['"])([^'"]+)\1\)\)$/.exec(fragment);
         const range = /^range\(([^()]*)\)$/.exec(fragment);
         const targets = new Set(pointer ? [pointer[2]] : range ? range[1].split(/[,\s]+/) : [fragment]);
+        // An element() child path still depends on its starting identifier.
+        const element = /^element\(([^()/\s]+)(?:\/[1-9]\d*)*\)$/.exec(fragment);
+        if (element) targets.add(element[1]);
         // Entries also guard a leading ID in unhandled compound fragments.
         const prefix = idPrefix.exec(decodeFragment(token.slice(hash + 1)))?.[0];
         const add = (target, prefixOnly) => {
@@ -164,6 +167,11 @@ function referenceIndex(doc) {
   });
   referenceIndexes.set(doc, index);
   return index;
+}
+
+// A merge drops the wrapper but keeps its children, including internal pointers.
+export function hasReferenceTo(doc, id) {
+  return referenceIndex(doc).has(id);
 }
 
 /** Incoming fragment uses, in source order, from outside the specified subtree. */

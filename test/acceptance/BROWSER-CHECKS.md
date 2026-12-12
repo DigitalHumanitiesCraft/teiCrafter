@@ -447,17 +447,18 @@ Drive these on a line-level document (the ZBZ Hersch example,
 
 - Gesture: right-click a line that has a previous sibling of the same kind, and
   choose Merge with previous.
-- Expected: the line joins the previous sibling of the same element; the previous
-  element keeps its id and this line's id is dropped; the two contents join inside
-  the previous element with their reading order preserved (the previous content
-  first, then this line's content). The inter-element whitespace between the two is
-  removed so the contents are contiguous. A save-reopen is byte-faithful to the
-  intended change.
-- Failure signature: the merge keeps both ids (a duplicate or orphaned id), drops
-  the previous element's id instead of this one's, reorders or loses content across
-  the join, leaves a stray empty element behind, or merges across two elements of
-  different kinds. A merge offered on a line with no same-kind previous sibling
-  must be a no-op (or the item disabled), not a malformed document.
+- Expected: compatible siblings join in reading order. The first keeps its ID.
+  The second wrapper and its unreferenced ID disappear. A whitespace-only
+  separator is removed. Between plain TEI paragraphs an empty page break
+  stays in sequence, including its original attributes and surrounding spacing.
+- Check the [public letter](../../docs/data/editor/szd/NOTICE.md) on the first
+  page and across the second page break. Download and reopen. Compare the
+  complete XML against the intended edits and the ordered page references
+  against the original. No incoming link should lose its target.
+- Failure signature: a missing milestone, a changed reference or reordered text,
+  even if every remaining pointer resolves. Unsupported intervening content,
+  incompatible attributes or a detected reference to the second wrapper must
+  leave the document and undo history unchanged. No previous sibling means no edit.
 
 ### VC-AUTHOR-3 Insert a line break
 

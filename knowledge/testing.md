@@ -37,6 +37,10 @@ Technical claims require evidence at the layer where the behaviour occurs. Pure 
 
 ## Fidelity and adversarial checks
 
+The [reference index test](../test/proofs/reference_integrity_check.mjs) and [structural proof](../test/proofs/structural_check.mjs) cover an ID used as the starting point of an `element()` pointer, including a percent-encoded child path. The guard protects that ID without evaluating the path. It does not check arbitrary XPointer expressions or inbound links from other documents.
+
+For [VC-AUTHOR-2](../test/acceptance/BROWSER-CHECKS.md#vc-author-2-merge-with-previous), run `node test/proofs/structural_check.mjs` and `npx playwright test register-integrity --grep "paragraph merges|merge across a referenced anchor"`. The structural proof compares the ordered original page references with the reopened result. The browser test joins paragraphs first on one page, then across a page break in the public letter. It compares the downloaded XML with the source minus the intended wrapper boundaries, then checks the next download byte for byte. The anchor case checks refusal before an undo step. Comparing only the two exports would miss damage introduced before the first export.
+
 For the [sample project](../docs/data/editor/hsa-7711/README.md), run `npx playwright test register-integrity --project=chromium --grep "configured letter folder"`. Only the picker is replaced. The test writes the project files to origin-private storage, checks the manifest type for both filenames, saves the annotated letter, verifies the unchanged transcription and reopens the XML through its new Project entry. It compares the following download with the bytes read from storage. This does not exercise the operating system permission dialog, a browser restart or a second person's installation. Firefox uses the separate single-file workflow.
 
 The orphan case changes a local pointer in the linked dateline. The missing target must remain visible after schema validation and the download must retain the input bytes. This check is advisory. It does not repair the source or record a review.

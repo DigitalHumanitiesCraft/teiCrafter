@@ -97,6 +97,8 @@ Inspection runs asynchronously and cannot prevent opening a source. Missing depe
 
 ## Project policy and mutation workspaces
 
+The [structural merge](../docs/js/editor/structural.js) removes a whitespace-only separator between compatible siblings. For plain TEI paragraphs separated by empty TEI page breaks, it keeps the original intervening XML inside the joined paragraph. It refuses other intervening content and incompatible wrapper attributes. The second wrapper disappears, so the reference check includes pointers from its own surviving descendants. It looks only in the active document. The configured schemas still govern output.
+
 `project-manifest.js` validates the declarative project contract and binds files to document types. `schema-set.js` normalizes ordered schema declarations, including legacy ingest forms. `project-path.js` confines relative paths to the granted folder; `project-schema-files.js` resolves nested dependencies relative to their containing schema and terminates cycles. A manifest overrides built-in source-signature fallbacks. The project layer supplies markup, navigation policy, indices, images, interchange and model mapping; [integration](integration.md#project-folder-and-schema-handoff) defines the external handoff.
 
 Mutation modules preserve semantic no-ops and refuse operations without a lossless inverse. Literal input escapes ampersands and rejects XML-illegal characters. Unknown entity spellings cannot acquire a guessed expansion during editing.
