@@ -300,7 +300,7 @@
 }
 
 /* Page turning lives in the reading-pane header, where one expects it. */
-.ed-pager {
+.ed-pager, .ed-page-position {
   display: inline-flex; flex: 0 0 auto; align-items: center;
   gap: var(--space-xs); white-space: nowrap;
 }
@@ -866,6 +866,7 @@
 /* The flat, filterable action list of the annotate popover: group headings and
    action rows stacked, scrolling inside the popover when long. */
 .ed-sel-list { display: flex; flex-direction: column; gap: var(--space-xs); max-height: 320px; overflow: auto; }
+.ed-sel-list > * { flex-shrink: 0; }
 /* The shared authority form (.ed-idx-auth) inside the annotation editor:
    no index-row indent, quiet separators, roomier input. */
 .ed-sel-auth.ed-idx-auth {
@@ -1088,6 +1089,18 @@
 /* Reflow at 320 CSS px (WCAG 1.4.10): toolbar groups and tab lists wrap instead
    of pushing the page sideways. */
 @media (max-width: 480px) {
+  .ed-toolbar .sep { display: none; }
   .ed-toolbar .group { flex-wrap: wrap; }
+  .ed-toolbar, .ed-pane-head { padding: var(--space-xs) var(--space-sm); gap: var(--space-xs); }
+  .ed-docstrip { flex-wrap: wrap; }
+  .ed-docstrip-fact { max-width: 100%; }
+  .ed-main { grid-template-rows: minmax(0, 2fr) minmax(0, 1fr); }
+  .ed-pager:not([hidden]) { display: contents; }
+  .ed-page-position { max-width: 100%; }
+  .ed-folio-label { white-space: normal; overflow-wrap: anywhere; }
+  .ed-reading { padding: var(--space-sm); }
+  .ed-reading .ed-sel-pop { max-width: calc(100% - var(--space-md)); overflow: auto; }
+  .ed-reading .ed-annotate-pop { max-height: max(9rem, 100% - 3rem); }
+  .ed-sel-list > .ed-act-group:not(:first-child) { margin-top: 0; padding-top: 0; }
   .ed-tabs, .ed-pane-head > .ed-tabs { flex-wrap: wrap; flex: 1 1 auto; min-width: 0; }
 }

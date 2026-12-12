@@ -801,7 +801,7 @@ async function loadPlaintextDraft(text, txtName) {
   // project flow's wording differs: "writes it into the folder").
   await adoptDraft({
     tei: teiFromPlaintext(text, baseName), xmlName, txtName,
-    statusMsg: `Drafted ${xmlName} deterministically from ${txtName} (text carried verbatim). Save downloads the TEI file.`,
+    statusMsg: "Save downloads the TEI file.",
   });
 }
 
@@ -1246,7 +1246,7 @@ function updateReviewProgress() {
 function updateFolioButtons() {
   const n = app.state ? app.state.folios.length : 0;
   const metadata = app.sourceMode === "metadata" || app.sourceMode === "metadata-form";
-  const pager = $("ed-folio-label") && $("ed-folio-label").parentElement;
+  const pager = $("ed-folio-label")?.closest(".ed-pager");
   if (pager) pager.hidden = metadata;
   // XML source is always unit-scoped, even when the reading view is stored as
   // continuous. Returning to Reading text restores that stored choice.

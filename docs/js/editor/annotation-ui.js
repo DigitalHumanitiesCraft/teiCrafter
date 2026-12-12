@@ -1072,7 +1072,7 @@ export function createAnnotationUi(ctx) {
       // Commit only the finished doc: the multi-stage offset work above stays
       // here, the state adoption and the single re-render are commitStandoff's.
       const changed = commitStandoff(() => next, {
-        label: `Annotated "${target.text}" (${id})`,
+        label: "Annotated selection.",
         failPrefix: "Annotate",
         noopLabel: "Nothing annotated (the text may already sit inside a link)",
       });
@@ -1395,7 +1395,7 @@ export function createAnnotationUi(ctx) {
         ? ["add one more segment", "clear collected segments"]
         : ["add another segment"];
       if (!usesInlineGND(app.project) && (!f || rangeLabels.some(match))) {
-        listHost.appendChild(groupHead("Range"));
+        if (collectedSegments.length) listHost.appendChild(groupHead("Range"));
         const rangeRow = el("div", { class: "ed-sel-pop-row" });
         const addLabel = collectedSegments.length ? "add one more segment" : "add another segment";
         if (match(addLabel)) {
@@ -1628,7 +1628,7 @@ export function createAnnotationUi(ctx) {
     });
 
     anchorPopAt(pop, (range || window.getSelection().getRangeAt(0)).getBoundingClientRect(), host);
-    filter.focus();
+    filter.focus({ preventScroll: true });
   }
 
   // Selection handling: a finished mouse DRAG selection inside the reading pane

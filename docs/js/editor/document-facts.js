@@ -28,7 +28,6 @@ import { typeForFile } from "./project-manifest.js";
 import { captureCheckpoint, createRecoveryStore, detachCheckpoint, migrateLegacyDraft, readCheckpoint } from "./session-recovery.js";
 import { createRecoveryCoordinator } from "./recovery-coordinator.js";
 import { requireCtx } from "./ctx.js";
-import { unitTerms } from "./unit-labels.js";
 import { projectForSnapshot, restoreProjectDocuments } from "./project-documents.js";
 
 const $ = (id) => document.getElementById(id);
@@ -94,7 +93,7 @@ export function createDocumentFacts(ctx) {
       text: app.docName || "" });
     if (app.dirty) name.title = "Unsaved changes";
     strip.appendChild(name);
-    if (app.dirty) {
+    if (app.dirty || isUnsavedDraft()) {
       strip.appendChild(el("span", { class: "ed-docstrip-state", text: "unsaved",
         title: "This document has changes that are not saved yet" }));
     }
@@ -123,8 +122,6 @@ export function createDocumentFacts(ctx) {
     const docType = typeForFile(app.project, app.docName);
     if (docType) facts.push(`Type: ${docType.label}`);
     facts.push(`Editing unit: ${editingUnit()}`);
-    const terms = unitTerms(app.state.sourceProfile);
-    facts.push(`${app.state.folios.length} ${app.state.folios.length === 1 ? terms.singular : terms.plural}`);
 
     for (const f of facts) {
       strip.appendChild(el("span", { class: "ed-docstrip-fact", text: f }));
@@ -133,10 +130,10 @@ export function createDocumentFacts(ctx) {
 
   /** The draft badge wording, naming the plaintext source when it is known. */
   function draftBadgeText() {
-    if (app.source?.draftKind === "project") return "Project draft (unsaved)";
-    if (app.source?.draftKind === "szd-mapping") return "SZD mapping draft (unsaved)";
+    if (app.source?.draftKind === "project") return "Project draft";
+    if (app.source?.draftKind === "szd-mapping") return "SZD mapping draft";
     const src = app.source && app.source.txtName ? app.source.txtName : null;
-    return src ? `Draft from ${src} (unsaved)` : "Draft from text (unsaved)";
+    return src ? `Draft from ${src}` : "Draft from text";
   }
 
   // ---- plaintext-draft status -----------------------------------------------

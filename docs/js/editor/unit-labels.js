@@ -25,6 +25,6 @@ export function unitPositionLabel(state, index) {
   const unit = units[index] || null;
   const sourceLabel = unit?.navigationUnit?.label || unit?.n || null;
   const position = `${terms.singular} ${index + 1}/${units.length}`;
-  if (!sourceLabel || sourceLabel.toLowerCase() === `${terms.singular} ${index + 1}`) return position;
+  if (!sourceLabel || sourceLabel === String(index + 1) || sourceLabel.toLowerCase() === `${terms.singular} ${index + 1}`) return position;
   return `${position} (${sourceLabel})`;
 }

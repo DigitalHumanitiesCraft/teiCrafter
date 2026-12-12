@@ -80,7 +80,7 @@
         <!-- Document identity: right-aligned in the toolbar, visible only while a
              document is loaded. A factual display, not interactive. -->
         <span class="ed-docstrip" id="ed-docstrip" hidden
-              title="The loaded document's name, source, type, editing unit and page count"></span>
+              title="The loaded document's name, source, type and editing unit"></span>
     </div>
 
     <!-- Dual view: two panes, always. The left
@@ -124,9 +124,11 @@
                         </span>
                         <button class="ed-btn ed-review-summary" id="ed-review-summary" type="button"
                                 aria-pressed="false" title="Mark the current navigation unit as editorially reviewed">Reviewed -/-</button>
-                        <button class="ed-btn ed-pager-btn" id="btn-prev" disabled aria-label="Previous page" title="Previous page (ArrowLeft)">&#8249;</button>
-                        <span class="ed-folio-label" id="ed-folio-label">-</span>
-                        <button class="ed-btn ed-pager-btn" id="btn-next" disabled aria-label="Next page" title="Next page (ArrowRight)">&#8250;</button>
+                        <span class="ed-page-position">
+                            <button class="ed-btn ed-pager-btn" id="btn-prev" disabled aria-label="Previous page" title="Previous page (ArrowLeft)">&#8249;</button>
+                            <span class="ed-folio-label" id="ed-folio-label">-</span>
+                            <button class="ed-btn ed-pager-btn" id="btn-next" disabled aria-label="Next page" title="Next page (ArrowRight)">&#8250;</button>
+                        </span>
                     </span>
                     <span class="ed-tabs ed-reading-variant" id="ed-reading-variant" role="tablist" aria-label="Reading variant" hidden>
                         <button class="ed-tab active" id="variant-dipl" type="button" role="tab" aria-selected="true" tabindex="0" aria-controls="ed-reading"

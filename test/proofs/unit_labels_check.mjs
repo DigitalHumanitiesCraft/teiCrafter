@@ -16,5 +16,7 @@ const pages = parseEdition(`<TEI xmlns="http://www.tei-c.org/ns/1.0"><text><body
 </body></text></TEI>`);
 check("physical terminology names pages", unitTerms(pages.sourceProfile).singular === "page");
 check("page position keeps the encoded label", unitPositionLabel(pages, 0) === "page 1/2 (4r)");
+const numbered = parseEdition(pages.doc.raw.replace('n="4r"', 'n="1"'));
+check("a matching page number appears once", unitPositionLabel(numbered, 0) === "page 1/2");
 
 finish("unit_labels_check passed");
