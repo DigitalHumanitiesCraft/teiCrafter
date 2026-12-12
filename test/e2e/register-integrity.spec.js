@@ -112,7 +112,7 @@ test("public letter and page index survive failed export, repair and reload", as
   const index = '<TEI xmlns="http://www.tei-c.org/ns/1.0"><teiHeader><fileDesc>'
     + '<titleStmt><title>Page index</title></titleStmt><publicationStmt><p>Test only</p></publicationStmt>'
     + `<sourceDesc><p>${name}</p></sourceDesc></fileDesc></teiHeader><text><body>`
-    + `<p><ptr target="${name}#address"/></p><list>${entries.join("")}</list></body></text></TEI>`;
+    + `<p next="${name}#address">Address</p><list>${entries.join("")}</list></body></text></TEI>`;
   expect(index).toContain(name + "#surf_2");
   await openCollection(page, [{ id: "letter", name, raw }, { id: "pages", name: "pages.xml", raw: index }]);
   const merge = async (editor, text, message) => {
@@ -310,6 +310,16 @@ test("an orphaned local pointer is visible even when the schema passes", async (
   await page.locator("#btn-download").click();
   expect(readFileSync(await (await event).path())).toEqual(Buffer.from(broken));
   await expect(chip).toHaveText("schema passed, check references");
+  const downloads = [];
+  page.on("download", item => downloads.push(item));
+  await page.locator("#btn-project-package").click();
+  await expect(page.locator("#ed-status")).toContainText("Project export blocked: Check dateline.xml", { timeout: COLD_SCHEMA_OUTPUT_TIMEOUT_MS });
+  expect(downloads).toHaveLength(0);
+  const again = page.waitForEvent("download", { timeout: COLD_SCHEMA_OUTPUT_TIMEOUT_MS });
+  await page.locator("#btn-download").click();
+  await expect(page.locator("#ed-status")).toContainText("Download requested", { timeout: 10000 });
+  expect(readFileSync(await (await again).path())).toEqual(Buffer.from(broken));
+  expect(downloads).toHaveLength(1);
   await expect(page.locator("#ed-review-summary")).toHaveText(/^Reviewed 0\//);
 });
 

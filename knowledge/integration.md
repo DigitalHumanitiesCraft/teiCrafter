@@ -115,7 +115,7 @@ Local file input and schema-gated Blob download form the portable contract in Ch
 
 Save and Download check supported references across the attached XML collection but validate the schemas of the active output only. Native Save writes only the active XML member. Other files in an opened folder do not join the collection automatically. [Project package](data.md#validated-project-package) checks every member against its own schemas.
 
-On the first folder save, [filename allocation](../docs/js/editor/file-target.js) follows the reference check. If `letter.xml` already exists, the editor can create `letter (1).xml` while a link in its XML still reads `letter.xml#b`. The output check does not establish that the link still points to the new file. This differs from an Inline-GND download whose filename is known before validation.
+On the first folder save, [filename allocation](../docs/js/editor/file-target.js) checks a proposed alternate name before creating the file. If `letter.xml` already exists, saving as `letter (1).xml` could redirect `letter.xml#b` to the occupied file. The editor refuses the rename rather than rewriting the XML or requesting a fallback download. The guard checks both the desired and proposed name, including whole-file references, encoded paths and case variants. Bare `#b` references remain local after a rename. A free name or an explicit edit of the link permits another attempt.
 
 Native Save checks file identity and external modification before writing, then rechecks the captured source and authorization across asynchronous operations. XML and required image writes are separate browser file operations. Storage failures and superseded writes retain recovery; a requested download does not prove persistence on disk.
 

@@ -10,7 +10,7 @@ export function projectPath(path, decoded = false) {
     // biome-ignore lint/suspicious/noControlCharactersInRegex: Decoded path segments must reject control characters.
     if (/[\\/\x00-\x1f]/.test(part)) throw new Error("The project path contains an ambiguous separator.");
     if (part === "..") {
-      if (!parts.length) throw new Error("The path leaves the granted project folder.");
+      if (!parts.length) throw new RangeError("The path leaves the granted project folder.");
       parts.pop();
     } else parts.push(part);
   }
@@ -18,12 +18,12 @@ export function projectPath(path, decoded = false) {
   return parts.join("/");
 }
 
-/** Resolve a relative reference against an already decoded project member. */
+/** Return null outside the collection and undefined for malformed relative paths. */
 export function projectMemberPath(parent, href) {
   try {
     if (/^(?:\/|[a-z][a-z0-9+.-]*:)/i.test(href)) return null;
     return projectPath(parent.replace(/[^/]+$/, "").split("/").map(encodeURIComponent).join("/") + href);
-  } catch { return null; }
+  } catch (error) { return error instanceof RangeError ? null : undefined; }
 }
 
 export async function projectFile(root, path, decoded = false) {

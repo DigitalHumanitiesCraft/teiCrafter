@@ -128,7 +128,7 @@ export function applyEdits(doc, edits) {
 }
 
 const referenceIndexes = new WeakMap();
-const referenceTokens = /[^\s#]*#(?:range\([^)]*\)|xpointer\(id\((?:'[^']+'|"[^"]+")\)\))(?=\s|$)|\S+/g;
+export const referenceTokens = /[^\s#]*#(?:range\([^)]*\)|xpointer\(id\((?:'[^']+'|"[^"]+")\)\))(?=\s|$)|\S+/g;
 const idPrefix = /^[\p{L}\p{Nl}_][\p{L}\p{Nl}\p{N}\p{M}._\-\u00B7]*/u;
 
 function decodeFragment(fragment) {
@@ -170,8 +170,8 @@ function referenceIndex(doc) {
 }
 
 // A merge drops the wrapper but keeps its children, including internal pointers.
-export function hasReferenceTo(doc, id) {
-  return referenceIndex(doc).has(id);
+export function hasReferenceTo(doc, id, covered) {
+  return referenceIndex(doc).get(id)?.some(({ node, attribute }) => !covered?.(node, attribute)) ?? false;
 }
 
 /** Incoming fragment uses, in source order, from outside the specified subtree. */

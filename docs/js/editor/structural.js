@@ -16,7 +16,7 @@
  */
 
 import { spliceDocument, getAttrObj, getXmlId, isTeiElement, XML_NAMESPACE, decodeEntities, walk } from "./tei-document.js";
-import { assertCurrent, hasReferenceTo } from "./xml-records.js";
+import { assertCurrent } from "./xml-records.js";
 import { projectReferencesId } from "./project-references.js";
 import { uniquify, collectIds } from "./standoff.js";
 
@@ -67,7 +67,7 @@ export function mergeElements(doc, firstEl, secondEl, name = "", documents = [])
   assertCurrent(doc, firstEl);
   assertCurrent(doc, secondEl);
   const secondId = getXmlId(secondEl);
-  if (secondId && (hasReferenceTo(doc, secondId) || projectReferencesId(doc, name, documents, secondId))) {
+  if (projectReferencesId(doc, name, documents, secondId)) {
     throw new Error(`The identifier ${secondId} is still referenced. Edit the XML instead.`);
   }
   const attributes = el => el.attrs.filter(a => a.namespaceURI !== XML_NAMESPACE || a.localName !== "id");

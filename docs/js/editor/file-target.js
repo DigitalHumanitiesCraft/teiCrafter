@@ -7,7 +7,7 @@ export async function existingFile(dir, name) {
   }
 }
 
-export async function createUnusedFile(dir, desired) {
+export async function createUnusedFile(dir, desired, canRename = null) {
   if (!desired || /[\\/]/.test(desired) || desired === "." || desired === "..") {
     throw new Error("Choose a filename in the selected folder.");
   }
@@ -17,6 +17,7 @@ export async function createUnusedFile(dir, desired) {
   for (let index = 0; index < 1000; index++) {
     const name = index ? `${stem} (${index})${extension}` : desired;
     if (await existingFile(dir, name)) continue;
+    if (index && canRename && !canRename(name)) return null;
     const handle = await dir.getFileHandle(name, { create: true });
     const file = await handle.getFile();
     if (file.size !== 0) throw new Error(`${name} was created by another writer. Save again to choose a new name.`);

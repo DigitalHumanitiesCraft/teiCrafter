@@ -9,12 +9,14 @@ Start with a Git clone containing the handoff commit. Check out that commit in a
 ```bash
 npm ci
 npx playwright install chromium firefox
-npm run test:e2e -- register-integrity --grep "public letter and page index|linked paragraph|broken companion" --workers=2
+npm run test:e2e -- --grep "public letter and page index|linked paragraph|broken companion|orphaned local|project folders expose" --workers=2
 ```
 
 With the locked npm packages and browser binaries already cached, use `npm ci --offline --no-audit --no-fund` and skip browser installation. Leave port 4173 free. Playwright builds and serves the editor on localhost. Both desktop browsers must pass every selected case without retries or skips.
 
-The [browser test](e2e/register-integrity.spec.js) derives a page index in memory from the public letter. It adds a paragraph ID and a self-link to a copy. A protected merge must fail without an undo step. A permitted merge must change only the expected boundaries. A broken self-link must stop the ZIP request. Undo must restore both XML payloads. After reopening, the paragraph must still be protected and a cross-page join must preserve the page break. The companion case checks Save, Download and Project package separately. Files merely present in the same folder are not attached.
+The [browser test](e2e/register-integrity.spec.js) derives a page index in memory from the public letter. It adds a paragraph ID and a self-link to a copy. The index uses `next` to protect the paragraph. A destructive merge must fail without an undo step. A permitted merge must change only the expected boundaries. A broken self-link must stop the ZIP request. Undo must restore both XML payloads. After reopening, the paragraph must still be protected and a cross-page join must preserve the page break. The companion case checks Save, Download and Project package separately. Files merely present in the same folder are not attached.
+
+The standalone case repeats Download after a failed package request. The [folder case](e2e/safety.spec.js) checks both refusal of a rename that would redirect a self-link and a successful first save after Undo. For relative XML bases and unsupported pointers, run `node test/proofs/project_output_controller_check.mjs` and `node test/proofs/structural_check.mjs`.
 
 For the broader offline checks, activate a Python 3.12 environment with `lxml==5.4.0` and run `npm run verify`. The focused browser check does not require Python or replace the full editorial evaluation.
 

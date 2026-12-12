@@ -3,6 +3,7 @@ import { encodeWorkingCopy, decodeWorkingCopy } from "../../docs/js/editor/worki
 import { createRecoveryStore, migrateLegacyDraft } from "../../docs/js/editor/session-recovery.js";
 import { DRAFT_KEY } from "../../docs/js/editor/draft-recovery.js";
 import { createUnusedFile } from "../../docs/js/editor/file-target.js";
+import { canRenameOutput } from "../../docs/js/editor/project-references.js";
 import { createPageImages } from "../../docs/js/editor/page-images.js";
 import { parseEdition } from "../../docs/js/editor/edition.js";
 
@@ -29,7 +30,16 @@ const directory = { async getFileHandle(name, options = {}) {
   }
   return { getFile: async () => files.get(name) };
 } };
-const created = await createUnusedFile(directory, "letter.xml");
+const allocate = link => createUnusedFile(directory, "letter.xml", candidate =>
+  canRenameOutput(`<TEI xmlns="http://www.tei-c.org/ns/1.0"><ptr xml:id="b" ${link}/></TEI>`,
+    "nested/letter.xml", "nested/" + candidate));
+for (const link of ['target="letter.xml"', 'target="letter%20(1).xml"', 'target="LETTER.XML#b"',
+  'target="LETTER%20(1).XML#b"', 'target="./%6Cetter.xml#b"', 'xml:base="letter.xml" target="#b"',
+  'next="letter%20(1).xml#b"', 'corresp="letter.xml#xpointer(id(\'b\'))"']) {
+  assert.equal(await allocate(link), null, link);
+  assert.deepEqual([...files.keys()], ["letter.xml"]);
+}
+const created = await allocate('target="#b https://example.org/letter.xml#b"');
 assert.equal(created.name, "letter (1).xml");
 assert.equal(await files.get("letter.xml").text(), "original");
 await assert.rejects(createUnusedFile({ getFileHandle: async () => { throw new DOMException("Denied", "NotAllowedError"); } }, "x.xml"), /Denied/);

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { projectPath, projectFile, projectFiles } from "../../docs/js/editor/project-path.js";
+import { projectPath, projectFile, projectFiles, projectMemberPath } from "../../docs/js/editor/project-path.js";
 import { loadProjectSchemaFiles } from "../../docs/js/editor/project-schema-files.js";
 import { schemaSources, validateWithSchemas } from "../../docs/js/editor/schema-validation.js";
 
@@ -9,6 +9,9 @@ for (const path of ["../secret.rng", "/outside.rng", "C:/outside.rng", "https://
 assert.equal(projectPath("schema/parts/../main.rng"), "schema/main.rng");
 assert.equal(projectPath("schema/a%20b.rng"), "schema/a b.rng");
 assert.equal(projectPath("schema/100%25.rng"), "schema/100%.rng");
+assert.equal(projectMemberPath("a/file.xml", "../../outside.xml"), null);
+assert.equal(projectMemberPath("a/file.xml", "../file.xml?query"), undefined);
+assert.equal(projectMemberPath("a/file.xml", "../file%ZZ.xml"), undefined);
 const file = { name: "100%.rng", kind: "file" };
 const calls = [];
 const sub = { name: "schema", kind: "directory", async *values() { yield file; },

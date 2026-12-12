@@ -19,6 +19,22 @@ const content = (doc, el) => doc.raw.slice(el.contentStart, el.contentEnd);
   const index = { name: "index.xml", raw: raw.replace(">A<", '><ptr target="letter.xml#lost letter.xml#b"/><') };
   assert.throws(() => mergeElements(doc, a, b, "letter.xml", [index]), /referenced/);
   assert.equal(doc.serialize(), raw);
+  const elsewhere = parseDocument(raw.replace(">A<", '><ptr xml:base="../indexes/reading.xml" target="#b"/><'));
+  assert.ok(mergeElements(elsewhere, ...find(elsewhere, "p"), "letters/letter.xml").raw.includes("/>B</p>"));
+  const external = parseDocument(raw.replace(">A<", '><ptr target="https://example.invalid/AT&amp;T;archive#b"/><'));
+  assert.ok(mergeElements(external, ...find(external, "p"), "letter.xml").raw.includes("/>B</p>"));
+  for (const link of ['synch="letter.xml#b"', 'next="letter.xml#b"', 'xml:base="./letter.xml" prev="#b"',
+    'target="letter.xml#range(a, b)"', 'target="letter.xml#xpointer(id(\'b\'))"']) {
+    const companion = { ...index, raw: raw.replace(">A<", `><ptr ${link}/><`) };
+    assert.throws(() => mergeElements(doc, a, b, "letter.xml", [companion]), /referenced/, link);
+  }
+  const positional = { ...index, raw: raw.replace(">A<", '><ptr target="letter.xml#element(/1/1/1/2)"/><') };
+  assert.throws(() => mergeElements(doc, a, b, "letter.xml", [positional]), /cannot resolve/i);
+  const unlabelled = parseDocument(raw.replace(' xml:id="b"', ""));
+  assert.throws(() => mergeElements(unlabelled, ...find(unlabelled, "p"), "letter.xml", [positional]), /cannot resolve/i);
+  assert.ok(mergeElements(doc, a, b, "other.xml", [positional]).raw.includes(">AB</p>"));
+  const unknownBase = { ...index, raw: raw.replace(">A<", '><ptr xml:base="%ZZ" target="#b"/><') };
+  assert.throws(() => mergeElements(doc, a, b, "letter.xml", [unknownBase]), /xml:base/);
   assert.ok(mergeElements(doc, a, b, "other.xml", [index]).raw.includes(">AB</p>"));
 }
 

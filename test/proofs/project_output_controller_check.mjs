@@ -115,12 +115,51 @@ assert.equal(warning.downloads.length, 0);
 for (const replacement of [
   'xml:base="https://example.org/" ref="../index/places%20list.xml#wien"',
   'ref="outside.xml#other https://example.org/places.xml#wien #here"',
-  'ref="../../index/places%20list.xml#wien ../index/places%20list.xml#%ZZ"',
+  'ref="https://example.invalid/AT&amp;T;archive#b"',
+  'xml:base="AT&amp;T;archive/" ref="outside.xml#b"',
+  'ref="../../index/places%20list.xml#wien"',
 ]) {
   const external = { ...letter, raw: letter.raw.replace(/ref="[^"]+"/, replacement) };
   assert.equal(projectReferenceIssue([external, register]), null);
 }
 const single = structuredClone(snapshot);
+const nested = { ...letter, raw: raw.replace("A&amp;B",
+  '<seg xml:base="../"><ptr xml:base="index/" next="places%20list.xml#wien"/></seg>') };
+assert.equal(projectReferenceIssue([nested, register])?.id, "wien");
+assert.equal(projectReferenceIssue([nested]), null, "do not fetch an unattached file");
+for (const replacement of [
+  'next="../index/places%20list.xml#wien"',
+  'prev="../index/places%20list.xml#wien"',
+  'synch="../index/places%20list.xml#wien"',
+  'exclude="../index/places%20list.xml#wien"',
+  'select="../index/places%20list.xml#wien"',
+  'xml:base="../index/" target="places%20list.xml#wien"',
+  'xml:base="../index/places%20list.xml" target="#wien"',
+  'target="../index/places%20list.xml#range(here, wien)"',
+  'target="../index/places%20list.xml#xpointer(id(\'wien\'))"',
+]) {
+  const source = { ...letter, raw: letter.raw.replace(/ref="[^"]+"/, replacement) };
+  const target = { ...register, raw: raw.replace("<p>", '<p xml:id="here">') };
+  assert.equal(projectReferenceIssue([source, target])?.id, "wien", replacement);
+  target.raw = target.raw.replace("</p>", '</p><p xml:id="wien"/>');
+  assert.equal(projectReferenceIssue([source, target]), null);
+}
+for (const replacement of [
+  'xml:base="%ZZ/" target="places.xml#wien"',
+  'target="../index/places%20list.xml?format=tei#wien"',
+  'next="&local;#wien"',
+  'xml:base="../" target="#wien"',
+  'target="../index/places%20list.xml#element(wien/1)"',
+  'target="../index/places%20list.xml#%ZZ"',
+  'target="../index/places%20list.xml#xpointer(//p[1])"',
+]) {
+  const unsafe = structuredClone(linked);
+  unsafe.documents[0].raw = letter.raw.replace(/ref="[^"]+"/, replacement);
+  const refused = harness(valid, { capture: () => ({ snapshot: unsafe, isCurrent: () => true }) });
+  assert.equal(await refused.controller.download(), false);
+  assert.match(refused.statuses.at(-1), /cannot resolve/i);
+  assert.equal(refused.downloads.length, 0);
+}
 single.documents.pop();
 const [member] = single.documents;
 member.name = "letters/letter.xml";

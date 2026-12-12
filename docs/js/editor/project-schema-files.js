@@ -76,7 +76,7 @@ export async function loadProjectSchemaFiles(schema, read) {
       for (const dependency of schemaDependencyRefs(text, request.type)) {
         if (dependency.missing) continue;
         const path = projectMemberPath(safePath, dependency.href);
-        if (path === null) continue;
+        if (!path) continue;
         const key = `${request.type}\u0000${path}`;
         if (queued.has(key)) continue;
         queued.add(key);

@@ -226,6 +226,7 @@ test("project folders expose nested files and preserve the plaintext output dire
     const letters = dir("letters", [file("letter.xml", xml), file("transcript.txt", "A fictional letter."), file("transcript.xml", "Occupied source")]);
     const root = dir("Nested project", [letters]);
     window.showDirectoryPicker = async () => root;
+    window.letterNames = () => Array.fromAsync(letters.values(), entry => entry.name);
     window.projectOutput = async () => ({
       original: await (await (await letters.getFileHandle("transcript.xml")).getFile()).text(),
       created: await (await (await letters.getFileHandle("transcript (1).xml")).getFile()).text(),
@@ -238,6 +239,18 @@ test("project folders expose nested files and preserve the plaintext output dire
   await expect(page.locator("#ed-docstrip")).toContainText("letters/letter.xml");
   await expect(page.locator(".ed-proj-directory > summary")).toHaveText("letters");
   await page.getByRole("button", { name: "letters/transcript.txt", exact: true }).click();
+  await page.locator("#view-xml").click();
+  const input = page.locator(".ed-src-ta");
+  const before = await input.inputValue();
+  await input.fill(before.replace("A fictional letter.", '<anchor xml:id="b"/><ptr target="transcript.xml#b"/>A fictional letter.'));
+  await page.getByRole("button", { name: "Apply", exact: true }).click();
+  const downloads = [];
+  page.on("download", item => downloads.push(item));
+  await page.locator("#btn-save").click();
+  await expect(page.locator("#ed-status")).toContainText("self-reference", { timeout: COLD_SCHEMA_OUTPUT_TIMEOUT_MS });
+  expect(await page.evaluate(() => window.letterNames())).not.toContain("transcript (1).xml");
+  expect(downloads).toHaveLength(0);
+  await page.locator("#btn-undo").click();
   await page.locator("#btn-save").click();
   await expect(page.locator("#ed-status")).toContainText("Saved in place", { timeout: COLD_SCHEMA_OUTPUT_TIMEOUT_MS });
   await expect(page.locator("#ed-docstrip")).toContainText("letters/transcript (1).xml");

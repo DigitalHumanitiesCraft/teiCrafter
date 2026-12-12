@@ -31,6 +31,7 @@ import { noteIndex } from "./standoff.js";
 import { decodeXmlBytes } from "./file-encoding.js";
 import { fileVersion } from "./file-version.js";
 import { createUnusedFile, existingFile } from "./file-target.js";
+import { canRenameOutput } from "./project-references.js";
 import { loadProjectSchemaFiles } from "./project-schema-files.js";
 import { requireCtx } from "./ctx.js";
 import { projectFile, projectFiles } from "./project-path.js";
@@ -347,12 +348,14 @@ export function createProjectFolder(ctx) {
    * nothing to finalize; on failure it reports and leaves fileHandle null, so
    * the caller's download fallback takes over.
    */
-  async function finalizeSaveTarget() {
+  async function finalizeSaveTarget(snapshot) {
     if (app.fileHandle || !(app.saveTarget && app.saveTarget.dir)) return;
     const target = app.saveTarget;
     try {
-      const created = await createUnusedFile(target.dir, target.name);
+      const created = await createUnusedFile(target.dir, target.name, name =>
+        !app.projectDocuments && canRenameOutput(snapshot.raw, snapshot.name, (target.prefix || "") + name));
       if (app.saveTarget !== target) return;
+      if (!created) return false;
       app.fileHandle = created.handle;
       app.fileSnapshot = fileVersion(created.file);
       app.docName = (target.prefix || "") + created.name;

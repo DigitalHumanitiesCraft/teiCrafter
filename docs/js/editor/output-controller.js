@@ -10,7 +10,7 @@ import { fileVersion, fileVersionChanged } from "./file-version.js";
  * @param {{ capture: (kind: string) => OutputSnapshot | null, sessionId: () => number,
  * resolveStaged: (action: string) => boolean, hasStaged: () => boolean,
  * authorize: (raw: string, action: string, name: string) => Promise<unknown>, authorizationCurrent: (authorization: unknown) => boolean,
- * prepareSaveTarget: () => Promise<void>, target: () => OutputTarget,
+ * prepareSaveTarget: (snapshot: OutputSnapshot) => Promise<void>, target: () => OutputTarget,
  * setFileSnapshot: (handle: OutputHandle, snapshot: ReturnType<typeof fileVersion>) => void,
  * persistImages: (directory: any) => Promise<{ written: number, failed: number }>, countImages: () => number,
  * markSaved: () => void, markDirty: () => void, persistRecovery: () => Promise<boolean>, clearRecovery: (id: string) => Promise<boolean>,
@@ -63,7 +63,7 @@ export function createOutputController(ctx) {
     const prepared = await prepare("Save");
     if (!prepared) return false;
     const { snapshot, authorization } = prepared;
-    try { await ctx.prepareSaveTarget(); }
+    try { await ctx.prepareSaveTarget(snapshot); }
     catch (error) { report(snapshot, `Save target could not be prepared: ${error.message}`); return false; }
     if (!check(snapshot, authorization, "Save")) return false;
     const target = ctx.target();

@@ -59,7 +59,7 @@ export function createValidationView(ctx) {
     }
 
     const issue = localReferenceIssue(app.state.doc, app.docName);
-    if (issue) rows.push(["warn", `Check @${issue.attribute}: local target #${issue.id} is ${issue.reason}.`]);
+    if (issue) rows.push(["warn", issue.problem || `Check @${issue.attribute}: local target #${issue.id} is ${issue.reason}.`]);
 
     const drift = [];
     for (const tag of Object.keys(base.counts)) {

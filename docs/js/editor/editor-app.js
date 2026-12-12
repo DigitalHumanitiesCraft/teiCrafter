@@ -2584,7 +2584,6 @@ const projectOutput = createProjectOutputController({
   capture: () => {
     if (!app.state) return null;
     const snapshot = captureProjectDocuments(app, validationView.recoverySettings());
-    app.projectDocuments = snapshot;
     return { snapshot, isCurrent: projectContextCurrent() };
   },
   resolveStaged: () => resolveStagedOutput("Project export"),
@@ -2623,11 +2622,13 @@ const outputController = createOutputController({
   hasStaged: () => stagedInput.hasChanges(),
   authorize: authorizeOutput,
   authorizationCurrent: ({ collection, token }) => collection === app.projectDocuments && validationView.isOutputAuthorizationCurrent(token),
-  prepareSaveTarget: async () => {
+  prepareSaveTarget: async (snapshot) => {
     if (!app.fileHandle && !app.saveTarget?.dir && app.projectFolder?.dir && pageImageStore.countUnpersisted()) {
       app.saveTarget = { dir: app.projectFolder.dir, name: app.docName };
     }
-    await projectFolderUi.finalizeSaveTarget();
+    if (await projectFolderUi.finalizeSaveTarget(snapshot) === false) {
+      throw new Error("A filename collision could redirect a self-reference or project link. Choose a free name or use a bare fragment for a local target.");
+    }
   },
   target: () => ({ handle: app.fileHandle, baseline: app.fileSnapshot,
     directory: app.documentDirectory || app.projectFolder?.dir, name: app.docName }),
