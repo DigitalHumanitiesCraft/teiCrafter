@@ -3,6 +3,7 @@ import {
   XML_NAMESPACE, assertXmlCharacters, escapeAttr, escapeText, getAttrObjInNamespace,
   getUnqualifiedAttr, getXmlId, isTeiElement, parseDocument, qualifyTeiMarkup, textOf, walk,
 } from "./tei-document.js";
+import { incomingReferences } from "./xml-records.js";
 
 const children = (node, name) => (node?.children || []).filter((child) => isTeiElement(child, name));
 const attribute = (node, name) => getAttrObjInNamespace(node, name === "xml:lang" ? XML_NAMESPACE : null, name === "xml:lang" ? "lang" : name);
@@ -306,30 +307,14 @@ export function duplicateEntry(doc, target, options = {}) {
 
 export function entryReferences(doc, target) {
   const item = resolveEntry(doc, target);
-  const ids = new Set();
-  walk(item.node, (node) => {
-    if (node.type === "element") for (const attribute of xmlIds(node)) if (attribute.value) ids.add(attribute.value);
-  });
-  const refs = [];
-  walk(doc.root, (node) => {
-    if (node === item.node) return false;
-    if (node.type !== "element") return;
-    for (const attr of node.attrs || []) {
-      if (attr.namespaceURI === XML_NAMESPACE && attr.localName === "id") continue;
-      const fragments = attr.value.split(/\s+/).filter((token) => token.includes("#")).map((token) => {
-        try { return decodedFragment(token); } catch { return token.slice(token.indexOf("#") + 1); }
-      });
-      const matches = fragments.map((fragment) => /^([\p{L}\p{Nl}_][\p{L}\p{Nl}\p{N}\p{M}._\-\u00B7]*)/u.exec(fragment)?.[1]);
-      const referenced = matches.filter((id) => ids.has(id));
-      if (attr.value.startsWith("#range(")) {
-        let range = attr.value;
-        try { range = decodeURIComponent(range); } catch { /* Preserve unresolved source spelling. */ }
-        for (const id of range.slice(7, -1).split(/[,\s]+/)) if (ids.has(id)) referenced.push(id);
-      }
-      if (referenced.length) refs.push({ node, id: getXmlId(node) || "", attribute: attr.name, value: attr.value, targets: referenced });
+  const refs = new Map();
+  for (const { node, attribute, target: id } of incomingReferences(doc, item.node, { includePrefix: true })) {
+    if (!refs.has(attribute)) {
+      refs.set(attribute, { node, id: getXmlId(node) || "", attribute: attribute.name, value: attribute.value, targets: [] });
     }
-  });
-  return refs;
+    refs.get(attribute).targets.push(id);
+  }
+  return [...refs.values()];
 }
 
 export function entryLinks(doc, target) {

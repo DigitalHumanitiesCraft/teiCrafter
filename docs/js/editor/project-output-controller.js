@@ -7,7 +7,7 @@ import { withWorkspaceDefaults } from "./workspace-registry.js";
 import { projectReferenceIssue } from "./project-references.js";
 
 /** Every XML file receives its own schema decision before the single download. */
-export function createProjectOutputController(ctx, { validate = validateWithSchemas } = {}) {
+export function createProjectOutputController(ctx, { validate = validateWithSchemas, inspect = projectReferenceIssue } = {}) {
   let operation = null;
   const sourcesFor = (entry) => {
     const project = withWorkspaceDefaults(projectForSnapshot(entry));
@@ -51,11 +51,16 @@ export function createProjectOutputController(ctx, { validate = validateWithSche
         authorizationCurrent: (entry, token) => current() && entry.raw === token.raw && schemaSetKey(sourcesFor(entry)) === token.schemaKey,
       });
       if (!current()) throw new Error("The project changed after validation. Export its current revision again.");
-      const issue = projectReferenceIssue(snapshot.documents);
       ctx.download(result.bytes, result.name, result.type);
       requested = true;
       const recovered = await ctx.persist();
       if (current() && recovered) {
+        let issue;
+        try { issue = inspect(snapshot.documents); }
+        catch {
+          ctx.status("Project package download requested. Cross-file reference check unavailable.");
+          return true;
+        }
         ctx.status(issue
           ? `Project package download requested. Check ${issue.source}: the target ${issue.file}#${issue.id} is ${issue.count ? "ambiguous" : "missing"}.`
           : `Project package download requested: ${snapshot.documents.length} validated XML ${snapshot.documents.length === 1 ? "file" : "files"} in ${result.name}. Local recovery is retained.`);

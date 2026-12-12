@@ -13,6 +13,8 @@ import {
 import { el } from "./dom.js";
 
 const FIELD_DEFS = Object.freeze([
+  { key: "publicationStatement", label: "Publication statement", group: "Publication", path: ["fileDesc", "publicationStmt", "p"] },
+  { key: "sourceDescription", label: "Source description", group: "Source", path: ["fileDesc", "sourceDesc", "p"] },
   { key: "title", label: "Title", group: "File description", path: ["fileDesc", "titleStmt", "title"] },
   { key: "author", label: "Author", group: "File description", path: ["fileDesc", "titleStmt", "author"] },
   { key: "editor", label: "Editor", group: "File description", path: ["fileDesc", "titleStmt", "editor"] },
@@ -120,12 +122,18 @@ function elementLabel(node, definition) {
   return suffix ? `${base} (${suffix})` : base;
 }
 
+function isContainer(doc, node) {
+  return childElements(node).length > 0 && node.children.every(child =>
+    child.type === "element" || (child.type === "text" && !doc.raw.slice(child.start, child.end).trim()));
+}
+
 function elementField(doc, header, node, pathNodes) {
   const definition = commonDefinition(pathNodes, header);
   const editable = editableText(doc, node);
   return {
     id: `element:${node.outerStart}:text`,
     key: definition ? definition.key : null,
+    container: isContainer(doc, node),
     kind: "text",
     group: definition ? definition.group : genericGroup(pathNodes),
     label: elementLabel(node, definition),
@@ -187,6 +195,7 @@ export function readMetadataFields(doc) {
     kind: "text",
     group: "Header",
     label: header.qname || "teiHeader",
+    container: isContainer(doc, header),
     path: displayPath([header]),
     qname: header.qname || header.localName,
     value: allText(doc, header),
@@ -284,6 +293,7 @@ export function mountMetadataView(host, opts = {}) {
   } else {
     const groups = new Map();
     for (const field of fields) {
+      if (field.container) continue;
       if (!groups.has(field.group)) groups.set(field.group, []);
       groups.get(field.group).push(field);
     }
@@ -320,6 +330,14 @@ export function mountMetadataView(host, opts = {}) {
         section.appendChild(row);
       }
       form.appendChild(section);
+    }
+    const containers = fields.filter(field => field.container);
+    if (containers.length) {
+      const paths = el("details", { class: "ed-meta-paths" }, [
+        el("summary", { text: "XML containers" }),
+        el("ul", {}, containers.map(field => el("li", { text: field.path }))),
+      ]);
+      form.appendChild(paths);
     }
   }
 

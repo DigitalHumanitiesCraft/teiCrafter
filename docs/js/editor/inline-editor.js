@@ -77,11 +77,13 @@ export function createInlineEditor(ctx) {
       inp.select();
     }
 
+    // Browser controls normalize line breaks when populated, before any edit.
+    const initial = inp.value;
     let done = false;
     const commit = () => done || stagedInput.commit(() => {
       done = true;
       const nextCore = inp.value;
-      if (nextCore !== core) {
+      if (nextCore !== initial) {
         try {
           const nextState = editCellCore(app.state, cell.id, nextCore);
           replaceSessionState(nextState, "Edit text");
@@ -109,7 +111,7 @@ export function createInlineEditor(ctx) {
     });
     inp.addEventListener("blur", commit);
     stagedInput.mount({
-      hasChanges: () => !done && inp.value !== core,
+      hasChanges: () => !done && inp.value !== initial,
       apply: commit,
       value: () => ({ core: inp.value }),
       restore: (value) => { inp.value = value.core; },
@@ -144,6 +146,8 @@ export function createInlineEditor(ctx) {
     };
     const diplInp = field("Diplomatic", core);
     const normInp = field("Normalized", norm);
+    const initialCore = diplInp.value;
+    const initialNorm = normInp.value;
 
     span.replaceWith(form);
     // Focus the field matching the current variant, so the variant on screen is
@@ -155,8 +159,8 @@ export function createInlineEditor(ctx) {
     let done = false;
     const commit = () => done || stagedInput.commit(() => {
       done = true;
-      const diplVal = diplInp.value;
-      const normVal = normInp.value;
+      const diplVal = diplInp.value === initialCore ? core : diplInp.value;
+      const normVal = normInp.value === initialNorm ? norm : normInp.value;
       if (diplVal !== core || normVal !== norm) {
         try {
           const next = editCellReadings(app.state, cell.id, { core: diplVal, norm: normVal });
@@ -197,7 +201,7 @@ export function createInlineEditor(ctx) {
       if (!form.contains(e.relatedTarget)) commit();
     });
     stagedInput.mount({
-      hasChanges: () => !done && (diplInp.value !== core || normInp.value !== norm),
+      hasChanges: () => !done && (diplInp.value !== initialCore || normInp.value !== initialNorm),
       apply: commit,
       value: () => ({ core: diplInp.value, norm: normInp.value }),
       restore: (value) => { diplInp.value = value.core; normInp.value = value.norm || ""; },

@@ -1,6 +1,6 @@
 import { escapeAttr, escapeText, getAttrInNamespace, getXmlId, isReadingContext, isTeiElement, walk } from "./tei-document.js";
 import {
-  appendChild, applyEdits, assertCurrent, attr, children, contentText, has, idIndex,
+  appendChild, applyEdits, attr, children, contentText, has, idIndex, incomingReferences,
   newId, patchAttribute, patchText, requireId, resolveRecord,
 } from "./xml-records.js";
 
@@ -21,10 +21,6 @@ function externalBase(node) {
 }
 const key = (node) => `offset:${node.outerStart}`;
 const scalar = (node) => (node.children || []).every((child) => ["text", "cdata"].includes(child.type));
-const isWithin = (node, ancestor) => {
-  for (let current = node; current; current = current.parent) if (current === ancestor) return true;
-  return false;
-};
 
 /** Grouping is structural; rdgGrp does not inherit the @wit attribute in TEI. */
 export function apparatusReadings(app) {
@@ -89,20 +85,7 @@ function ancestor(node, name) {
 
 /** Protect every descendant identity, including URI-fragment references in unknown markup. */
 export function witnessReferenceUses(doc, node) {
-  assertCurrent(doc, node);
-  const ids = new Set();
-  walk(node, (child) => { if (child.type === "element" && getXmlId(child)) ids.add(getXmlId(child)); });
-  const uses = [];
-  walk(doc.root, (candidate) => {
-    if (candidate.type !== "element" || isWithin(candidate, node)) return;
-    for (const attribute of candidate.attrs || []) for (const token of pointers(attribute.value)) {
-      const fragment = token.includes("#") ? token.slice(token.lastIndexOf("#") + 1) : "";
-      let decoded = fragment;
-      try { decoded = decodeURIComponent(fragment); } catch { /* Keep malformed references visible. */ }
-      if (ids.has(decoded)) uses.push({ node: candidate, attribute, target: decoded });
-    }
-  });
-  return uses;
+  return incomingReferences(doc, node);
 }
 
 function mutableWitness(doc, witnessOrKey) {
@@ -195,8 +178,8 @@ export function deleteWitness(doc, witnessOrKey) {
   let target = record.node;
   if (witnessReferenceUses(doc, target).length) throw new Error("This witness or its description is referenced and cannot be removed.");
   for (let group = target.parent; group; group = group.parent) {
-    if (isTeiElement(group, "listWit") && getXmlId(group)
-      && witnessReferenceUses(doc, group).some((use) => use.target === getXmlId(group))) {
+    const targetId = isTeiElement(group, "listWit") && getXmlId(group);
+    if (targetId && incomingReferences(doc, group, { targetId }).length) {
       throw new Error("This witness belongs to a referenced witness group and cannot be removed.");
     }
   }
@@ -208,7 +191,6 @@ export function deleteWitness(doc, witnessOrKey) {
     if (metadata || (parent.attrs || []).some((attribute) => attribute.namespaceURI !== "http://www.w3.org/2000/xmlns/")) {
       throw new Error("Removing the last witness would leave a list with additional metadata. Edit its exact XML.");
     }
-    if (witnessReferenceUses(doc, parent).length) throw new Error("The containing witness list is referenced and cannot be removed.");
     target = parent;
   }
   if (isTeiElement(target.parent, "sourceDesc") && !children(target.parent).some((child) => child !== target)) {

@@ -23,6 +23,13 @@ import { el } from "./dom.js";
 import { AUTHORITIES } from "./standoff.js";
 import { recordUrl } from "../services/authority-lookup.js";
 
+// Distinguish typed queries from identifiers, without claiming a record exists.
+const ID_SHAPES = {
+  GND: /^\d+(?:-?\d|-?X)?$/i,
+  GeoNames: /^\d+$/,
+  Wikidata: /^Q\d+$/i,
+};
+
 export function buildAuthorityForm(entity, hooks = {}) {
   const onSet = typeof hooks.onSet === "function" ? hooks.onSet : () => {};
   const onLookup = typeof hooks.onLookup === "function" ? hooks.onLookup : () => {};
@@ -61,11 +68,19 @@ export function buildAuthorityForm(entity, hooks = {}) {
   // Inside the annotation popover a mouseup would bubble to the global
   // selection handler; harmless in the overlay.
   valInput.addEventListener("mouseup", (e) => e.stopPropagation());
+  const clearError = () => valInput.setCustomValidity("");
+  valInput.addEventListener("input", clearError);
+  typeSel.addEventListener("change", clearError);
   const submit = () => {
     const value = valInput.value.trim();
     if (!value) return;
-    onSet(typeSel.value, value);
-    valInput.value = "";
+    clearError();
+    if (!ID_SHAPES[typeSel.value].test(value) && !(/^https?:\/\/\S+$/i.test(value) && URL.canParse(value))) {
+      valInput.setCustomValidity("Enter a " + typeSel.value + " ID or URL. Use find to search by name.");
+      valInput.reportValidity();
+      return;
+    }
+    if (onSet(typeSel.value, value) !== false) valInput.value = "";
   };
   valInput.addEventListener("keydown", (e) => {
     if (e.key === "Enter") { e.preventDefault(); submit(); }

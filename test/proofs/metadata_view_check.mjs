@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 
 import { parseDocument } from "../../docs/js/editor/tei-document.js";
+import { teiFromPlaintext } from "../../docs/js/editor/plaintext-import.js";
+import { readFileSync } from "node:fs";
+import { assertExactBytes, openEditionBytes, serializeEditionBytes } from "../harness/_edition_bytes.mjs";
 import { applyMetadataEdits, readMetadataFields } from "../../docs/js/editor/metadata-view.js";
 
 const raw = `<TEI xmlns="http://www.tei-c.org/ns/1.0">
@@ -23,6 +26,14 @@ const raw = `<TEI xmlns="http://www.tei-c.org/ns/1.0">
   <text><body><pb/><p>Text</p></body></text>
 </TEI>`;
 
+const letter = readFileSync("docs/data/editor/hsa-7711/brief-benndorf-1879.txt", "utf8");
+const input = Buffer.from(teiFromPlaintext(letter, "dateline"));
+const { state, bom } = openEditionBytes(input);
+const imported = readMetadataFields(state.doc);
+assertExactBytes(serializeEditionBytes(state, bom), input, "inspecting the letter header");
+assert.equal(imported.find(field => field.key === "publicationStatement").label, "Publication statement");
+assert.equal(imported.find(field => field.key === "sourceDescription").label, "Source description");
+
 const doc = parseDocument(raw);
 const fields = readMetadataFields(doc);
 const byKey = (key) => fields.find((field) => field.key === key);
@@ -32,6 +43,8 @@ assert.equal(byKey("title").value, "A & B");
 assert.equal(byKey("title").editable, true);
 assert.equal(byKey("publicationId").label, "Identifier (PID)");
 assert.equal(byKey("project").editable, false, "mixed content stays XML-only");
+assert.equal(byKey("project").container, false);
+assert.equal(byPath("/fileDesc[1]").container, true);
 assert.equal(byKey("project").value, "Project linked");
 assert.equal(byKey("change").editable, true, "an empty paired element is editable");
 

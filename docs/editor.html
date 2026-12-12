@@ -106,24 +106,27 @@
                     <span class="ed-pager">
                         <button class="ed-btn ed-pager-btn" id="btn-viewmode" type="button" hidden aria-pressed="false"
                                 title="Page-by-page view. Click for continuous (all pages).">&#9633;</button>
-                        <span class="ed-ann-wrap" id="ed-ann-progress" hidden>
-                            <button class="ed-btn ed-ann-summary" id="ed-ann-summary" type="button"
-                                    aria-expanded="false" aria-controls="ed-ann-popover"
-                                    title="Show the pages that contain semantic markup">Markup -/-</button>
-                            <span class="ed-ann-popover" id="ed-ann-popover" role="dialog"
-                                  aria-label="Markup progress" hidden>
-                                <span class="ed-ann-filters" role="group" aria-label="Filter markup progress">
-                                    <button class="ed-ann-filter" id="ed-ann-filter-all" type="button"
-                                            aria-pressed="true">All</button>
-                                    <button class="ed-ann-filter" id="ed-ann-filter-notes" type="button"
-                                            aria-pressed="false">Notes</button>
+                        <span class="ed-progress" role="group" aria-labelledby="ed-progress-unit" hidden>
+                            <span id="ed-progress-unit"></span>
+                            <span class="ed-ann-wrap" id="ed-ann-progress">
+                                <button class="ed-btn ed-ann-summary" id="ed-ann-summary" type="button"
+                                        aria-expanded="false" aria-controls="ed-ann-popover"
+                                        title="Show the pages that contain semantic markup">Markup -/-</button>
+                                <span class="ed-ann-popover" id="ed-ann-popover" role="dialog"
+                                      aria-label="Markup progress" hidden>
+                                    <span class="ed-ann-filters" role="group" aria-label="Filter markup progress">
+                                        <button class="ed-ann-filter" id="ed-ann-filter-all" type="button"
+                                                aria-pressed="true">All</button>
+                                        <button class="ed-ann-filter" id="ed-ann-filter-notes" type="button"
+                                                aria-pressed="false">Notes</button>
+                                    </span>
+                                    <span class="ed-ann-caption" id="ed-ann-caption"></span>
+                                    <span class="ed-ann-pages" id="ed-ann-pages"></span>
                                 </span>
-                                <span class="ed-ann-caption" id="ed-ann-caption"></span>
-                                <span class="ed-ann-pages" id="ed-ann-pages"></span>
                             </span>
+                            <button class="ed-btn ed-review-summary" id="ed-review-summary" type="button"
+                                    aria-pressed="false" title="Mark the current navigation unit as editorially reviewed">Reviewed -/-</button>
                         </span>
-                        <button class="ed-btn ed-review-summary" id="ed-review-summary" type="button"
-                                aria-pressed="false" title="Mark the current navigation unit as editorially reviewed">Reviewed -/-</button>
                         <span class="ed-page-position">
                             <button class="ed-btn ed-pager-btn" id="btn-prev" disabled aria-label="Previous page" title="Previous page (ArrowLeft)">&#8249;</button>
                             <span class="ed-folio-label" id="ed-folio-label">-</span>
@@ -173,7 +176,7 @@
                         <button type="button" class="ed-idx-wfbtn" data-mode="all" aria-pressed="true"
                                 title="Show all index entries">All</button>
                         <button type="button" class="ed-idx-wfbtn" data-mode="noid" aria-pressed="false"
-                                title="Show only entries without an authority id (GND, GeoNames, Wikidata)">Missing id</button>
+                                title="Show entries without an authority identifier">No authority ID</button>
                         <button type="button" class="ed-idx-wfbtn" data-mode="orphan" aria-pressed="false"
                                 title="Show only entries not linked to any mention in the text">No mention</button>
                     </div>

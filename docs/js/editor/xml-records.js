@@ -127,30 +127,71 @@ export function applyEdits(doc, edits) {
   return raw === doc.raw ? doc : parseDocument(raw);
 }
 
-export function assertUnreferenced(doc, node, { localOnly = false } = {}) {
-  assertCurrent(doc, node);
-  const ids = new Set();
-  walk(node, (child) => { const id = child.type === "element" && getXmlId(child); if (id) ids.add(id); });
-  if (!ids.size) return;
-  let referenced = "";
+const referenceIndexes = new WeakMap();
+const referenceTokens = /[^\s#]*#(?:range\([^)]*\)|xpointer\(id\((?:'[^']+'|"[^"]+")\)\))(?=\s|$)|\S+/g;
+const idPrefix = /^[\p{L}\p{Nl}_][\p{L}\p{Nl}\p{N}\p{M}._\-\u00B7]*/u;
+
+function decodeFragment(fragment) {
+  try { return decodeURIComponent(fragment); } catch { return fragment; }
+}
+
+function referenceIndex(doc) {
+  if (referenceIndexes.has(doc)) return referenceIndexes.get(doc);
+  const index = new Map();
+  let order = 0;
   walk(doc.root, (candidate) => {
-    if (referenced || candidate.type !== "element") return;
-    let parent = candidate;
-    while (parent && parent !== node) parent = parent.parent;
-    if (parent === node) return;
-    for (const attribute of candidate.attrs || []) for (const value of attribute.value.split(/\s+/)) {
-      if (localOnly ? !value.startsWith("#") : !value.includes("#")) continue;
-      let fragment = value.slice(value.lastIndexOf("#") + 1);
-      try { fragment = decodeURIComponent(fragment); } catch { /* Preserve malformed reference evidence. */ }
-      if (ids.has(fragment)) referenced = fragment;
-      const pointer = /^xpointer\(id\((['"])([^'"]+)\1\)\)$/.exec(fragment);
-      if (pointer && ids.has(pointer[2])) referenced = pointer[2];
-      if (fragment.startsWith("range(") && fragment.endsWith(")")) {
-        for (const id of fragment.slice(6, -1).split(",")) if (ids.has(id)) referenced = id;
+    if (candidate.type !== "element") return;
+    for (const attribute of candidate.attrs || []) {
+      if (!attribute.value.includes("#") || (attribute.namespaceURI === XML_NS && attribute.localName === "id")) continue;
+      for (const [token] of attribute.value.matchAll(referenceTokens)) {
+        const hash = token.indexOf("#");
+        if (hash < 0) continue;
+        const fragment = decodeFragment(token.slice(token.lastIndexOf("#") + 1));
+        const pointer = /^xpointer\(id\((['"])([^'"]+)\1\)\)$/.exec(fragment);
+        const range = /^range\(([^()]*)\)$/.exec(fragment);
+        const targets = new Set(pointer ? [pointer[2]] : range ? range[1].split(/[,\s]+/) : [fragment]);
+        // Entries also guard a leading ID in unhandled compound fragments.
+        const prefix = idPrefix.exec(decodeFragment(token.slice(hash + 1)))?.[0];
+        const add = (target, prefixOnly) => {
+          if (!target) return;
+          if (!index.has(target)) index.set(target, []);
+          index.get(target).push({ node: candidate, attribute, target, local: hash === 0, prefixOnly, order: order++ });
+        };
+        for (const target of targets) add(target, false);
+        if (prefix && !targets.has(prefix)) add(prefix, true);
       }
     }
   });
-  if (referenced) throw new Error(`The identifier ${referenced} is referenced elsewhere in this document.`);
+  referenceIndexes.set(doc, index);
+  return index;
+}
+
+/** Incoming fragment uses, in source order, from outside the specified subtree. */
+export function incomingReferences(doc, node, { localOnly = false, includePrefix = false, targetId = "" } = {}) {
+  assertCurrent(doc, node);
+  const ids = new Set();
+  if (targetId) ids.add(targetId);
+  else walk(node, (child) => {
+    if (child.type !== "element") return;
+    for (const attr of child.attrs || []) {
+      if (attr.namespaceURI === XML_NS && attr.localName === "id" && attr.value) ids.add(attr.value);
+    }
+  });
+  if (!ids.size) return [];
+  const index = referenceIndex(doc);
+  const uses = [];
+  for (const id of ids) for (const use of index.get(id) || []) {
+    if ((localOnly && !use.local) || (use.prefixOnly && !includePrefix)) continue;
+    let parent = use.node;
+    while (parent && parent !== node) parent = parent.parent;
+    if (parent !== node) uses.push(use);
+  }
+  return uses.sort((a, b) => a.order - b.order).map(({ node, attribute, target }) => ({ node, attribute, target }));
+}
+
+export function assertUnreferenced(doc, node, { localOnly = false } = {}) {
+  const [use] = incomingReferences(doc, node, { localOnly });
+  if (use) throw new Error(`The identifier ${use.target} is referenced elsewhere in this document.`);
 }
 
 export function removeRecord(doc, record) {

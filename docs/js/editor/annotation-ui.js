@@ -1282,6 +1282,11 @@ export function createAnnotationUi(ctx) {
     if (app.readOnly) return;
     removeSelPopover();
     removeMenu();
+    if (app.readingVariant === "norm") {
+      setStatus("Select in the diplomatic view to annotate.");
+      return;
+    }
+    const origin = document.activeElement?.closest(".ed-w");
     let target = selectionTarget();
     if (!target.ok) {
       setStatus(target.message);
@@ -1622,6 +1627,12 @@ export function createAnnotationUi(ctx) {
         else {
           const cancelled = clearCollectedRange();
           removeSelPopover();
+          if (origin?.isConnected && range && origin.contains(range.commonAncestorContainer)) {
+            origin.focus({ preventScroll: true });
+            const selection = window.getSelection();
+            selection.removeAllRanges();
+            selection.addRange(range);
+          }
           if (cancelled) setStatus("Collected segments cleared.");
         }
       }
@@ -1655,11 +1666,6 @@ export function createAnnotationUi(ctx) {
       // do not map to raw bytes). Every other case is a dismissal decision the pure
       // shouldDismissPopover predicate makes, identity-guarded and proven headlessly.
       if (inReading && !selectionCollapsed) {
-        if (app.readingVariant === "norm") {
-          removeSelPopover();
-          setStatus("Select in the diplomatic view to annotate.");
-          return;
-        }
         openSelPopover();
         return;
       }

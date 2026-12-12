@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
+import { teiFromPlaintext } from "../../docs/js/editor/plaintext-import.js";
+import { parseDocument, teiElementsByLocal } from "../../docs/js/editor/tei-document.js";
 import { COLD_SCHEMA_OUTPUT_TIMEOUT_MS, SCHEMA_WORKFLOW_TIMEOUT_MS } from "./helpers/schema-output-timing.js";
 
 // Public-domain dateline, HSA 7711. The register and links are test annotations.
@@ -32,6 +34,57 @@ async function download(page) {
   return bytes;
 }
 
+test("opening a multiline correction leaves the original CRLF unchanged", async ({ page }) => {
+  const lines = letter.split(/\r?\n/).slice(0, 2).join("\r\n");
+  await open(page, source.replace(/<p><anchor.*?<\/p>/, "<p>" + lines + "</p>"));
+  await page.locator(".ed-w").filter({ hasText: "Wien" }).first().press("F2");
+  await expect(page.locator(".ed-line-input")).toHaveValue(lines.replace("\r\n", "\n"));
+  await page.locator(".ed-line-input").press("Enter");
+  await expect(page.locator("#btn-undo")).toBeDisabled();
+  await expect(page.locator(".ed-w").first()).toHaveJSProperty("textContent", lines);
+});
+
+test("a markup jump returns focus to the reading pane", async ({ page }) => {
+  await open(page, source);
+  await page.locator("#ed-ann-summary").press("Enter");
+  await page.locator("#ed-ann-pages button").first().press("Enter");
+  await expect(page.locator("#ed-reading")).toBeFocused();
+});
+
+test("the imported header shows each value once and retains XML paths", async ({ page }) => {
+  await open(page, letter, "dateline.txt");
+  await page.locator("#view-metadata").click();
+  await expect(page.locator(".ed-meta-label")).toHaveText(["Title", "Publication statement", "Source description"]);
+  await page.locator(".ed-meta-paths summary").press("Enter");
+  await expect(page.locator(".ed-meta-paths")).toContainText("teiHeader[1]/fileDesc[1]/sourceDesc[1]");
+});
+
+test("a search term cannot become an authority ID", async ({ page }) => {
+  await open(page, source);
+  await page.getByRole("tab", { name: "Index", exact: true }).click();
+  await page.locator(".ed-idx-idtoggle").click();
+  const input = page.locator(".ed-idx-authinput");
+  await input.fill("Wien");
+  await input.press("Enter");
+  await expect(input).toHaveValue("Wien");
+  await expect(page.locator(".ed-idx-authinput:invalid")).toHaveCount(1);
+  await expect(page.locator(".ed-idx-flag")).toHaveText("no authority ID");
+  await input.clear();
+  await expect(page.locator(".ed-idx-authinput:invalid")).toHaveCount(0);
+});
+
+test("a review dialog cannot approve a different page", async ({ page }) => {
+  await open(page, letter, "dateline.txt");
+  await page.locator("#ed-review-summary").click();
+  await expect(page.locator(".ed-review-dialog")).toBeVisible();
+  // Simulate navigation outside the modal while the reviewer is deciding.
+  await page.locator("#btn-next").evaluate((button) => button.click());
+  await expect(page.locator("#ed-folio-label")).toHaveText("page 2/2");
+  await page.getByRole("button", { name: "Mark reviewed", exact: true }).click();
+  await expect(page.locator("#ed-status")).toContainText("review target changed");
+  await expect(page.locator("#ed-review-summary")).toHaveText("Reviewed 0/2");
+});
+
 for (const touch of [false, true]) {
   test.describe(touch ? "touch" : "keyboard", () => {
     test.use({ viewport: touch ? { width: 360, height: 740 } : { width: 1280, height: 800 }, hasTouch: touch });
@@ -41,7 +94,15 @@ for (const touch of [false, true]) {
       await expect(page.locator("#ed-panel-tab-facs")).toBeDisabled();
       expect((await page.locator("#ed-docstrip").innerText()).match(/unsaved/g)).toHaveLength(1);
       const cell = page.locator(".ed-w").filter({ hasText: "Wien" }).first();
-      await cell.evaluate((span) => {
+      if (!touch) {
+        await cell.focus();
+        for (const _ of "Wien") await page.keyboard.press("Shift+ArrowRight");
+        expect(await page.evaluate(() => window.getSelection().toString())).toBe("Wien");
+        await page.keyboard.press("Enter");
+        await page.keyboard.press("Escape");
+        await expect(cell).toBeFocused();
+        await page.keyboard.press("Enter");
+      } else await cell.evaluate((span) => {
         const text = document.createTreeWalker(span, NodeFilter.SHOW_TEXT).nextNode();
         const range = document.createRange();
         range.setStart(text, 0);
@@ -59,16 +120,39 @@ for (const touch of [false, true]) {
       expect(pop.x + pop.width).toBeLessThanOrEqual(pane.x + pane.width);
       const place = page.getByRole("button", { name: "new place", exact: true });
       if (touch) await place.tap();
-      else await place.click();
+      else {
+        await page.keyboard.type("new place");
+        await page.keyboard.press("ArrowDown");
+        await expect(place).toBeFocused();
+        await page.keyboard.press("Enter");
+      }
       await expect(page.locator("#ed-ann-summary")).toContainText("1/2");
       await expect(page.locator("#ed-review-summary")).toHaveText("Reviewed 0/2");
+      await expect(page.locator("#ed-progress-unit")).toHaveText("Pages:");
+      await expect(page.locator("#ed-ann-pages button")).toHaveCount(0);
+      await page.locator("#ed-ann-summary").press("Enter");
+      await expect(page.locator("#ed-ann-pages button")).toHaveText("1");
+      await page.keyboard.press("Escape");
+      await expect(page.locator("#ed-ann-summary")).toBeFocused();
+      await expect(page.locator("#ed-ann-pages button")).toHaveCount(0);
       const bytes = await download(page);
-      const xml = bytes.toString("utf8");
-      expect(xml).toContain('<name ref="#plc_wien">Wien</name>');
-      expect(xml).toContain('<place xml:id="plc_wien">');
+      const output = parseDocument(bytes.toString("utf8"));
+      const registers = teiElementsByLocal(output.root, "standOff");
+      expect(registers).toHaveLength(1);
+      const register = output.raw.slice(registers[0].outerStart, registers[0].outerEnd);
+      expect(register.replace(/>\s+</g, "><")).toBe(
+        '<standOff><listPlace><place xml:id="plc_wien"><placeName>Wien</placeName></place></listPlace></standOff>',
+      );
+      const expected = teiFromPlaintext(letter, "dateline")
+        .replace("</teiHeader>", `</teiHeader>\n  ${register}`)
+        .replace(`<p>${date}`, `<p>${date.replace("Wien", '<name ref="#plc_wien">Wien</name>')}`);
+      expect(bytes.toString("utf8")).toBe(expected);
+      expect(bytes.equals(Buffer.from(expected))).toBe(true);
       const reopened = await context.newPage();
       await open(reopened, bytes);
       await expect(reopened.locator(".ed-idx-name")).toHaveText("Wien");
+      await expect(reopened.locator(".ed-idx-id")).toHaveText("plc_wien");
+      await expect(reopened.locator(".ed-idx-flag")).toHaveText("no authority ID");
       expect((await download(reopened)).equals(bytes)).toBe(true);
     });
     test("register correction preserves the dateline and does not mark review", async ({ page, context }) => {

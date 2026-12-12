@@ -106,7 +106,7 @@ export function createIndexPanel(hostEl, hooks = {}) {
         text: `${entity.count}×`,
         title: orphan ? "Not linked to any mention in the text yet" : `${entity.count} mention(s) in this document`,
       }) : null,
-      noId ? el("span", { class: "ed-idx-flag", text: "no id",
+      noId ? el("span", { class: "ed-idx-flag", text: "no authority ID",
         title: "No authority id yet (GND, GeoNames, Wikidata)" }) : null,
     ]);
 

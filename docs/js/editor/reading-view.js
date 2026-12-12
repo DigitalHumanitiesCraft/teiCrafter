@@ -1,10 +1,9 @@
 /** Source-backed reading cells, keyboard navigation and annotation dispatch. */
 import { el } from "./dom.js";
-import { attrTargetForCell } from "./edition.js";
+import { attrTargetForCell, folioSourceSlice } from "./edition.js";
 import { CRITICAL_KINDS } from "./criticism.js";
 import { readingCellVisible, readingSeparator } from "./reading-policy.js";
 import { witnessInventory, witnessReadingPolicy } from "./witness-model.js";
-import { folioSourceSlice } from "./edition.js";
 import { hasResponsibility, isPendingProposal } from "./proposal-provenance.js";
 
 const STRUCTURE_WRAPS = new Set(["w", "l", "lb"]);
@@ -30,6 +29,27 @@ function semanticWrapFor(cell) {
 function semanticWrapTitle(elNode) {
   const attrs = (elNode.attrs || []).map((a) => `${a.name}=${a.value}`).join(" ");
   return attrs ? `${elNode.localName} ${attrs}` : elNode.localName;
+}
+
+// Native character movement respects grapheme clusters. Do not select separators
+// or another cell when extending at the edge of the focused reading.
+function extendSelection(span, event) {
+  const selection = window.getSelection();
+  const text = span.firstChild;
+  if (!text || text.nodeType !== Node.TEXT_NODE || !selection?.modify) return;
+  const backward = event.key === "ArrowLeft" || event.key === "Home";
+  if (selection.anchorNode !== text || selection.focusNode !== text) {
+    selection.collapse(text, backward ? text.length : 0);
+  }
+  if (event.key === "Home" || event.key === "End") {
+    selection.extend(text, backward ? 0 : text.length);
+    return;
+  }
+  const anchor = selection.anchorOffset;
+  selection.modify("extend", backward ? "backward" : "forward", event.ctrlKey || event.altKey ? "word" : "character");
+  if (selection.focusNode !== text) {
+    selection.setBaseAndExtent(text, anchor, text, backward ? 0 : text.length);
+  }
 }
 
 export function createReadingView(ctx) {
@@ -121,9 +141,26 @@ export function createReadingView(ctx) {
           tabindex: k === 0 ? "0" : "-1",
         });
         span.addEventListener("keydown", (event) => {
-          if (!event.isComposing && ["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
+          if (event.isComposing || event.target !== span) return;
+          const selection = window.getSelection();
+          const selected = selection && !selection.isCollapsed && span.contains(selection.anchorNode) && span.contains(selection.focusNode);
+          if (selected && event.key === "Escape") {
+            selection.removeAllRanges();
+            return;
+          }
+          if (selected && event.key === "Enter") {
+            event.preventDefault();
+            annot.openSelPopover();
+            return;
+          }
+          if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
             event.preventDefault();
             event.stopPropagation();
+            if (event.shiftKey && !cell.gap) {
+              extendSelection(span, event);
+              return;
+            }
+            if (selected) selection.removeAllRanges();
             const siblings = [...body.querySelectorAll(".ed-w")];
             const index = siblings.indexOf(span);
             const next = event.key === "Home" ? 0 : event.key === "End" ? siblings.length - 1
@@ -133,7 +170,7 @@ export function createReadingView(ctx) {
             siblings[next].focus();
             return;
           }
-          if (event.isComposing || !["Enter", "F2"].includes(event.key)) return;
+          if (!["Enter", "F2"].includes(event.key)) return;
           event.preventDefault();
           if (cell.gap || cell.node.type === "cdata") { setSourceMode("page"); return; }
           if (cell.w && cell.node.parent === cell.w.el) beginReadingsInput(span, cell);

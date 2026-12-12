@@ -300,11 +300,14 @@
 }
 
 /* Page turning lives in the reading-pane header, where one expects it. */
-.ed-pager, .ed-page-position {
+.ed-pager, .ed-page-position, .ed-progress {
   display: inline-flex; flex: 0 0 auto; align-items: center;
   gap: var(--space-xs); white-space: nowrap;
 }
 .ed-pager-btn { font-size: var(--font-size-sm); line-height: 1; padding: 2px 10px; }
+.ed-pager, .ed-progress { flex-wrap: wrap; max-width: 100%; }
+.ed-progress { white-space: normal; font-size: var(--font-size-xs); }
+.ed-progress .ed-review-summary { white-space: normal; }
 .ed-ann-wrap { position: relative; display: inline-flex; }
 .ed-ann-summary { position: relative; font-size: var(--font-size-xs); padding: 2px var(--space-sm); }
 .ed-ann-summary.current { border-color: var(--color-blue); color: var(--color-blue); }
@@ -634,7 +637,7 @@
 .ed-idx-confirm { border-color: var(--color-ai); color: var(--color-ai); }
 .ed-idx-confirm:hover { background: var(--color-ai); color: var(--color-panel); border-color: var(--color-ai); }
 .ed-idx-rowbody {
-  flex: 1; min-width: 0; display: flex; align-items: baseline; gap: var(--space-sm);
+  flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-xs) var(--space-sm);
   text-align: left; cursor: pointer; border: none; background: none;
   font-family: var(--font-ui); font-size: var(--font-size-sm); color: var(--color-text);
   padding: 2px 0;
@@ -982,6 +985,8 @@
   grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
   align-content: start; gap: var(--space-sm); padding-right: var(--space-xs);
 }
+.ed-meta-paths { grid-column: 1 / -1; overflow-wrap: anywhere; font-size: var(--font-size-sm); }
+.ed-meta-paths summary { cursor: pointer; }
 .ed-meta-section {
   display: flex; flex-direction: column; gap: var(--space-sm);
   padding: var(--space-sm); border: 1px solid var(--color-border);

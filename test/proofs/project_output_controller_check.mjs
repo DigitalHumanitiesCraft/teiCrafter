@@ -11,13 +11,13 @@ const snapshot = captureProjectDocuments(app, { customSchema: { type: "relaxng",
 snapshot.documents[0].role = "codex";
 const companion = snapshotProjectDocument({ ...app, docName: "registers.xml", fileEncoding: { bom: false } }, null);
 companion.role = "registers"; snapshot.documents.push(companion);
-function harness(validate, overrides = {}) {
+function harness(validate, overrides = {}, inspect = undefined) {
   const downloads = [], statuses = [], busy = [], opened = [];
   let revision = 0;
   const ctx = { capture: () => { const captured = revision; return { snapshot, isCurrent: () => captured === revision }; },
     resolveStaged: () => true, persist: async () => true, status: (message) => statuses.push(message), busy: (value) => busy.push(value),
     download: (...args) => downloads.push(args), restore: async (record) => opened.push(record), ...overrides };
-  return { controller: createProjectOutputController(ctx, { validate }), downloads, statuses, busy, opened, change: () => { revision++; } };
+  return { controller: createProjectOutputController(ctx, { validate, inspect }), downloads, statuses, busy, opened, change: () => { revision++; } };
 }
 const calls = [];
 const valid = async (xml, sources, { signal }) => {
@@ -38,6 +38,14 @@ assert.equal(positive.opened.length, 1);
 assert.equal(positive.opened[0].projectDocuments.documents.length, 2);
 assert.equal(positive.opened[0].authorization, undefined);
 const refusedOpen = harness(valid, { restore: async () => false });
+let requested = false;
+const inspectionFailure = harness(valid, {}, () => {
+  requested = inspectionFailure.downloads.length === 1;
+  throw new Error("inspection failed");
+});
+assert.equal(await inspectionFailure.controller.download(), true);
+assert.ok(requested);
+assert.match(inspectionFailure.statuses.at(-1), /reference check unavailable/);
 assert.equal(await refusedOpen.controller.open(new Blob([positive.downloads[0][0]])), false);
 
 let invocation = 0;
