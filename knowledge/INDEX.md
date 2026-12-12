@@ -21,7 +21,7 @@ related: [project, data, specification, architecture, design, views, plan, journ
 
 # teiCrafter Knowledge Base
 
-teiCrafter is a client-side, byte-faithful TEI editor. Its current model derives an editing surface from each document, enriches that evidence with conservative schema information, and lets a project manifest state explicit policy. Save and Download require every effective schema to pass for the exact projected bytes. Working copy preserves unfinished work and attached documents. Project package validates each XML document before producing one delivery archive.
+teiCrafter is a client-side, byte-faithful TEI editor. Its current model derives an editing surface from each document, enriches that evidence with conservative schema information, and lets a project manifest state explicit policy. The [output contract](project.md#output-trust-boundary) distinguishes schema validation, reference checks and editorial review. Working copy preserves unfinished work and attached documents. Project package validates each XML document before producing one delivery archive.
 
 This model describes the application under `docs/`, which is the product and the derivable base. [Derivation](derivation.md) distinguishes configuration of the base from the observed adaptations in separate repositories. The [plan](plan.md) records the paused rebuild and open decisions. The [source-first specification](specification.md) applies to the separate core under `src/`.
 
@@ -76,7 +76,7 @@ Current facts belong to their owning knowledge document. Reports retain historic
 
 **Project manifest** is the declarative policy layer in `teicrafter.project.json`. It can bind files to document types, provide an ordered schema set, select a primary navigation channel, disable inappropriate capabilities, and declare project-specific authoring, image, interchange, and LLM settings.
 
-**Output schema gate** validates the exact bytes intended for Save or Download. It binds the result to the document session, revision, schema set, and output projection. Any invalid, unavailable, missing, or stale result blocks output. TEI All is the repository default when the project supplies no schema.
+**Output schema gate** validates the projected XML intended for Save or Download. It binds the result to the document session, revision, schema set, and output projection. Any invalid, unavailable, missing, or stale result blocks output. TEI All is the repository default when the project supplies no schema.
 
 **Header inventory** exposes every element and ordinary attribute below the document's TEI header. Simple text and attribute values are directly editable. Mixed, structured, self-closing, and namespace-sensitive content remains visible through exact XML editing.
 
@@ -86,7 +86,7 @@ Current facts belong to their owning knowledge document. Reports retain historic
 
 **Staged input** is a visible inline, XML, metadata, entry, witness or Wenzelsbibel form edit that has not yet entered canonical XML. Apply may fail without losing the entered value; navigation and unrelated mutations must preserve it.
 
-**Recovery checkpoint** stores the active session, staged input and attached project documents locally. A **Working copy** exports that unfinished state as portable JSON without schema authorization. A **Project package** is a ZIP delivery artifact whose XML files have each passed their effective schema set. Downloading either artifact retains recovery.
+**Recovery checkpoint** stores the active session, staged input and attached project documents locally. A **Working copy** exports that unfinished state as portable JSON without schema authorization. A **Project package** is a ZIP delivery artifact whose XML members have passed their respective schema sets and the [collection reference check](architecture.md#output-and-file-operations). Downloading either artifact retains recovery.
 
 **Entry workspace** manages source-backed dictionary entries or encyclopedia articles within the active document. Batch changes require an explicit target selection and a current preview.
 

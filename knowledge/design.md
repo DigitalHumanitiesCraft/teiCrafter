@@ -144,6 +144,8 @@ The review dialog requests reviewer identity and rationale, identifies its defau
 
 The validation details identify the effective repository, project or session schema set. Results retain configured order and show schema names, categorical validity, diagnostics and applicable runtime limits. Unsupported rules or unresolved dependencies appear as **unavailable**, with a concrete recovery route such as supplying the dependency or compiled XSLT.
 
+A reference failure names the source file and the missing or ambiguous target in the status message. A schema result can remain valid while the [reference check](architecture.md#output-and-file-operations) blocks delivery. Working copy remains available for unfinished work.
+
 Save and Download may initiate validation. Progress distinguishes schema preparation, XML parsing, validation and reuse of an identical successful result. The main interface remains usable during worker execution. Changed state invalidates output authorization; an earlier success cannot be shown as permission for different bytes.
 
 **Cancel validation** ends pending work without authorizing output. The editor can request validation again. Project package has its own cancellation control and reports success only after every XML file is authorized. Errors identify the affected document or schema. The [output gate requirements](https://github.com/DigitalHumanitiesCraft/teiCrafter/blob/6d720a632e5ad307e98d7eae536b3d7e8a981bbd/knowledge/specification.md#fail-closed-multi-schema-output-gate) define these decisions; [Architecture](architecture.md) describes worker and cache ownership.

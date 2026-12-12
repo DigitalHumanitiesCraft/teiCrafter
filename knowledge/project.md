@@ -55,7 +55,7 @@ Cross-structure or discontinuous selections can use stand-off spans within one d
 
 ## Output trust boundary
 
-Save and Download validate the exact projected TEI against every effective schema. An invalid, unavailable, missing or stale result blocks output. TEI All supplies the default when the project provides no schema. [Data](data.md#schema-set-and-validation-result) defines the schema precedence and what each result applies to. Schema success authorizes output without recording editorial review or establishing scholarly adequacy.
+Save and Download validate the exact projected TEI against every effective schema. An invalid, unavailable, missing or stale result blocks output. TEI All supplies the default when the project provides no schema. [Data](data.md#schema-set-and-validation-result) defines the schema precedence and what each result applies to. A schema pass alone cannot authorize delivery. The [reference check](architecture.md#output-and-file-operations) can still block a schema-valid document, for example when an attached index points to a missing paragraph. Neither check records editorial review or establishes scholarly adequacy.
 
 Working copy preserves unfinished input and attached project documents independently of schema validity. Project package validates each XML member before producing one ZIP. Native Save writes the active file. Requesting a download preserves recovery because the browser cannot establish that the user saved the artifact. [Data](data.md) owns the portable formats; [testing](testing.md) distinguishes output authorization from independent fidelity evidence.
 

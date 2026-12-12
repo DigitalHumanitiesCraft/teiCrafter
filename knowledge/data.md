@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/data
 status: complete
 created: 2026-05-27
-updated: 2026-11-05
+updated: 2026-12-12
 language: en
 topics: ["[[TEI XML]]", "[[Data Modelling]]"]
 knowledge-sources:
@@ -139,7 +139,7 @@ The portable representation stores active raw XML and images once on the surroun
 
 The codec accepts its own uncompressed, UTF-8, single-volume ZIP32 layout. The complete archive may contain at most 2,147,483,647 bytes and 65,534 file entries, including the manifest and images. These limits apply to both encoding and decoding. It checks path safety, case-insensitive normalized filename conflicts, checksums, lengths, offsets and complete archive coverage. Unsupported compressed or foreign ZIP layouts are rejected. XML-like image attachments cannot bypass schema validation through the image channel; Working copy can retain such unfinished attachments.
 
-Creation requires a current authorization for every XML member's exact target projection and effective schemas. Cancellation, invalid or unavailable validation, new staged input or a changed collection prevents delivery. Opening a package restores editing data and grants no continuing output authorization. Native Save retains its separate document-local contract in [integration](integration.md#browser-files-and-deployment).
+Creation requires a current authorization for every XML member's exact target projection and effective schemas. The [reference check](architecture.md#output-and-file-operations) also requires each supported link within the collection to resolve to exactly one ID in its target file. A declaration in one file cannot satisfy a link to another. Cancellation, invalid or unavailable validation, new staged input or a changed collection prevents delivery. Opening a package restores editing data and grants no continuing output authorization. Native Save retains its separate document-local contract in [integration](integration.md#browser-files-and-deployment).
 
 ## Entry and witness encodings
 

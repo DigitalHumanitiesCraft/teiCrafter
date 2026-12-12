@@ -113,6 +113,10 @@ Image and authority requests use their declared external services. Wenzelsbibel 
 
 Local file input and schema-gated Blob download form the portable contract in Chromium and Firefox. Native File System Access can add save-in-place, project-folder access, image folders and local schema dependencies where supported. Detection occurs at the action boundary. When no writable handle is available, Save uses the download path and directory-dependent actions explain their unavailable capability.
 
+Save and Download check supported references across the attached XML collection but validate the schemas of the active output only. Native Save writes only the active XML member. Other files in an opened folder do not join the collection automatically. [Project package](data.md#validated-project-package) checks every member against its own schemas.
+
+On the first folder save, [filename allocation](../docs/js/editor/file-target.js) follows the reference check. If `letter.xml` already exists, the editor can create `letter (1).xml` while a link in its XML still reads `letter.xml#b`. The output check does not establish that the link still points to the new file. This differs from an Inline-GND download whose filename is known before validation.
+
 Native Save checks file identity and external modification before writing, then rechecks the captured source and authorization across asynchronous operations. XML and required image writes are separate browser file operations. Storage failures and superseded writes retain recovery; a requested download does not prove persistence on disk.
 
 Working copy provides unfinished-state transport. Project package provides a validated collection ZIP. Both restore without native handles, and later outputs require current authorization. External facsimile-folder resources remain outside implicit native Save attachments. [Data](data.md#validated-project-package) defines archive validation and supported import layouts; [architecture](architecture.md#output-and-file-operations) defines currentness and cancellation.
