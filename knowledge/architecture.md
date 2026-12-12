@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/architecture
 status: complete
 created: 2026-02-05
-updated: 2026-11-05
+updated: 2026-12-12
 language: en
 topics: ["[[Software Architecture]]", "[[TEI XML]]"]
 related: [specification, data, design, testing, derivation, views]
@@ -114,7 +114,9 @@ Mutation modules preserve semantic no-ops and refuse operations without a lossle
 
 `witness-workspace.js` uses the shared staged contract for descriptions, exact witness XML and reading assignments. Reading projection discloses missing, ambiguous, omitted and fragment-boundary states. It does not infer inherited attestation from grouping or reconstruct unencoded witness text.
 
-`xml-records.js` supplies the lossless record operations shared by the witness and project models: ID index, new identifiers, attribute and text patches, child appends, guarded removal and note patching.
+`xml-records.js` supplies the lossless record operations shared by the register, witness and project models: ID index, new identifiers, attribute and text patches, child appends, guarded removal and note patching.
+
+The generic register in `standoff.js` resolves changes by a document-wide unique `xml:id`. Scalar edits preserve nested markup by refusing to replace structured content. An authority type must select at most one identifier. Before removing an entry or authority identifier, the editor checks attributes outside that subtree for fragment-only pointers to its IDs, including descendants. The check covers whitespace-separated fragments, percent encoding, compact `#range(a,b)` and `#xpointer(id('a'))`. It does not resolve file paths, XML bases or general XPointer expressions.
 
 `starter-profiles.js` and `image-onramp.js` create deterministic TEI for explicitly selected source templates. They do not rebuild existing XML. Starter drafts enter the normal session, recovery and output paths; template availability does not establish a complete specialized workspace.
 

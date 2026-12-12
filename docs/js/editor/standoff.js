@@ -3,7 +3,7 @@
  *
  * A schema-light layer over the generic core: it reads and edits TEI standOff
  * entities (person, place, org, event, work) and the in-text mentions that link to
- * them. It imports only from ./tei-document.js and ./edition.js so it runs in
+ * them. It uses only DOM-free modules so it runs in
  * the browser (editor-app.js) and in Node (headless proofs) with identical logic.
  *
  * The raw string stays canonical. Every mutation is an offset splice via
@@ -42,6 +42,7 @@ import {
   qualifyTeiMarkup,
 } from "./tei-document.js";
 import { parseEdition } from "./edition.js";
+import { appendChild, applyEdits, assertUnreferenced, idIndex, patchText } from "./xml-records.js";
 import { resolvedSpanGroups, spanEntityId } from "./span-projection.js";
 
 // Responsibility pointer marking AI-proposed content. The editor renders it violet
@@ -409,10 +410,14 @@ export function addEntity(doc, type, options = {}) {
 function findEntityElement(doc, id) {
   const standOff = topLevelStandOff(doc);
   if (!standOff) return null;
+  if (!id) throw new Error("This entry needs a unique xml:id. Edit its XML first.");
   for (const desc of Object.values(TYPE_MAP)) {
     for (const list of directChildren(standOff, desc.list)) {
       const found = directChildren(list, desc.entity).find((el) => getXmlId(el) === id);
-      if (found) return found;
+      if (found) {
+        if (idIndex(doc).get(id) !== found) throw new Error("This entry needs a unique xml:id. Edit its XML first.");
+        return found;
+      }
     }
   }
   return null;
@@ -430,17 +435,19 @@ export function updateEntity(doc, id, options = {}) {
   if (!el) return doc;
   const type = ENTITY_TO_TYPE[el.localName];
   const desc = TYPE_MAP[type];
-  const safeName = escapeText(name == null ? "" : name);
-
   const nameEl = firstByLocal(el, desc.name);
   if (nameEl) {
-    // Replace the inner content of the name element [contentStart, contentEnd].
-    const start = nameEl.contentStart != null ? nameEl.contentStart : nameEl.stagEnd;
-    const end = nameEl.contentEnd != null ? nameEl.contentEnd : start;
-    if (doc.raw.slice(start, end) === safeName) return doc; // no-op
-    return spliceDocument(doc, start, end, safeName);
+    const edits = [];
+    patchText(doc, nameEl, name ?? "", edits);
+    return applyEdits(doc, edits);
   }
   // No name element yet: insert one just inside the entity.
+  const safeName = escapeText(name ?? "");
+  if (el.selfClosing) {
+    const edits = [];
+    appendChild(doc, el, `<${desc.name}>${safeName}</${desc.name}>`, edits);
+    return applyEdits(doc, edits);
+  }
   const at = el.contentStart != null ? el.contentStart : el.stagEnd;
   const nameName = teiQName(doc, desc.name, el);
   const snippet = "<" + nameName + ">" + safeName + "</" + nameName + ">";
@@ -454,6 +461,7 @@ export function updateEntity(doc, id, options = {}) {
 export function deleteEntity(doc, id) {
   const el = findEntityElement(doc, id);
   if (!el || el.outerEnd == null) return doc;
+  assertUnreferenced(doc, el, { localOnly: true });
   return spliceDocument(doc, el.outerStart, el.outerEnd, "");
 }
 
@@ -537,18 +545,19 @@ export function setAuthority(doc, id, authority, value) {
   const val = value == null ? "" : String(value).trim();
 
   const idnos = elementsByLocal(el, "idno");
-  const existing = idnos.find((n) => (getAttr(n, "type") || "") === authType);
+  const matches = idnos.filter((n) => (getAttr(n, "type") || "") === authType);
+  if (matches.length > 1) throw new Error("This entry has multiple identifiers of that type. Edit the intended identifier in XML.");
+  const existing = matches[0];
 
   if (existing) {
     if (!val) {
       if (existing.outerEnd == null) return doc;
+      assertUnreferenced(doc, existing, { localOnly: true });
       return spliceDocument(doc, existing.outerStart, existing.outerEnd, "");
     }
-    const start = existing.contentStart != null ? existing.contentStart : existing.stagEnd;
-    const end = existing.contentEnd != null ? existing.contentEnd : start;
-    const safe = escapeText(val);
-    if (doc.raw.slice(start, end) === safe) return doc; // no-op
-    return spliceDocument(doc, start, end, safe);
+    const edits = [];
+    patchText(doc, existing, val, edits);
+    return applyEdits(doc, edits);
   }
 
   if (!val) return doc; // nothing to remove, nothing to add

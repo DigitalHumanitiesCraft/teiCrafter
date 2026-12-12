@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/testing
 status: complete
 created: 2026-05-30
-updated: 2026-11-05
+updated: 2026-12-12
 language: en
 topics: ["[[Software Testing]]", "[[Evaluation]]", "[[TEI XML]]"]
 related: [architecture, specification, data]
@@ -47,6 +47,7 @@ Exact-source checks compare complete expected strings or encoded downloads, pres
 | Source-derived interface | Inventory and review-cache isolation, first-occurrence value order, compositional capabilities and conservative schema profiles | Type-diverse navigation and asynchronous reprojection without selection loss |
 | Header, review and annotation | Scalar/XML boundaries, fingerprint scopes, namespace-aware review history, span grouping and pointer cleanup | Metadata, reviewer input, Markup/Notes navigation and discontinuous selections |
 | Entries and witnesses | Encoding-specific scalar edits, ID-safe duplication, descendant-reference protection, batch currentness and explicit attestation | Creation, protected deletion, batch preview, witness reading, staged recovery and read-only guards |
+| Generic register | [Register integrity](../test/proofs/register_integrity_check.mjs) checks ambiguous targets, structured names, empty elements and local fragments | [Dateline correction](../test/e2e/register-integrity.spec.js) uses the [public-domain letter](../docs/data/editor/hsa-7711/README.md) with test annotations. Keyboard and touch scenarios check refused deletion, exact downloaded bytes, reopening and unchanged review status after schema validation. |
 | Persistent project collection | Exact XML/BOM and schema preservation, path/identity checks, ZIP integrity and controller authorization | Companion changes, failed or delayed storage, reload, Working copy and package reopen |
 | Schema and file output | Ordered schema decisions, dependency graphs, projection binding, cancellation and external-version checks | Valid downloads, invalid/unavailable refusal, late completion and native/fallback delivery |
 | Intake and external services | Deterministic PAGE/text conversion, provider mapping and provenance | Import diagnostics, generated drafts and guarded asynchronous suggestions |

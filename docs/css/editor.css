@@ -657,11 +657,6 @@
 }
 .ed-idx-btn:hover { border-color: var(--color-gold); color: var(--color-text); }
 .ed-idx-delete:hover { border-color: var(--color-problem); color: var(--color-problem); }
-/* Armed two-step delete (entity still has mentions): problem family, not hover-only. */
-.ed-idx-delete-armed, .ed-idx-delete-armed:hover {
-  border-color: var(--color-problem); color: var(--color-problem);
-  background: var(--color-problem-tint);
-}
 .ed-idx-addrow { display: flex; gap: var(--space-xs); align-items: center; }
 .ed-idx-add-input {
   flex: 1; min-width: 0; font-family: var(--font-ui); font-size: var(--font-size-sm);

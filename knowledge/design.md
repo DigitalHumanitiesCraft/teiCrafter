@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/design
 status: complete
 created: 2026-05-27
-updated: 2026-11-10
+updated: 2026-12-12
 language: en
 topics: ["[[Information Visualisation]]", "[[Scholar-Centered Design]]", "[[Human-Computer Interaction]]"]
 related: [project, specification, architecture, data, testing, wenzelsbibel, views]
@@ -139,6 +139,8 @@ Save and Download may initiate validation. Progress distinguishes schema prepara
 **Cancel validation** ends pending work without authorizing output. The editor can request validation again. Project package has its own cancellation control and reports success only after every XML file is authorized. Errors identify the affected document or schema. The [output gate requirements](https://github.com/DigitalHumanitiesCraft/teiCrafter/blob/6d720a632e5ad307e98d7eae536b3d7e8a981bbd/knowledge/specification.md#fail-closed-multi-schema-output-gate) define these decisions; [Architecture](architecture.md) describes worker and cache ownership.
 
 ## Entry and witness interaction
+
+In the generic Index, a failed rename restores the displayed name. The status line explains why an edit failed. A local reference to an entry or one of its descendants blocks deletion. The editor cannot override that protection by confirming deletion again.
 
 The Entries pane combines a searchable collection with source-bound details. Sorting changes display order, and completeness identifies missing identity, heading or text. Selecting an entry or following a local reference opens its source unit. Bounded table regions support keyboard scrolling. An empty body requires an explicit encoding choice before its first entry is created.
 

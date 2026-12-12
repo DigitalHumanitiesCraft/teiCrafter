@@ -128,9 +128,9 @@ export function createIndexPanel(hostEl, hooks = {}) {
         if (done) return;
         done = true;
         const next = input.value.trim();
-        if (commit && next && next !== entity.name) onUpdate(entity.id, { name: next });
+        const accepted = commit && next && next !== entity.name && onUpdate(entity.id, { name: next }) !== false;
         // Restore the static view; the integrator re-renders on a real change.
-        const restored = el("span", { class: "ed-idx-name", text: (commit && next) ? next : (entity.name || "(unnamed)") });
+        const restored = el("span", { class: "ed-idx-name", text: accepted ? next : (entity.name || "(unnamed)") });
         input.replaceWith(restored);
       };
       input.addEventListener("keydown", (e) => {
@@ -140,35 +140,12 @@ export function createIndexPanel(hostEl, hooks = {}) {
       input.addEventListener("blur", () => finish(true));
     };
 
-    // Delete is two-step when the entity still has in-text mentions: deleting
-    // the entry would leave them as dangling refs ("missing entity"), so the
-    // first click arms the button with the count and only the second commits.
-    // Disarms after a short pause or when the pointer leaves the row.
-    const mentioned = typeof entity.count === "number" && entity.count > 0;
     const delBtn = el("button", {
       class: "ed-idx-btn ed-idx-delete", type: "button",
-      title: mentioned
-        ? `Delete this entry; its ${entity.count} mention(s) in the text would point at a missing entity`
-        : "Delete this entry",
+      title: "Delete this entry if no references point to it or its contents",
       "aria-label": "Delete", text: "delete",
+      onclick: () => onDelete(entity.id),
     });
-    let disarmTimer = null;
-    const disarm = () => {
-      if (disarmTimer) { clearTimeout(disarmTimer); disarmTimer = null; }
-      delBtn.classList.remove("ed-idx-delete-armed");
-      delBtn.textContent = "delete";
-    };
-    delBtn.addEventListener("click", () => {
-      if (!mentioned || delBtn.classList.contains("ed-idx-delete-armed")) {
-        disarm();
-        onDelete(entity.id);
-        return;
-      }
-      delBtn.classList.add("ed-idx-delete-armed");
-      delBtn.textContent = `sure? ${entity.count} mention(s) dangle`;
-      disarmTimer = setTimeout(disarm, 4000);
-    });
-    row.addEventListener("mouseleave", disarm);
 
     // Authority ids: the shared form (same UI as in the annotation editor). Built
     // before the actions so the "+ id" toggle can reveal its add/lookup row.

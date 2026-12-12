@@ -127,7 +127,7 @@ export function applyEdits(doc, edits) {
   return raw === doc.raw ? doc : parseDocument(raw);
 }
 
-export function assertUnreferenced(doc, node) {
+export function assertUnreferenced(doc, node, { localOnly = false } = {}) {
   assertCurrent(doc, node);
   const ids = new Set();
   walk(node, (child) => { const id = child.type === "element" && getXmlId(child); if (id) ids.add(id); });
@@ -139,10 +139,15 @@ export function assertUnreferenced(doc, node) {
     while (parent && parent !== node) parent = parent.parent;
     if (parent === node) return;
     for (const attribute of candidate.attrs || []) for (const value of attribute.value.split(/\s+/)) {
-      if (!value.includes("#")) continue;
+      if (localOnly ? !value.startsWith("#") : !value.includes("#")) continue;
       let fragment = value.slice(value.lastIndexOf("#") + 1);
       try { fragment = decodeURIComponent(fragment); } catch { /* Preserve malformed reference evidence. */ }
       if (ids.has(fragment)) referenced = fragment;
+      const pointer = /^xpointer\(id\((['"])([^'"]+)\1\)\)$/.exec(fragment);
+      if (pointer && ids.has(pointer[2])) referenced = pointer[2];
+      if (fragment.startsWith("range(") && fragment.endsWith(")")) {
+        for (const id of fragment.slice(6, -1).split(",")) if (ids.has(id)) referenced = id;
+      }
     }
   });
   if (referenced) throw new Error(`The identifier ${referenced} is referenced elsewhere in this document.`);
