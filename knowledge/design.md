@@ -98,6 +98,8 @@ An unsatisfied manifest request or ambiguous interpretation remains visible besi
 
 ## Reading surface
 
+When an image fails to open, the facsimile panel shows a short status in the visible pane instead of retaining the image canvas and its controls. An available image on the next page can reopen the viewer. Changing context tabs preserves focus on the active tab. When the focused paging button becomes disabled at either end, focus moves to the remaining direction.
+
 Within a focused reading, Shift with Left, Right, Home or End extends the selection. Enter on a selection opens annotation. Escape returns to the selected reading. Without a selection Enter retains the ordinary editing action.
 
 A plain click positions the cursor. Double-click opens exact text or dual-reading editing with the clicked word selected, so typing replaces that word; F2 or Enter opens it with the caret at the end. Existing annotation layers open their inspector; right-click and text selection expose scholarly actions. Selection stays visibly painted while a popover holds focus. A selection popover opens below the selection, or above it when only the space above holds it. When neither side holds it, the reading pane scrolls the selection towards its top so the popover shows as much as possible without covering the selection. Keyboard arrows traverse cells, and F2 or Enter opens a supported editor. Composition input cannot commit prematurely.

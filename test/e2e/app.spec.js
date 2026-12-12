@@ -187,7 +187,7 @@ async function loadWenzelsbibel(page) {
   await expect(page.locator("#ed-folio-label")).toContainText("page 1/20");
 }
 
-async function loadSyntheticFile(page) {
+async function loadSyntheticFile(page, buffer = readFileSync(fixturePath)) {
   await page.addInitScript(() => {
     Object.defineProperty(window, "showOpenFilePicker", {
       value: undefined,
@@ -202,7 +202,7 @@ async function loadSyntheticFile(page) {
   await chooser.setFiles({
     name: "browser-smoke.xml",
     mimeType: "application/xml",
-    buffer: readFileSync(fixturePath),
+    buffer,
   });
   await expect(page.locator("#ed-docstrip")).toContainText("browser-smoke.xml");
 }
@@ -792,6 +792,24 @@ test("on a public host only the SZD example opens", async ({ page }) => {
   await expect(page.locator("#ed-docstrip")).toContainText("o_szd.1079.tei.xml");
   // Requests still in flight when the page closes must not fail the routed fetches.
   await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
+test("the facsimile viewer recovers after a missing image and restores the linked zone", async ({ page, baseURL }) => {
+  const xml = readFileSync(fixturePath, "utf8")
+    .replace("assets/editor-screenshot.png", baseURL + "/local-image.png")
+    .replace("<facsimile>", `<facsimile><surface xml:id="missing"><graphic url="${baseURL}/missing.png"/></surface>`)
+    .replace('<pb n="1"', '<pb n="0" facs="#missing"/><p>Missing image</p><pb n="1"');
+  await page.route("**/missing.png", route => route.abort());
+  await page.route("**/local-image.png", route => route.fulfill({ path: "docs/assets/editor-screenshot.png" }));
+  await loadSyntheticFile(page, Buffer.from(xml));
+  const failure = page.locator("#ed-osd [role=status]");
+  await expect(failure).toContainText("unavailable");
+  await page.locator("#btn-next").click();
+  await expect(page.locator('#ed-osd .ed-osd-zone[data-zoneid="zone_1"]')).toHaveCount(1);
+  await expect(page.locator(".ed-zones-toggle")).toBeVisible();
+  await page.locator("#btn-prev").click();
+  await expect(failure).toContainText("unavailable");
+  await expect(page.locator("#ed-osd .ed-osd-zone")).toHaveCount(0);
 });
 
 test("local OpenSeadragon and uploaded synthetic TEI work without CSP violations", async ({ page }) => {

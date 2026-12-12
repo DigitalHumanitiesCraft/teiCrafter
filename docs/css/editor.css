@@ -515,6 +515,8 @@
 .ed-osd { position: relative; width: 100%; min-height: 60vh; height: 100%;
   background: var(--color-secondary); border: 1px solid var(--color-border);
   border-radius: var(--radius-sm); overflow: hidden; }
+.ed-osd:has(> .ed-empty) { min-height: 0; height: auto; }
+.ed-osd > .ed-empty { padding: var(--space-xs); }
 /* Per-zone overlay: hittable but invisible by default (transparent border), so
    the layout does not clutter the image. The reading-text hover reveals the
    linked zone; the panel's "Zones" toggle (.ed-zones-shown) shows them all. */

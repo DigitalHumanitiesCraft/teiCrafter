@@ -1093,10 +1093,16 @@ function updateFolioButtons() {
   const continuous = app.viewMode === "continuous" && !app.sourceMode;
   // In continuous view the prev/next arrows have nothing to step through; the
   // label states the total instead, and the view-mode toggle stays.
-  $("btn-prev").hidden = continuous;
-  $("btn-next").hidden = continuous;
-  $("btn-prev").disabled = !app.state || app.folio <= 0;
-  $("btn-next").disabled = !app.state || app.folio >= n - 1;
+  const prev = $("btn-prev");
+  const next = $("btn-next");
+  const focused = document.activeElement;
+  prev.hidden = next.hidden = continuous;
+  prev.disabled = !app.state || app.folio <= 0;
+  next.disabled = !app.state || app.folio >= n - 1;
+  if (!continuous && !metadata && n > 1) {
+    if (focused === prev && prev.disabled) next.focus();
+    if (focused === next && next.disabled) prev.focus();
+  }
   const terms = unitTerms(app.state?.sourceProfile);
   $("ed-folio-label").textContent = !app.state ? "-"
     : continuous ? `${n} ${n === 1 ? terms.singular : terms.plural}`
@@ -1910,6 +1916,7 @@ function updatePanels() {
       app.panel = fallback ? fallback.id : null;
     }
   }
+  const restoreFocus = tabsHost.contains(document.activeElement);
   clear(tabsHost);
   for (const host of document.querySelectorAll(".ed-panel-body > .ed-panel")) host.hidden = true;
   for (const p of panels) {
@@ -1936,6 +1943,7 @@ function updatePanels() {
     host.hidden = !active;
   }
   syncTablist(tabsHost);
+  if (restoreFocus) tabsHost.querySelector('[role="tab"][tabindex="0"]')?.focus();
 }
 
 function showPanel(id) {

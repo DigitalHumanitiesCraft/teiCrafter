@@ -76,14 +76,9 @@ export function createFacsimile(hostEl, opts = {}) {
   // ---- empty / loading / error states (no OSD or no data) ------------------
 
   function showEmpty(message) {
-    teardownOverlays();
-    detachOpenHandler();
-    if (viewer) {
-      // Keep the instance alive but blank it, so a later showPage can reopen.
-      try { viewer.close(); } catch (e) { /* ignore */ }
-    }
-    clear(hostEl);
-    hostEl.appendChild(el("div", { class: "ed-empty", text: message }));
+    // Clearing the host also detaches the viewer. Never reuse that canvas.
+    destroy();
+    hostEl.appendChild(el("div", { class: "ed-empty", role: "status", text: message }));
   }
 
   // ---- overlay lifecycle ---------------------------------------------------
@@ -158,6 +153,9 @@ export function createFacsimile(hostEl, opts = {}) {
       constrainDuringPan: true,
       animationTime: 0.5,
     });
+    viewer.addHandler("open-failed", (event) => {
+      if (event.eventSource === viewer) showEmpty("Facsimile image unavailable for this page.");
+    });
     return viewer;
   }
 
@@ -178,13 +176,16 @@ export function createFacsimile(hostEl, opts = {}) {
       return;
     }
 
+    // A late failure from a pending image must not clear the next page.
+    if (viewer && !viewer.isOpen()) destroy();
     ensureViewer();
-    ensureZonesToggle();
     teardownOverlays();
     detachOpenHandler();
 
     const handlers = { onZoneEnter, onZoneLeave, onZoneClick };
     openHandler = () => {
+      ensureZonesToggle();
+      toggleBtn.hidden = !surface.zones?.length;
       addZoneOverlays(surface, handlers);
       const zone = focusZoneId && surface.zones.find((item) => item.id === focusZoneId);
       if (zone && [zone.ulx, zone.uly, zone.lrx, zone.lry].every(Number.isFinite)) {

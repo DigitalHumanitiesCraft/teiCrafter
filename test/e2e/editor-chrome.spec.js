@@ -20,6 +20,27 @@ async function applyXmlEdit(page, text) {
   await expect(page.locator("#view-reading")).toHaveAttribute("aria-selected", "true");
 }
 
+test("narrow facsimile navigation retains focus across tabs and page boundaries", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await openSzdExample(page);
+  const facs = page.locator("#ed-panel-tab-facs");
+  const index = page.locator("#ed-panel-tab-index");
+  await facs.press("ArrowRight");
+  await expect(index).toBeFocused();
+  await page.keyboard.press("ArrowLeft");
+  await expect(facs).toBeFocused();
+  const next = page.locator("#btn-next");
+  const prev = page.locator("#btn-prev");
+  await next.focus();
+  for (let i = 0; i < 4; i++) await page.keyboard.press("Enter");
+  await expect(next).toBeDisabled();
+  await expect(prev).toBeFocused();
+  for (let i = 0; i < 4; i++) await page.keyboard.press("Enter");
+  await expect(prev).toBeDisabled();
+  await expect(next).toBeFocused();
+  await expect(page.locator("#ed-osd [role=status]")).toBeInViewport({ ratio: 0.99 });
+});
+
 test("unsaved mark stays visible as a word beside a shortened file name", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openSzdExample(page);

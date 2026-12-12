@@ -22,7 +22,7 @@ async function open(page, xml, name = "dateline.xml") {
   const chooser = page.waitForEvent("filechooser");
   await page.locator("#menu-open").click();
   await (await chooser).setFiles({ name, mimeType: name.endsWith(".txt") ? "text/plain" : "application/xml", buffer: Buffer.from(xml) });
-  await expect(page.locator("#ed-docstrip")).toContainText("dateline.xml");
+  await expect(page.locator("#ed-docstrip")).toContainText(name.replace(/\.txt$/, ".xml"));
 }
 
 async function download(page) {
@@ -40,6 +40,57 @@ async function selectPlaceName(page, cell) {
   expect(await page.evaluate(() => window.getSelection().toString())).toBe("Wien");
   await page.keyboard.press("Enter");
 }
+
+test.describe("facsimile", () => {
+  test.use({ hasTouch: true });
+
+  // The committed letter links to remote scans. Inspect the requested URLs only.
+  test("facsimile references survive a place annotation and reopening offline", async ({ page, context }) => {
+    test.setTimeout(SCHEMA_WORKFLOW_TIMEOUT_MS);
+    const name = "o_szd.1079.tei.xml";
+    const raw = readFileSync("docs/data/editor/szd/" + name, "utf8");
+    const requested = [];
+    await context.route(/^https?:\/\/(?!127\.0\.0\.1:)/, route => {
+      requested.push(route.request().url());
+      return route.abort();
+    });
+    const checkPages = async (tab, narrow) => {
+      for (let n = 1; n <= 5; n++) {
+        if (n > 1) {
+          const next = tab.locator("#btn-next");
+          if (narrow) await next.tap();
+          else await next.press("Enter");
+        }
+        const notice = tab.locator("#ed-osd [role=status]");
+        await expect(notice).toHaveText("Facsimile image unavailable for this page.");
+        expect(requested.at(-1)).toBe("https://gams.uni-graz.at/o:szd.1079/IMG." + n);
+        await expect(notice).toBeInViewport({ ratio: 0.99 });
+        await expect(tab.locator(".ed-zones-toggle")).toHaveCount(0);
+      }
+    };
+    await open(page, raw, name);
+    const place = page.locator(".ed-w").filter({ hasText: "Komotau" }).first();
+    await place.press("Shift+End");
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "new place", exact: true }).click();
+    await checkPages(page, false);
+    const saved = await download(page);
+    const xml = saved.toString();
+    const register = xml.match(/<standOff>[\s\S]*?<\/standOff>/)[0];
+    expect(register.replace(/>\s+</g, "><")).toBe(
+      '<standOff><listPlace><place xml:id="plc_komotau"><placeName>Komotau</placeName></place></listPlace></standOff>',
+    );
+    const expected = raw.replace("</teiHeader>", "</teiHeader>\n  " + register)
+      .replace("<lb/>Komotau", '<lb/><name ref="#plc_komotau">Komotau</name>');
+    expect(saved.equals(Buffer.from(expected))).toBe(true);
+    const reopened = await context.newPage();
+    await reopened.setViewportSize({ width: 360, height: 740 });
+    requested.length = 0;
+    await open(reopened, saved, name);
+    await checkPages(reopened, true);
+    expect((await download(reopened)).equals(saved)).toBe(true);
+  });
+});
 
 test("the configured letter folder saves and reopens its linked place", async ({ page, browserName }) => {
   test.skip(browserName !== "chromium", "Project folders require File System Access");
