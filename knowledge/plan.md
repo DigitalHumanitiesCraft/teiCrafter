@@ -22,6 +22,10 @@ related: [project, architecture, specification, testing, wenzelsbibel, derivatio
 
 The application under `docs/` is the product and the base for project-specific versions. Edition projects with a compatible manifest can [use the base directly](../README.md#open-an-edition-project). The [source-first rebuild](#rebuild-phase) under `src/` is paused.
 
+## Variant under decision
+
+Since 2026-12-14 the [variant of one editor core for editions](variant-common-core.md) stands beside this plan. It proposes to form the product from the SZD editor and to freeze the application under `docs/`. Until the operator decides, this plan remains the canonical state and the variant binds no work.
+
 ## Completed
 
 The refactoring that makes the base derivable is complete. The Wenzelsbibel code, styles and examples live in `docs/js/projects/wenzelsbibel/` behind one entry file, and a workspace registry, the only route by which workspace code reaches the generic editor under `docs/js/editor/`, answers the generic editor's questions about installed projects. [Architecture](architecture.md#project-workspaces) holds the resulting module map and workspace fields, the [journal](journal.md) records the decisions taken on the way, and [derivation](derivation.md) states how a derived version builds on the base.

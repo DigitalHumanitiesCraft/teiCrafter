@@ -52,6 +52,7 @@ The required process document is the decision [journal](journal.md). Its `## Ope
 | [Wenzelsbibel](wenzelsbibel.md) | Which editorial models, project forms and cross-file conventions support the Wenzelsbibel workflow? |
 | [Converter reference](converter-reference.md) | Which frozen contract governs the SZD Page-JSON conversion lane? |
 | [Plan](plan.md) | What is planned for the base and the source-first rebuild, and in which order? |
+| [Variant: one editor core](variant-common-core.md) | Which change of direction is proposed beside the plan, and which decisions does it need? |
 | [Journal](journal.md) | Which received deltas still require verification and integration, and which triggers, decisions, and reasons led to the current state? |
 
 ## Reading routes
