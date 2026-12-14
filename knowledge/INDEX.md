@@ -21,9 +21,9 @@ related: [project, data, specification, architecture, design, views, plan, journ
 
 # teiCrafter Knowledge Base
 
-teiCrafter is a client-side, byte-faithful TEI editor. Its current model derives an editing surface from each document, enriches that evidence with conservative schema information, and lets a project manifest state explicit policy. The [output contract](project.md#output-trust-boundary) distinguishes schema validation, reference checks and editorial review. Working copy preserves unfinished work and attached documents. Project package validates each XML document before producing one delivery archive.
+This repository holds the knowledge about an editor core for digital editions and the code of that core, from which the tool of an edition is derived in a repository of its own. The [specification](specification.md) states the requirements of the core and the mandatory check, the [architecture](architecture.md) its layout, library layer, save path, edition contract and trust boundaries, and the [plan](plan.md#milestones-of-version-10) the work in three milestones. The [variant](variant-common-core.md) keeps the goal, the completion criteria, the reasons and the decisions.
 
-This model describes the application under `docs/`, which stays published until the public address is decided. Since 2026-12-14 the product is the editor core under `core/`: the [specification](specification.md) states its requirements and the mandatory check, the [architecture](architecture.md) its layout, library layer, save path and trust boundaries, and the [plan](plan.md#milestones-of-version-10) the work in three milestones. The [variant](variant-common-core.md) keeps the reasons and decisions of that change. Specification and architecture keep the sections on the paused library under `src/` and on the frozen application below their first part. [Derivation](derivation.md) describes how the three edition editors came about.
+Two earlier states remain in the repository, and each document that describes one says so in its first sentence. The application under `docs/` stays published until the public address is decided. It is a client-side, byte-faithful TEI editor that derives an editing surface from each document and lets a project manifest state explicit policy, and its [output contract](project.md#output-trust-boundary) distinguishes schema validation, reference checks and editorial review. The library under `src/` is paused. Specification and architecture keep the sections on both below their first part. [Derivation](derivation.md) describes how the three edition editors came about.
 
 ## Documentation maintenance
 
@@ -33,23 +33,23 @@ Frontmatter status describes document maturity. Consolidated reference documents
 
 Each document's `updated` date records its latest substantive change. Removing an inherited version field alone preserves that date. Git identifies the complete content revision. Nested `template.version` identifies the source template and changes only when adopting a different template version. The frozen SZD contract in [converter-reference.md](converter-reference.md) retains its independently owned top-level version.
 
-The required process document is the decision [journal](journal.md). Its `## Open` section, always present at its beginning, contains received deltas awaiting integration; its empty state is `Nothing open.`. A journal entry records a processed delta's source, destination and outcome. Accepted release requirements belong in the [release scope](../reports/implementation-plan-0.2.0.md).
+The required process document is the decision [journal](journal.md). Its `## Open` section, always present at its beginning, contains received deltas awaiting integration; its empty state is `Nothing open.`. A journal entry records a processed delta's source, destination and outcome. Accepted requirements of the core belong in the [specification](specification.md), and its work in the [plan](plan.md). The [0.2.0 release scope](../reports/implementation-plan-0.2.0.md) belongs to the frozen application.
 
 ## Documents
 
 | Document | Owning question |
 | --- | --- |
 | [Project](project.md) | What problem does teiCrafter solve, for whom, and within which boundaries? |
-| [Data](data.md) | Which input, output, manifest, provenance, review, and stand-off forms does the tool preserve or create? |
+| [Data](data.md) | Which input, output, manifest, provenance, review, and stand-off forms does the frozen application preserve or create? |
 | [Specification](specification.md) | Which requirements does the editor core meet, which check shows it, and what is not part of version 1.0? |
 | [Architecture](architecture.md) | How is the core laid out, where do edition, library layer, save path and trust boundaries run, and how was the frozen application built? |
-| [Design](design.md) | How does the interface expose document structure, risk, provenance, and review? |
+| [Design](design.md) | How does the interface of the frozen application expose document structure, risk, provenance, and review? |
 | [Views](views.md) | Which surfaces present a document in the source-first editor, on what comparison evidence, and what carries over from the prototypes? |
-| [Testing](testing.md) | Which evidence supports each technical and editorial claim? |
-| [Integration](integration.md) | Which contracts connect teiCrafter to project repositories, schemas, images, and model services? |
+| [Testing](testing.md) | Which evidence supports each technical and editorial claim about the frozen application and the paused library? |
+| [Integration](integration.md) | Which contracts connect the frozen application to project repositories, schemas, images, and model services? |
 | [Derivation](derivation.md) | What does a derived project version inherit, which base coupling does it meet, and which derivations are observed? |
-| [Worked examples](worked-examples.md) | How do representative editorial workflows exercise those contracts? |
-| [Wenzelsbibel](wenzelsbibel.md) | Which editorial models, project forms and cross-file conventions support the Wenzelsbibel workflow? |
+| [Worked examples](worked-examples.md) | How do representative editorial workflows exercise those contracts in the frozen application? |
+| [Wenzelsbibel](wenzelsbibel.md) | Which editorial models, project forms and cross-file conventions support the Wenzelsbibel workspace of the frozen application? |
 | [Converter reference](converter-reference.md) | Which frozen contract governs the SZD Page-JSON conversion lane? |
 | [Plan](plan.md) | Which work packages lead to version 1.0 of the core in three milestones, and what stays open in the frozen application? |
 | [Variant: one editor core](variant-common-core.md) | Why did the product change to an editor core, what is its goal, and which decisions were taken? |
@@ -57,15 +57,17 @@ The required process document is the decision [journal](journal.md). Its `## Ope
 
 ## Reading routes
 
-For an edition with an existing manifest, start by [opening the edition project](../README.md#open-an-edition-project). See the [test guide](../test/README.md) for executable checks and the [report index](../reports/README.md) for dated evidence and release planning. Requirements in a plan are not claims that the feature is complete. A passing run certifies its recorded revision, fixtures and environment only. For current reference checks see [testing](testing.md) and the [letter and page index](../test/README.md#letter-and-page-index).
+To use the published application with an existing manifest, start by [opening the edition project](../README.md#open-an-edition-project). See the [test guide](../test/README.md) for executable checks and the [report index](../reports/README.md) for dated evidence and release planning. Requirements in a plan are not claims that the feature is complete. A passing run certifies its recorded revision, fixtures and environment only. For current reference checks see [testing](testing.md) and the [letter and page index](../test/README.md#letter-and-page-index).
 
 For session re-entry, read [CLAUDE.md](../CLAUDE.md), this index, the `## Open` section of the journal and the latest journal decision. Follow their links to the owning contract and the [editorial completion report](../reports/editorial-completion-2026-09-11.md). Check Git for the actual branch, revision and uncommitted changes before continuing.
 
-Repository knowledge uses standard Markdown. Established public filenames remain stable, including `wenzelsbibel.md` for the specialized editorial contract and `worked-examples.md` for editorial recipes. `reports/` owns dated observations and the release scope catalogue. Browser source lives in `docs/`; `dist/` is generated build output. Rights-local editions remain external to the repository.
+Repository knowledge uses standard Markdown. Established public filenames remain stable, including `wenzelsbibel.md` for the specialized editorial contract and `worked-examples.md` for editorial recipes. `reports/` owns dated observations and the release scope catalogue. The browser source of the core lives in `core/docs/`, and that of the frozen application in `docs/`. `dist/` is generated build output of the frozen application. Rights-local editions remain external to the repository.
 
 Current facts belong to their owning knowledge document. Reports retain historical observations; link a follow-up instead of rewriting an old failure as a pass. Keep upstream documentation, licences and the frozen converter contract intact unless their actual source or contract changes.
 
-## Core vocabulary
+## Vocabulary of the frozen application
+
+These terms describe the frozen application under `docs/`. The terms of the editor core stand in the [specification](specification.md).
 
 **Document inventory** records TEI elements, attributes, values, reading text, facsimile pointers, and schema processing instructions without treating foreign namespace lookalikes as TEI.
 
@@ -98,6 +100,8 @@ Current facts belong to their owning knowledge document. Reports retain historic
 **Open provider adapter** is an application-code extension point for nonstandard LLM protocols. A custom OpenAI-compatible endpoint is configurable in the interface. Project manifests remain declarative and cannot inject executable adapters.
 
 ## Evidence boundary
+
+The evidence below concerns the frozen application under `docs/`.
 
 The [sample letter setup](../docs/data/editor/hsa-7711/README.md) pairs a transcription with its project configuration. The [browser checks](testing.md#fidelity-and-adversarial-checks) distinguish saving into a granted folder from downloading a single file.
 

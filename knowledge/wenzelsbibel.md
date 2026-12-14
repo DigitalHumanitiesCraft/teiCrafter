@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/specification
 status: complete
 created: 2026-09-11
-updated: 2026-10-30
+updated: 2026-12-14
 language: en
 topics: ["[[TEI XML]]", "[[Digital Editions]]", "[[Data Modelling]]"]
 knowledge-sources:
@@ -30,13 +30,15 @@ related: [project, specification, architecture, design, data, testing, derivatio
 
 # Wenzelsbibel Editorial Workspace
 
+This document describes the Wenzelsbibel workspace of the frozen application under `docs/`. The edition works with its own editor in wenzelsbibel-teiCrafter, which does not use this workspace ([derivation](derivation.md#wenzelsbibel-standalone-editor)).
+
 ## Scope and status
 
-The Wenzelsbibel workspace provides source-preserving authoring for transcription readings, commentary, Bible references, miniature descriptions and shared registers. Its project-specific field mappings operate through the generic editor's transactions, facsimile viewer and output gate. A manifest selects it with `workspace: "wenzelsbibel"`, or detection by TEI type or PID selects it for a file opened without a manifest. Its configuration (detection profile, default schema set, panel, staged mode and model-feature flag) comes from the workspace object in `docs/js/projects/wenzelsbibel/index.js`, which the [workspace registry](architecture.md#project-workspaces) supplies to the generic editor. This document describes the editorial models of that project folder in the base application.
+The Wenzelsbibel workspace provides source-preserving authoring for transcription readings, commentary, Bible references, miniature descriptions and shared registers. Its project-specific field mappings operate through the generic editor's transactions, facsimile viewer and output gate. A manifest selects it with `workspace: "wenzelsbibel"`, or detection by TEI type or PID selects it for a file opened without a manifest. Its configuration (detection profile, default schema set, panel, staged mode and model-feature flag) comes from the workspace object in `docs/js/projects/wenzelsbibel/index.js`, which the [workspace registry](architecture.md#project-workspaces) supplies to the generic editor. This document describes the editorial models of that project folder in the frozen application.
 
 In the local development or build preview, the start page's Wenzelsbibel example opens this workspace with a synthetic codex when the local original is absent. The sample has no original page images. Examples remain hidden on the public deployment. For edition work in either environment, use **Load** to open the local codex and attach the corresponding image annotations and registers through **Linked project documents**.
 
-The derived repository [wenzelsbibel-teiCrafter](https://github.com/DigitalHumanitiesCraft/wenzelsbibel-teiCrafter) develops the project version for the edition team and departs from these models by its decisions of 2026-10-10. It sets register links inline on the words, proposed to the edition team as `rs[@type][@ref]`, instead of stand-off spans. It writes no Bible-verse spans, and the list element for peoples remains open there. Its [knowledge base](https://github.com/DigitalHumanitiesCraft/wenzelsbibel-teiCrafter/tree/main/knowledge) and the [open ratification points](https://github.com/DigitalHumanitiesCraft/wenzelsbibel-teiCrafter/blob/main/knowledge/editorial-guidelines.md#open-ratification-points) of its editorial guidelines own those decisions. [Derivation](derivation.md#wenzelsbibel-standalone-editor) registers the repository as a standalone editor that no longer uses the workspace described here.
+The edition works with its own editor in [wenzelsbibel-teiCrafter](https://github.com/DigitalHumanitiesCraft/wenzelsbibel-teiCrafter), which started from a copy of the SZD editor and departs from these models. It sets register links inline on the words, proposed to the edition team as `rs[@type][@ref]`, instead of stand-off spans. It writes no Bible-verse spans, and the list element for peoples remains open there. Its [knowledge base](https://github.com/DigitalHumanitiesCraft/wenzelsbibel-teiCrafter/tree/main/knowledge) and the [open ratification points](https://github.com/DigitalHumanitiesCraft/wenzelsbibel-teiCrafter/blob/main/knowledge/editorial-guidelines.md#open-ratification-points) of its editorial guidelines own those decisions. [Derivation](derivation.md#wenzelsbibel-standalone-editor) registers the repository as a standalone editor that does not use the workspace described here.
 
 The register and verse conventions and the local editorial Schematron are implemented, teiCrafter-authored project decisions. The [editorial completion report](../reports/editorial-completion-2026-09-11.md) records technical verification against identified synthetic and local source data. Scholarly assessment of these conventions and user acceptance remain open. The edition team assesses individual readings, attributions and alignments against the cited sources.
 

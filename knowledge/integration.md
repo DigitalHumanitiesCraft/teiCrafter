@@ -12,13 +12,15 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/integration
 status: complete
 created: 2026-06-07
-updated: 2026-12-12
+updated: 2026-12-14
 language: en
 topics: ["[[TEI XML]]", "[[Data Flow]]", "[[HTR Pipelines]]"]
 related: [project, data, specification, architecture, design, testing, derivation]
 ---
 
 # teiCrafter Integration Contracts
+
+This document describes the frozen application under `docs/`. The contracts of the editor core under `core/` stand in the [specification](specification.md) and [architecture](architecture.md).
 
 ## Exchange boundary
 

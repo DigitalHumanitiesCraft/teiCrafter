@@ -12,13 +12,15 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/worked-example
 status: complete
 created: 2026-06-08
-updated: 2026-12-12
+updated: 2026-12-14
 language: en
 topics: ["[[Worked Example]]", "[[TEI XML]]", "[[Source Profiles]]", "[[Digital Scholarly Editing]]"]
 related: [project, specification, testing, integration, wenzelsbibel, converter-reference]
 ---
 
 # teiCrafter Worked Examples
+
+This document describes the frozen application under `docs/`. The contracts of the editor core under `core/` stand in the [specification](specification.md) and [architecture](architecture.md).
 
 ## How to read the examples
 

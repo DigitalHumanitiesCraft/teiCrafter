@@ -25,34 +25,33 @@ This document describes the architecture of the editor core, whose requirements 
 ## Layout of the core
 
 ```
-core/                       vendored into an edition repository as a whole, never changed there
-  VERSION.json              core version, contract number, commit
+core/                       copied into an edition repository as a whole, never changed there
+  VERSION.json              core version and the commit it was built from
   MANIFEST.sha256           hash of every core and vendored file
-  edition.schema.json       schema of the edition declaration
-  CHANGES.md                changes per contract number
+  edition.schema.json       schema of the data slots of an edition
+  CHANGES.md                changes per version
   js/
-    api.js                  the only import surface for code outside the core
-    boot.js                 loads the edition, checks it, starts the composition root
+    boot.js                 loads the edition, checks its slots, starts the composition root
     app.js                  composition root: the only module that reads the edition
     lib/                    library layer, free of DOM, edition and vendor imports
     ...                     interface modules
-  default-edition/          TEI All, no registers, no network service
-  tools/check.mjs           the mandatory check and the conformance check of an edition folder
-  tools/update-core.mjs     replaces the core in an edition repository as a whole
+  default-edition/          TEI All, no actions, no registers, no network service
+  tools/check.mjs           the mandatory check and the check of an edition folder
   vendor/                   CodeMirror, OpenSeadragon, libxml2-wasm with version and licence
 edition/                    the only place of adaptation
-  edition.json              declaration: schema set, acceptance, facsimile, registers, authorities,
-                            roles, open work, text view, hosts
+  edition.js                module that fills the named slots: schema set, acceptance, facsimile,
+                            registers, authorities, roles, open work, text view, hosts
   actions.json  labels.json  registers and data of the edition
-  hooks.js                  optional, the named exception for code (specification TC-EDN-05)
 index.html                  stub that carries the Content Security Policy and loads core/js/boot.js
 ```
 
-The starting state has none of this yet: the edition is the module `source.js` inside the core, and `index.html` belongs to the edition. Moving `source.js` into `edition/` behind `api.js` and `boot.js` changes no behaviour and comes first, because the structure check examines exactly this boundary.
+The starting state has none of this yet. The import lies under `core/docs/`, the edition is the module `source.js` inside the core, and `index.html` belongs to the edition. Only `app.js` imports the edition already, so the boundary exists in the import graph and is missing in the folders. Flattening `core/docs/js` to `core/js` and moving `source.js` with the SZD data into `edition/` changes no behaviour, and a run against the SZD editor at commit `2db102b` shows that. Where the three top-level entries lie inside a repository is an [open decision](specification.md#open-decisions-of-the-core).
+
+A changed core file turns the check of the hash list red. That is intended: a correction is made in this repository and reaches an edition as a new copy of the core. No update tool and no contract number exist beside the version, because the history of this repository already records what changed between two versions.
 
 ## Library layer
 
-`core/js/lib/` holds what works on text and bytes alone. A structure check enforces its rule: no import from outside `lib/`, no `document` or `window`, no vendored library, no interface text. The layer carries a version and a hash list of its own, so that an editor that is not an edition of the core, as the Wenzelsbibel editor, can hold it as an unchanged copy and detect drift with one test.
+`core/js/lib/` holds what works on text and bytes alone. A structure check enforces its rule: no import from outside `lib/`, no `document` or `window`, no vendored library, no interface text. The layer is written once, in this repository. An editor that is not an edition of the core, as the Wenzelsbibel editor, copies a module at a named commit and records that commit, so that the same module is not written twice.
 
 | Module | Task | Taken from |
 | --- | --- | --- |
@@ -62,10 +61,10 @@ The starting state has none of this yet: the edition is the module `source.js` i
 | `diff.js` | Line comparison and conflict markers | Either editor |
 | `header.js` | Working state, acceptance, withdrawal, editor record and role declaration as planned operations | `state.js` of both editors and the role declaration of the proposal layer, moved onto `xmlscan.js` |
 | `pages.js` | Page index kept through edits | Wenzelsbibel `tei.js`, made aware of comments |
-| `operations.js` | Planning of named operations with their declared ranges | Action registry of the core |
+| `operations.js` | Planning of named operations with their changes and the identifiers they declare | Action registry of the core |
 | `worker-client.js` | One client for workers with request identifiers, time limit and replacement of a worker that hangs | Wenzelsbibel `check.js` |
 
-Several independent readers of the same XML are the root of the deviations that the specification lists under TC-SAV-03 and TC-SEC-02. Every reader therefore becomes a caller of `xmlscan.js`, and the check `scanners-agree` runs all remaining readers over a hostile corpus and fails when two of them disagree.
+Several independent readers of the same XML are the root of the deviations that the specification lists under TC-SAV-03 and TC-SEC-02. Every reader that decides where the editor writes therefore becomes a caller of `xmlscan.js`. The scanner plans and does not examine itself. Three parsers already read the document beside it, the syntax tree of the editor, the DOM parser of the browser and libxml2 in the worker, and lxml reads it in the fidelity chain. The check before a write and the check `scanners-agree` compare the result of the scanner with one of them.
 
 ## Editor state and positions
 
@@ -80,45 +79,48 @@ The raw XML string is canonical, and the syntax tree of the editor is an index o
 
 ```
 action or programmatic edit
-   │  plan(text, operation) -> { changes, touches, declares }      lib/operations.js, lib/header.js
+   │  plan(text, operation) -> { changes, declares }               lib/operations.js, lib/header.js
    ▼
 editor transaction (one undo step)
    ...
 save
    │  1  nothing changed since the opened or last saved text: write nothing, say so
    │  2  plan the programmatic edits (record, role, acceptance, withdrawal) on a copy
-   │  3  check: encodable, difference inside the declared ranges, still well-formed,
-   │     every declared identifier exists exactly once outside quiet ranges
-   │  4  check failed or a hook threw: drop the programmatic edits, keep the text of the person,
-   │     name the missing record, and an acceptance counts as not given
+   │  3  check: encodable, still well-formed, and a parser finds every declared
+   │     identifier exactly once as the identifier of an element
+   │  4  check failed or a function of the edition threw: drop the programmatic edits,
+   │     keep the text of the person, name the missing record, and an acceptance counts as not given
    │  5  compare the disk with the version last read, write, close, read back, compare bytes
+   │  6  the programmatic edits enter the editor state as one undo step, and the text
+   │     that was written is the last saved text
    ▼
 saved, with the state the file was saved in
 ```
 
-The whole path runs inside one error handler, and a global handler shows errors and unhandled rejections in the status area. The guarded write stays a pure byte writer. There is one save path with one branch at step 4, because a second path that runs rarely stays untested.
+The whole path runs inside one error handler, and a global handler shows errors and unhandled rejections in the status area. The guarded write stays a pure byte writer. There is one save path with one branch at step 4, because a second path that runs rarely stays untested. The check at step 3 compares no ranges: the same code would declare and apply them, so the comparison could not fail. Whether an operation writes what it should is examined in its test against an expected file.
 
 ## Edition contract
 
-`boot.js` reads `edition.json`, validates it against `edition.schema.json` and reports problems with key, reason and hint before the editor starts. The composition root passes each part of the declaration to the module that needs it, so that no other module imports the edition, and workers receive their rules in the message that opens a document.
+`boot.js` imports `edition/edition.js`, validates its data slots against `edition.schema.json` and reports problems with slot, reason and hint before the editor starts. The composition root passes each slot to the module that needs it, so that no other module imports the edition, and workers receive their rules in the message that opens a document.
 
-The declaration covers as data what the three editors solved in code:
+An edition is a module and not a data file, because the three editors hold small transformations beside their data: the form of an authority reference, a fallback between two fields, the joining of two addresses, the formatting of a place in the manuscript. Expressing these as data would need transformations, fallbacks and conditions in the declaration, which is a small programming language. A slot therefore takes data where data suffice and a pure function where the schema provides one.
 
-- the facsimile source, as identifier pattern with address template, as image folder with an order of file endings, or as the surfaces of the file
+The slots are not designed beforehand. The plan derives the SZD edition, the Hersch edition and one edition from outside, and every place where a derivation has to change a core file becomes a slot or a correction of the core. The reviews of the starting state expect these places:
+
+- interface texts, which are German in most modules
+- the authority service, of which one is fixed in the code
+- the kinds of dialog an action opens, which are branches in the composition root
+- the facsimile source, as identifier pattern with address template, as image folder with an order of file endings, or as the page references of the file
 - registers and authorities, as prefix, pattern with capture group and order of fields, with the lookup switch
 - the roles and the template of the editor record
 - the schema set with fallback entries and the checks an acceptance requires
-- what counts as open work, as patterns with key and label, as elements that lack an attribute or a token, and as markers outside resolved ranges
-- the dialog of an action from the kinds the core offers, among them a note dialog with element, type and role
-- the styles of the marks in the text view and the rule for selections across markup
-- the serialisation of new elements, such as the form of empty elements
+- what counts as open work
+- the styles of the marks in the text view
 - the hosts the page may reach
-
-Reading the facts of a header that the declaration cannot name is the one case that the editions examined need as code. It is a pure function in `hooks.js`.
 
 ## Workers
 
-The check worker keeps a copy of the open text, checks well-formedness after a typing pause, reads header facts and runs the patterns of the edition. The validation worker owns the libxml2 runtime and runs every entry of the schema set. A third worker runs `hooks.js` where an edition has one. All three are reached through `lib/worker-client.js`, which gives each request an identifier and a time limit, ends a worker that exceeds it and answers its pending requests as not checked.
+The check worker keeps a copy of the open text, checks well-formedness after a typing pause, reads header facts and runs the patterns of the edition. The validation worker owns the libxml2 runtime and runs every entry of the schema set. Both are reached through `lib/worker-client.js`, which gives each request an identifier and a time limit, ends a worker that exceeds it and answers its pending requests as not checked. The code of an edition has no worker of its own. It runs in the page, and a pattern it supplies runs in the check worker under the time limit.
 
 The validator stands behind the interface of the validation worker (texts and a schema entry in, findings out). The vendored libxml2 compiled to WebAssembly is frozen. Upstream names RELAX NG a candidate for removal and the wrapper marks its validator as deprecated, so a replacement enters behind this interface without a change to its callers.
 
@@ -128,13 +130,12 @@ The validator stands behind the interface of the validation worker (texts and a 
 | --- | --- | --- |
 | Document | A TEI file from a clone, a download or a drop | Strict opening path, one scanner, time limits in workers |
 | Files beside the document | Action registry, proposal file, document index, registers | Validated against a schema, size limits, duplicate identifiers refused |
-| Edition declaration | `edition.json` written by a person or a coding agent | Schema check, problems named by key. It declares its own policy, so the check discloses and does not contain a hostile edition |
-| Edition code | `hooks.js` | Worker without DOM and file handles, results checked, announced in the interface |
+| Edition | `edition.js` and the files of the edition folder, written by a person or a coding agent | Data slots checked against the schema, problems named by slot. The code of an edition runs with the rights of the page and is not contained, and the stub that carries the policy lies in the same repository. Whoever sets up an edition answers for it |
 | Network | Image service, authority service | Content Security Policy from the declared hosts, known fields only from an image description |
 | Disk | The file being saved | Permission for that file, overwrite protection, reading back |
 | Other pages of the same origin | Browser storage under a shared address | The core keeps no document text in browser storage in version 1.0 |
 
-A static search of the edition folder for network calls and dynamic imports is a hint for the person who adapts. The boundary itself is the worker and the policy.
+A static search of the edition folder for network calls and dynamic imports is a hint for the person who adapts. The policy of the page limits where a request can go.
 
 ## Checks
 
@@ -142,17 +143,15 @@ The [mandatory check](specification.md#mandatory-check) is `core/tools/check.mjs
 
 ## Order of the refactoring
 
-1. Instruments that change no behaviour: hash list and structure check, the browser check cut into named cases, the fidelity chain over the corpus, `scanners-agree` with its hostile corpus recorded as failing where the starting state fails.
-2. The library layer in the order of the table above. Each step ends when its failing cases pass.
-3. The save path with its check, the worker client with time limits, no automatic completion.
-4. The mechanical removal of edition-neutral parts from the composition root (preferences, status area, initials code, registry, bytes), following the cut the Wenzelsbibel editor made and not its files, because there many modules import the edition.
-5. The edition folder with declaration, labels and the data forms of the contract, then the editions.
-
-Extension points set new interfaces and therefore come after the named browser cases exist.
+1. The reproduced defects that can change a document, each with a regression test that failed before the correction. The scanner of the library layer is written here, because the role declaration and the attribute setter need it.
+2. The checks of the core in the workflow of the repository, and the fidelity chain over a first corpus.
+3. The flattening of the import and the move of the SZD edition into `edition/`, without a change of behaviour, shown by the run against the SZD editor.
+4. The derivations of the Hersch edition and of an edition from outside, with a register of every place that needed a change of the core.
+5. The slots, the English labels and the remaining modules of the library layer, in the order the register gives.
 
 ## Frozen application under `docs/`
 
-The sections below describe the application published under `docs/`, which stays unchanged until the public address is decided.
+The sections below describe the application published under `docs/`, which stays unchanged until the public address is decided, except the section on the paused library under `src/`.
 
 ## Application and canonical state
 
@@ -174,9 +173,9 @@ canonical XML string
 
 `editor-app.js` composes the session and controllers. `reading-view.js` renders source-backed cells and handles reading navigation; `inline-editor.js` supplies text and dual-reading controls; `annotation-ui.js` collects selections and dispatches annotations. Internal imports use one module URL per file so shared state has one instance.
 
-## Source-first core under `src/`
+## Source-first library under `src/`
 
-`src/` is a tested core library beside the published application in `docs/`. The rebuild that would give it an application shell is paused ([plan](plan.md#operator-decisions-from-the-workshop-audit)), so no page loads these modules; their tests and type check keep them correct for a later shell or for derivations that import them. The layers depend downward only, so every layer stays testable without the ones above it.
+`src/` is a tested core library beside the published application in `docs/`. The rebuild that would give it an application shell is paused ([plan](plan.md#rebuild-phase)), so no page loads these modules, and their tests and type check keep them correct for a later shell. The layers depend downward only, so every layer stays testable without the ones above it.
 
 | Layer | Path | Content |
 | --- | --- | --- |

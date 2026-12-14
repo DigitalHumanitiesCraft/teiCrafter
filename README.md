@@ -4,7 +4,7 @@ A browser editor for creating, reading and editing TEI XML with exact source pre
 
 [Open the published editor](https://digitalhumanitiescraft.github.io/teiCrafter/) | [Open an edition project](#open-an-edition-project) | [Project knowledge](knowledge/INDEX.md)
 
-teiCrafter is a research preview developed with coding agents. It is not a finished or supported product, and its results need checking before any reuse. Feedback belongs in the [issues of the repository](https://github.com/DigitalHumanitiesCraft/teiCrafter/issues). The published application is developed in `docs/` and may differ from this checkout. See the [verification reports](reports/README.md) for what has been tested and the [0.2.0 plan](reports/implementation-plan-0.2.0.md) for the release target.
+teiCrafter is a research preview developed with coding agents. It is not a finished or supported product, and its results need checking before any reuse. Feedback belongs in the [issues of the repository](https://github.com/DigitalHumanitiesCraft/teiCrafter/issues). This repository is being re-formed. Since 2026-12-14 the editor is developed as an editor core under `core/`, formed from the Stefan Zweig Digital editor and not yet published ([plan](knowledge/plan.md#milestones-of-version-10)). The repository holds the knowledge about the software and the code of that core, from which the tool of an edition is derived, while each edition keeps its tool in a repository of its own. The published editor is the earlier application under `docs/`, which stays online and unchanged until the public address is decided. The sections below describe that published application, and the [verification reports](reports/README.md) state what has been tested in it.
 
 ## What editors can do
 
@@ -39,7 +39,7 @@ Save, Download and Project package check [supported TEI pointers](docs/js/editor
 
 ## Work with the Wenzelsbibel
 
-Open the codex or Bildannotationen.xml. Its project identifier selects the Wenzelsbibel workspace; project manifests can explicitly declare `"workspace": "wenzelsbibel"`. The specialized pane supports paired word readings, multilingual apparatus comments, Vulgate verse references, image descriptions, artist attributions, ICONCLASS concepts and shared persons, places and peoples registers.
+Open the codex or Bildannotationen.xml. Its project identifier selects the Wenzelsbibel workspace; project manifests can explicitly declare `"workspace": "wenzelsbibel"`. The Wenzelsbibel edition itself works with its own editor in a separate repository, so this workspace is not developed further. The specialized pane supports paired word readings, multilingual apparatus comments, Vulgate verse references, image descriptions, artist attributions, ICONCLASS concepts and shared persons, places and peoples registers.
 
 Attach the companion codex, image annotations or registers under **Linked project documents** for word-range selection, image-zone lookup and reference checks. **Project checks** reports cross-file problems and editorial completeness. **Import PAGE XML** converts selected Transkribus PAGE files, with optional METS ordering, into a separate TEI draft. Switching documents retains their edited source and settings in recovery and Working copy. Reattach a companion when its external source file changes.
 
@@ -77,7 +77,7 @@ teiCrafter has no application backend or account system. The browser retains rec
 
 ## Development and verification
 
-Use a Git checkout, not a source archive. The build uses the Git index to select runtime assets. Use **Node 24.13.0**, **npm 11.6.2**, and Python with **lxml 5.4.0**, matching the repository's verification setup. `npm run verify` and `npm run evaluate:editorial` check the exact Node and npm versions and stop with any other. For an independent package check, follow the [letter and page index procedure](test/README.md#letter-and-page-index).
+Use a Git checkout, not a source archive. The build uses the Git index to select runtime assets. Use **Node 24.13.0**, **npm 11.6.2**, and Python with **lxml 5.4.0**, matching the repository's verification setup. `npm run verify` and `npm run evaluate:editorial` check the exact Node and npm versions and stop with any other. For an independent package check, follow the [letter and page index procedure](test/README.md#letter-and-page-index). The unit tests of the editor core run with `npm ci` and `npm run unit` in `core/test/` ([core/README.md](core/README.md)).
 
 ```bash
 npm ci
@@ -96,9 +96,9 @@ The required gate runs Node proofs, the Python harness, JavaScript checking, Bio
 
 ## Documentation and project history
 
-The local [SZD mapping view](docs/szd-mapping.html) compares recorded rule and Jev proposals against source text and scans. It edits role assignments and exact spans, then opens a page-level draft in the existing editor. Prepare the local files with the [fixture instructions](docs/data/editor/szd-mapping-local/README.md), run `npm run dev`, and open `/szd-mapping.html` on that server. It makes no live model requests and is not included in the production build. The [mapping report](reports/szd-mapping-closeout-2026-09-19.md) states the verification and scholarly limits.
+The local [SZD mapping view](docs/szd-mapping.html) compares recorded rule and Jev proposals against source text and scans. It edits role assignments and exact spans, then opens a page-level draft in the existing editor. Prepare the local files with the [fixture instructions](docs/data/editor/szd-mapping-local/README.md), run `npm run dev`, and open `/szd-mapping.html` on that server. It makes no live model requests and is not included in the production build. GitHub Pages serves it from `docs/` without its local dataset. The [mapping report](reports/szd-mapping-closeout-2026-09-19.md) states the verification and scholarly limits.
 
-Start at the [knowledge index](knowledge/INDEX.md) or follow the [worked examples](knowledge/worked-examples.md). The [project plan](knowledge/plan.md) records open decisions and the paused source-first rebuild. Its separate core in `src/` has no application shell and is not required to run `docs/`.
+Start at the [knowledge index](knowledge/INDEX.md) or follow the [worked examples](knowledge/worked-examples.md). The [project plan](knowledge/plan.md) orders the work on the editor core and keeps the open points of the published application. The paused library in `src/` has no application shell and is not required to run `docs/`.
 
 The original prototype was developed in 2023 and presented at FORGE using Hugo Schuchardt correspondence. Digital Humanities Craft maintains the current open-source tool for editorial projects using the Promptotyping method. Project manifests support configuration; the knowledge base supports deeper adaptations through ordinary development or a coding agent. See [project identity and history](knowledge/project.md).
 

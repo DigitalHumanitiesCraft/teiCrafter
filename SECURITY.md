@@ -69,7 +69,7 @@ working on a shared device.
 
 Wenzelsbibel companion XML files stay in page memory as reference snapshots and are not included in recovery or a Working copy of the active document. Reattach them after reopening. PAGE XML conversion runs locally. Vocabulary-schema validation sends the source to a same-origin worker, with no edition upload to an external validator.
 
-The production build copies only versioned runtime data, schemas and vendor files. Ignored local corpora and working extracts are excluded from the publication artifact.
+The production build copies only versioned runtime data, schemas and vendor files. Ignored local corpora and working extracts are not committed, so neither the published `docs/` nor the build contains them.
 
 ## Machine-generated content
 

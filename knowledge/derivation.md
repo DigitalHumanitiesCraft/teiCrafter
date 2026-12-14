@@ -20,16 +20,19 @@ related: [integration, architecture, specification, plan, wenzelsbibel, journal]
 
 # Derived project versions
 
+This document registers the edition editors outside this repository and the coupling of the frozen application under `docs/`. The editor core under `core/` is formed from the SZD editor registered below ([variant](variant-common-core.md)). This repository holds the knowledge about the software and the finished code of the editor core, from which the tool of an edition is derived. The editions are tools of their own in repositories of their own, and no edition runs in this repository. The Wenzelsbibel editor stays a separate product.
+
 An edition can [use the generic application with its existing manifest](../README.md#open-an-edition-project). A derivation is a separate editor for one edition. The forms and common properties below describe the registered cases and establish no requirement to fork, share modules or migrate. Verify reference checks and save behaviour in each editor independently.
 
 ## Overview
 
 ```text
-teiCrafter base
-  docs/  published application and derivable base
-  src/   separate source-first core, rebuild paused
+teiCrafter
+  core/  editor core, the product, formed from szd-teiCrafter
+  docs/  frozen published application
+  src/   paused source-first library
 
-Separate editors
+Separate editors, each in a repository of its own
      |
      | reuse of assets and design lessons, no shared Git history
      v
@@ -39,12 +42,12 @@ szd-teiCrafter                       standalone editor, one source configuration
      +--> wenzelsbibel-teiCrafter    standalone editor, own configuration and modules
      +--> hersch-teiCrafter          standalone editor, local
 
-Findings reach the base as items in ## Open of this repository's knowledge/journal.md.
+Findings reach the core as items in ## Open of this repository's knowledge/journal.md.
 ```
 
 ## Forms of derivation
 
-Two forms are described. Both registered cases have the standalone form. The fork form was the starting point of the Wenzelsbibel editor until 2026-11-06 and has no registered case now.
+Two forms are described. Both registered cases have the standalone form. The fork form has no registered case.
 
 ### Fork with upstream merge
 
@@ -67,14 +70,14 @@ The registered standalone editor has its own modules and one edition configurati
 These properties describe the two registered cases.
 
 - The raw XML string is canonical, and saving keeps every byte outside deliberate edits, including the line endings of the opened file ([specification](specification.md#source-fidelity)).
-- Text leaves a CodeMirror editor through `state.sliceDoc()` and never through `doc.toString()`, wherever a derivation edits through CodeMirror ([architecture](architecture.md#source-first-core-under-src)).
+- Text leaves a CodeMirror editor through `state.sliceDoc()` and never through `doc.toString()`, wherever a derivation edits through CodeMirror ([architecture](architecture.md#source-first-library-under-src)).
 - The editor runs in the browser without a backend, without a runtime CDN and without an API key in the client. Network calls go to the image service of the opened document and, on the user's request, to authority or model services.
 - Schema validation runs locally with libxml2-wasm against the pinned TEI P5 4.11.0 TEI All RelaxNG of the base.
 - Edition specifics stay out of the generic modules. In the fork they live in the project folder behind the workspace registry, in the standalone editor in the source configuration.
 - Research data whose licence does not permit redistribution stays out of the repository.
-- A generic finding goes to the base as a handoff item, and a generic mechanism is built in the base.
+- A generic finding goes to this repository as an item in the journal's `## Open`, and a generic mechanism is built in the core under `core/`.
 
-The save gate, the build regime and the interface language are not invariants. Both registered cases save in every state, run without a build step and use a German interface, and the base differs from them on all three (see the [register](#case-register) and the [open questions](#open-questions-for-generalisation)).
+The save gate, the build regime and the interface language are not invariants. Both registered cases save in every state, run without a build step and use a German interface. The frozen application under `docs/` differs from them on all three, and the core follows them on the save gate and the build regime but uses English labels ([variant](variant-common-core.md#decisions)) (see the [register](#case-register) and the [open questions](#open-questions-for-generalisation)).
 
 ## Base coupling a derivation meets
 
@@ -96,7 +99,7 @@ Comments in `tei-document.js`, `page-images.js`, `entity-index.js`, `edition.js`
 
 - A project stylesheet added at runtime is refused. The build inlines a small stylesheet as a `data:` URL, which the editor's `style-src` policy blocks, so `editor.html` links it.
 - A fork that replaces the inherited `knowledge/` folder with its own receives a modify/delete conflict whenever a merge touches a base knowledge file, and keeps the deletion.
-- CodeMirror counts a CRLF as one position and `doc.toString()` joins lines with LF, so offsets and saved text pass through the line-separator translation ([architecture](architecture.md#source-first-core-under-src)).
+- CodeMirror counts a CRLF as one position and `doc.toString()` joins lines with LF, so offsets and saved text pass through the line-separator translation ([architecture](architecture.md#source-first-library-under-src)).
 - Git text normalisation of research data rewrites a partner's CRLF file on commit although nobody edited it. The standalone case exempts its data from line-ending conversion.
 - CodeMirror's base styles sit outside the cascade layers, so editor colours belong in an `EditorView.theme` on the design tokens ([design](design.md#visual-identity-and-tokens)).
 - A debounced check that fires after a save can overwrite the save confirmation, so saving runs the pending check first ([testing](testing.md#state-transition-regressions)).
@@ -126,7 +129,7 @@ The start page's gallery Editions built on teiCrafter renders `docs/data/derivat
 - Taken over: libxml2-wasm 0.7.1 and the TEI P5 4.11.0 `tei_all.rng`, byte-identical to the base's copy; CodeMirror 6, bundled once with esbuild into a vendored module; OpenSeadragon; the byte-fidelity rule and the lessons on `sliceDoc`, editor theming and the pending check before save. No module of `docs/js/editor/` or `src/` is copied. Its modules for editor, TEI facts, IIIF resolution, viewer, validation, split, person register and GND search are its own, and `js/source.js` holds the IIIF manifest rule, the element suggestions, the HTR marker actions and the person index with its reference forms (ADR-002, ADR-003).
 - Recorded departures from the base: the standalone editor allowed saving independently of schema validity (ADR-008), used auto-closing tags and ran validation on the main thread. It was served without a build step (ADR-001). Its interface was German, and the editor and research data were kept together in Git (ADR-004). Its register linked persons to the Stefan Zweig Digital person index with the GND as fallback (ADR-007).
 - Why: project partners should run and host the editor without a toolchain; interrupted work belongs in the repository, where Git keeps it, and visibility rather than a gate keeps unfinished and finished files apart (operator, 2026-10-30); one source configuration per edition is meant to let another edition derive its editor by replacing one file (ADR-002, ADR-009).
-- Observations: the edition specifics, including the person index added later, stayed confined to the source configuration through the operator's review rounds of 2026-10-30. The case shows that a useful edition editor can be built from a small set of modules without the base's projection and workspace clusters. A further editor, `hersch-teiCrafter` for the Jeanne Hersch writings of the Zentralbibliothek Zürich, derives from this standalone editor rather than from the base and replaces its source configuration; it is local, without a remote, and its data stay outside the repository for rights reasons. It is not registered as a separate case, because it repeats the standalone form.
+- Observations: the edition specifics, including the person index added later, stayed confined to the source configuration through the operator's review rounds of 2026-10-30. The case shows that a useful edition editor can be built from a small set of modules without the base's projection and workspace clusters. A further editor, `hersch-teiCrafter` for the Jeanne Hersch writings of the Zentralbibliothek Zürich, derives from this standalone editor rather than from the base and changed several of its modules beside the source configuration ([variant](variant-common-core.md#the-adaptation-contract)). It is local, without a remote, and its data stay outside the repository for rights reasons. It is not registered as a separate case, because it repeats the standalone form.
 - Source of truth: its `knowledge/specification.md`, ADR-001 to ADR-011, and its `knowledge/plan.md`, milestone S6 and the open decisions.
 
 ## Open questions for generalisation
@@ -135,14 +138,14 @@ Two cases support no rule on the following points. Each remains open until furth
 
 - Module library or forkable application. Whether the base should also expose importable generic modules remains open. Neither case establishes a shared runtime.
 - Build-free or Vite. The registered forms used direct serving. The [deployment contract](integration.md#browser-files-and-deployment) distinguishes direct serving for the base from its Vite test bundle. No common build regime is decided.
-- Save gate. The base's legacy application and the fork save only valid output, the standalone case always saves and shows the state, and the [specification](specification.md#open-decision-on-save) keeps the question open for the source-first editor. Whether the gate is a base invariant or a derivation choice is open.
-- Typing fidelity. Whether auto-closing tags are acceptable in a derivation. Requirement F.5 in the [source-first specification](specification.md#source-fidelity) applies to the separate core.
+- Save gate. The frozen application saves only valid output, both registered editors always save and show the state, and the core saves in every state ([variant](variant-common-core.md#decisions)). The question is settled for the core.
+- Typing fidelity. Settled for the core by TC-FID-04 in the [specification](specification.md#fidelity). Requirement F.5 in the [source-first specification](specification.md#source-fidelity) binds the paused library.
 - Vendored bundles from `src/` in `docs/`. Whether the base's rule that the rebuild writes nothing into `docs/` admits a vendored bundle a derivation needs.
-- A derivation that touches no base file. What the registry and the shell would have to offer so that a fork adds only a configuration, which the [coupling list](#base-coupling-a-derivation-meets) shows is not yet reached.
+- A derivation that touches no base file. What the registry and the shell would have to offer so that a fork adds only a configuration, which the [coupling list](#base-coupling-a-derivation-meets) shows is not yet reached. For the core, TC-EDN-01 in the [specification](specification.md#edition-contract) answers this question with one edition folder. For the frozen application it waits while that application stays unchanged.
 
 ## Sources of truth
 
-| Aspect | Base | Wenzelsbibel fork | SZD standalone |
+| Aspect | Base | Wenzelsbibel standalone | SZD standalone |
 | --- | --- | --- | --- |
 | Derivation contract and case register | this document | `knowledge/architecture.md`, derivation model | `knowledge/plan.md`, milestone S6 |
 | Workspace fields and module map | [architecture](architecture.md#project-workspaces) | `knowledge/architecture.md`, components | `knowledge/specification.md`, ADR-002 |

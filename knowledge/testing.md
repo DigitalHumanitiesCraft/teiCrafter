@@ -12,13 +12,15 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/testing
 status: complete
 created: 2026-05-30
-updated: 2026-12-12
+updated: 2026-12-14
 language: en
 topics: ["[[Software Testing]]", "[[Evaluation]]", "[[TEI XML]]"]
 related: [architecture, specification, data]
 ---
 
 # teiCrafter Testing and Evaluation Harness
+
+This document describes the evidence for the frozen application under `docs/` and the tests of the paused library under `src/`. The checks of the editor core under `core/` are the [mandatory check](specification.md#mandatory-check) in the specification.
 
 ## Evidence and acceptance
 
@@ -86,7 +88,7 @@ The executable contracts live in [proofs](../test/proofs/) and [browser scenario
 
 ## State-transition regressions
 
-Restoration tests inspect actual IndexedDB `sessions` writes, decoded by a [test helper](../test/e2e/helpers/recovery-records.js) that does not use the application's own reader. The [recovery storage proof](../test/proofs/recovery_storage_check.mjs) and the [persistence scenarios](../test/e2e/persistence.spec.js) require a byte-identical round trip for a project and a single document through the Blob form, including CRLF, a leading U+FEFF and characters outside the Basic Multilingual Plane, the restore of a checkpoint written in the previous string format, a string form for a text with an unpaired surrogate, and a single write for edits captured while a write waits, which keeps the last edit. Every first checkpoint after Working-copy import must use the intended identity and contain images, source metadata, schemas and unfinished input together. Recovery failure must retain the visible document and keep later storage usable. The [editor chrome scenarios](../test/e2e/editor-chrome.spec.js) make every recovery write fail and require the failure to stay named beside the file name across later edits, with the whole explanation readable in the footer. The same scenarios cover Ctrl+S through the Save action, the unsaved word beside a shortened file name, the accessible name of the view-mode toggle and the placement of the selection popover in a short and a tall reading pane. Duplicate recovery entries, a partial initial checkpoint or an imported dirty baseline lost by Undo are failures. A save confirmation can be overwritten by a debounced check that fires after it, so saving runs the pending check first. The browser check of the SZD derivation `szd-teiCrafter` covers this transition, and the base has no such test yet.
+Restoration tests inspect actual IndexedDB `sessions` writes, decoded by a [test helper](../test/e2e/helpers/recovery-records.js) that does not use the application's own reader. The [recovery storage proof](../test/proofs/recovery_storage_check.mjs) and the [persistence scenarios](../test/e2e/persistence.spec.js) require a byte-identical round trip for a project and a single document through the Blob form, including CRLF, a leading U+FEFF and characters outside the Basic Multilingual Plane, the restore of a checkpoint written in the previous string format, a string form for a text with an unpaired surrogate, and a single write for edits captured while a write waits, which keeps the last edit. Every first checkpoint after Working-copy import must use the intended identity and contain images, source metadata, schemas and unfinished input together. Recovery failure must retain the visible document and keep later storage usable. The [editor chrome scenarios](../test/e2e/editor-chrome.spec.js) make every recovery write fail and require the failure to stay named beside the file name across later edits, with the whole explanation readable in the footer. The same scenarios cover Ctrl+S through the Save action, the unsaved word beside a shortened file name, the accessible name of the view-mode toggle and the placement of the selection popover in a short and a tall reading pane. Duplicate recovery entries, a partial initial checkpoint or an imported dirty baseline lost by Undo are failures. A save confirmation can be overwritten by a debounced check that fires after it, so saving runs the pending check first. The browser check of the core's starting state, `core/test/browser-check.mjs`, which came with the import of the SZD editor, covers this transition. The frozen application has no such test.
 
 [Project transition scenarios](../test/e2e/project-transition-safety.spec.js) delay recovery while text or attachments change. The attempted switch must refuse the stale transition and preserve the changed collection. Other cases replace a document while custom-schema file reading is pending, ensuring the old choice cannot affect the new session. Newly created registers and imported drafts receive their own schema settings; outgoing companions retain theirs.
 
@@ -144,7 +146,7 @@ This is the strict local and CI completion gate. It runs required Node proofs, t
 
 Only exact source-dependent omissions and the Chromium instance of the Firefox-specific scenario are allowed. Their names and source-presence conditions are encoded in [evaluation-inputs.mjs](../test/evaluation-inputs.mjs) and [evaluation-results.mjs](../test/evaluation-results.mjs). Unexpected skips, missing executions, interruptions, flaky outcomes or infrastructure failures fail the evaluator. Optional full-corpus sweeps remain outside the default gate and run through `npm run verify:full-corpus`.
 
-At `7458720`, the [configured letter folder scenario](../test/e2e/register-integrity.spec.js) skips Firefox by design. That skip is not on the strict evaluator’s allowlist. A focused Chromium pass therefore cannot establish a clean full evaluation. This discrepancy was identified by inspecting the definitions.
+The [configured letter folder scenario](../test/e2e/register-integrity.spec.js) skips Firefox by design, and that skip is not on the strict evaluator's allowlist, so a focused Chromium pass cannot establish a clean full evaluation.
 
 For the real Wenzelsbibel evaluation, provide all required originals explicitly.
 
@@ -161,9 +163,9 @@ Missing required real inputs fail immediately. Set `UFBAS_TEI` separately to inc
 
 The pinned repository compiler is the only typecheck entry. Missing required tools fail verification. Type coverage follows [jsconfig.json](../jsconfig.json); a successful curated check does not claim that every application controller is a checked root.
 
-## Source-first core checks
+## Source-first library checks
 
-The source-first core under `src/` has its own Node tests and type check, separate from the legacy gate. `test/core/` checks the DOM-free core (offset translation, formatting, the plain-text starter, the proposal splice, the outline, entity classes, element summaries and the browser-independent well-formedness reason), `test/editor/` checks the shared CodeMirror configuration (no automatic closing tags, F.5), and `test/validate/` checks the schema worker client and the libxml2-wasm runtime against vendored schemas. The type check runs strict TypeScript over `src/` through [tsconfig.json](../tsconfig.json). The browser assertions on the shared editor configuration, that the drawn selection carries the selection token, the native selection stays transparent and wrapping hangs continuation lines without changing text, ran in the check of prototype A and have no browser check until the app shell has one ([plan](plan.md#rebuild-phase)).
+The paused source-first library under `src/` has its own Node tests and type check, separate from the legacy gate. `test/core/` checks the DOM-free core (offset translation, formatting, the plain-text starter, the proposal splice, the outline, entity classes, element summaries and the browser-independent well-formedness reason), `test/editor/` checks the shared CodeMirror configuration (no automatic closing tags, F.5), and `test/validate/` checks the schema worker client and the libxml2-wasm runtime against vendored schemas. The type check runs strict TypeScript over `src/` through [tsconfig.json](../tsconfig.json). The browser assertions on the shared editor configuration, that the drawn selection carries the selection token, the native selection stays transparent and wrapping hangs continuation lines without changing text, ran in the check of prototype A and have no browser check until the app shell has one ([plan](plan.md#rebuild-phase)).
 
 ```powershell
 npm run test:src

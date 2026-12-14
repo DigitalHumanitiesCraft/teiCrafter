@@ -1,6 +1,6 @@
 # Tests and validation
 
-Run commands from the repository root. The acceptance method and evidence limits belong to [knowledge/testing.md](../knowledge/testing.md); browser gestures and operator observations belong to [acceptance/BROWSER-CHECKS.md](acceptance/BROWSER-CHECKS.md).
+Run commands from the repository root. The tests here cover the frozen application under `docs/` and the paused library under `src/`. The editor core under `core/` has its own tests, described in [core/README.md](../core/README.md#checks). The acceptance method and evidence limits belong to [knowledge/testing.md](../knowledge/testing.md); browser gestures and operator observations belong to [acceptance/BROWSER-CHECKS.md](acceptance/BROWSER-CHECKS.md).
 
 ## Letter and page index
 
@@ -56,9 +56,9 @@ The real UFBAS browser case requires `UFBAS_TEI`; the Wenzelsbibel engine proof 
 
 The image model proof uses `WB_IMAGES` for its optional real-source extension. The PAGE import proof uses `WB_PAGE_ROOT` for the local Exodus_4 export folder containing `mets.xml` and `page/0001_00000145.xml`. Both proofs always run their committed synthetic assertions; supplying a real path also requires that source to exist.
 
-## Source-first core
+## Source-first library
 
-The source-first editor under `src/` has its own Node tests and strict type check. They run independently of `verify` and appear as separate steps in the checks workflow.
+The paused source-first library under `src/` has its own Node tests and strict type check. They run independently of `verify` and appear as separate steps in the checks workflow.
 
 ```bash
 npm run test:src
@@ -83,7 +83,8 @@ The negative self-test deliberately corrupts fixtures so that an ineffective val
 | --- | --- |
 | [proofs/](proofs/) | Node contracts for XML, reading, mutation, input ownership, persistence, schemas and integration. |
 | [e2e/](e2e/) | Built-browser workflows; app, safety and persistence scenarios. |
-| [core/](core/) | Node tests for the DOM-free source-first core in `src/core/`. |
+| [core/](core/) | Node tests for `src/core/` of the paused library, not the editor core under `../core/`. |
+| [editor/](editor/) | Node tests for the CodeMirror configuration in `src/editor/`. |
 | [validate/](validate/) | Node tests for the schema worker client and libxml2-wasm runtime in `src/validate/`. |
 | [fixtures-synthetic/](fixtures-synthetic/) | Committed original synthetic TEI, schema and source-profile fixtures. |
 | `fixtures/` | Ignored rights-local source material. |

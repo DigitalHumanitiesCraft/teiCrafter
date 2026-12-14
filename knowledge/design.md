@@ -12,13 +12,15 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/design
 status: complete
 created: 2026-05-27
-updated: 2026-12-12
+updated: 2026-12-14
 language: en
 topics: ["[[Information Visualisation]]", "[[Scholar-Centered Design]]", "[[Human-Computer Interaction]]"]
 related: [project, specification, architecture, data, testing, wenzelsbibel, views]
 ---
 
 # teiCrafter Design System
+
+This document describes the interface of the frozen application under `docs/` and the surfaces planned for the paused library under `src/`. The editor core under `core/` keeps its own tokens in `core/docs/css/app.css`.
 
 ## Design position
 

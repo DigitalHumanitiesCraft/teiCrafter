@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/project
 status: complete
 created: 2026-02-05
-updated: 2026-12-12
+updated: 2026-12-14
 language: en
 topics: ["[[Digital Scholarly Editing]]", "[[TEI XML]]", "[[Scholar-Centered Design]]"]
 related: [data, specification, architecture, design, journal, integration, plan, testing, worked-examples, wenzelsbibel]
@@ -20,13 +20,15 @@ related: [data, specification, architecture, design, journal, integration, plan,
 
 # teiCrafter Project Overview
 
+This document describes the application under `docs/`, which stays published and unchanged until the public address is decided. The product since 2026-12-14 is the editor core under `core/` ([variant](variant-common-core.md)).
+
 ## Identity
 
 teiCrafter is a client-side editor for existing TEI documents and deterministic or model-assisted TEI drafts. It gives editors a readable work surface while retaining the source document as the canonical state. Exact offset splices preserve source bytes outside an intentional edit, including whitespace, prefixes, attribute order, comments, processing instructions, and entity spellings.
 
 The tool serves editors who must correct, annotate, review, and return heterogeneous TEI without first translating every project into one internal edition type. Its central contribution is a compositional Source Profile. The profile derives capabilities and navigation from the loaded TEI, can receive conservative Schema Profile evidence, and accepts explicit project policy from a manifest.
 
-The application under `docs/` is the published product. Editors can use it with an [existing project manifest](../README.md#open-an-edition-project). It also serves as a base for [code adaptations](integration.md#deriving-a-project-version). The separate source-first core under `src/` has no application shell, and its [rebuild is paused](plan.md#rebuild-phase).
+This repository holds the knowledge about the software and the finished code of the editor core under `core/`, from which the tool of an edition is derived. The editions are tools of their own in repositories of their own, among them szd-teiCrafter and hersch-teiCrafter, and no edition runs in this repository. The Wenzelsbibel editor stays a separate product ([derivation](derivation.md)). The application under `docs/` stays published and unchanged until the public address is decided, and editors can use it with an [existing project manifest](../README.md#open-an-edition-project). The library under `src/` has no application shell, and its [rebuild is paused](plan.md#rebuild-phase).
 
 ## Product promise
 
@@ -87,7 +89,7 @@ The [Wenzelsbibel specialization](wenzelsbibel.md) edits the codex, separate ima
 
 Entry management likewise changes the active XML document. Its deletion protection covers references to the selected subtree within that file, and its batch fields are limited to local language and number attributes. Witness reading requires explicit attestation; absent or ambiguous attribution never establishes agreement with the base text. Unsupported compound pointer semantics and structured field inverses remain visible through exact XML.
 
-The [editorial completion report](../reports/editorial-completion-2026-09-11.md) establishes the tested technical scope and real-codex performance. The initial full validation of a large codex remains costly, even though identical successful results can be reused. The application remains a research preview until editorial and user acceptance and an explicit release decision.
+The [editorial completion report](../reports/editorial-completion-2026-09-11.md) establishes the tested technical scope and real-codex performance. The initial full validation of a large codex remains costly, even though identical successful results can be reused. The frozen application remains a research preview.
 
 ## Project origin and comparisons
 

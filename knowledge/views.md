@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/design
 status: complete
 created: 2026-10-30
-updated: 2026-10-30
+updated: 2026-12-14
 language: en
 topics: ["[[TEI XML]]", "[[Human-Computer Interaction]]", "[[Scholar-Centered Design]]"]
 related: [specification, architecture, design, plan, testing, journal]
@@ -20,7 +20,7 @@ related: [specification, architecture, design, plan, testing, journal]
 
 # Views of the source-first editor
 
-This document owns the view model of the source-first editor under `src/`: which surfaces present one TEI document, which comparison chose them, on what evidence, and which parts of the compared prototypes carry into the product. The requirements stay in the [specification](specification.md#source-work), the module map in [architecture](architecture.md#source-first-core-under-src), the visual rules in [design](design.md) and the order of the remaining work in the [plan](plan.md#rebuild-phase).
+This document describes the view model of the paused library under `src/`. It owns which surfaces present one TEI document, which comparison chose them, on what evidence, and which parts of the compared prototypes carry into a later shell of the library. The requirements stay in the [specification](specification.md#source-work), the module map in [architecture](architecture.md#source-first-library-under-src), the visual rules in [design](design.md) and the order of the remaining work in the [plan](plan.md#rebuild-phase).
 
 ## View model
 

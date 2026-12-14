@@ -1,6 +1,6 @@
 # Editor core, starting state
 
-This folder holds the starting state of the editor core that the [adopted variant](../knowledge/variant-common-core.md) describes. It is an unchanged import of the SZD editor from `DigitalHumanitiesCraft/szd-teiCrafter` at commit `2db102b`, taken with `git archive`. It is not served on the public site and is not yet the product.
+This folder holds the starting state of the editor core that the [adopted variant](../knowledge/variant-common-core.md) describes. It is an unchanged import of the SZD editor from `DigitalHumanitiesCraft/szd-teiCrafter` at commit `2db102b`, taken with `git archive`. It is not served on the public site. It is the starting state from which the product is formed, and it does not yet meet the [specification](../knowledge/specification.md#known-deviations-of-the-starting-state).
 
 The import still contains the Stefan Zweig Digital edition: its configuration in `docs/js/source.js`, its action registry, its registers and its working set under `docs/data/`. Separating the edition into one folder is the next step of the work.
 

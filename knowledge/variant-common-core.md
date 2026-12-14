@@ -10,7 +10,7 @@ template:
   name: Vorlage Specification
   version: 0.1
   url: https://dhcraft.org/Promptotyping/promptotyping-document/specification
-status: draft
+status: active
 created: 2026-12-14
 updated: 2026-12-14
 language: en
@@ -32,19 +32,23 @@ On 2026-11-05 the application under `docs/` was confirmed as the product, becaus
 
 ## Goal and completion
 
-teiCrafter is an editor core with which edition teams correct and annotate machine-produced TEI beside the facsimile, which an edition sets up in one folder, and which people outside the project can take over with a coding agent and without help from the maintainers. The starting point is the SZD editor. The corrections of the Hersch editor and the configuration points worked out for the Wenzelsbibel go into it, and the fidelity checks of the present base secure it. It is neither a general XML editor nor a publication system.
+teiCrafter is an editor core with which edition teams correct and annotate machine-produced TEI beside the facsimile, which an edition sets up in one folder, and which people outside the project can take over with a coding agent and without help from the maintainers. This repository holds the knowledge about the software and the finished code of the core, from which the tool of an edition is derived. The editions are tools of their own in repositories of their own, among them szd-teiCrafter and hersch-teiCrafter, and no edition runs in this repository. The starting point is the SZD editor. The corrections of the Hersch editor and the configuration points worked out for the Wenzelsbibel go into it, and the fidelity checks of the present base secure it. It is neither a general XML editor nor a publication system.
 
 The maintainer set this goal and the criteria below on 2026-12-14 and decided that version 1.0 is finished without people from the editions. Each criterion is fixed before its check runs, and a check is carried out by someone who did not build what it examines.
 
 1. Over a corpus of public TEI files, chosen beforehand across genres, sizes, encodings and line endings, opening and saving returns the same bytes and a correction returns exactly its difference. An independent program compares, and the check is shown to fail on faults introduced on purpose.
-2. The SZD and Hersch editions run on the core with no file changed outside their edition folder. The Wenzelsbibel edition follows only if its team wants it.
-3. For several editions from outside, chosen by someone other than the maintainers, a coding agent without prior knowledge sets up the edition in repeated runs without touching the core. Failed runs are counted.
+2. The SZD edition and the Hersch edition are set up on the core in trial copies without a change to a core file. The tools themselves, szd-teiCrafter and hersch-teiCrafter, each in its own repository, take over the core after the release, the Hersch tool with the agreement of its team. The Wenzelsbibel editor stays a separate product.
+3. For several editions from outside, drawn with a seed from a public list, a coding agent without prior knowledge sets up the edition in repeated runs without touching the core. Failed runs are counted, and the number of runs and the share that must succeed are fixed before the first run.
 4. A coding agent without prior knowledge has a file of its own open by following the README alone. A person from outside repeats this after version 1.0.
 5. The required check runs on a clean checkout without private data and without services of third parties, and publication depends on it.
 6. A comparison with the tools an edition team would otherwise use names what the editor can do and what it cannot.
 7. Every public statement about the editor points to its evidence, and the limits in document size, browsers and work on several files stand beside it with their measured values.
 
-For version 1.0 the work of editors is examined by simulated editors who complete fixed tasks on the example edition, by a walk through each task and by a review against usability heuristics. The judgement whether editors work well with it comes from the editions afterwards. The [Wenzelsbibel editor](derivation.md#wenzelsbibel-standalone-editor) is finished on its own code and by its own criteria, so its evidence supports the concept and not the core. Passing these checks shows that the editor fits the examined tasks, which is less than perfection.
+Criteria 6 and 7 are deliverables of the release. They are met by existing and measure nothing.
+
+The examiner of the criteria is an LLM agent in a fresh context. That separates examining from building and does not replace an examiner from outside, because builder and examiner can share a misreading of the specification. Three measures narrow this: a run of the same scripted edits against the SZD editor, expected files written from the description of an operation and not from its code, and a hand sample of fixed size by the maintainer.
+
+For version 1.0 the work of editors is examined by simulated editors who complete fixed tasks on the example edition, by a walk through each task and by a review against usability heuristics. The obstacles found this way are a list of work and no evidence that editors work well with the editor. That judgement comes from the editions afterwards. The [Wenzelsbibel editor](derivation.md#wenzelsbibel-standalone-editor) is finished on its own code and by its own criteria, so its evidence supports the concept and not the core. Passing these checks shows that the editor fits the examined tasks, which is less than perfection.
 
 ## What people do with it
 
@@ -132,15 +136,16 @@ The maintainer took these decisions on 2026-12-14.
 | Creating TEI from plain text | One deterministic starter. No model service is called from the browser | The starter needs no service, and model work is done by agents beside the editor |
 | Interface language | English by default, with labels that an edition overrides in its folder | The three editors are German, and the tool is offered to others |
 | Browsers | Chromium-based browsers for saving in place, download elsewhere, and a check of the download path in Firefox | It matches what the editions rely on and keeps the second browser examined |
-| Later changes of the core | An edition repository holds a versioned copy of the core, replaces it as a whole and changes nothing in it | A partner can run it without a toolchain, and the rule prevents renewed drift |
+| Later changes of the core | An edition repository holds a copy of the core with its version and a hash list, replaces it as a whole and changes nothing in it | A partner can run it without a toolchain, and the rule prevents renewed drift |
+| What this repository is | The knowledge about the software and the finished code of the core, to derive from. szd-teiCrafter and hersch-teiCrafter stay tools of their own in their repositories | An edition team works with its own tool, and this repository serves whoever builds or maintains such a tool |
+| Several files and the Wenzelsbibel | Work on several files in one editor state is not part of version 1.0. The Wenzelsbibel editor is a separate product that can take over the [library layer](architecture.md#library-layer) | It differs from the core in its word model and its file model, and the Hersch tool needs only read access to named files beside the document |
 | Existing editions | The Wenzelsbibel editor is finished on its present code. A move of any edition to the core is agreed with its team | The Wenzelsbibel project has decided not to maintain a core shared with the SZD editor, and only its team can revise that |
 
 ## Open
 
-- Whether work on several files belongs to the core is decided once the core handles the single-file case, because it determines the file model. The reviews of 2026-12-14 recommend leaving it out of version 1.0: the Wenzelsbibel editor differs from the core in its word model and in holding several files in one editor state, so it is a separate product that can share the [library layer](architecture.md#library-layer), and the Hersch edition needs only read access to named files beside the document.
-- What the public address serves and what becomes of the separate SZD repository. The proposal is the core with the example edition at the public address, the present application under a tag, and the SZD repository as the SZD edition on the core. Publication, tags and repository settings are carried out by the maintainer.
+- What the public address serves. The proposal is the core with the example edition at the public address and the present application under a tag. Publication, tags and repository settings are carried out by the maintainer.
 - The removal of `src/`, `public/` and of the knowledge documents that describe them and the frozen application. Their findings are harvested first, and each deletion needs an explicit yes.
 
 ## Order of work
 
-The core is formed first and proven on a neutral example edition. Its adaptability is then tested by a coding agent without prior knowledge on an edition from outside, and every place where that agent has to change the core goes back into the core. The existing editions move afterwards, the SZD edition first. Publication with a tagged release closes the change.
+The reproduced defects of the starting state are corrected first. The SZD edition then leaves the core, and the Hersch edition and an edition from outside are derived in trial copies. Every place where a derivation has to change the core goes back into the core as a slot or a correction. The existing tools take over the core after the release, the SZD tool first. Publication with a tagged release closes the change. The [plan](plan.md#milestones-of-version-10) holds the packages.
