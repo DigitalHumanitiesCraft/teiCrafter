@@ -16,7 +16,7 @@ updated: 2026-12-14
 language: en
 version: "0.23"
 topics: ["[[TEI XML]]", "[[Knowledge Base]]", "[[Promptotyping]]"]
-related: [project, data, specification, architecture, design, views, plan, plan-frozen-application, journal, testing, integration, derivation, converter-reference, worked-examples, wenzelsbibel]
+related: [project, data, specification, architecture, design, views, plan, plan-frozen-application, journal, journal-archive, testing, integration, derivation, converter-reference, worked-examples, wenzelsbibel]
 ---
 
 # teiCrafter Knowledge Base
@@ -55,6 +55,7 @@ The required process document is the decision [journal](journal.md). Its `## Ope
 | [Open work in the frozen application and the paused library](plan-frozen-application.md) | Which decisions, defects and dormant steps stay open in the application under `docs/` and the library under `src/`? |
 | [Variant: one editor core](variant-common-core.md) | Why did the product change to an editor core, what is its goal, and which decisions were taken? |
 | [Journal](journal.md) | Which received deltas still require verification and integration, and which triggers, decisions, and reasons led to the current state? |
+| [Journal archive](journal-archive.md) | Which full journal entries stand behind the condensed ones? |
 
 ## Reading routes
 

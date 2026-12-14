@@ -41,9 +41,9 @@ The generic code and tests still carry project-specific parts. [Derivation](deri
 
 ## Operator decisions from the workshop audit
 
-The [decision to pause the rebuild](specification.md#rebuild-paused-2026-11-05) stands. The choice of `docs/` as the product that came with it is superseded by the [variant](variant-common-core.md). The [journal](journal.md#2026-11-05--decided--rebuild-paused-the-legacy-application-is-the-product) records the earlier reasons.
+The [decision to pause the rebuild](specification.md#rebuild-paused-2026-11-05) stands. The choice of `docs/` as the product that came with it is superseded by the [variant](variant-common-core.md). The [journal](journal-archive.md#2026-11-05--decided--rebuild-paused-the-legacy-application-is-the-product) records the earlier reasons.
 
-The [decision to publish the SZD standalone editor](journal.md#2026-11-10--compacted--maintenance-check-against-the-repository-state) is separate from deployment. The operator controls repository visibility and Pages. The base gallery currently supplies no launch link for that case.
+The [decision to publish the SZD standalone editor](journal-archive.md#2026-11-10--compacted--maintenance-check-against-the-repository-state) is separate from deployment. The operator controls repository visibility and Pages. The base gallery currently supplies no launch link for that case.
 
 The questions below concern the frozen application and wait while it stays unchanged. For the core the save gate is settled by the [variant](variant-common-core.md#decisions), which withdraws the recommendation of the first row.
 

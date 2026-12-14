@@ -31,6 +31,7 @@ Function-separated per the Promptotyping convention. After this action layer, re
 | plan.md | the next step, how a work package proceeds with the operator, a work package of version 1.0 and its order |
 | plan-frozen-application.md | what stays open in the frozen application and the paused library |
 | journal.md | received deltas still require verification or integration (its `## Open` section), or how a decision came about |
+| journal-archive.md | the full text of a journal entry that the journal holds only in condensed form |
 | derivation.md | the edition editors outside this repository, how they came about or the coupling of the frozen application is in question |
 | project.md, data.md, integration.md, design.md, testing.md, worked-examples.md | the behaviour, formats, deployment, interface or evidence of the frozen application under `docs/` is in question |
 | views.md | the view model of the paused library under `src/` |
