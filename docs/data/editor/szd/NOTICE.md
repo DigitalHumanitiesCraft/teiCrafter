@@ -7,6 +7,11 @@ published at https://stefanzweig.digital.
 - Source: the object's page transcriptions (Page-JSON of the szd-htr pipeline),
   converted deterministically by `pipeline/export_tei.py`; the conversion contract
   is `knowledge/converter-reference.md`.
+- Provenance: the page transcriptions were produced by a large language model in
+  the szd-htr pipeline and checked only by a second automated pass. No editor has
+  reviewed the transcription or the TEI structure, as the file's
+  `publicationStmt` states. The text can contain reading errors and omissions
+  and is not the edition text of Stefan Zweig Digital.
 - Licence: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), per the
   Stefan Zweig Digital platform. Attribution: Stefan Zweig Digital,
   Literaturarchiv Salzburg.

@@ -1,6 +1,6 @@
 # Local SZD mapping fixture
 
-This directory holds a generated dataset and facsimiles for the development-only `/szd-mapping.html` view. The source is the external `typesafe-lab/results/szd-blind-2026-09-19` frozen experiment. Its recorded rule and Jev predictions cover the content pages of `o_szd.1717` and `o_szd.1701`. The declared blank page is excluded. The experiment's reference annotations have no human approval and are not exported to this interface.
+This directory holds a generated dataset and facsimiles for the development-only `/szd-mapping.html` view. The source is a frozen experiment result kept outside this repository. Its recorded proposals, one set from deterministic rules and one from a small decision model, cover the content pages of `o_szd.1717` and `o_szd.1701`. The declared blank page is excluded. The experiment's reference annotations have no human approval and are not exported to this interface.
 
 Run the builder from the teiCrafter repository with the path to the existing frozen result directory:
 

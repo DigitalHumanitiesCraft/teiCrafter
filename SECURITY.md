@@ -33,6 +33,18 @@ LLM, authority and ICONCLASS requests use `credentials: 'omit'`, so browser cook
 not attached to those requests. Data sent to an external provider is governed
 by that provider's terms and data-handling policy.
 
+Provider credentials travel in different places. OpenAI, Anthropic, DeepSeek and
+DashScope receive the key in a request header. Gemini receives it as the `key`
+query parameter of the request URL, so the key can appear wherever request URLs
+are recorded, for example in a proxy or a browser extension. Use a restricted
+key for Gemini.
+
+The custom OpenAI-compatible endpoint sends the same text and, if entered, a
+bearer key to the address the user types. The editor accepts `http:` as well as
+`https:` addresses so that a local server can be used. A key sent to an `http:`
+address on another machine is not encrypted in transit. The endpoint address is
+kept in `localStorage`; the key is not.
+
 ## Local browser storage
 
 | Data | Storage | Retention and purpose |

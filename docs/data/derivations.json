@@ -9,7 +9,7 @@
       "The page facsimile beside the transcription",
       "Schema validation against TEI All before saving"
     ],
-    "data": "Letter by Stefan Zweig to Max Fleischer, 1901, object o:szd.1079 of Stefan Zweig Digital, Literaturarchiv Salzburg",
+    "data": "Letter by Stefan Zweig to Max Fleischer, 1901, object o:szd.1079 of Stefan Zweig Digital, Literaturarchiv Salzburg, in a machine transcription that no editor has reviewed",
     "licence": "CC BY 4.0",
     "licenceNotice": "data/editor/szd/NOTICE.md",
     "url": "editor.html#example=szd",
@@ -29,15 +29,15 @@
     "licence": "CC BY 4.0",
     "licenceNotice": null,
     "url": null,
-    "status": "Private repository, in development",
+    "status": "Public repository, published separately, in development",
     "caseAnchor": "teicrafter-szd-standalone-editor"
   },
   {
     "id": "wenzelsbibel-teicrafter",
     "title": "Wenzelsbibel",
-    "form": "fork",
+    "form": "standalone",
     "demonstrates": [
-      "A Git fork that takes every change of the base by merge",
+      "A standalone editor started from the SZD editor, without a build step and without shared Git history with the base",
       "Word-level transcription of a codex with image annotations and shared registers",
       "The edition team's own Schematron rules beside TEI All"
     ],
@@ -46,6 +46,6 @@
     "licenceNotice": null,
     "url": null,
     "status": "In development, no public demonstration",
-    "caseAnchor": "wenzelsbibel-fork"
+    "caseAnchor": "wenzelsbibel-standalone-editor"
   }
 ]

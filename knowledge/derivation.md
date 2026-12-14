@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/integration
 status: complete
 created: 2026-10-30
-updated: 2026-12-12
+updated: 2026-12-14
 language: en
 topics: ["[[TEI XML]]", "[[Promptotyping]]"]
 related: [integration, architecture, specification, plan, wenzelsbibel, journal]
@@ -29,19 +29,22 @@ teiCrafter base
   docs/  published application and derivable base
   src/   separate source-first core, rebuild paused
 
-Code adaptations of docs/
-     |                                   |
-     | explicit upstream merges          | reuse of assets and design lessons
-     v                                   v
-wenzelsbibel-teiCrafter              szd-teiCrafter
-fork with upstream merge             standalone editor, one source configuration
-     |                                   |
-     +---- findings as items in ## Open of this repository's knowledge/journal.md ----> base
+Separate editors
+     |
+     | reuse of assets and design lessons, no shared Git history
+     v
+szd-teiCrafter                       standalone editor, one source configuration
+     |
+     | copies of the editor at a named commit
+     +--> wenzelsbibel-teiCrafter    standalone editor, own configuration and modules
+     +--> hersch-teiCrafter          standalone editor, local
+
+Findings reach the base as items in ## Open of this repository's knowledge/journal.md.
 ```
 
 ## Forms of derivation
 
-Two forms are observed. Each is described by its case in the [register](#case-register).
+Two forms are described. Both registered cases have the standalone form. The fork form was the starting point of the Wenzelsbibel editor until 2026-11-06 and has no registered case now.
 
 ### Fork with upstream merge
 
@@ -71,7 +74,7 @@ These properties describe the two registered cases.
 - Research data whose licence does not permit redistribution stays out of the repository.
 - A generic finding goes to the base as a handoff item, and a generic mechanism is built in the base.
 
-The save gate, the build regime and the interface language are not invariants, because the two cases differ on them (see the [register](#case-register) and the [open questions](#open-questions-for-generalisation)).
+The save gate, the build regime and the interface language are not invariants. Both registered cases save in every state, run without a build step and use a German interface, and the base differs from them on all three (see the [register](#case-register) and the [open questions](#open-questions-for-generalisation)).
 
 ## Base coupling a derivation meets
 
@@ -102,25 +105,24 @@ Comments in `tei-document.js`, `page-images.js`, `entity-index.js`, `edition.js`
 
 ## Checks each derivation runs
 
-The recorded checks in both cases compare opened and saved bytes outside deliberate edits. The fork used the inherited base gate and a fork-specific check. The standalone case included a CRLF round trip in its browser check. A base test does not verify either separate editor.
+The recorded checks in both cases compare opened and saved bytes outside deliberate edits. The standalone cases run their own unit tests and browser checks, and the SZD case included a CRLF round trip in its browser check. A base test does not verify either separate editor.
 
 ## Case register
 
 The start page's gallery Editions built on teiCrafter renders `docs/data/derivations.json`. Its `caseAnchor` fields identify headings in this document. The [derivations proof](../test/proofs/derivations_check.mjs) checks those anchors and the local targets of configured launch links and licence notices. The entries record the forms observed when the cases were registered, not their current repository or deployment state.
 
-### Wenzelsbibel, fork
+### Wenzelsbibel, standalone editor
 
-- Origin: the Wenzelsbibel case began as a Git fork of this repository. The registered form describes its starting point and does not establish a current dependency on this base.
-- Taken over: the whole repository, including the generic editor, the workspace registry, the manifest contract, the schema runtime, the design tokens, `src/`, the pipeline and the build and test configuration. Base knowledge is read in the base and not copied.
-- Own zones: its knowledge base in place of the base's, the editorial layer with the project Schematron, the vocabulary and fixtures, the content of `docs/js/projects/wenzelsbibel/`, a wireframe, the flow-view spike `prototypes/d-flow/`, and its own check script, Playwright configuration and workflow.
-- Departures from the base: German interface labels; model proposals permanently off through the workspace flag `modelFeatures: false`; register links set inline on the words, proposed to the edition team as `rs[@type][@ref]`, instead of stand-off spans ([Wenzelsbibel](wenzelsbibel.md)); publication of `docs/` from `main:/docs` without the base's build. The schema-gated save is kept, and the fork names it among the base invariants it inherits.
-- Why: the edition team decides the data model and acceptance for its edition. The merge workflow was intended to keep generic fixes in the base and edition-specific encodings in the fork.
-- The [coupling list](#base-coupling-a-derivation-meets) records the base paths relevant to this fork form. The [paused rebuild](plan.md#rebuild-phase) supplies no migration or bundle for the application.
-- Source of truth: its `knowledge/architecture.md` (derivation model and zones) and `knowledge/integration.md` (exchange with the base).
+- Origin: the Wenzelsbibel editor began as a Git fork of this repository. Since 2026-11-06 its repository starts from a copy of the szd-teiCrafter editor at a named commit and shares no Git history with this base. The history of the former fork was not carried over.
+- Taken over from the SZD editor: the static application without a build step, the CodeMirror source and text views, byte-exact saving into the clone, background validation, the working state in `revisionDesc` and the facsimile viewer. From this base it uses the pinned TEI All and the vendored validation runtime.
+- Own zones: its knowledge base, its source configuration and action register, the word model of the codex, book files with companion documents, the project Schematron with an editing and a review phase, and its edition data, which stay private.
+- Departures from the base: German interface labels, no model proposals, register links set inline on the words, and saving in every state with the check results shown in the working state. The workspace under `docs/js/projects/wenzelsbibel/` in this base is not used by that editor.
+- Why: the edition team decides the data model and acceptance for its edition and can change a static application with a text editor. A core shared with the SZD editor is not maintained, so generalisations made there do not reach the SZD editor or this base by themselves.
+- Source of truth: its `knowledge/specification.md` (decision Core from szd-teiCrafter) and `knowledge/integration.md`.
 
 ### teiCrafter SZD, standalone editor
 
-- Origin: a standalone editor for a freely licensed Stefan Zweig Digital letter. The base gallery describes the case without a launch link. See the [publication decision](plan.md#operator-decisions-from-the-workshop-audit).
+- Origin: a standalone editor for a freely licensed Stefan Zweig Digital letter, in a public repository with its own published site. The base gallery describes the case without a launch link, because the gallery links only pages of this site. See the [publication decision](plan.md#operator-decisions-from-the-workshop-audit).
 - Taken over: libxml2-wasm 0.7.1 and the TEI P5 4.11.0 `tei_all.rng`, byte-identical to the base's copy; CodeMirror 6, bundled once with esbuild into a vendored module; OpenSeadragon; the byte-fidelity rule and the lessons on `sliceDoc`, editor theming and the pending check before save. No module of `docs/js/editor/` or `src/` is copied. Its modules for editor, TEI facts, IIIF resolution, viewer, validation, split, person register and GND search are its own, and `js/source.js` holds the IIIF manifest rule, the element suggestions, the HTR marker actions and the person index with its reference forms (ADR-002, ADR-003).
 - Recorded departures from the base: the standalone editor allowed saving independently of schema validity (ADR-008), used auto-closing tags and ran validation on the main thread. It was served without a build step (ADR-001). Its interface was German, and the editor and research data were kept together in Git (ADR-004). Its register linked persons to the Stefan Zweig Digital person index with the GND as fallback (ADR-007).
 - Why: project partners should run and host the editor without a toolchain; interrupted work belongs in the repository, where Git keeps it, and visibility rather than a gate keeps unfinished and finished files apart (operator, 2026-10-30); one source configuration per edition is meant to let another edition derive its editor by replacing one file (ADR-002, ADR-009).
