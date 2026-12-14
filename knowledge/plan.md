@@ -13,7 +13,7 @@ template:
   alias: https://dhcraft.org/Promptotyping/#promptotyping-document-plan
 status: active
 created: 2026-10-10
-updated: 2026-12-12
+updated: 2026-12-14
 language: en
 related: [project, architecture, specification, testing, wenzelsbibel, derivation, views, journal, INDEX]
 ---
@@ -63,6 +63,7 @@ These defects of the published editor under `docs/` are known and not yet correc
 
 - Check remaining raw metadata labels outside the common header paths and clipping of long annotation rows. The [reading surface](design.md#reading-surface) supports keyboard selection inside a reading. The shared authority form checks typed identifiers for shape only.
 - At 800 by 600 pixels the facsimile pane stacks under the reading pane and leaves about three lines of text.
+- In a collection, the reference check resolves the bare fragments of the Wenzelsbibel image annotations against the image file itself and blocks Download, although the [Wenzelsbibel contract](wenzelsbibel.md) resolves image zones, word ranges and related register entries against the attached codex and registers. Two browser scenarios of the Wenzelsbibel workspace fail for this reason. The correction needs an operator decision between a declared workspace exception for these pointers and the general rule without exception, which would make every collection with the real image annotations undeliverable. The decision depends on whether the Wenzelsbibel workspace stays in the base, because the edition's own editor no longer uses it ([derivation](derivation.md#wenzelsbibel-standalone-editor)).
 - The Firefox browser scenarios that restore staged input after a reload fail intermittently, under several workers and also in serial runs. After a failed reload the empty editor lists no checkpoint, so the record written before the reload is missing then; whether the write is still queued at unload or later removed is not established. The failures appeared at revision `ad9eccf` already and more often after the second audit round in repeated serial runs.
 
 ## Rebuild phase

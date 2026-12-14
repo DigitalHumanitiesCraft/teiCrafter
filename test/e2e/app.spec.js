@@ -82,7 +82,7 @@ const sourceProfileCases = [
   },
   {
     file: "facsimile-only.xml",
-    pager: ["surface 1/2 (1)", "surface 2/2 (2)"],
+    pager: ["surface 1/2", "surface 2/2"],
     primary: "Facsimile surfaces",
     units: 2,
     facsimile: "Surface",

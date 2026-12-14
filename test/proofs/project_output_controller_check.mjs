@@ -187,6 +187,11 @@ assert.equal(projectReferenceIssue(single.documents), null);
 assert.throws(() => checkDocumentOutput(null, member.name, member.raw.replace("#b", "#lost")), /lost is missing/);
 assert.throws(() => checkDocumentOutput(single, member.name, member.raw.replace('xml:id="b"', "")), /#b is missing/);
 assert.doesNotThrow(() => checkDocumentOutput(single, member.name, member.raw));
+// An unfinished bare range stays advisory in standalone output; the same expression into a named file blocks.
+const unfinished = (target) => `<TEI xmlns="http://www.tei-c.org/ns/1.0"><text><body><p corresp="${target}">A</p></body></text></TEI>`;
+assert.doesNotThrow(() => checkDocumentOutput(null, "draft.xml", unfinished("#range(,)")));
+assert.doesNotThrow(() => checkDocumentOutput(null, "draft.xml", unfinished("#range(,word-2)")));
+assert.throws(() => checkDocumentOutput(null, "draft.xml", unfinished("draft.xml#range(,)")), /Cannot resolve @corresp/);
 const finalName = "letters/letter_final.xml";
 for (const collection of [null, single]) {
   const projected = member.raw.replace("letter.xml#b", "letter_final.xml#b");

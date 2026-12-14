@@ -76,7 +76,7 @@ function visitPointers(doc, name, visit, includeFiles = false) {
         const ids = fragmentIds(token.slice(hash + 1));
         if (file === undefined || !ids) {
           const reason = file === undefined ? "the referenced path or xml:base" : "the referenced expression";
-          visit({ file, attribute, problem: `Cannot resolve @${attribute} in ${name || "this document"}: check ${reason} (${token}).` });
+          visit({ file, qualified: location?.qualified, attribute, problem: `Cannot resolve @${attribute} in ${name || "this document"}: check ${reason} (${token}).` });
         } else {
           for (const id of ids) visit({ ...location, id, attribute });
         }
@@ -153,6 +153,8 @@ export function projectReferenceIssue(documents, { includeFragments = true } = {
     visitPointers(parseDocument(raw), name, ({ file, id, qualified, problem }) => {
       const member = file === undefined ? null : members.get(portablePathKey(file));
       if (file !== undefined && !member) return;
+      // A bare fragment is advisory in standalone output, also when its expression is unreadable.
+      if (qualified === false && !includeFragments) return;
       if (problem) throw new Error(problem);
       if (!qualified && !includeFragments) return;
       if (member.name !== file) throw new Error(filenameMismatch(name, file, member.name));
