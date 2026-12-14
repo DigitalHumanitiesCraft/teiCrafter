@@ -20,7 +20,7 @@ related: [plan, project, specification, derivation, testing, journal]
 
 # Variant: one editor core for editions
 
-This document describes a change of direction. The maintainer adopted its main point on 2026-12-14: the product is formed from the SZD editor, and the starting state lies under [`core/`](../core/README.md). The further [decisions](#decisions-for-the-maintainer) are open. Until the specification of the core replaces this document, it is the working description of the target.
+This document describes a change of direction. The maintainer adopted its main point on 2026-12-14: the product is formed from the SZD editor, and the starting state lies under [`core/`](../core/README.md). The [decisions](#decisions) taken with it and the points still [open](#open) stand below. Until the specification of the core replaces this document, it is the working description of the target.
 
 ## Why a variant
 
@@ -30,9 +30,21 @@ The copies have been changed independently since. A correction made in one does 
 
 On 2026-11-05 the application under `docs/` was confirmed as the product, because an audit had found it free of data loss and correctable. Two things have happened since. The Wenzelsbibel editor left the base one day later and restarted from the SZD editor, and a review of the repository from the position of an outside reader showed that the public documentation describes two products and a derivation model that no project practises.
 
-## Target
+## Goal and completion
 
-teiCrafter becomes one editor core, maintained in this repository, that an edition configures in one folder. The starting point is the SZD editor. The corrections of the Hersch editor and the configuration points worked out for the Wenzelsbibel go into it, and the fidelity checks of the present base secure it. The three existing editors become editions on this core.
+teiCrafter is an editor core with which edition teams correct and annotate machine-produced TEI beside the facsimile, which an edition sets up in one folder, and which people outside the project can take over with a coding agent and without help from the maintainers. The starting point is the SZD editor. The corrections of the Hersch editor and the configuration points worked out for the Wenzelsbibel go into it, and the fidelity checks of the present base secure it. It is neither a general XML editor nor a publication system.
+
+The maintainer set this goal and the criteria below on 2026-12-14. Each criterion is fixed before its check runs, and a check is carried out by someone who did not build what it examines.
+
+1. Over a corpus of public TEI files, chosen beforehand across genres, sizes, encodings and line endings, opening and saving returns the same bytes and a correction returns exactly its difference. An independent program compares, and the check is shown to fail on faults introduced on purpose.
+2. The SZD and Hersch editions run on the core with no file changed outside their edition folder. The Wenzelsbibel edition follows only if its team wants it.
+3. For several editions from outside, chosen by someone other than the maintainers, a coding agent without prior knowledge sets up the edition in repeated runs without touching the core. Failed runs are counted.
+4. A person from outside has their own file open by following the README.
+5. The required check runs on a clean checkout without private data and without services of third parties, and publication depends on it.
+6. A comparison with the tools an edition team would otherwise use names what the editor can do and what it cannot.
+7. Every public statement about the editor points to its evidence, and the limits in document size, browsers and work on several files stand beside it with their measured values.
+
+The judgement whether editors work well with it comes from the editions. The [Wenzelsbibel editor](derivation.md#wenzelsbibel-standalone-editor) is finished on its own code and by its own criteria, so its evidence supports the concept and not the core. Passing these checks shows that the editor fits the examined tasks, which is less than perfection.
 
 ## What people do with it
 
@@ -105,24 +117,29 @@ An edition is one folder with its configuration, its action registry, its regist
 
 The contract is not reached yet. The Hersch editor had to change several modules outside its configuration, and the Wenzelsbibel editor replaced or removed parts of the copied code that the SZD editor still needs. The contract also needs a rule that the copies lacked: an edition changes only its folder, and a change to the core is made in this repository and reaches the editions as a new core version. Without that rule the copies drift apart again.
 
-## Decisions for the maintainer
+## Decisions
 
-| Decision | Recommendation | Reason |
+The maintainer took these decisions on 2026-12-14.
+
+| Point | Decision | Reason |
 | --- | --- | --- |
-| Adopt this variant instead of extracting a core from `docs/` or resuming `src/` | Adopted by the maintainer on 2026-12-14 | The three editions already follow this architecture, and their teams can change a static application themselves. The cost is the generalisation named above and the capabilities listed as lost |
-| Whether the tool still opens any TEI document without an edition folder | Yes, with a default edition that uses TEI All and no registers | Visitors of the public page and workshop participants arrive with their own file |
-| Save gate | Saving in every state with a visible working state, which reverses the present recommendation to keep the output gate | All three editions decided this way after working with real documents |
-| Typing | No automatic closing of tags, as the base specification requires | The three editors close tags automatically today, which can change a document without a deliberate edit |
-| Schema set | Every entry runs, with a setting for the fallback | It covers both observed forms |
-| Authority lookup from the browser | Allowed as a setting of the edition, off by default | One edition uses it, two exclude network services |
-| Creating TEI from plain text | Keep one deterministic starter, drop the model call from the browser | The starter needs no service |
-| Browser scope | Chromium-based browsers for in-place saving, download elsewhere, and a check in Firefox for the download path | It matches what the editions rely on and keeps the second browser honest |
-| Several files as a concern of the core | Decide after the core carries the single-file case | It determines the file model and should not be guessed |
-| How an edition receives later changes of the core | A versioned copy of the core in the edition repository, replaced as a whole, with no local changes to it | A partner can run it without a toolchain, and the rule above prevents renewed drift |
-| What the public address serves, and what becomes of the separate SZD repository | The core with the example edition at the public address, the present application under a tag, the SZD repository as the SZD edition on the core | One public tool under one name |
-| Removal of `src/`, `public/` and of the knowledge documents that describe them | After their findings are harvested, and only with an explicit yes | Deletion of knowledge is the maintainer's decision |
+| Origin of the core | The SZD editor, instead of extracting a core from `docs/` or resuming `src/` | The three editions already follow this architecture, and their teams can change a static application themselves. The cost is the generalisation named above and the capabilities listed as lost |
+| Opening a TEI document without an edition folder | Supported, through a default edition that uses TEI All and no registers | Visitors of the public page and workshop participants arrive with their own file |
+| Save gate | Saving in every state with a visible working state. Acceptance requires the configured checks to pass | All three editions decided this way after working with real documents. The earlier recommendation to keep the output gate is withdrawn |
+| Typing | No automatic closing of tags | The three editors close tags automatically today, which can change a document without a deliberate edit |
+| Schema set | Every entry runs, with a setting that marks an entry as fallback | It covers both observed forms |
+| Authority lookup from the browser | A setting of the edition, off by default. The required check uses no service of a third party | One edition uses it, two exclude network services, and a check that depends on such a service stops when the service does |
+| Creating TEI from plain text | One deterministic starter. No model service is called from the browser | The starter needs no service, and model work is done by agents beside the editor |
+| Interface language | English by default, with labels that an edition overrides in its folder | The three editors are German, and the tool is offered to others |
+| Browsers | Chromium-based browsers for saving in place, download elsewhere, and a check of the download path in Firefox | It matches what the editions rely on and keeps the second browser examined |
+| Later changes of the core | An edition repository holds a versioned copy of the core, replaces it as a whole and changes nothing in it | A partner can run it without a toolchain, and the rule prevents renewed drift |
+| Existing editions | The Wenzelsbibel editor is finished on its present code. A move of any edition to the core is agreed with its team | The Wenzelsbibel project has decided not to maintain a core shared with the SZD editor, and only its team can revise that |
 
-Moving an existing edition to the core is decided with the team of that edition. The Wenzelsbibel project has decided not to maintain a core shared with the SZD editor, and that decision would have to be revised together with its team.
+## Open
+
+- Whether work on several files belongs to the core is decided once the core handles the single-file case, because it determines the file model.
+- What the public address serves and what becomes of the separate SZD repository. The proposal is the core with the example edition at the public address, the present application under a tag, and the SZD repository as the SZD edition on the core. Publication, tags and repository settings are carried out by the maintainer.
+- The removal of `src/`, `public/` and of the knowledge documents that describe them and the frozen application. Their findings are harvested first, and each deletion needs an explicit yes.
 
 ## Order of work
 
