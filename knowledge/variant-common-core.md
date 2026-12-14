@@ -34,17 +34,17 @@ On 2026-11-05 the application under `docs/` was confirmed as the product, becaus
 
 teiCrafter is an editor core with which edition teams correct and annotate machine-produced TEI beside the facsimile, which an edition sets up in one folder, and which people outside the project can take over with a coding agent and without help from the maintainers. The starting point is the SZD editor. The corrections of the Hersch editor and the configuration points worked out for the Wenzelsbibel go into it, and the fidelity checks of the present base secure it. It is neither a general XML editor nor a publication system.
 
-The maintainer set this goal and the criteria below on 2026-12-14. Each criterion is fixed before its check runs, and a check is carried out by someone who did not build what it examines.
+The maintainer set this goal and the criteria below on 2026-12-14 and decided that version 1.0 is finished without people from the editions. Each criterion is fixed before its check runs, and a check is carried out by someone who did not build what it examines.
 
 1. Over a corpus of public TEI files, chosen beforehand across genres, sizes, encodings and line endings, opening and saving returns the same bytes and a correction returns exactly its difference. An independent program compares, and the check is shown to fail on faults introduced on purpose.
 2. The SZD and Hersch editions run on the core with no file changed outside their edition folder. The Wenzelsbibel edition follows only if its team wants it.
 3. For several editions from outside, chosen by someone other than the maintainers, a coding agent without prior knowledge sets up the edition in repeated runs without touching the core. Failed runs are counted.
-4. A person from outside has their own file open by following the README.
+4. A coding agent without prior knowledge has a file of its own open by following the README alone. A person from outside repeats this after version 1.0.
 5. The required check runs on a clean checkout without private data and without services of third parties, and publication depends on it.
 6. A comparison with the tools an edition team would otherwise use names what the editor can do and what it cannot.
 7. Every public statement about the editor points to its evidence, and the limits in document size, browsers and work on several files stand beside it with their measured values.
 
-The judgement whether editors work well with it comes from the editions. The [Wenzelsbibel editor](derivation.md#wenzelsbibel-standalone-editor) is finished on its own code and by its own criteria, so its evidence supports the concept and not the core. Passing these checks shows that the editor fits the examined tasks, which is less than perfection.
+For version 1.0 the work of editors is examined by simulated editors who complete fixed tasks on the example edition, by a walk through each task and by a review against usability heuristics. The judgement whether editors work well with it comes from the editions afterwards. The [Wenzelsbibel editor](derivation.md#wenzelsbibel-standalone-editor) is finished on its own code and by its own criteria, so its evidence supports the concept and not the core. Passing these checks shows that the editor fits the examined tasks, which is less than perfection.
 
 ## What people do with it
 

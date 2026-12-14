@@ -26,6 +26,20 @@ The application under `docs/` is the product and the base for project-specific v
 
 The operator adopted the [variant of one editor core for editions](variant-common-core.md) in its main point: the product is formed from the SZD editor. The starting state of the core lies under [`core/`](../core/README.md). The variant states the [goal with its completion criteria](variant-common-core.md#goal-and-completion) and the [decisions](variant-common-core.md#decisions) taken the same day. [Open](variant-common-core.md#open) are work on several files, what the public address serves, and the removal of `src/`, `public/` and the documents that describe them. Until these are settled, the application under `docs/` stays published and unchanged, and the sections below describe it as the state that the core replaces. They are harvested and removed with the operator's yes.
 
+## Version 1.0 of the core
+
+The [completion criteria](variant-common-core.md#goal-and-completion) are reached without people from the editions. The work runs in this order.
+
+1. The fidelity check over a corpus of public TEI files, with faults introduced on purpose, running on a clean checkout without services of third parties.
+2. The edition folder: the Stefan Zweig Digital specifics leave the core under [`core/`](../core/README.md), and a neutral example edition takes their place.
+3. The decisions of the variant in the core: no automatic closing of tags, a schema set in which every entry runs, authority lookup as a setting that is off by default, and English labels that an edition overrides.
+4. The corrections of the Hersch editor and the configuration points worked out for the Wenzelsbibel.
+5. The adaptation trial: a coding agent without prior knowledge sets up editions from outside in repeated runs, and every place where it has to change the core goes back into the core.
+6. The task trial with simulated editors on the example edition and the review of the interface.
+7. The SZD and Hersch editions on the core.
+8. The comparison with other tools and the public list in which every statement points to its evidence.
+9. An independent repetition of all checks. Publication, tag and release are then carried out by the operator.
+
 ## Completed
 
 The refactoring that makes the base derivable is complete. The Wenzelsbibel code, styles and examples live in `docs/js/projects/wenzelsbibel/` behind one entry file, and a workspace registry, the only route by which workspace code reaches the generic editor under `docs/js/editor/`, answers the generic editor's questions about installed projects. [Architecture](architecture.md#project-workspaces) holds the resulting module map and workspace fields, the [journal](journal.md) records the decisions taken on the way, and [derivation](derivation.md) states how a derived version builds on the base.
