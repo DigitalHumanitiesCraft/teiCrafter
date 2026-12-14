@@ -22,9 +22,9 @@ related: [project, architecture, specification, testing, wenzelsbibel, derivatio
 
 The application under `docs/` is the product and the base for project-specific versions. Edition projects with a compatible manifest can [use the base directly](../README.md#open-an-edition-project). The [source-first rebuild](#rebuild-phase) under `src/` is paused.
 
-## Variant under decision
+## Direction decided on 2026-12-14
 
-Since 2026-12-14 the [variant of one editor core for editions](variant-common-core.md) stands beside this plan. It proposes to form the product from the SZD editor and to freeze the application under `docs/`. Until the operator decides, this plan remains the canonical state and the variant binds no work.
+The operator adopted the [variant of one editor core for editions](variant-common-core.md) in its main point: the product is formed from the SZD editor. The starting state of the core lies under [`core/`](../core/README.md). The further decisions listed in the variant are open, among them what the public address serves and the removal of `src/`, `public/` and the documents that describe them. Until they are taken, the application under `docs/` stays published and unchanged, and the sections below describe it as the state that the core replaces. They are harvested and removed with the operator's yes.
 
 ## Completed
 

@@ -10,6 +10,8 @@
 docs/data/editor/** -text
 test/fixtures/** -text
 test/fixtures-synthetic/** -text
+core/docs/data/** -text
+core/evidence/** -text
 
 # The source-first tests use this sample as their CRLF document; normalising
 # it to LF would remove the line endings they exercise.

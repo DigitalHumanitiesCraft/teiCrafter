@@ -20,7 +20,7 @@ related: [plan, project, specification, derivation, testing, journal]
 
 # Variant: one editor core for editions
 
-This document proposes a change of direction. It stands beside the [plan](plan.md), which remains in force: the application under `docs/` is the product and the base for project versions. The variant binds no work until the maintainer of the project decides. If it is adopted, it becomes the product specification. If it is rejected, its usable findings move to the plan and this document is deleted.
+This document describes a change of direction. The maintainer adopted its main point on 2026-12-14: the product is formed from the SZD editor, and the starting state lies under [`core/`](../core/README.md). The further [decisions](#decisions-for-the-maintainer) are open. Until the specification of the core replaces this document, it is the working description of the target.
 
 ## Why a variant
 
@@ -109,7 +109,7 @@ The contract is not reached yet. The Hersch editor had to change several modules
 
 | Decision | Recommendation | Reason |
 | --- | --- | --- |
-| Adopt this variant instead of extracting a core from `docs/` or resuming `src/` | Adopt | The three editions already follow this architecture, and their teams can change a static application themselves. The cost is the generalisation named above and the capabilities listed as lost |
+| Adopt this variant instead of extracting a core from `docs/` or resuming `src/` | Adopted by the maintainer on 2026-12-14 | The three editions already follow this architecture, and their teams can change a static application themselves. The cost is the generalisation named above and the capabilities listed as lost |
 | Whether the tool still opens any TEI document without an edition folder | Yes, with a default edition that uses TEI All and no registers | Visitors of the public page and workshop participants arrive with their own file |
 | Save gate | Saving in every state with a visible working state, which reverses the present recommendation to keep the output gate | All three editions decided this way after working with real documents |
 | Typing | No automatic closing of tags, as the base specification requires | The three editors close tags automatically today, which can change a document without a deliberate edit |

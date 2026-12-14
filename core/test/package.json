@@ -1,0 +1,15 @@
+{
+  "name": "szd-teicrafter-tests",
+  "private": true,
+  "description": "Unit and browser checks only; the app itself needs no Node toolchain. See knowledge/testing.md.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "unit": "node --test \"unit/*.test.mjs\"",
+    "check": "node --test \"unit/*.test.mjs\" && node browser-check.mjs",
+    "size": "node size-check.mjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.56.0"
+  }
+}
