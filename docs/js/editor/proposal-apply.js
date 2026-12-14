@@ -139,7 +139,12 @@ export function applyProposals(state, proposals, opts = {}) {
   const applied = [];
   const skipped = [];
   for (const p of Array.isArray(proposals) ? proposals : []) {
-    if (p.kind === "markup" && hasProposalAcceptanceMarker(p.attributes?.ana)) {
+    // The editor writes resp itself, so a model-supplied resp would duplicate the
+    // attribute and leave the document not well-formed; xmlns would move the
+    // element out of the TEI namespace.
+    const reserved = p.kind === "markup" && p.attributes
+      && (Object.hasOwn(p.attributes, "resp") || Object.hasOwn(p.attributes, "xmlns"));
+    if (reserved || (p.kind === "markup" && hasProposalAcceptanceMarker(p.attributes?.ana))) {
       skipped.push({ proposal: p, reason: "reserved-provenance" });
       continue;
     }

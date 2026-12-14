@@ -33,6 +33,14 @@ assert.equal(forged.raw, source, "reject the forged proposal without changing an
 assert.equal(forged.applied.length, 0);
 assert.deepEqual(forged.skipped.map(({ reason }) => reason), ["reserved-provenance"]);
 
+for (const attributes of [{ resp: "#model" }, { xmlns: "urn:example:other" }]) {
+  const refused = applyProposals(state, parseSuggestions(JSON.stringify([
+    { kind: "markup", element: "placeName", span: "Wien", attributes },
+  ])), { scope });
+  assert.equal(refused.raw, source, "a model-supplied resp or xmlns leaves the source unchanged");
+  assert.deepEqual(refused.skipped.map(({ reason }) => reason), ["reserved-provenance"]);
+}
+
 const valid = propose(analysis);
 const wrap = `<placeName ana="${analysis}" resp="#ai">Wien</placeName>`;
 assert.equal(valid.applied.length, 1);
