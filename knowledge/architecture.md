@@ -103,7 +103,7 @@ The whole path runs inside one error handler, and a global handler shows errors 
 
 `boot.js` imports `edition/edition.js`, validates its data slots against `edition.schema.json` and reports problems with slot, reason and hint before the editor starts. The composition root passes each slot to the module that needs it, so that no other module imports the edition, and workers receive their rules in the message that opens a document.
 
-An edition is a module and not a data file, because the three editors hold small transformations beside their data: the form of an authority reference, a fallback between two fields, the joining of two addresses, the formatting of a place in the manuscript. Expressing these as data would need transformations, fallbacks and conditions in the declaration, which is a small programming language. A slot therefore takes data where data suffice and a pure function where the schema provides one.
+The edition folder holds a JavaScript module beside its data files, because the three editors hold small transformations beside their data: the form of an authority reference, a fallback between two fields, the joining of two addresses, the formatting of a place in the manuscript. Expressing these as data would need transformations, fallbacks and conditions in the declaration, which is a small programming language. A slot therefore takes data where data suffice and a pure function where the schema provides one.
 
 The slots are not designed beforehand. The plan derives the SZD edition, the Hersch edition and one edition from outside, and every place where a derivation has to change a core file becomes a slot or a correction of the core. The reviews of the starting state expect these places:
 

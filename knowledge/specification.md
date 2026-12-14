@@ -76,8 +76,8 @@ A setting of the edition enters version 1.0 only when one of its editions uses i
 
 ### Facsimile, registers and proposals
 
-- **TC-FAC-01 Facsimile source as data.** The edition declares how the pages of a document are found: an IIIF manifest from an identifier pattern and an address template, an image folder with an order of file endings, or the surfaces of the TEI file. A page that cannot be loaded is stated and leaves text and annotation usable.
-- **TC-REG-01 Registers and authorities as data.** A register and an authority are declared by prefix, pattern and the order of their fields. Looking up an authority from the browser is a setting that is off by default, and without it the interface shows no lookup field.
+- **TC-FAC-01 Facsimile source declared by the edition.** The edition declares how the pages of a document are found: an IIIF manifest from an identifier pattern and an address template, an image folder with an order of file endings, or the surfaces of the TEI file. A page that cannot be loaded is stated and leaves text and annotation usable.
+- **TC-REG-01 Registers and authorities declared by the edition.** A register and an authority are declared by prefix, pattern and the order of their fields. Looking up an authority from the browser is a setting that is off by default, and without it the interface shows no lookup field.
 - **TC-PRO-01 Proposals.** Annotations produced outside the editor are loaded as a proposal file and accepted or rejected one by one. A proposal is bound to its document, an undecided proposal never reaches the saved file, and an accepted one records the producing and the reviewing role. An edition can switch the layer off.
 - **TC-TEAM-01 Work in a Git clone.** The editor shows what changed since the last save by lines and recognises Git conflict markers in a file. It performs no Git operation.
 
