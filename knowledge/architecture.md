@@ -175,7 +175,7 @@ canonical XML string
 
 ## Source-first library under `src/`
 
-`src/` is a tested core library beside the published application in `docs/`. The rebuild that would give it an application shell is paused ([plan](plan.md#rebuild-phase)), so no page loads these modules, and their tests and type check keep them correct for a later shell. The layers depend downward only, so every layer stays testable without the ones above it.
+`src/` is a tested core library beside the published application in `docs/`. The rebuild that would give it an application shell is paused ([plan](plan-frozen-application.md#rebuild-phase)), so no page loads these modules, and their tests and type check keep them correct for a later shell. The layers depend downward only, so every layer stays testable without the ones above it.
 
 | Layer | Path | Content |
 | --- | --- | --- |

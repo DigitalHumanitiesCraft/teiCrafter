@@ -20,7 +20,7 @@ related: [specification, architecture, design, plan, testing, journal]
 
 # Views of the source-first editor
 
-This document describes the view model of the paused library under `src/`. It owns which surfaces present one TEI document, which comparison chose them, on what evidence, and which parts of the compared prototypes carry into a later shell of the library. The requirements stay in the [specification](specification.md#source-work), the module map in [architecture](architecture.md#source-first-library-under-src), the visual rules in [design](design.md) and the order of the remaining work in the [plan](plan.md#rebuild-phase).
+This document describes the view model of the paused library under `src/`. It owns which surfaces present one TEI document, which comparison chose them, on what evidence, and which parts of the compared prototypes carry into a later shell of the library. The requirements stay in the [specification](specification.md#source-work), the module map in [architecture](architecture.md#source-first-library-under-src), the visual rules in [design](design.md) and the order of the remaining work in the [plan](plan-frozen-application.md#rebuild-phase).
 
 ## View model
 
@@ -86,7 +86,7 @@ Moved into `src/` with tests in `test/core/outline.test.mjs`:
 - `src/core/outline.ts` holds B's `buildOutline`, `childUnits` and `elementLabel`, and `unitAt` in place of B's `deepestAt`.
 - `src/core/element-facts.ts` holds C's `ENTITY_BY_KIND`, `entityOf`, `summaryOf` and an `idIndex` in place of C's `collectIds`, where the first element with an identifier wins rather than the last.
 
-Recorded for the build of the editor shell in the [plan](plan.md#rebuild-phase), with their prototype source:
+Recorded for the build of the editor shell in the [plan](plan-frozen-application.md#rebuild-phase), with their prototype source:
 
 - From A (`prototypes/a-code/a-code.ts`): the problem gutter (`setProblem`, `problemLine`, `problemMarker`, `problemExtensions`), the proposal state and widget (`setPending`, `addAccepted`, `proposals`, `ProposalWidget`), `applyCanonical` as the minimal change from a core result, `openFormatDialog` and `confirmDiscard` with their dialogs in `prototypes/a-code/index.html`.
 - From B (`prototypes/b-focus/b-focus.ts`): the outline tree rendering and keys (`visibleUnits`, `treeItem`, `renderTree`, `moveTreeFocus`, `activate`), and the "Go to line" link of `analyse` with `goToLine`.

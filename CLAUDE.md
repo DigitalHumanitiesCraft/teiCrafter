@@ -28,7 +28,8 @@ Function-separated per the Promptotyping convention. After this action layer, re
 | variant-common-core.md | the goal, the completion criteria, the reasons or the decisions of the editor core are in question |
 | specification.md | a requirement `TC-...` of the core, the mandatory check or a known deviation of the starting state is at stake (lower sections: the paused library under `src/`) |
 | architecture.md | the layout, the library layer, the save path, the edition contract or the trust boundaries of the core are in question (lower sections: the module map of the frozen application and the paused library) |
-| plan.md | a work package of version 1.0 and its order, or what stays open in the frozen application |
+| plan.md | the next step, how a work package proceeds with the operator, a work package of version 1.0 and its order |
+| plan-frozen-application.md | what stays open in the frozen application and the paused library |
 | journal.md | received deltas still require verification or integration (its `## Open` section), or how a decision came about |
 | derivation.md | the edition editors outside this repository, how they came about or the coupling of the frozen application is in question |
 | project.md, data.md, integration.md, design.md, testing.md, worked-examples.md | the behaviour, formats, deployment, interface or evidence of the frozen application under `docs/` is in question |

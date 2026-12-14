@@ -16,7 +16,7 @@ updated: 2026-12-14
 language: en
 version: "0.23"
 topics: ["[[TEI XML]]", "[[Knowledge Base]]", "[[Promptotyping]]"]
-related: [project, data, specification, architecture, design, views, plan, journal, testing, integration, derivation, converter-reference, worked-examples, wenzelsbibel]
+related: [project, data, specification, architecture, design, views, plan, plan-frozen-application, journal, testing, integration, derivation, converter-reference, worked-examples, wenzelsbibel]
 ---
 
 # teiCrafter Knowledge Base
@@ -51,7 +51,8 @@ The required process document is the decision [journal](journal.md). Its `## Ope
 | [Worked examples](worked-examples.md) | How do representative editorial workflows exercise those contracts in the frozen application? |
 | [Wenzelsbibel](wenzelsbibel.md) | Which editorial models, project forms and cross-file conventions support the Wenzelsbibel workspace of the frozen application? |
 | [Converter reference](converter-reference.md) | Which frozen contract governs the SZD Page-JSON conversion lane? |
-| [Plan](plan.md) | Which work packages lead to version 1.0 of the core in three milestones, and what stays open in the frozen application? |
+| [Plan](plan.md) | What is the next step, how does a work package proceed with the operator, and which packages lead to version 1.0 of the core in three milestones? |
+| [Open work in the frozen application and the paused library](plan-frozen-application.md) | Which decisions, defects and dormant steps stay open in the application under `docs/` and the library under `src/`? |
 | [Variant: one editor core](variant-common-core.md) | Why did the product change to an editor core, what is its goal, and which decisions were taken? |
 | [Journal](journal.md) | Which received deltas still require verification and integration, and which triggers, decisions, and reasons led to the current state? |
 
