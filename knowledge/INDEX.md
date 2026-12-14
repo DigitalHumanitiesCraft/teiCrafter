@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/index
 status: complete
 created: 2026-05-27
-updated: 2026-12-12
+updated: 2026-12-14
 language: en
 version: "0.23"
 topics: ["[[TEI XML]]", "[[Knowledge Base]]", "[[Promptotyping]]"]
@@ -23,7 +23,7 @@ related: [project, data, specification, architecture, design, views, plan, journ
 
 teiCrafter is a client-side, byte-faithful TEI editor. Its current model derives an editing surface from each document, enriches that evidence with conservative schema information, and lets a project manifest state explicit policy. The [output contract](project.md#output-trust-boundary) distinguishes schema validation, reference checks and editorial review. Working copy preserves unfinished work and attached documents. Project package validates each XML document before producing one delivery archive.
 
-This model describes the application under `docs/`, which is the product and the derivable base. [Derivation](derivation.md) distinguishes configuration of the base from the observed adaptations in separate repositories. The [plan](plan.md) records the paused rebuild and open decisions. The [source-first specification](specification.md) applies to the separate core under `src/`.
+This model describes the application under `docs/`, which stays published until the public address is decided. Since 2026-12-14 the product is the editor core under `core/`: the [specification](specification.md) states its requirements and the mandatory check, the [architecture](architecture.md) its layout, library layer, save path and trust boundaries, and the [plan](plan.md#milestones-of-version-10) the work in three milestones. The [variant](variant-common-core.md) keeps the reasons and decisions of that change. Specification and architecture keep the sections on the paused library under `src/` and on the frozen application below their first part. [Derivation](derivation.md) describes how the three edition editors came about.
 
 ## Documentation maintenance
 
@@ -41,8 +41,8 @@ The required process document is the decision [journal](journal.md). Its `## Ope
 | --- | --- |
 | [Project](project.md) | What problem does teiCrafter solve, for whom, and within which boundaries? |
 | [Data](data.md) | Which input, output, manifest, provenance, review, and stand-off forms does the tool preserve or create? |
-| [Specification](specification.md) | Which behaviours and constraints are normative? |
-| [Architecture](architecture.md) | How do inventory, profiles, navigation, mutations, validation, attached references, and browser boundaries compose? |
+| [Specification](specification.md) | Which requirements does the editor core meet, which check shows it, and what is not part of version 1.0? |
+| [Architecture](architecture.md) | How is the core laid out, where do edition, library layer, save path and trust boundaries run, and how was the frozen application built? |
 | [Design](design.md) | How does the interface expose document structure, risk, provenance, and review? |
 | [Views](views.md) | Which surfaces present a document in the source-first editor, on what comparison evidence, and what carries over from the prototypes? |
 | [Testing](testing.md) | Which evidence supports each technical and editorial claim? |
@@ -51,8 +51,8 @@ The required process document is the decision [journal](journal.md). Its `## Ope
 | [Worked examples](worked-examples.md) | How do representative editorial workflows exercise those contracts? |
 | [Wenzelsbibel](wenzelsbibel.md) | Which editorial models, project forms and cross-file conventions support the Wenzelsbibel workflow? |
 | [Converter reference](converter-reference.md) | Which frozen contract governs the SZD Page-JSON conversion lane? |
-| [Plan](plan.md) | What is planned for the base and the source-first rebuild, and in which order? |
-| [Variant: one editor core](variant-common-core.md) | Which change of direction is proposed beside the plan, and which decisions does it need? |
+| [Plan](plan.md) | Which work packages lead to version 1.0 of the core in three milestones, and what stays open in the frozen application? |
+| [Variant: one editor core](variant-common-core.md) | Why did the product change to an editor core, what is its goal, and which decisions were taken? |
 | [Journal](journal.md) | Which received deltas still require verification and integration, and which triggers, decisions, and reasons led to the current state? |
 
 ## Reading routes

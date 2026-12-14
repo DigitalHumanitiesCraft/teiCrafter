@@ -4,6 +4,11 @@ teiCrafter is a static browser application for editing TEI-XML. This document
 describes its local storage, its external network requests, and how to report a
 vulnerability.
 
+This document covers the application published from `docs/`. The editor core
+under `core/` is not published yet and carries no Content Security Policy in
+its starting state. Its requirements on network, files and edition code stand
+under "Trust boundaries" in `knowledge/specification.md`.
+
 ## Scope
 
 teiCrafter has no application backend, user account system, telemetry, or

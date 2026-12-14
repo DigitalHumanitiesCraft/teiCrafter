@@ -15,12 +15,12 @@ created: 2026-12-14
 updated: 2026-12-14
 language: en
 topics: ["[[Requirements Engineering]]", "[[TEI XML]]"]
-related: [plan, project, specification, derivation, testing, journal]
+related: [plan, project, specification, architecture, derivation, testing, journal]
 ---
 
 # Variant: one editor core for editions
 
-This document describes a change of direction. The maintainer adopted its main point on 2026-12-14: the product is formed from the SZD editor, and the starting state lies under [`core/`](../core/README.md). The [decisions](#decisions) taken with it and the points still [open](#open) stand below. Until the specification of the core replaces this document, it is the working description of the target.
+This document describes a change of direction. The maintainer adopted its main point on 2026-12-14: the product is formed from the SZD editor, and the starting state lies under [`core/`](../core/README.md). The [decisions](#decisions) taken with it and the points still [open](#open) stand below. The requirements of the core now stand in the [specification](specification.md), its structure in the [architecture](architecture.md) and the order of work in the [plan](plan.md#milestones-of-version-10). This document keeps the reasons for the change, the goal with its completion criteria and the decisions.
 
 ## Why a variant
 
@@ -75,7 +75,7 @@ These differences are the actual work of forming a common core. Each needs a rul
 
 | Point | Observed difference |
 | --- | --- |
-| Schema set | The SZD and Hersch editors validate against the first schema that loads. The Wenzelsbibel editor runs every entry, including a Schematron with a phase |
+| Schema set | The SZD and Hersch editors validate against the first schema that loads. The Wenzelsbibel editor also takes the first schema that loads and then runs the editing phase of its project Schematron from a fixed path. No editor runs every entry of a set yet |
 | Acceptance | The editors differ in whether existing reference problems block acceptance and in the order of acceptance and validation. The Wenzelsbibel editor counts no open work yet |
 | Proposals | The SZD and Hersch editors review proposals. The Wenzelsbibel editor has removed them |
 | Authority lookup | The SZD editor queries an authority service from the browser on request. The other two query none |
@@ -137,7 +137,7 @@ The maintainer took these decisions on 2026-12-14.
 
 ## Open
 
-- Whether work on several files belongs to the core is decided once the core handles the single-file case, because it determines the file model.
+- Whether work on several files belongs to the core is decided once the core handles the single-file case, because it determines the file model. The reviews of 2026-12-14 recommend leaving it out of version 1.0: the Wenzelsbibel editor differs from the core in its word model and in holding several files in one editor state, so it is a separate product that can share the [library layer](architecture.md#library-layer), and the Hersch edition needs only read access to named files beside the document.
 - What the public address serves and what becomes of the separate SZD repository. The proposal is the core with the example edition at the public address, the present application under a tag, and the SZD repository as the SZD edition on the core. Publication, tags and repository settings are carried out by the maintainer.
 - The removal of `src/`, `public/` and of the knowledge documents that describe them and the frozen application. Their findings are harvested first, and each deletion needs an explicit yes.
 
