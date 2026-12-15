@@ -232,12 +232,19 @@
     gap: var(--space-2);
   }
   .toolbar-gap { flex: 1; }
-  /* The text toolbar keeps one row whatever font the system gives it: the
-     check buttons give way first, their labels end in an ellipsis, and the
-     full words stay in the tooltip and for assistive technology. */
-  .pane-text > .toolbar { flex-wrap: nowrap; }
-  .pane-text > .toolbar > * { flex-shrink: 0; }
-  .pane-text > .toolbar > .check { flex-shrink: 1; min-inline-size: 0; }
+  /* The check buttons of the text toolbar give way before the row wraps,
+     whatever font the system gives them: a row breaks on their smallest size,
+     icon and key at the size of their target, and the room left lets each
+     grow back to its full label, which ends in an ellipsis where the room is
+     short. The full words stay in the tooltip and for assistive technology.
+     Where the row cannot hold every control at its smallest size, it wraps. */
+  .pane-text > .toolbar > .check {
+    --check-min: 2.25rem;
+    flex: 1000 1 var(--check-min);
+    min-inline-size: var(--check-min);
+    max-inline-size: max-content;
+  }
+  .pane-text > .toolbar > #work-button { --check-min: 4.5rem; }
   .check > .icon, .check > .key { flex-shrink: 0; }
   .check .label { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .source-form:not([hidden]) + .toolbar-gap { display: none; }
@@ -632,6 +639,7 @@
   /* The key hint gives way before any label; the tooltip still names F8. */
   @container (width < 40rem) {
     .check .key { display: none; }
+    .pane-text > .toolbar > #work-button { --check-min: 2.25rem; }
   }
   @container (width < 46rem) {
     /* A document in the text view is always well-formed, so that label goes too. */
@@ -649,6 +657,8 @@
     .toolbar-sep { display: none; }
     .toolbar { gap: var(--space-1); }
     .icon-button { inline-size: 2rem; }
+    /* The check buttons show their icon alone here, at the size of the icon buttons. */
+    .pane-text > .toolbar > .check, .pane-text > .toolbar > #work-button { --check-min: 2rem; padding-inline: var(--space-1); }
   }
 
   /* Stacked panes have no fixed height to fill, so each gets its own; this sits

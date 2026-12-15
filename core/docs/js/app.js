@@ -35,15 +35,21 @@ const xmlStatus = $("xml-status");
 /** Counts the reports the status area was given, so a save can tell whether its report is still the one shown. */
 let statusShown = 0;
 /**
- * Writes one report into the status area. Every report goes through here or
- * through `showMessages`, both of which count it, so a later report is never
- * extended or laid over by the continuation of an earlier one.
- * @param {"ok" | "error" | ""} state @param {string} message
+ * Every write into the status area passes here. A new report replaces what
+ * is shown and moves the mark. A continuation names the mark of the report it
+ * continues and is written only while that report is shown, so a later report
+ * is never extended or laid over by the continuation of an earlier one.
+ * @param {() => void} write @param {number | null} [continues] the mark of the report a continuation extends
+ * @returns {boolean} whether it was written
  */
-const report = (state, message) => {
-  statusShown++;
-  setStatus(xmlStatus, state, message);
-};
+function writeStatus(write, continues = null) {
+  if (continues !== null && continues !== statusShown) return false;
+  if (continues === null) statusShown++;
+  write();
+  return true;
+}
+/** Writes one report into the status area. @param {"ok" | "error" | ""} state @param {string} message */
+const report = (state, message) => writeStatus(() => setStatus(xmlStatus, state, message));
 const iiifStatus = $("iiif-status");
 const iiifInput = /** @type {HTMLInputElement} */ ($("iiif-url"));
 const wfButton = $("wf-button");
@@ -351,6 +357,14 @@ schemaReady.then((schema) => (validSummary = schemaNote(schema))).catch(() => {}
 let docStatus = "";
 /** Whether a check has read the status of the open document, so `docStatus` is an answer and not the reset of opening. */
 let statusRead = false;
+/** The status of the last well-formed parse with the text it was read from. */
+let statusOf = { text: /** @type {string | null} */ (null), status: "" };
+/**
+ * What the checks answered for the text each file holds, as opened or last
+ * saved, by path, which the document list shows once the document is left.
+ * @type {Map<string, { text: string, open?: number | null, status?: string }>}
+ */
+const fileAnswers = new Map();
 /** The opened text and the status its file records as the scanner reads it, which the badge shows until the first check of that text answers. */
 let openedState = { text: /** @type {string | null} */ (null), status: "" };
 /** The document whose facsimile was looked up, so the lookup happens once per document. */
@@ -622,13 +636,18 @@ const files = createFiles({
     const facts = updateDocState();
     return `Stand: ${facts.label}${facts.detail ? `, ${facts.detail}` : ""}.`;
   },
-  onSaved: showMeta,
+  onSaved: () => {
+    showMeta();
+    // The file holds another text now; what was answered for the one before no longer speaks of it.
+    rememberFileAnswer();
+  },
   // A report about a text the editor no longer holds is never held, also not when an undo returns to that text.
+  // Called right after the report of a save, which is the report it continues.
   holdStatus: (text) => {
     heldFor = editor.text === text ? text : null;
     // Git conflict markers hold for the saved text as well, so the report of its save names them.
     const conflicts = heldFor === null ? [] : conflictMarkers(text);
-    if (conflicts.length) xmlStatus.append(` ${conflictNote(conflicts[0].line)}`);
+    if (conflicts.length) writeStatus(() => xmlStatus.append(` ${conflictNote(conflicts[0].line)}`), statusShown);
   },
   statusMark: () => statusShown,
 });
@@ -700,10 +719,27 @@ const menu = createActionMenu({
 menu.setActions(offered(actions, mode));
 editorReady = true;
 
+/** Records the answers of the checks that hold for the text the open file holds; an answer for an edited text is none for the file. */
+function rememberFileAnswer() {
+  const path = files.path;
+  if (!path) return;
+  const text = files.savedText;
+  let answer = fileAnswers.get(path);
+  if (answer?.text !== text) fileAnswers.set(path, (answer = { text }));
+  if (editor.text !== text) return;
+  const open = openCount();
+  if (open !== "checking") answer.open = open;
+  if (statusOf.text === text) answer.status = statusOf.status;
+}
+
 createDocumentList({
   index: source.documents,
   collections: source.collections,
   current: () => ({ path: files.path, open: openCount(), status: statusRead ? docStatus : null, ready: updateDocState().state === "ready" }),
+  answered: (path) => {
+    const answer = fileAnswers.get(path);
+    return answer ? { open: answer.open, status: answer.status } : null;
+  },
   async choose(path) {
     if (await files.mayDiscard()) files.load(path);
   },
@@ -892,6 +928,7 @@ function render() {
   $("doc-title").textContent = known.facts.title || files.name;
   docStatus = known.facts.status;
   statusRead = true;
+  statusOf = { text, status: known.facts.status };
   showFacsimile(known.facts);
   updateDocState();
   updateViewSwitch();
@@ -903,7 +940,11 @@ function render() {
  * @param {string} [summary]
  */
 function showMessages(items, summary = "") {
-  statusShown++;
+  writeStatus(() => listMessages(items, summary));
+}
+
+/** @param {{ message: string, line: number, column: number }[]} items @param {string} summary */
+function listMessages(items, summary) {
   xmlStatus.replaceChildren();
   xmlStatus.dataset.state = items.length ? "error" : summary ? "ok" : "";
   if (summary) xmlStatus.append(Object.assign(document.createElement("p"), { textContent: summary }));
@@ -1019,6 +1060,8 @@ validButton.addEventListener("click", runValidation);
 $("doc-state").dataset.tip = `${concepts.workingState} Abnehmen geht, wenn das Dokument gültig ist und nichts mehr offen ist.`;
 
 function updateDocState() {
+  // Every answer of a check passes here; the list of documents is built after the files.
+  if (editorReady) rememberFileAnswer();
   // A text that claims an acceptance and is not exactly the text accepted counts as changed since, as after an undo past a withdrawal.
   const changedSinceAcceptance = docStatus === "approved" && editor.text !== acceptedText;
   // A check that runs is named as running, and a check that ended without a result as not checked; neither has a count.

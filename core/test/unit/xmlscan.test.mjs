@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { escapeAttribute, escapeText } from "../../docs/js/lib/escape.js";
-import { attributeChange, elementAttribute, elementEnd, findElement, quietRanges, readAttribute, readTag, scan, textProblem } from "../../docs/js/lib/xmlscan.js";
+import { attributeChange, elementAttribute, elementEnd, findElement, quietRanges, readAttribute, readTag, referenceEnd, scan, textProblem } from "../../docs/js/lib/xmlscan.js";
 import { lezerMarkup, wellFormed, withDocument } from "./parsers.mjs";
 
 const LETTER = readFileSync(new URL("../../docs/data/o_szd.1222.tei.xml", import.meta.url), "utf8");
@@ -266,5 +266,52 @@ test("escaped values come back unchanged through libxml2, and only the edited va
     // filter runs after the escaping; a parser reads it as a line feed.
     const text = `<p>${escapeText(value)}</p>`;
     withDocument(text, (doc) => assert.equal(doc.root.content, value.replace(/\r\n?/g, "\n")));
+  }
+});
+
+// XML 1.0, fifth edition, productions [4] NameStartChar and [4a] NameChar,
+// written out here as the specification gives them, so the test does not
+// read the ranges from the code it checks.
+const NAME_START = [[0x3a, 0x3a], [0x41, 0x5a], [0x5f, 0x5f], [0x61, 0x7a], [0xc0, 0xd6], [0xd8, 0xf6], [0xf8, 0x2ff], [0x370, 0x37d], [0x37f, 0x1fff], [0x200c, 0x200d], [0x2070, 0x218f], [0x2c00, 0x2fef], [0x3001, 0xd7ff], [0xf900, 0xfdcf], [0xfdf0, 0xfffd], [0x10000, 0xeffff]];
+const NAME_MORE = [[0x2d, 0x2d], [0x2e, 0x2e], [0x30, 0x39], [0xb7, 0xb7], [0x300, 0x36f], [0x203f, 0x2040]];
+const within = (/** @type {number[][]} */ ranges, /** @type {number} */ c) => ranges.some(([lo, hi]) => lo <= c && c <= hi);
+/** The edges of each range and the code points beside them, without surrogates, which cannot stand alone. */
+const edges = [...new Set([...NAME_START, ...NAME_MORE].flatMap(([lo, hi]) => [lo - 1, lo, hi, hi + 1]))]
+  // ";" ends a reference and is left out; surrogates cannot stand alone.
+  .filter((c) => c > 0x20 && c !== 0x3b && !(c >= 0xd800 && c <= 0xdfff) && c <= 0x10ffff)
+  .sort((a, b) => a - b);
+
+test("TC-SEC-02 names follow NameStartChar and NameChar of XML 1.0, fifth edition, range by range, as libxml2 reads them", () => {
+  /** @type {string[]} */
+  const disagreements = [];
+  for (const c of edges) {
+    const ch = String.fromCodePoint(c);
+    const hex = `U+${c.toString(16).toUpperCase().padStart(4, "0")}`;
+    for (const [where, name, expected] of /** @type {[string, string, boolean][]} */ ([
+      ["first", `${ch}x`, within(NAME_START, c)],
+      ["later", `x${ch}`, within(NAME_START, c) || within(NAME_MORE, c)],
+    ])) {
+      // A reference to a declared entity of that name, as the text view delimits it; Namespaces in XML 1.0 forbids a colon there.
+      const reference = expected && c !== 0x3a;
+      const scanned = referenceEnd(`&${name};`, 0).to > 0;
+      const parsed = wellFormed(`<!DOCTYPE r [<!ENTITY ${name} "u">]><r>&${name};</r>`);
+      // An element of that name, as the scanner reads tags; a colon is left out there, since namespaces give it a meaning of its own.
+      const tag = c === 0x3a ? expected : scan(`<r><${name}/></r>`).error === null;
+      const element = c === 0x3a ? expected : wellFormed(`<r><${name}/></r>`);
+      if (scanned !== reference || tag !== expected) disagreements.push(`${hex} ${where}: production ${expected}, reference ${scanned}, tag ${tag}`);
+      if (parsed !== reference || element !== expected) disagreements.push(`${hex} ${where}: production ${expected}, libxml2 reference ${parsed}, element ${element}`);
+    }
+  }
+  assert.deepEqual(disagreements, []);
+});
+
+test("TC-SEC-02 references the reader found complete beyond the name rules are incomplete, as libxml2 finds them", () => {
+  for (const name of ["a—b", "a’s", "—", "a　b", "̀a"]) {
+    assert.equal(referenceEnd(`&${name};`, 0).to, -1, name);
+    assert.ok(!wellFormed(`<!DOCTYPE r [<!ENTITY ${name} "x">]><r>&${name};</r>`), `libxml2 refuses ${name}`);
+  }
+  for (const name of ["\u{10000}x", "x\u{EFFFF}", "a·b", "a‿b"]) {
+    assert.equal(referenceEnd(`&${name};`, 0).to, name.length + 2, name);
+    assert.ok(wellFormed(`<!DOCTYPE r [<!ENTITY ${name} "x">]><r>&${name};</r>`), `libxml2 accepts ${name}`);
   }
 });

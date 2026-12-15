@@ -80,18 +80,6 @@ test("deleting across hidden markup that would cut an element is refused", () =>
   );
 });
 
-test("deleting a whole element and an <lb/> with its line passes", () => {
-  const doc = LETTER.replace("Herr Reichner", 'Herr <persName ref="x">Reichner</persName>');
-  const { state } = stateWith(doc);
-  const from = doc.indexOf("<persName");
-  const to = doc.indexOf("</persName>") + "</persName>".length;
-  assert.equal(state.update({ changes: { from, to }, userEvent: "delete.selection" }).state.sliceDoc(), doc.slice(0, from) + doc.slice(to));
-  const lb = doc.indexOf("<lb/>di Savoia");
-  const lineStart = doc.lastIndexOf("\n", lb) + 1;
-  const joined = state.update({ changes: { from: lineStart, to: lb + 5 }, userEvent: "delete.backward" }).state.sliceDoc();
-  assert.equal(joined, doc.slice(0, lineStart) + doc.slice(lb + 5));
-});
-
 test("edits outside the shown text are refused, application edits pass", () => {
   const { state } = stateWith(LETTER);
   const title = LETTER.indexOf("Brief an");
@@ -139,7 +127,7 @@ test("copying from the text view gives plain text", () => {
 
 const NS = { t: TEI_NS };
 const OUTSIDE = "Außerhalb des Haupttexts lässt sich in der Textansicht nichts ändern. Die XML-Ansicht zeigt den ganzen Quelltext.";
-const ONLY = "Sie zeigt nur ein <body> ohne Präfix innerhalb von <text>, außerhalb von <teiHeader> und im Namensraum des Wurzelelements. Die XML-Ansicht zeigt den Quelltext.";
+const ONLY = "Sie zeigt nur ein <body> ohne Präfix, das unmittelbar in einem <text> des Wurzelelements oder eines <TEI> in <teiCorpus> steht, außerhalb von <teiHeader> und im Namensraum des Wurzelelements. Die XML-Ansicht zeigt den Quelltext.";
 /** A small TEI document; `body` is the content of <body>. */
 const teiDoc = (/** @type {string} */ body, { doctype = "", header = "<title>Brief</title>" } = {}) =>
   `${doctype}<TEI xmlns="${TEI_NS}">
@@ -231,7 +219,7 @@ test("TC-SEC-02 an element name beyond ASCII is markup the text view hides, neve
   refusals.length = 0;
   const inTag = doc.indexOf("ü n=");
   assert.equal(edited(state, inTag + 1, inTag + 1, "X"), doc, "typed into the tag");
-  assert.deepEqual(await reported(), [REFUSED]);
+  assert.deepEqual(await reported(), ["Nichts geschrieben: Hier steht Auszeichnung, die die Textansicht nicht zeigt (<ü>). Die XML-Ansicht zeigt den Quelltext."]);
   const out = edited(state, doc.indexOf("Reichner"), doc.indexOf("Reichner"), "X");
   assert.equal(string(out, "/t:TEI/t:text/t:body/t:p/t:ü"), "XReichner");
 });
@@ -387,16 +375,6 @@ test("TC-SEC-02 a drop at the start of a transcription line lands behind its hid
   assert.equal(out, LETTER.slice(0, lb + 5) + "X" + LETTER.slice(lb + 5));
 });
 
-test("TC-SEC-02 typing at the end of the document or behind </body> is refused", async () => {
-  const doc = teiDoc("<p>Text</p>");
-  const { state } = stateWith(doc);
-  refusals.length = 0;
-  assert.equal(edited(state, doc.length, doc.length, "X"), doc);
-  const after = doc.indexOf("</body>") + "</body>".length;
-  assert.equal(edited(state, after, after, "X"), doc);
-  assert.deepEqual(await reported(), [OUTSIDE, OUTSIDE]);
-});
-
 test("TC-SEC-02 the library delimits references by the XML name rules, as libxml2 does", () => {
   const declared = (/** @type {string} */ body) => `<!DOCTYPE r [<!ENTITY ü "u"><!ENTITY _x "u"><!ENTITY x·y "u">]><r>${body}</r>`;
   for (const ref of ["&amp;", "&#x1F600;", "&#10;", "&ü;", "&_x;", "&x·y;"]) {
@@ -533,7 +511,7 @@ test("TC-SEC-02 a <body> without an end tag is named with the line of its start 
 });
 
 test("TC-SEC-02 a line break inside a tag, a comment or a CDATA section is no line of the view, and nothing is written there", async () => {
-  for (const [body, why] of [['<p>Erste Zeile.</p><p\n      rend="x">Zweite</p>', REFUSED], ["<p>Erste.</p><p><!-- a\nb -->Zweite</p>", IN_COMMENT]]) {
+  for (const [body, why] of [['<p>Erste Zeile.</p><p\n      rend="x">Zweite</p>', "Nichts geschrieben: Hier steht Auszeichnung, die die Textansicht nicht zeigt (<p>). Die XML-Ansicht zeigt den Quelltext."], ["<p>Erste.</p><p><!-- a\nb -->Zweite</p>", IN_COMMENT]]) {
     const doc = teiDoc(body);
     assert.ok(wellFormed(doc));
     const { state, tv } = stateWith(doc);
@@ -548,7 +526,7 @@ test("TC-SEC-02 a line break inside a tag, a comment or a CDATA section is no li
   const nl = doc.indexOf("a\nb") + 1;
   refusals.length = 0;
   assert.equal(edited(state, nl + 1, nl + 1, "<X>", "input.drop"), doc);
-  assert.equal(edited(state, nl, nl + 1, "", "delete.forward"), doc);
+  assert.equal(edited(state, nl, nl + 1, "", "delete.selection"), doc);
   assert.deepEqual(await reported(), [IN_CDATA, contains("gelöscht", "einen CDATA-Abschnitt")]);
 });
 
@@ -593,4 +571,229 @@ test("TC-SEC-02 no change leaves half of a character, and one that completes a p
   const completed = edited(state, at, at + 1, "\uD83E", "input.paste");
   assert.equal(completed, doc.slice(0, at) + "\u{1FA00}" + doc.slice(at + 2));
   assert.ok(wellFormed(completed), "libxml2 reads the completed pair");
+});
+
+// TC-SEC-02, third round: nothing is removed that the person cannot see go,
+// each refusal says what is the case where it appears, the end of the text is
+// treated like its start, no "]]>" forms in character data, and the shown part
+// is the main text.
+
+const SOURCE_NOTE = " Die XML-Ansicht zeigt den Quelltext.";
+const COMMAND = "Dieser Befehl arbeitet auf Quelltextzeilen und steht nur in der XML-Ansicht zur Verfügung.";
+const EMPTY_NOTE = "Der Haupttext enthält noch keinen Text. Die XML-Ansicht zeigt den Quelltext.";
+const lost = (/** @type {string} */ verb, /** @type {string} */ name) => `Nichts ${verb}: Dabei ginge das Element <${name}> verloren, das die Textansicht nicht zeigt. Die XML-Ansicht zeigt es.`;
+const markupHere = (/** @type {string} */ verb, /** @type {string} */ tag) => `Nichts ${verb}: Hier steht Auszeichnung, die die Textansicht nicht zeigt (${tag}).${SOURCE_NOTE}`;
+const besideCaret = (/** @type {"Vor" | "Hinter"} */ side, /** @type {string} */ what, passes = true) =>
+  `Nichts gelöscht: ${side} der Einfügemarke steht ${what}.${passes ? ` Die Pfeiltaste nach ${side === "Vor" ? "links" : "rechts"} geht darüber hinweg.` : ""}${SOURCE_NOTE}`;
+const endsHidden = (/** @type {string} */ verb) => `Nichts ${verb}: Die Auswahl endet in Quelltext, den die Textansicht nicht zeigt.${SOURCE_NOTE}`;
+const cdataEnd = (/** @type {string} */ verb) => `Nichts ${verb}: Danach stünde im Text die Zeichenfolge „]]>“, die XML 1.0 außerhalb eines CDATA-Abschnitts nicht erlaubt.`;
+
+/** A keystroke as the editor dispatches it: the caret stands at `caret`, and the key removes [from, to). */
+const keyed = (/** @type {EditorState} */ state, /** @type {number} */ caret, /** @type {number} */ from, /** @type {number} */ to, /** @type {string} */ userEvent) =>
+  state.update({ selection: EditorSelection.cursor(caret) }).state.update({ changes: { from, to }, userEvent }).state.sliceDoc();
+/** The hidden range that ends at, or starts at, a place. */
+const hiddenEnding = (/** @type {any} */ built, /** @type {number} */ at) => built.hidden.find((/** @type {any} */ h) => h.to === at);
+const hiddenStarting = (/** @type {any} */ built, /** @type {number} */ at) => built.hidden.find((/** @type {any} */ h) => h.from === at);
+
+test("TC-SEC-02 commands that work on source lines are refused in the text view by their user event", async () => {
+  const doc = teiDoc("<p>eins<lb/>\n      zwei</p>");
+  const { state } = stateWith(doc);
+  const line = state.doc.lineAt(doc.indexOf("zwei"));
+  refusals.length = 0;
+  const events = ["delete.dedent", "delete.line", "input.indent", "indent", "input.copyline", "move.line", "move.character", "input.complete", "input"];
+  for (const userEvent of events) assert.equal(edited(state, line.from, line.from + 2, "", userEvent), doc, userEvent);
+  assert.deepEqual(await reported(), events.map(() => COMMAND));
+});
+
+test("TC-SEC-02 a deletion or replacement whose end lies in hidden source indentation is refused, also by replace all", async () => {
+  const doc = teiDoc("<p>eins<lb/>\n      zwei</p>");
+  const { state } = stateWith(doc);
+  const nl = doc.indexOf("\n", doc.indexOf("eins"));
+  refusals.length = 0;
+  // From inside "eins" into the indentation before <lb/>zwei.
+  assert.equal(edited(state, doc.indexOf("ins"), nl + 3, "", "delete.selection"), doc);
+  assert.deepEqual(await reported(), [endsHidden("gelöscht")]);
+  // Replace all over the indentations of the letter, as the search panel dispatches it.
+  const { state: letter } = stateWith(LETTER);
+  const body = LETTER.indexOf("<body");
+  const end = LETTER.indexOf("</body>");
+  const changes = [...LETTER.slice(body, end).matchAll(/\n( {2,})/g)].map((m) => ({ from: body + (m.index ?? 0) + 1, to: body + (m.index ?? 0) + 1 + m[1].length }));
+  assert.ok(changes.length > 10);
+  assert.equal(letter.update({ changes, userEvent: "input.replace.all" }).state.sliceDoc(), LETTER);
+  assert.equal((await reported()).length, 1);
+});
+
+test("TC-SEC-02 a keystroke or a selection never removes an element the view draws nothing for, and the refusal names it", async () => {
+  const anchor = teiDoc('<p>abc<anchor xml:id="a1"/>def</p>');
+  const a = stateWith(anchor);
+  const from = anchor.indexOf("<anchor");
+  const to = anchor.indexOf("def");
+  assert.deepEqual(hiddenEnding(a.tv.info(a.state), to), { from, to, kind: "markup" });
+  refusals.length = 0;
+  assert.equal(keyed(a.state, to, from, to, "delete.backward"), anchor, "Backspace behind the anchor");
+  assert.equal(keyed(a.state, from, from, to, "delete.forward"), anchor, "Delete before the anchor");
+  assert.equal(edited(a.state, anchor.indexOf("c<anchor"), to + 1, "Q"), anchor, "a selection over it overwritten");
+  assert.equal(edited(a.state, anchor.indexOf("c<anchor"), to + 1, "", "delete.selection"), anchor, "a selection over it deleted");
+  assert.deepEqual(await reported(), [lost("gelöscht", "anchor"), lost("gelöscht", "anchor"), lost("geschrieben", "anchor"), lost("gelöscht", "anchor")]);
+  const sup = teiDoc('<p>abc<hi rend="sup"></hi>def</p>');
+  const s = stateWith(sup);
+  assert.equal(keyed(s.state, sup.indexOf("<hi"), sup.indexOf("<hi"), sup.indexOf("def"), "delete.forward"), sup, "Delete before an empty element");
+  assert.deepEqual(await reported(), [lost("gelöscht", "hi")]);
+});
+
+test("TC-SEC-02 a deletion removes an element where the view draws it: a marked passage or an element with text selected whole, a line break with its line and a page break", () => {
+  const doc = LETTER.replace("Herr Reichner", 'Herr <persName ref="x">Reichner</persName> <hi rend="i">sehr</hi>');
+  const { state } = stateWith(doc);
+  const mark = [doc.indexOf("<persName"), doc.indexOf("</persName>") + "</persName>".length];
+  assert.equal(edited(state, mark[0], mark[1], "", "delete.selection"), doc.slice(0, mark[0]) + doc.slice(mark[1]));
+  const hi = [doc.indexOf('<hi rend="i">'), doc.indexOf("</hi>") + 5];
+  assert.equal(edited(state, hi[0], hi[1], "", "delete.selection"), doc.slice(0, hi[0]) + doc.slice(hi[1]));
+  // Backspace at the start of a transcription line removes its line break element with the indentation before it.
+  const lb = doc.indexOf("<lb/>di Savoia");
+  const lineStart = doc.lastIndexOf("\n", lb) + 1;
+  assert.equal(keyed(state, lb + 5, lineStart, lb + 5, "delete.backward"), doc.slice(0, lineStart) + doc.slice(lb + 5));
+  // Backspace behind a page break removes it; the page divider goes with it.
+  const paged = teiDoc('<p>eins <pb n="2" facs="#f2"/>zwei</p>');
+  const p = stateWith(paged);
+  const pb = [paged.indexOf("<pb"), paged.indexOf("zwei")];
+  assert.equal(keyed(p.state, pb[1], pb[0], pb[1], "delete.backward"), paged.slice(0, pb[0]) + paged.slice(pb[1]));
+});
+
+test("TC-SEC-02 Backspace or Delete beside a comment, a processing instruction or a CDATA section names it and says that the arrow key passes it", async () => {
+  for (const [body, piece, what] of [
+    ["<p>abc<!-- note -->def</p>", "<!-- note -->", "ein Kommentar, den die Textansicht nicht zeigt"],
+    ["<p>abc<?pi x?>def</p>", "<?pi x?>", "eine Verarbeitungsanweisung, die die Textansicht nicht zeigt"],
+    ["<p>abc<![CDATA[a&b]]>def</p>", "<![CDATA[a&b]]>", "ein CDATA-Abschnitt, den die Textansicht zeigt, aber nicht bearbeitet"],
+  ]) {
+    const doc = teiDoc(body);
+    const { state } = stateWith(doc);
+    const from = doc.indexOf(piece);
+    const to = from + piece.length;
+    refusals.length = 0;
+    assert.equal(keyed(state, to, from, to, "delete.backward"), doc);
+    assert.equal(keyed(state, from, from, to, "delete.forward"), doc);
+    assert.deepEqual(await reported(), [besideCaret("Vor", what), besideCaret("Hinter", what)], piece);
+  }
+  // At the start of the text the arrow key does not pass it, and the message does not say so.
+  const doc = teiDoc("<p><!--x-->Hallo</p>");
+  const { state, tv } = stateWith(doc);
+  const at = doc.indexOf("Hallo");
+  const h = hiddenEnding(tv.info(state), at);
+  refusals.length = 0;
+  assert.equal(keyed(state, at, h.from, at, "delete.backward"), doc);
+  assert.deepEqual(await reported(), [besideCaret("Vor", "ein Kommentar, den die Textansicht nicht zeigt", false)]);
+});
+
+test("TC-SEC-02 the card wording stands only where a card can be opened; elsewhere the refusal says that markup the view does not show stands here", async () => {
+  // Backspace at the very start of the first text would remove the start tag of the paragraph.
+  const first = teiDoc("<p>Hallo</p>");
+  const f = stateWith(first);
+  const hallo = first.indexOf("Hallo");
+  const before = hiddenEnding(f.tv.info(f.state), hallo);
+  refusals.length = 0;
+  assert.equal(keyed(f.state, hallo, before.from, hallo, "delete.backward"), first);
+  // Backspace behind </hi>, whose element has no card.
+  const hi = teiDoc('<p><hi rend="i">abc</hi>def</p>');
+  const h = stateWith(hi);
+  const def = hi.indexOf("def");
+  assert.equal(keyed(h.state, def, hi.indexOf("</hi>"), def, "delete.backward"), hi);
+  // Backspace behind </persName>, whose card opens with Enter.
+  const pers = teiDoc('<p><persName ref="#x">Reichner</persName> schreibt</p>');
+  const p = stateWith(pers);
+  const after = pers.indexOf(" schreibt");
+  assert.equal(keyed(p.state, after, pers.indexOf("</persName>"), after, "delete.backward"), pers);
+  assert.deepEqual(await reported(), [
+    besideCaret("Vor", "Auszeichnung, die die Textansicht nicht zeigt (<p>)", false),
+    besideCaret("Vor", "Auszeichnung, die die Textansicht nicht zeigt (</hi>)"),
+    REFUSED,
+  ]);
+  // Backspace at the start of a transcription line removes only hidden indentation, and says so.
+  const lines = teiDoc("<p>eins<lb/>\n      zwei</p>");
+  const l = stateWith(lines);
+  const zwei = lines.indexOf("zwei");
+  const indent = hiddenEnding(l.tv.info(l.state), zwei);
+  assert.equal(indent.from, lines.indexOf("\n", lines.indexOf("eins")) + 1);
+  assert.equal(keyed(l.state, zwei, indent.from, zwei, "delete.backward"), lines);
+  assert.deepEqual(await reported(), [besideCaret("Vor", "nur Leerraum des Quelltexts, den die Textansicht nicht zeigt")]);
+});
+
+test("TC-SEC-02 the arrow key moving back to the start of a transcription line goes on to the end of the line before", () => {
+  const doc = teiDoc("<p>eins<lb/>\n      zwei</p>");
+  const { state } = stateWith(doc);
+  const zwei = doc.indexOf("zwei");
+  const nl = doc.indexOf("\n", doc.indexOf("eins"));
+  const at = state.update({ selection: EditorSelection.cursor(zwei) }).state;
+  assert.equal(at.update({ selection: EditorSelection.cursor(nl + 1), userEvent: "select" }).state.selection.main.head, nl, "the arrow key");
+  assert.equal(at.update({ selection: EditorSelection.cursor(nl + 1), userEvent: "select.pointer" }).state.selection.main.head, zwei, "a click");
+});
+
+test("TC-SEC-02 a caret or an insertion behind the last visible text stands at its end, also in a corpus", () => {
+  const doc = teiDoc("<p>Text</p>");
+  const { state } = stateWith(doc);
+  const end = doc.indexOf("Text") + 4;
+  const expected = doc.slice(0, end) + "X" + doc.slice(end);
+  assert.equal(edited(state, doc.length, doc.length, "X"), expected, "at the end of the document, as Ctrl+End places the caret");
+  const after = doc.indexOf("</body>") + "</body>".length;
+  assert.equal(edited(state, after, after, "X"), expected, "behind </body>");
+  assert.equal(string(expected, "/t:TEI/t:text/t:body"), "\n    TextX\n  ");
+  assert.equal(state.update({ selection: EditorSelection.cursor(doc.length) }).state.selection.main.head, end, "the caret after Ctrl+End");
+  const corpus = `<teiCorpus xmlns="${TEI_NS}"><teiHeader/>\n<TEI><teiHeader/><text><body>\n<p>Mitglied eins</p>\n</body></text></TEI>\n<TEI><teiHeader/><text><body>\n<p>Mitglied zwei</p>\n</body></text></TEI>\n</teiCorpus>\n`;
+  assert.ok(wellFormed(corpus));
+  const c = stateWith(corpus);
+  const one = corpus.indexOf("Mitglied eins") + "Mitglied eins".length;
+  const typed = edited(c.state, corpus.length, corpus.length, "V");
+  assert.equal(typed, corpus.slice(0, one) + "V" + corpus.slice(one));
+  assert.equal(withDocument(typed, (d) => /** @type {string} */ (d.eval("string(/t:teiCorpus/t:TEI[1]//t:p)", NS))), "Mitglied einsV");
+});
+
+test("TC-SEC-02 a main text without visible text says so in the view, and typing anywhere gives the reason", async () => {
+  const doc = teiDoc("<p/>");
+  const { state, tv } = stateWith(doc);
+  assert.equal(labelOf(state, tv), EMPTY_NOTE);
+  refusals.length = 0;
+  for (const at of [0, doc.indexOf("<p/>"), doc.length]) assert.equal(edited(state, at, at, "W"), doc);
+  assert.deepEqual(await reported(), [NO_TEXT, NO_TEXT, NO_TEXT]);
+});
+
+test("TC-SEC-02 no change leaves „]]>“ in character data, which no parser accepts there", async () => {
+  const doc = teiDoc("<p>a]>b und c]]x>d</p>");
+  assert.ok(wellFormed(doc));
+  const { state } = stateWith(doc);
+  const bracket = doc.indexOf("]>b");
+  const x = doc.indexOf("x>d");
+  assert.ok(!wellFormed(doc.slice(0, bracket) + "]" + doc.slice(bracket)), "libxml2 refuses the typed result");
+  assert.ok(!wellFormed(doc.slice(0, x) + doc.slice(x + 1)), "libxml2 refuses the deleted result");
+  refusals.length = 0;
+  assert.equal(edited(state, bracket, bracket, "]"), doc, "a typed ]");
+  assert.equal(edited(state, bracket + 1, bracket + 1, "]]", "input.paste"), doc, "a pasted ]] between ] and >");
+  assert.equal(edited(state, x, x + 1, "", "delete.forward"), doc, "a deleted x between ]] and >");
+  assert.deepEqual(await reported(), [cdataEnd("geschrieben"), cdataEnd("geschrieben"), cdataEnd("gelöscht")]);
+  const fine = edited(state, bracket, bracket, "[");
+  assert.ok(wellFormed(fine), "another character there is written");
+  assert.notEqual(fine, doc);
+});
+
+test("TC-SEC-02 a <body> nested in a floatingText or a group is passed over for the main text and named where nothing else qualifies", () => {
+  const floating = teiDoc("<p>Haupt</p>").replace("<text><body>", "<text>\n<front><floatingText><body><p>Motto</p></body></floatingText></front>\n<body>");
+  assert.ok(wellFormed(floating));
+  const f = stateWith(floating);
+  boundsAgree(floating, /** @type {any} */ (f.tv.info(f.state)).root);
+  const only = `<TEI xmlns="${TEI_NS}"><teiHeader/><text>\n<front><floatingText><body><p>Motto</p></body></floatingText></front>\n<group><text><body><p>Teil</p></body></text></group></text></TEI>`;
+  assert.ok(wellFormed(only));
+  const o = stateWith(only);
+  assert.equal(labelOf(o.state, o.tv), `Die Textansicht zeigt nichts: Gefunden sind ein <body> in Zeile 2 in <floatingText> und ein <body> in Zeile 3 in <group>. ${ONLY}`);
+});
+
+test("TC-SEC-02 a CDATA section stands for text: typing at the start of a body that begins with one lands before it, and typing behind one at a line end lands behind it", () => {
+  const doc = teiDoc("<p><![CDATA[a<b]]> und\n      <lb/>weiter</p>");
+  const { state, tv } = stateWith(doc);
+  const root = /** @type {any} */ (tv.info(state)).root;
+  const cdata = doc.indexOf("<![CDATA[");
+  assert.equal(edited(state, root.from, root.from, "X"), doc.slice(0, cdata) + "X" + doc.slice(cdata));
+  const lineEnd = teiDoc("<p>vor <![CDATA[a<b]]>\n      <lb/>weiter</p>");
+  const l = stateWith(lineEnd);
+  const end = lineEnd.indexOf("]]>") + 3;
+  const out = edited(l.state, end, end, "X");
+  assert.equal(out, lineEnd.slice(0, end) + "X" + lineEnd.slice(end));
+  assert.equal(string(out, "//t:p"), "vor a<bX\n      weiter");
 });

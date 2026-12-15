@@ -267,6 +267,32 @@ test("TC-PRO-01 accepting a proposal, or deciding it through „Ändern“, leav
     await app.close();
   }
 });
+test("TC-PRO-01 undoing an acceptance leaves the adjacent proposal pending, since the text is again the one it was proposed for", async () => {
+  const app = await openLetter(browser, server.origin);
+  try {
+    const { page } = app;
+    await page.waitForFunction(() => document.getElementById("work-label")?.textContent === "7 offene Stellen", null, { timeout: 10000 });
+    const original = await app.text();
+    await loadProposals(page, [
+      { id: "A", text: "Westminster", element: "placeName", attributes: {} },
+      { id: "B", text: "Hotel ", element: "placeName", attributes: {} },
+    ]);
+    await page.locator('[data-proposal="A"]').first().click();
+    await page.waitForSelector("#proposal-card:not([hidden])");
+    await page.click("#proposal-accept");
+    await page.waitForFunction(() => !document.querySelector('[data-proposal="A"]'), null, { timeout: 5000 });
+    assert.deepEqual(await pendingIds(page), ["B"]);
+    await page.focus(".cm-content");
+    // The acceptance writes the markup and the declarations in one transaction, so one undo takes it back.
+    await page.keyboard.press("Control+z");
+    for (let i = 0; i < 40 && (await app.text()) !== original; i++) await page.waitForTimeout(50);
+    assert.equal(await app.text(), original, "the undo did not restore the text");
+    assert.deepEqual(await pendingIds(page), ["B"], "undoing the acceptance of A withdrew the adjacent B");
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
 test("TC-FID-04 accepting, and „Ändern“ through the person, place and date dialogs, write the markup in a transaction that names the proposal it decides", async () => {
   const app = await openLetter(browser, server.origin);
   try {

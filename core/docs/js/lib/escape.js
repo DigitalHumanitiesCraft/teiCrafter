@@ -7,7 +7,9 @@ const REFERENCE = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": 
 const reference = (/** @type {string} */ c) => REFERENCE[c];
 
 /**
- * Character data. ">" is escaped so "]]>" cannot occur. A carriage return is
+ * Character data. ">" is escaped, so the escaped value itself holds no "]]>";
+ * one can still form with the text on either side of the place it goes, and
+ * the caller that knows that text has to refuse it. A carriage return is
  * left alone: the editor's line-break filter turns a pasted CRLF into the
  * document's line break after this runs.
  * @param {string} value

@@ -1,8 +1,12 @@
-// The text toolbar keeps one row whatever font the system gives it. The row
-// checks of the scenarios run with the font of this machine; these cases run
-// the same checks with a wider font and letter spacing, as a system whose
-// interface font is wider than the one here sets the labels, and with the
-// longest labels the check buttons show while a check runs or has no result.
+// The text toolbar whatever font the system gives it. At half of a 1440 px
+// window and in a 900 px window it is one row, also with the longest labels
+// the check buttons show while a check runs or has no result. At every pane
+// width, down to a phone and to a pane the splitter narrows, every control
+// lies inside the pane, overlaps no other, keeps at least the size of its
+// target and its content, and the tooltip of a check button carries the full
+// words of a label the bar may cut. The cases run with the font of this
+// machine and with a wider font and letter spacing, as a system whose
+// interface font is wider than the one here sets the labels.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -24,30 +28,65 @@ after(async () => {
 /** A wide sans-serif, spaced wider still, so labels take more room than with any common interface font. */
 const WIDE = ".pane-text .toolbar, .pane-text .toolbar * { font-family: Verdana, 'DejaVu Sans', sans-serif !important; letter-spacing: 0.08em !important; }";
 
-/** The pane widths of the scenario checks: half of 1440 px, and a 900 px window. */
-const WINDOWS = [
-  { width: 1440, height: 900 },
-  { width: 900, height: 800 },
+/** The smallest target the toolbar gives a control: 2rem, the icon buttons of the narrowest pane. */
+const TARGET = 32;
+
+/**
+ * The windows and pane widths measured. `row` says the bar must be one row
+ * there. `narrow` is how many steps of the splitter widen the facsimile.
+ */
+const SIZES = [
+  { name: "half of 1440 px", width: 1440, height: 900, narrow: 0, row: true },
+  { name: "900 px", width: 900, height: 800, narrow: 0, row: true },
+  // Just wider than 40rem, where the key of the counter shows and the labels are short of room.
+  { name: "half of 1340 px", width: 1340, height: 900, narrow: 0, row: false },
+  { name: "360 px", width: 360, height: 800, narrow: 0, row: false },
+  { name: "1440 px with the splitter at 65 %", width: 1440, height: 900, narrow: 3, row: false },
+  { name: "1440 px with the splitter at 75 %", width: 1440, height: 900, narrow: 5, row: false },
 ];
 
 /**
- * Whether the text toolbar is one row and every control in it lies inside the
- * pane, with the labels it shows and the check buttons whose tooltip lacks the
- * full words of a label the narrow bar may cut.
- * @param {import("playwright").Page} page
+ * What a size breaks: a second row where one is required, a control outside
+ * the pane, two controls that overlap, a control smaller than its target or
+ * than its content, a check button whose tooltip lacks its label.
+ * @param {import("playwright").Page} page @param {boolean} row
  */
-const measure = (page) =>
-  page.evaluate(() => {
-    const bar = /** @type {HTMLElement} */ (document.querySelector(".pane-text > .toolbar"));
-    const box = bar.getBoundingClientRect();
-    const controls = [...bar.querySelectorAll(":scope > button, :scope > .segmented")].filter((c) => !(/** @type {HTMLElement} */ (c).hidden));
-    const outside = controls.filter((c) => c.getBoundingClientRect().right > box.right + 0.5).map((c) => c.id);
-    const labels = [...bar.querySelectorAll(".check .label")].map((l) => l.textContent);
-    const untold = [...bar.querySelectorAll(".check")].filter((c) => !(/** @type {HTMLElement} */ (c).dataset.tip ?? "").includes(c.querySelector(".label")?.textContent ?? "")).map((c) => c.id);
-    return { height: box.height, outside, labels, untold };
-  });
+const faults = (page, row) =>
+  page.evaluate(
+    ({ row, target }) => {
+      const pane = /** @type {HTMLElement} */ (document.querySelector(".pane-text")).getBoundingClientRect();
+      const bar = /** @type {HTMLElement} */ (document.querySelector(".pane-text > .toolbar"));
+      const name = (/** @type {Element} */ c) => c.id || c.textContent?.trim() || c.className;
+      const controls = [...bar.querySelectorAll("button")].filter((c) => c.checkVisibility());
+      const boxes = controls.map((c) => ({ c, r: c.getBoundingClientRect() }));
+      /** @type {string[]} */
+      const found = [];
+      if (row && bar.getBoundingClientRect().height >= 50) found.push(`${Math.round(bar.getBoundingClientRect().height)} px high`);
+      for (const { c, r } of boxes) {
+        if (r.left < pane.left - 0.5 || r.right > pane.right + 0.5 || r.top < pane.top - 0.5) found.push(`${name(c)} outside the pane`);
+        if (r.width < target - 0.5 || r.height < target - 0.5) found.push(`${name(c)} ${Math.round(r.width)}x${Math.round(r.height)} px`);
+        // Icon and key must lie inside their button; a cut label is the ellipsis it is meant to be. The tooltip is no content.
+        for (const part of c.querySelectorAll(".icon, .key")) {
+          const p = part.getBoundingClientRect();
+          if (part.checkVisibility() && (p.left < r.left - 0.5 || p.right > r.right + 0.5)) found.push(`${name(c)} narrower than its ${part.classList.contains("key") ? "key" : "icon"}`);
+        }
+      }
+      for (let i = 0; i < boxes.length; i++) {
+        for (let j = i + 1; j < boxes.length; j++) {
+          const a = boxes[i].r;
+          const b = boxes[j].r;
+          if (a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5) found.push(`${name(boxes[i].c)} overlaps ${name(boxes[j].c)}`);
+        }
+      }
+      for (const c of bar.querySelectorAll(".check")) {
+        if (!(/** @type {HTMLElement} */ (c).dataset.tip ?? "").includes(c.querySelector(".label")?.textContent ?? "")) found.push(`${c.id} tooltip without its label`);
+      }
+      return found;
+    },
+    { row, target: TARGET },
+  );
 
-/** Lets the open spots of every text be checked without an answer, so their label stays the running one. */
+/** Lets the open spots of every text with „§§“ be checked without an answer, so their label stays the running one. */
 const unansweredSpots = async (/** @type {import("playwright").BrowserContext} */ context, /** @type {string} */ origin) => {
   await context.route(`${origin}/js/check-worker.js`, (route) =>
     route.fulfill({ status: 200, contentType: "text/javascript", body: 'import "./drop-spots.js";\nimport "./check-worker.js?own";\n' }),
@@ -58,7 +97,7 @@ const unansweredSpots = async (/** @type {import("playwright").BrowserContext} *
 };
 
 for (const wide of [false, true]) {
-  test(`TC-NFR-05 the text toolbar stays one row in both views and with the longest labels, with ${wide ? "a wide font" : "the font of this machine"}`, { timeout: 90000 }, async () => {
+  test(`TC-NFR-05 the text toolbar is one row at half of 1440 px and at 900 px, and at every pane width every control stays inside the pane, apart from the others and at its target size, in both views and with the longest labels, with ${wide ? "a wide font" : "the font of this machine"}`, { timeout: 120000 }, async () => {
     const app = await openLetter(browser, server.origin, { prepare: (context) => unansweredSpots(context, server.origin) });
     try {
       const { page } = app;
@@ -66,21 +105,30 @@ for (const wide of [false, true]) {
       await page.waitForFunction(() => document.getElementById("work-label")?.textContent === "7 offene Stellen", null, { timeout: 10000 });
       /** @type {string[]} */
       const failures = [];
-      const check = async (/** @type {string} */ what) => {
-        for (const size of WINDOWS) {
-          await page.setViewportSize(size);
-          await page.waitForTimeout(100);
-          const m = await measure(page);
-          if (m.height >= 50 || m.outside.length || m.untold.length) failures.push(`${what} at ${size.width} px: ${Math.round(m.height)} px high, outside ${JSON.stringify(m.outside)}, tooltip without the label ${JSON.stringify(m.untold)}, labels ${JSON.stringify(m.labels)}`);
+      // The splitter moves by keyboard in steps of 5 %, from the half it starts at.
+      let steps = 0;
+      const splitTo = async (/** @type {number} */ wanted) => {
+        for (; steps !== wanted; steps += steps < wanted ? 1 : -1) {
+          await page.focus("#splitter");
+          await page.keyboard.press(steps < wanted ? "ArrowLeft" : "ArrowRight");
         }
+      };
+      const check = async (/** @type {string} */ what) => {
+        for (const size of SIZES) {
+          await page.setViewportSize({ width: size.width, height: size.height });
+          await splitTo(size.narrow);
+          await page.waitForTimeout(100);
+          for (const f of await faults(page, size.row)) failures.push(`${what}, ${size.name}: ${f}`);
+        }
+        await splitTo(0);
       };
       await check("XML view");
       await page.click("#view-text");
       await page.waitForFunction(() => document.getElementById("view-text")?.getAttribute("aria-pressed") === "true", null, { timeout: 5000 });
       await check("text view");
       await page.click("#view-xml");
-      // The longest label: the open spots of an edited text whose check does not answer.
-      await page.setViewportSize(WINDOWS[0]);
+      await page.setViewportSize({ width: 1440, height: 900 });
+      // The longest labels: the open spots of an edited text whose check does not answer.
       await page.evaluate(async () => {
         const { EditorView } = await import("./vendor/codemirror/codemirror.js");
         const view = /** @type {any} */ (EditorView.findFromDOM(/** @type {HTMLElement} */ (document.querySelector(".cm-editor"))));

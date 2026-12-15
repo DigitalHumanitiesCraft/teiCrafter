@@ -33,10 +33,8 @@ test("a fault in a document that declares XML 1.1 is shown as the fault, with it
   assert.equal(v.error.line, 3);
 });
 
-test("XML 1.1 without an error is not checked, since libxml2 reads it by the rules of 1.0", async () => {
-  const v = /** @type {any} */ (await verdict('<?xml version="1.1"?><a/>'));
-  assert.equal(v.state, "unchecked");
-  assert.match(v.why, /Version 1\.1/);
+test("XML 1.1 without an error is well-formed: what 1.0 accepts, 1.1 accepts as well, save the written RestrictedChar checked apart", async () => {
+  assert.equal((await verdict('<?xml version="1.1"?><a/>')).state, "ok");
 });
 
 test("a version libxml2 does not know beyond 1.x is a fault", async () => {
@@ -81,14 +79,39 @@ test("TC-VAL-01 every limit the vendored libxml2 has is not checked, by its code
   assert.equal((await verdict("<a><!-- x -- y --></a>")).state, "error");
 });
 
-test("TC-VAL-01 under a declared version 1.1 an error about a character or a character reference is not checked, any other error is the fault it is", async () => {
-  for (const text of ['<?xml version="1.1"?><a>&#1;</a>', '<?xml version="1.1"?><a b="&#x1F;"/>', '<?xml version="1.1"?><a>\u0001</a>']) {
-    const v = /** @type {any} */ (await verdict(text));
-    assert.equal(v.state, "unchecked", JSON.stringify(text));
-    assert.match(v.why, /Version 1\.1, und in Zeile 1 steht ein Zeichen oder ein Zeichenverweis, den die beiden Versionen verschieden beurteilen/);
+test("TC-VAL-01 under a declared version 1.1 the productions decide: only a reference 1.1 allows and the parser refuses is not checked, every character both versions forbid and every written RestrictedChar is a fault with line and code point", async () => {
+  const V11 = '<?xml version="1.1"?>\n';
+  const of = async (/** @type {string} */ body) => /** @type {any} */ (await verdict(`${V11}${body}`));
+  // 1.1 [2] Char contains #x1 to #x1F, and §4.1 WFC Legal Character asks only Char of a reference; 1.0 [2] Char lacks them.
+  for (const [body, point] of [["<a>&#1;</a>", "U+0001"], ['<a b="&#x1F;"/>', "U+001F"]]) {
+    const v = await of(body);
+    assert.equal(v.state, "unchecked", body);
+    assert.equal(v.why, `Die Prüfung liest XML nur nach den Regeln der Version 1.0. Das Dokument erklärt die Version 1.1, und in Zeile 2 steht ein Zeichenverweis auf ${point}, den XML 1.1 erlaubt und XML 1.0 nicht. Weil sie ihn nach 1.0 als Fehler liest, kann sie nicht bestätigen, dass das Dokument nach 1.1 wohlgeformt ist.`);
   }
-  assert.equal((await verdict('<?xml version="1.1"?><a>\u0085</a>')).state, "unchecked");
-  // Under version 1.0 the same reference is a fault.
+  // 1.1 [2] Char excludes #x0, the surrogates, #xFFFE and #xFFFF, written or referred to (§4.1); 1.0 [2] Char excludes them as well.
+  for (const [body, message] of [
+    ["<a>&#0;</a>", "Der Zeichenverweis verweist auf U+0000, und das ist in XML nicht erlaubt, weder in Version 1.0 noch in 1.1."],
+    ["<a>&#xD800;</a>", "Der Zeichenverweis verweist auf U+D800, und das ist in XML nicht erlaubt, weder in Version 1.0 noch in 1.1."],
+    ["<a>&#x110000;</a>", "Der Zeichenverweis verweist auf eine Zahl jenseits von Unicode, und das ist in XML nicht erlaubt, weder in Version 1.0 noch in 1.1."],
+    ["<a>\uFFFE</a>", "Das Zeichen U+FFFE ist in XML nicht erlaubt, weder in Version 1.0 noch in 1.1, auch nicht als Zeichenverweis."],
+    // [1] document excludes a written RestrictedChar [2a]: #x1 is one, forbidden written by 1.0 [2] Char too.
+    ["<a>\u0001</a>", "Das Zeichen U+0001 darf in einem Dokument der Version 1.1 nicht unmittelbar stehen, nur als Zeichenverweis wie &#x1;."],
+    // #x80 and #x7F are RestrictedChar [2a] in 1.1 but Char in 1.0 [2], so libxml2 accepts them: the editor finds them.
+    ["<a>\u0080</a>", "Das Zeichen U+0080 darf in einem Dokument der Version 1.1 nicht unmittelbar stehen, nur als Zeichenverweis wie &#x80;."],
+    ["<a>x\u007F</a>", "Das Zeichen U+007F darf in einem Dokument der Version 1.1 nicht unmittelbar stehen, nur als Zeichenverweis wie &#x7F;."],
+  ]) {
+    const v = await of(body);
+    assert.equal(v.state, "error", body);
+    assert.deepEqual([v.error.message, v.error.line], [message, 2], body);
+  }
+  // #x85 is Char and no RestrictedChar in 1.1 [2], [2a], and 1.1 §2.11 ends a line there, also inside a tag; #x80 referred to matches 1.1 [2] Char.
+  for (const body of ["<a>\u0085</a>", '<a\u0085b="1"/>', '<a\u2028b="1"/>', "<a>&#x80;</a>"]) assert.equal((await of(body)).state, "ok", JSON.stringify(body));
+  // 1.1 §2.11: a line end of 1.1 inside the XML declaration is a fatal error.
+  assert.equal((await verdict('<?xml version="1.1"\u0085?><a/>')).state, "error");
+  // Any other error is the fault it is, also behind an allowed reference: an undeclared entity (WFC Entity Declared, code 26) or a '<' in an attribute value.
+  assert.equal((await of("<a>&#1;&foo;</a>")).error.message, "Entity 'foo' not defined");
+  assert.equal((await of('<a b="&#1;<"/>')).error.message, "Unescaped '<' not allowed in attributes values");
+  // Under version 1.0 the reference is a fault: 1.0 [2] Char lacks #x1.
   assert.equal((await verdict('<?xml version="1.0"?><a>&#1;</a>')).state, "error");
 });
 

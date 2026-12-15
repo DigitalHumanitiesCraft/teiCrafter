@@ -27,10 +27,26 @@ const UNKNOWN_VERSION = 97;
 const LIMIT_CODES = new Set([2, 110, 114]);
 /** A code that also names a real fault, a limit only with exactly this message: a comment beyond 10 000 000 characters. */
 const LIMIT_MESSAGES = new Map([[45, /^Comment too big found$/]]);
-/** XML_ERR_INVALID_HEX_CHARREF, _DEC_CHARREF, _CHARREF and _CHAR: what a character or a character reference may be, which XML 1.0 and 1.1 decide differently. */
-const CHARACTER_CODES = new Set([6, 7, 8, 9]);
 /** A code of messages this module words itself, for texts it does not hand to libxml2. */
 const OWN = 0;
+
+// What the two versions allow is decided here from their productions, never
+// from a code of libxml2, which reads every document by the rules of 1.0 and
+// gives one code to characters both versions forbid and to those only 1.0 does.
+/** XML 1.1 §2.2 [2] Char ::= [#x1-#xD7FF] | [#xE000-#xFFFD] | [#x10000-#x10FFFF]. §4.1 WFC Legal Character: a character reference must match Char. @param {number} c */
+const isChar11 = (c) => (c >= 0x1 && c <= 0xd7ff) || (c >= 0xe000 && c <= 0xfffd) || (c >= 0x10000 && c <= 0x10ffff);
+/**
+ * XML 1.1 §2.2 [2a] RestrictedChar ::= [#x1-#x8] | [#xB-#xC] | [#xE-#x1F] |
+ * [#x7F-#x84] | [#x86-#x9F]. [1] document ::= ( prolog element Misc* ) -
+ * ( Char* RestrictedChar Char* ): such a character may not be written, only
+ * referred to. XML 1.0 §2.2 [2] Char ::= #x9 | #xA | #xD | [#x20-#xD7FF] |
+ * [#xE000-#xFFFD] | [#x10000-#x10FFFF] allows #x7F to #x9F written, so
+ * libxml2 accepts them where 1.1 does not.
+ * @param {number} c
+ */
+const isRestricted11 = (c) => (c >= 0x1 && c <= 0x8) || c === 0xb || c === 0xc || (c >= 0xe && c <= 0x1f) || (c >= 0x7f && c <= 0x84) || (c >= 0x86 && c <= 0x9f);
+/** @param {number} c */
+const codePoint = (c) => `U+${c.toString(16).toUpperCase().padStart(4, "0")}`;
 
 /** @type {Promise<{ lib: any, raw: any, collect: (sink: XmlMessage[]) => number }> | null} */
 let runtime = null;
@@ -71,6 +87,55 @@ function loadRuntime() {
 export async function readXml(text) {
   const own = beforeParser(text);
   if (own) return { wellFormed: false, messages: [own] };
+  const reading = await parse(text);
+  if (!declares11(reading.messages)) return reading;
+  // XML 1.1 §2.11 ends a line at #x85 and #x2028 as well, which 1.0 reads as
+  // characters that may not stand inside markup. Read as a space, which counts
+  // as white space wherever a line end does, they keep the lines of the editor.
+  // The XML declaration stays as it is: 1.1 makes them a fatal error there.
+  const declaration = /^﻿?<\?xml[^]*?\?>/.exec(text)?.[0].length ?? 0;
+  const lines = /[\u0085\u2028]/.test(text.slice(declaration)) ? await parse(text.slice(0, declaration) + text.slice(declaration).replace(/[\u0085\u2028]/g, " ")) : reading;
+  const written = writtenIn11(text);
+  if (!written) return lines;
+  const messages = [...lines.messages];
+  // Before every error from its line on: libxml2 may report the same character there, by the rules of 1.0.
+  const after = messages.findIndex((m) => m.level > WARNING && m.line >= written.line);
+  messages.splice(after < 0 ? messages.length : after, 0, written);
+  return { wellFormed: false, messages };
+}
+
+/** @param {XmlMessage[]} messages */
+const declares11 = (messages) => messages.some((m) => m.code === UNKNOWN_VERSION && /^Unsupported version '1\.1'$/.test(m.message));
+
+/**
+ * The first character a document of version 1.1 may not write, or null:
+ * one outside Char, which neither version allows, or a RestrictedChar.
+ * @param {string} text
+ * @returns {XmlMessage | null}
+ */
+function writtenIn11(text) {
+  let line = 1;
+  let lineStart = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = /** @type {number} */ (text.codePointAt(i));
+    if (c === 0x0a) {
+      line++;
+      lineStart = i + 1;
+    }
+    const at = { level: 3, code: OWN, line, column: i - lineStart + 1 };
+    if (!isChar11(c)) return { ...at, message: `Das Zeichen ${codePoint(c)} ist in XML nicht erlaubt, weder in Version 1.0 noch in 1.1, auch nicht als Zeichenverweis.` };
+    if (isRestricted11(c)) return { ...at, message: `Das Zeichen ${codePoint(c)} darf in einem Dokument der Version 1.1 nicht unmittelbar stehen, nur als Zeichenverweis wie &#x${c.toString(16).toUpperCase()};.` };
+    if (c > 0xffff) i++;
+  }
+  return null;
+}
+
+/**
+ * One reading of libxml2, with every message and, without an error, the facts.
+ * @param {string} text
+ * @returns {Promise<Reading>}
+ */
+async function parse(text) {
   const { lib, raw, collect } = await loadRuntime();
   /** @type {XmlMessage[]} */
   const messages = [];
@@ -146,28 +211,47 @@ function beforeParser(text) {
  * What a reading says about the text: well-formed, the first error as the
  * fault it is, or not checked for a limit of libxml2 with the reason in
  * words a TEI editor understands. A text is not checked only when the limit
- * is all libxml2 reports against it.
+ * is all libxml2 reports against it, or, under a declared version 1.1, when
+ * all it reports are character references that 1.1 allows.
  * @param {Reading} reading
  * @returns {{ state: "ok", facts: HeaderFacts } | { state: "error", error: { message: string, line: number, column: number } } | { state: "unchecked", why: string }}
  */
 export function verdictOf(reading) {
-  // libxml2 reads a declared version 1.1 by the rules of 1.0, which differ in what a character may be.
-  const v11 = reading.messages.some((m) => m.code === UNKNOWN_VERSION && /^Unsupported version '1\.1'$/.test(m.message));
-  if (reading.wellFormed) {
-    if (v11) return { state: "unchecked", why: "Die Prüfung liest XML nur nach den Regeln der Version 1.0. Das Dokument erklärt die Version 1.1. Nach den Regeln von 1.0 hat sie keinen Fehler gefunden, nach denen von 1.1 kann sie es nicht bestätigen." };
-    return { state: "ok", facts: reading.facts };
-  }
+  // Under a declared 1.1 the written characters 1.1 forbids are already among the errors (readXml).
+  if (reading.wellFormed) return { state: "ok", facts: reading.facts };
+  const v11 = declares11(reading.messages);
   const errors = reading.messages.filter((m) => m.level > WARNING);
   const [first] = errors;
   // libxml2 stops at a limit, or reads on only to report what the limit cut off, so nothing after it is a finding.
   if (isLimit(first)) return { state: "unchecked", why: limitReason(first) };
-  if (v11) {
-    const fault = errors.find((m) => !CHARACTER_CODES.has(m.code));
-    if (fault) return { state: "error", error: { message: fault.message, line: fault.line, column: fault.column } };
-    const at = first.line ? ` in Zeile ${first.line}` : "";
-    return { state: "unchecked", why: `Die Prüfung liest XML nur nach den Regeln der Version 1.0. Das Dokument erklärt die Version 1.1, und${at} steht ein Zeichen oder ein Zeichenverweis, den die beiden Versionen verschieden beurteilen. Dort hat sie aufgehört, was danach folgt, hat sie nicht gelesen.` };
+  /** @type {{ line: number, point: number } | null} */
+  let allowed = null;
+  for (const m of errors) {
+    const point = v11 ? referredTo(m) : null;
+    if (point === null) return { state: "error", error: { message: m.message, line: m.line, column: m.column } };
+    // A reference 1.1 allows and libxml2 refuses by the rules of 1.0: no finding either way.
+    if (isChar11(point)) {
+      allowed ??= { line: m.line, point };
+      continue;
+    }
+    const what = Number.isFinite(point) ? `auf ${codePoint(point)}` : "auf eine Zahl jenseits von Unicode";
+    return { state: "error", error: { message: `Der Zeichenverweis verweist ${what}, und das ist in XML nicht erlaubt, weder in Version 1.0 noch in 1.1.`, line: m.line, column: m.column } };
   }
-  return { state: "error", error: { message: first.message, line: first.line, column: first.column } };
+  const { line, point } = /** @type {{ line: number, point: number }} */ (allowed);
+  const at = line ? ` in Zeile ${line}` : "";
+  return { state: "unchecked", why: `Die Prüfung liest XML nur nach den Regeln der Version 1.0. Das Dokument erklärt die Version 1.1, und${at} steht ein Zeichenverweis auf ${codePoint(point)}, den XML 1.1 erlaubt und XML 1.0 nicht. Weil sie ihn nach 1.0 als Fehler liest, kann sie nicht bestätigen, dass das Dokument nach 1.1 wohlgeformt ist.` };
+}
+
+/**
+ * The code point a character reference names, where libxml2 refused it
+ * (XML_ERR_INVALID_CHAR, 9), Infinity beyond Unicode, else null.
+ * @param {XmlMessage} m
+ */
+function referredTo(m) {
+  if (m.code !== 9) return null;
+  const value = /^xmlParseCharRef: invalid xmlChar value (\d+)$/.exec(m.message);
+  if (value) return Number(value[1]);
+  return /^xmlParseCharRef: character reference out of bounds$/.test(m.message) ? Infinity : null;
 }
 
 /** @param {XmlMessage} m */

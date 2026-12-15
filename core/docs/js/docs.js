@@ -11,11 +11,10 @@ import { fold } from "./register.js";
 import { $, arrowNavigation } from "./ui.js";
 
 /**
- * @typedef {{ path: string, objectId: string, title: string, pages: number, open: number | null | "checking", status: string, answered?: { open: number | null, status: string } }} DocEntry
- * `open` is, for the open document, null when its open spots were not checked
- * and "checking" while their check runs. `answered` keeps what the checks last
- * answered for a document opened in this session, which its entry shows once
- * the document is left.
+ * @typedef {{ path: string, objectId: string, title: string, pages: number, open: number | null | "checking", status: string, shelfmark?: string }} DocEntry
+ * as the index records it. What an entry shows may differ: `open` is, for the
+ * open document, null when its open spots were not checked and "checking"
+ * while their check runs.
  */
 
 /**
@@ -39,12 +38,16 @@ function stateOf(d) {
  *   index: string,
  *   collections: { key: string, label: string, description: string }[],
  *   current: () => { path: string, open: number | null | "checking", status: string | null, ready: boolean },
+ *   answered: (path: string) => { open?: number | null, status?: string } | null,
  *   choose: (path: string) => void,
  * }} options `current` describes the open document, with `open` null when
  * its open spots were not checked and "checking" while their check runs, and
- * `status` null while no check has read it, `choose` opens another one
+ * `status` null while no check has read it. `answered` gives what the checks
+ * of this session answered for the text a file holds, as opened or last
+ * saved, an answer for a text that was discarded never. `choose` opens
+ * another document.
  */
-export function createDocumentList({ index, collections: configured, current, choose }) {
+export function createDocumentList({ index, collections: configured, current, answered, choose }) {
   const dialog = /** @type {HTMLDialogElement} */ ($("docs-dialog"));
   const query = /** @type {HTMLInputElement} */ ($("docs-query"));
   /** @type {{ key: string, label: string, description: string, documents: (DocEntry & { ready?: boolean })[] }[]} */
@@ -52,24 +55,19 @@ export function createDocumentList({ index, collections: configured, current, ch
   let collectionFilter = "";
 
   /**
-   * Keeps the list entry of the open document in step with the editor. An
-   * entry shows a running check only while its document is open; once it is
-   * left, it shows what was last answered for it, or the index where nothing
-   * was, never a state no check established.
+   * What an entry shows. The open document shows the state of the editor. Any
+   * other entry speaks of its file: what the checks answered for the text the
+   * file holds, else the index. The index entries stay as read, so nothing a
+   * discarded text was found to have outlives it, whenever the list is drawn.
+   * @param {DocEntry} d @param {ReturnType<typeof current>} now
+   * @returns {DocEntry & { ready?: boolean }}
    */
-  function syncCurrentEntry() {
-    const now = current();
-    for (const d of collections.flatMap((c) => c.documents)) {
-      d.ready = false;
-      if (d.path !== now.path && d.open === "checking" && d.answered) Object.assign(d, d.answered);
-    }
-    const entry = collections.flatMap((c) => c.documents).find((d) => d.path === now.path);
-    if (!entry) return;
-    entry.answered ??= { open: /** @type {number | null} */ (entry.open), status: entry.status };
-    if (now.status !== null) entry.answered.status = entry.status = now.status || "draft";
-    if (now.open !== "checking") entry.answered.open = now.open;
-    entry.open = now.open;
-    entry.ready = now.ready;
+  function display(d, now) {
+    const a = answered(d.path);
+    // A text without revisionDesc/@status is a draft, as the index records it.
+    const status = a?.status === undefined ? d.status : a.status || "draft";
+    if (d.path !== now.path) return { ...d, open: a?.open === undefined ? d.open : a.open, status };
+    return { ...d, open: now.open, status: now.status === null ? status : now.status || "draft", ready: now.ready };
   }
 
   /** @param {string} icon @param {string} name */
@@ -120,11 +118,10 @@ export function createDocumentList({ index, collections: configured, current, ch
   };
 
   function renderDocs() {
-    // The open document's check may have answered since the list was last drawn.
-    syncCurrentEntry();
+    const now = current();
     const words = fold(query.value).split(/\s+/).filter(Boolean);
     const state = $("docs-state").value;
-    const currentPath = current().path;
+    const currentPath = now.path;
     const list = $("docs-list");
     list.replaceChildren();
     let shown = 0;
@@ -132,7 +129,8 @@ export function createDocumentList({ index, collections: configured, current, ch
     for (const c of collections) {
       total += c.documents.length;
       if (collectionFilter && c.key !== collectionFilter) continue;
-      const docs = c.documents.filter((d) => {
+      const all = c.documents.map((d) => display(d, now));
+      const docs = all.filter((d) => {
         const hay = fold(`${d.title} ${d.objectId} ${d.shelfmark ?? ""}`);
         if (!words.every((w) => hay.includes(w))) return false;
         // A document whose check runs may belong to any state, so no filter hides it meanwhile.
@@ -144,7 +142,7 @@ export function createDocumentList({ index, collections: configured, current, ch
       shown += docs.length;
       const heading = Object.assign(document.createElement("h3"), { className: "results-heading" });
       const name = Object.assign(document.createElement("span"), { textContent: c.label, title: c.description });
-      heading.append(name, Object.assign(document.createElement("span"), { className: "docs-progress", textContent: countLine(c.documents) }));
+      heading.append(name, Object.assign(document.createElement("span"), { className: "docs-progress", textContent: countLine(all) }));
       const ul = Object.assign(document.createElement("ul"), { className: "results" });
       ul.append(...docs.map((d) => renderEntry(d, currentPath)));
       const section = document.createElement("section");

@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { EditorState } from "../../docs/vendor/codemirror/codemirror.js";
+import { EditorState, history, historyKeymap } from "../../docs/vendor/codemirror/codemirror.js";
 import { loadActions, wrapChanges } from "../../docs/js/actions.js";
 import { declarationEdits, dropProposal, proposalField, readProposals, setProposals } from "../../docs/js/proposals.js";
 import { source } from "../../docs/js/source.js";
@@ -96,7 +96,7 @@ test("TC-FID-04 an insertion at the start or the end of a passage withdraws its 
   assert.deepEqual(inside.field(proposalField), []);
 });
 
-test("TC-FID-04 a replacement or deletion next to a passage that inserts nothing at its edges leaves the proposal, as „Alle ersetzen“ on the spaces around it does", () => {
+test("TC-FID-04 a replacement of the two spaces around a passage and of one more space before it by a no-break space in one transaction, and a deletion at an edge that moves up a space, leave the proposal", () => {
   const at = LETTER.indexOf("Reichner");
   assert.equal(LETTER.slice(at - 1, at + 9), " Reichner ", "the passage no longer stands between two spaces");
   const p = { id: "a", from: at, to: at + 8, element: "persName", attributes: {}, text: "Reichner", basis: [], doubt: "" };
@@ -144,6 +144,8 @@ test("TC-PRO-01 an edit at an edge is judged by what then stands against the pas
   assert.deepEqual(after({ from: nizza.from - 1, to: nizza.from, insert: "\u00a0" }), ["n:Nizza"]);
   // Punctuation typed at an edge, a start tag opening at the start, an end tag closing at the end.
   assert.deepEqual(after({ from: nizza.from, insert: "(" }), ["n:Nizza"]);
+  // A zero-width space is neither letter nor punctuation; it separates words, so it leaves the proposal.
+  assert.deepEqual(after({ from: nizza.to, insert: "\u200B" }), ["n:Nizza"]);
   assert.deepEqual(after({ from: nizza.from, insert: "<hi>" }), []);
   assert.deepEqual(after({ from: nizza.to, insert: "</hi>" }), []);
   // The first character of a tag typed by hand, and a reference against the passage, cannot be classified.
@@ -151,6 +153,63 @@ test("TC-PRO-01 an edit at an edge is judged by what then stands against the pas
   assert.deepEqual(after({ from: nizza.to, insert: "&amp;" }), []);
   // An empty line-break element is neither a start nor an end tag.
   assert.deepEqual(after({ from: nizza.from, insert: "<lb/>" }), []);
+  // Quotes written around the passage that make it the value of an attribute: its edges then lie inside a tag.
+  assert.deepEqual(after([{ from: nizza.from - 1, to: nizza.from, insert: '<seg n="' }, { from: nizza.to, insert: '">' }]), []);
+});
+
+test("TC-PRO-01 a passage that becomes part of a word through a tag, a hyphen or an apostrophe is withdrawn, also when the joining letter comes in a later edit", () => {
+  const nizza = onBody("n", "Nizza");
+  assert.equal(LETTER.slice(nizza.from - 1, nizza.to + 1), " Nizza,");
+  /** Applies the edits one transaction after another and returns what is pending. @param {...any} steps */
+  const after = (...steps) => {
+    let s = startWith([nizza]);
+    for (const step of steps) s = s.update({ changes: typeof step === "function" ? step(s.field(proposalField)[0] ?? nizza) : step }).state;
+    return pendingIn(s);
+  };
+  // A sibling element written after the passage with a space before it leaves it; deleting the space joins „Nizza“ and „x“.
+  const sibling = { from: nizza.to, to: nizza.to + 1, insert: " <hi>x</hi>" };
+  assert.deepEqual(after(sibling), ["n:Nizza"]);
+  assert.deepEqual(after(sibling, (/** @type {any} */ p) => ({ from: p.to, to: p.to + 1 })), []);
+  // The same mirrored, with the end tag of the sibling before the passage.
+  const before = { from: nizza.from - 1, to: nizza.from, insert: "<hi>x</hi> " };
+  assert.deepEqual(after(before), ["n:Nizza"]);
+  assert.deepEqual(after(before, (/** @type {any} */ p) => ({ from: p.from - 1, to: p.from })), []);
+  // A hyphen or an apostrophe alone leaves it, the letter typed behind it joins the words.
+  for (const joiner of ["-", "\u2010", "'", "\u2019"]) {
+    assert.deepEqual(after({ from: nizza.to, insert: joiner }), ["n:Nizza"], `${joiner} alone`);
+    assert.deepEqual(after({ from: nizza.to, insert: joiner }, (/** @type {any} */ p) => ({ from: p.to + 1, insert: "s" })), [], `${joiner} and a letter`);
+  }
+  assert.deepEqual(after({ from: nizza.to, insert: "-Stadt" }), []);
+  assert.deepEqual(after({ from: nizza.from - 1, to: nizza.from, insert: " Groß-" }), []);
+  // A hyphen before a digit or a space is no compound: „Nizza-1935“ is not a word that ends the name.
+  assert.deepEqual(after({ from: nizza.to, insert: "- " }), ["n:Nizza"]);
+});
+
+test("TC-PRO-01 an edit after which the characters at an edge are what they were withdraws nothing: undoing an acceptance leaves the adjacent proposal", () => {
+  const hotel = onBody("h", "Hotel ");
+  const west = onBody("w", "Westminster");
+  const undo = /** @type {any} */ (historyKeymap.find((k) => k.key === "Mod-z")).run;
+  let s = EditorState.create({ doc: LETTER, extensions: [proposalField, history()] }).update({ effects: setProposals.of([hotel, west]) }).state;
+  s = s.update({ changes: wrapChanges(west.from, west.to, { open: "<placeName>", close: "</placeName>" }), effects: dropProposal.of("w") }).state;
+  assert.deepEqual(pendingIn(s), ["h:Hotel "]);
+  /** @type {any} */
+  let undone = null;
+  undo({ state: s, dispatch: (/** @type {any} */ tr) => (undone = tr.state) });
+  assert.equal(undone.doc.toString(), LETTER);
+  assert.deepEqual(pendingIn(undone), ["h:Hotel "]);
+  // A producer may propose part of a word; an empty comment written at its end leaves the letters on either side as they were.
+  const part = onBody("p", "Westmin");
+  const commented = startWith([part]).update({ changes: { from: part.to, insert: "<!---->" } }).state;
+  assert.deepEqual(pendingIn(commented), ["p:Westmin"]);
+});
+
+test("TC-FID-04 „Alle ersetzen“ of every space by a no-break space withdraws the proposal: the tags then hold a no-break space, which no XML name or white space allows, so the text before the passage cannot be read", () => {
+  const at = LETTER.indexOf("Reichner");
+  const p = { id: "a", from: at, to: at + 8, element: "persName", attributes: {}, text: "Reichner", basis: [], doubt: "" };
+  const start = EditorState.create({ doc: LETTER, extensions: [proposalField] }).update({ effects: setProposals.of([p]) }).state;
+  const changes = [...LETTER.matchAll(/ /g)].map((m) => ({ from: /** @type {number} */ (m.index), to: /** @type {number} */ (m.index) + 1, insert: " " }));
+  assert.ok(changes.some((c) => c.from === at - 1));
+  assert.deepEqual(start.update({ changes }).state.field(proposalField), []);
 });
 test("an edit inside a proposal withdraws it, an edit elsewhere moves it", () => {
   const at = LETTER.indexOf("Reichner");

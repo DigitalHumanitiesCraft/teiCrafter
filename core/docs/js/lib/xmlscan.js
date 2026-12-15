@@ -27,19 +27,31 @@ const QUIET = new Set(["comment", "cdata", "pi", "doctype"]);
 
 /** XML white space, which is narrower than the \s of a regular expression. @param {number} c */
 const isSpace = (c) => c === 0x20 || c === 0x09 || c === 0x0a || c === 0x0d;
-// The ASCII part follows the XML name rules exactly. Beyond ASCII every code
-// unit except the two arithmetic signs counts, so a name the parsers refuse
-// reaches them as a malformed document, never as a misplaced edit.
-/** @param {number} c */
-const isNameStart = (c) => (c >= 0x61 && c <= 0x7a) || (c >= 0x41 && c <= 0x5a) || c === 0x5f || c === 0x3a || (c >= 0xc0 && c !== 0xd7 && c !== 0xf7);
-/** @param {number} c */
-const isNameChar = (c) => isNameStart(c) || (c >= 0x30 && c <= 0x39) || c === 0x2d || c === 0x2e || c === 0xb7;
+// Names follow XML 1.0, fifth edition, range by range, on code points:
+// [4] NameStartChar ::= ":" | [A-Z] | "_" | [a-z] | [#xC0-#xD6] | [#xD8-#xF6]
+//   | [#xF8-#x2FF] | [#x370-#x37D] | [#x37F-#x1FFF] | [#x200C-#x200D]
+//   | [#x2070-#x218F] | [#x2C00-#x2FEF] | [#x3001-#xD7FF] | [#xF900-#xFDCF]
+//   | [#xFDF0-#xFFFD] | [#x10000-#xEFFFF]
+// [4a] NameChar ::= NameStartChar | "-" | "." | [0-9] | #xB7
+//   | [#x0300-#x036F] | [#x203F-#x2040]
+// A lone surrogate is no code point of these ranges, so it ends a name.
+/** @param {number} c a code point */
+const isNameStart = (c) =>
+  c === 0x3a || (c >= 0x41 && c <= 0x5a) || c === 0x5f || (c >= 0x61 && c <= 0x7a) ||
+  (c >= 0xc0 && c <= 0xd6) || (c >= 0xd8 && c <= 0xf6) || (c >= 0xf8 && c <= 0x2ff) ||
+  (c >= 0x370 && c <= 0x37d) || (c >= 0x37f && c <= 0x1fff) || (c >= 0x200c && c <= 0x200d) ||
+  (c >= 0x2070 && c <= 0x218f) || (c >= 0x2c00 && c <= 0x2fef) || (c >= 0x3001 && c <= 0xd7ff) ||
+  (c >= 0xf900 && c <= 0xfdcf) || (c >= 0xfdf0 && c <= 0xfffd) || (c >= 0x10000 && c <= 0xeffff);
+/** @param {number} c a code point */
+const isNameChar = (c) =>
+  isNameStart(c) || c === 0x2d || c === 0x2e || (c >= 0x30 && c <= 0x39) || c === 0xb7 || (c >= 0x300 && c <= 0x36f) || (c >= 0x203f && c <= 0x2040);
 
-/** The offset after the name that begins at `at`, or `at` when none does. @param {string} text @param {number} at */
+/** The offset after the name that begins at `at`, or `at` when none does; a character beyond the Basic Multilingual Plane counts as its pair of code units. @param {string} text @param {number} at */
 function nameEnd(text, at) {
-  if (at >= text.length || !isNameStart(text.charCodeAt(at))) return at;
-  let i = at + 1;
-  while (i < text.length && isNameChar(text.charCodeAt(i))) i++;
+  let c = text.codePointAt(at);
+  if (c === undefined || !isNameStart(c)) return at;
+  let i = at + (c > 0xffff ? 2 : 1);
+  while ((c = text.codePointAt(i)) !== undefined && isNameChar(c)) i += c > 0xffff ? 2 : 1;
   return i;
 }
 
@@ -77,6 +89,8 @@ export function referenceEnd(text, at) {
   } else {
     const end = nameEnd(text, i);
     if (end === i) return { to: -1, reason: `the "&" at offset ${at} starts no name` };
+    // Namespaces in XML 1.0 forbids a colon in an entity name, and a parser that reads namespaces refuses one.
+    for (let k = i; k < end; k++) if (text.charCodeAt(k) === 0x3a) return { to: -1, reason: `the entity name at offset ${at} holds a colon` };
     i = end;
   }
   if (text.charCodeAt(i) !== 0x3b) return { to: -1, reason: `the reference at offset ${at} is not closed by ";"` };

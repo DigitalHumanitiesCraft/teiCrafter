@@ -20,44 +20,108 @@ export const setProposals = StateEffect.define();
 /** Drops one proposal by its id: a rejection, and the acceptance, which names the proposal it decides. */
 export const dropProposal = StateEffect.define();
 
-/** What may stand against a passage: white space and punctuation. A letter, digit or mark there withdraws it. */
-const SEPARATOR = /[\p{Z}\p{P}\p{S}\t\n\r]/u;
+/** A character of a word: a letter, digit or mark. */
+const WORD = /^[\p{L}\p{N}\p{M}]$/u;
+/** What joins two words into one when a letter follows it: hyphens and apostrophes, in their typographic forms too. */
+const JOINER = /^[-\u2010\u2011\u00ad'\u2019\u02bc]$/u;
+/** The text between an edge and an edit that may still change what joins the passage: tags and at most one joiner. */
+const AFTER_END = /^(?:<[^<>]*>)*[-\u2010\u2011\u00ad'\u2019\u02bc]?$/u;
+const BEFORE_START = /^[-\u2010\u2011\u00ad'\u2019\u02bc]?(?:<[^<>]*>)*$/u;
+
+/** The character, a surrogate pair whole, at or before a position. @param {string} text @param {number} pos */
+const characterAt = (text, pos) => String.fromCodePoint(/** @type {number} */ (text.codePointAt(pos)));
+/** @param {string} text @param {number} pos */
+const characterBefore = (text, pos) => {
+  const low = text.charCodeAt(pos - 1);
+  return characterAt(text, low >= 0xdc00 && low <= 0xdfff && pos >= 2 ? pos - 2 : pos - 1);
+};
 
 /**
- * Whether what now stands directly against one edge of a passage leaves the
- * proposal standing: white space or punctuation, an end tag before its start
- * or a start tag after its end. A letter or digit makes the passage part of a
- * longer word, a start tag opening at its start or an end tag closing at its
- * end makes markup wrap it, and a neighbour that cannot be classified, inside
- * a tag, a reference or text the scanner cannot read, withdraws it as well.
- * @param {() => import("./lib/xmlscan.js").Scan} scanned the scan of the new text
- * @param {number} at the edge in the new text @param {"start" | "end"} side
+ * The nearest character of character data beyond an edge, with tags skipped
+ * inside the element that holds the passage, or why there is none: "edge" at
+ * the end of the text, "boundary" at the tag of that element, at an empty
+ * element or a doctype, "unclear" inside a tag, at a bare "<" or ">", at a
+ * reference, in a CDATA section or where the scanner stopped reading.
+ * @param {import("./lib/xmlscan.js").Scan} s @param {number} at @param {"start" | "end"} side
+ * @returns {{ c: string, at: number } | "edge" | "boundary" | "unclear"}
  */
-function edgeHolds(scanned, at, side) {
-  const s = scanned();
+function beyond(s, at, side) {
   const text = s.text;
-  if (side === "start" ? at === 0 : at === text.length) return true;
-  if (s.error && s.error.at <= at) return false;
-  if (s.tokens.some((t) => t.from < at && at < t.to)) return false;
-  const tag = s.tokens.find((t) => (side === "start" ? t.to === at : t.from === at));
-  if (tag) return side === "start" ? tag.kind === "end" : tag.kind === "start";
-  const c = side === "start" ? text[at - 1] : text[at];
-  // A markup character outside every tag the scanner read is a tag being typed or one it could not read.
-  if (c === "<" || c === ">") return false;
-  // A reference stands for a character nobody reads here, so it is not classified.
-  if (side === "end" ? c === "&" : c === ";" && /&#?[\p{L}\p{N}_.:-]*$/u.test(text.slice(Math.max(0, at - 40), at - 1))) return false;
-  return SEPARATOR.test(c);
+  let depth = 0;
+  for (let pos = at; ; ) {
+    if (side === "start" ? pos === 0 : pos === text.length) return "edge";
+    if (s.error && s.error.at <= pos) return "unclear";
+    if (s.tokens.some((t) => t.from < pos && pos < t.to)) return "unclear";
+    const t = s.tokens.find((x) => (side === "start" ? x.to === pos : x.from === pos));
+    if (t) {
+      const opens = side === "start" ? t.kind === "end" : t.kind === "start";
+      const closes = side === "start" ? t.kind === "start" : t.kind === "end";
+      if (opens) depth++;
+      else if (closes) {
+        if (depth === 0) return "boundary";
+        depth--;
+      } else if (t.kind === "cdata") return "unclear";
+      else if (t.kind !== "comment" && t.kind !== "pi") return "boundary";
+      pos = side === "start" ? t.from : t.to;
+      continue;
+    }
+    const c = side === "start" ? characterBefore(text, pos) : characterAt(text, pos);
+    // A markup character outside every tag the scanner read is a tag being typed or one it could not read.
+    if (c === "<" || c === ">") return "unclear";
+    // A reference stands for a character nobody reads here, so it is not classified.
+    if (side === "end" ? c === "&" : c === ";" && /&#?[\p{L}\p{N}_.:-]*$/u.test(text.slice(Math.max(0, pos - 40), pos - 1))) return "unclear";
+    return { c, at: side === "start" ? pos - c.length : pos };
+  }
 }
+
+/**
+ * Whether a proposal still stands at one edge after an edit there. The tag
+ * rule comes first: a start tag opening exactly at its start or an end tag
+ * closing exactly at its end means markup wraps the passage, and a neighbour
+ * that cannot be classified withdraws it too. Then the passage may not have
+ * become part of a word: its character at the edge and the nearest character
+ * of character data beyond it, tags skipped, may not both be letters, digits
+ * or marks, nor be joined by a hyphen or an apostrophe with a letter beyond.
+ * @param {import("./lib/xmlscan.js").Scan} s the scan of the new text
+ * @param {number} at the edge in the new text @param {"start" | "end"} side
+ * @param {string} own the character of the passage at that edge
+ */
+function edgeHolds(s, at, side, own) {
+  const next = beyond(s, at, side);
+  if (next === "unclear") return false;
+  const tag = s.tokens.find((t) => (side === "start" ? t.to === at : t.from === at));
+  if (tag && (side === "start" ? tag.kind !== "end" : tag.kind !== "start")) return false;
+  if (typeof next === "string" || !WORD.test(own)) return true;
+  if (WORD.test(next.c)) return false;
+  if (!JOINER.test(next.c)) return true;
+  const further = beyond(s, side === "start" ? next.at : next.at + next.c.length, side);
+  return !(typeof further === "object" && /^\p{L}$/u.test(further.c));
+}
+
+/**
+ * The nearest character beyond an edge, with the one beyond it where it is a
+ * hyphen or an apostrophe, or null where there is none: what `edgeHolds`
+ * judges, to tell whether an edit changed it.
+ * @param {import("./lib/xmlscan.js").Scan} s @param {number} at @param {"start" | "end"} side
+ */
+const neighbourAt = (s, at, side) => {
+  const next = beyond(s, at, side);
+  if (typeof next !== "object") return null;
+  if (!JOINER.test(next.c)) return next.c;
+  const further = beyond(s, side === "start" ? next.at : next.at + next.c.length, side);
+  return next.c + (typeof further === "object" ? further.c : `[${further}]`);
+};
 
 /**
  * The pending proposals of the open document. Positions follow the edits. An
  * edit withdraws a proposal when it changes a character of its passage. An
- * edit that touches an edge without changing the passage, an insertion there
- * or a replacement or deletion whose old range ends at its start or begins at
- * its end, is judged by what then stands directly against that edge
- * (`edgeHolds`): so accepting a proposal leaves an adjacent one, tags or a
- * letter written at an edge by hand withdraw it, „Alle ersetzen“ on the
- * spaces around it leaves it, and „Graz“ turned into „Grazer“ withdraws it.
+ * edit at an edge, or behind the tags and the hyphen or apostrophe that stand
+ * against it, is judged by `edgeHolds`, unless the nearest character beyond
+ * the edge is the same as before it, as when an acceptance is undone. So
+ * accepting a proposal leaves an adjacent one, tags or a letter written at an
+ * edge by hand withdraw it, „Alle ersetzen“ on the spaces around it leaves it,
+ * and „Graz“ turned into „Grazer“, „Nizza“ joined to a word through a tag, a
+ * hyphen or an apostrophe withdraw it.
  */
 export const proposalField = StateField.define({
   create: () => /** @type {Proposal[]} */ ([]),
@@ -65,24 +129,32 @@ export const proposalField = StateField.define({
     let next = list;
     if (tr.docChanged) {
       /** @type {import("./lib/xmlscan.js").Scan | null} */
-      let cached = null;
-      // Read and scanned only when an edit touches an edge, which is rare while typing.
-      const scanned = () => (cached ??= scan(tr.newDoc.toString()));
+      let after = null;
+      /** @type {import("./lib/xmlscan.js").Scan | null} */
+      let before = null;
+      // Read and scanned only when an edit comes near an edge, which is rare while typing.
+      const scanAfter = () => (after ??= scan(tr.newDoc.toString()));
+      const scanBefore = () => (before ??= scan(tr.startState.doc.toString()));
       next = list.flatMap((p) => {
         let inside = false;
-        let atStart = false;
-        let atEnd = false;
         tr.changes.iterChanges((fromA, toA) => {
           if (fromA < p.to && toA > p.from) inside = true;
-          else {
-            if (toA === p.from) atStart = true;
-            if (fromA === p.to) atEnd = true;
-          }
         });
         if (inside) return [];
         const from = tr.changes.mapPos(p.from, 1);
         const to = tr.changes.mapPos(p.to, -1);
-        if ((atStart && !edgeHolds(scanned, from, "start")) || (atEnd && !edgeHolds(scanned, to, "end"))) return [];
+        let nearStart = false;
+        let nearEnd = false;
+        tr.changes.iterChanges((_fromA, _toA, fromB, toB) => {
+          if (toB <= from && from - toB <= 400 && BEFORE_START.test(tr.newDoc.sliceString(toB, from))) nearStart = true;
+          if (fromB >= to && fromB - to <= 400 && AFTER_END.test(tr.newDoc.sliceString(to, fromB))) nearEnd = true;
+        });
+        const holds = (/** @type {number} */ at, /** @type {number} */ old, /** @type {"start" | "end"} */ side) => {
+          const now = neighbourAt(scanAfter(), at, side);
+          if (now !== null && now === neighbourAt(scanBefore(), old, side)) return true;
+          return edgeHolds(scanAfter(), at, side, side === "start" ? characterAt(p.text, 0) : characterBefore(p.text, p.text.length));
+        };
+        if ((nearStart && !holds(from, p.from, "start")) || (nearEnd && !holds(to, p.to, "end"))) return [];
         return [{ ...p, from, to }];
       });
     }

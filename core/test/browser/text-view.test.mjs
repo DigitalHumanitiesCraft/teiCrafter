@@ -435,3 +435,118 @@ test("TC-SEC-02 text typed right after switching to the text view and after Ctrl
     await app.close();
   }
 });
+
+// TC-SEC-02, third round, driven by keys.
+const COMMAND = "Dieser Befehl arbeitet auf Quelltextzeilen und steht nur in der XML-Ansicht zur Verfügung.";
+const SOURCE_NOTE = " Die XML-Ansicht zeigt den Quelltext.";
+/** A small TEI document whose <body> holds `body`, as bytes the editor opens. @param {string} body */
+const probe = (body) =>
+  Buffer.from(
+    `<?xml version="1.0" encoding="UTF-8"?>\n<TEI xmlns="http://www.tei-c.org/ns/1.0">\n  <teiHeader>\n    <fileDesc><titleStmt><title>T</title></titleStmt><publicationStmt><p>x</p></publicationStmt><sourceDesc><p>x</p></sourceDesc></fileDesc>\n  </teiHeader>\n  <text>\n    <body>\n      ${body}\n    </body>\n  </text>\n</TEI>\n`,
+    "utf8",
+  );
+/** Opens bytes in the text view. @param {Buffer} bytes */
+async function openText(bytes) {
+  const app = await openLetter(browser, server.origin, { bytes, name: "probe.xml", expected: [] });
+  await app.page.click("#view-text");
+  await app.page.waitForSelector(".cm-textview");
+  return app;
+}
+/** Waits until the status area says `message`, at most five seconds. @param {import("playwright").Page} page @param {string} message */
+const statusIs = (page, message) => page.waitForFunction((m) => document.getElementById("xml-status")?.innerText === m, message, { timeout: 5000 }).catch(() => {});
+
+test("TC-SEC-02 Shift+Tab, Ctrl+[ and Ctrl+] in a transcription line are refused as commands on source lines, and nothing changes", async () => {
+  const app = await openText(probe("<p>eins<lb/>\n      zwei</p>"));
+  try {
+    const { page } = app;
+    const before = await app.text();
+    for (const key of ["Shift+Tab", "Control+BracketLeft", "Control+BracketRight"]) {
+      await caretAt(page, "zwei", 2);
+      await page.evaluate(() => { /** @type {HTMLElement} */ (document.getElementById("xml-status")).innerText = ""; });
+      await page.keyboard.press(key);
+      await statusIs(page, COMMAND);
+      assert.equal(await status(page), COMMAND, key);
+      assert.equal(await app.text(), before, key);
+    }
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("TC-SEC-02 Backspace behind an element the view draws nothing for and beside a comment is refused with what stands there, and nothing changes", async () => {
+  for (const [body, message] of [
+    ['<p>abc<anchor xml:id="a1"/>def</p>', "Nichts gelöscht: Dabei ginge das Element <anchor> verloren, das die Textansicht nicht zeigt. Die XML-Ansicht zeigt es."],
+    ["<p>abc<!-- note -->def</p>", `Nichts gelöscht: Vor der Einfügemarke steht ein Kommentar, den die Textansicht nicht zeigt. Die Pfeiltaste nach links geht darüber hinweg.${SOURCE_NOTE}`],
+  ]) {
+    const app = await openText(probe(body));
+    try {
+      const { page } = app;
+      const before = await app.text();
+      await caretAt(page, "def");
+      await page.keyboard.press("Backspace");
+      await statusIs(page, message);
+      assert.equal(await status(page), message);
+      assert.equal(await app.text(), before);
+      // The arrow key passes it, and Backspace then removes the visible c.
+      await page.keyboard.press("ArrowLeft");
+      await page.keyboard.press("Backspace");
+      const at = before.indexOf("abc") + 2;
+      await textIs(page, before.slice(0, at) + before.slice(at + 1));
+      assert.equal(await app.text(), before.slice(0, at) + before.slice(at + 1));
+      assert.deepEqual(app.errors, []);
+    } finally {
+      await app.close();
+    }
+  }
+});
+
+test("TC-SEC-02 a main text without visible text says so in the view, and a typed key gives the reason", async () => {
+  const app = await openText(probe("<p/>"));
+  try {
+    const { page } = app;
+    assert.ok((await shownText(page)).includes("Der Haupttext enthält noch keinen Text. Die XML-Ansicht zeigt den Quelltext."), await shownText(page));
+    const before = await app.text();
+    await page.click(".cm-content");
+    await page.keyboard.type("W");
+    const message = "Nichts geschrieben: Im Haupttext steht noch kein Text, hinter den sich schreiben ließe. Die XML-Ansicht zeigt den Quelltext.";
+    await statusIs(page, message);
+    assert.equal(await status(page), message);
+    assert.equal(await app.text(), before);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("TC-SEC-02 Ctrl+Home and Ctrl+End place the caret at the start and the end of the main text, and typing lands there", async () => {
+  const app = await openLetter(browser, server.origin);
+  try {
+    const { page } = app;
+    const before = await app.text();
+    const first = before.indexOf("Hotel Westminster");
+    const last = before.indexOf("Lesung durch den Geist erteilt") + "Lesung durch den Geist erteilt".length;
+    await page.click("#view-text");
+    await page.waitForSelector(".cm-textview");
+    await caretAt(page, "Liebe Frau Meingast");
+    await page.keyboard.press("Control+Home");
+    await page.waitForFunction(async (f) => {
+      const { EditorView } = await import("./vendor/codemirror/codemirror.js");
+      return EditorView.findFromDOM(/** @type {HTMLElement} */ (document.querySelector(".cm-editor")))?.state.selection.main.head === f;
+    }, first, { timeout: 5000 }).catch(() => {});
+    assert.deepEqual(await selection(page), { from: first, to: first }, "the caret after Ctrl+Home");
+    await page.keyboard.press("Control+End");
+    await page.waitForFunction(async (l) => {
+      const { EditorView } = await import("./vendor/codemirror/codemirror.js");
+      return EditorView.findFromDOM(/** @type {HTMLElement} */ (document.querySelector(".cm-editor")))?.state.selection.main.head === l;
+    }, last, { timeout: 5000 }).catch(() => {});
+    assert.deepEqual(await selection(page), { from: last, to: last }, "the caret after Ctrl+End");
+    await page.keyboard.type("Z");
+    const typed = `${before.slice(0, last)}Z${before.slice(last)}`;
+    await textIs(page, typed);
+    assert.equal(await app.text(), typed);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
