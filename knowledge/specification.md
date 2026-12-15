@@ -111,7 +111,7 @@ One command runs the named checks below and prints a run summary with the checks
 
 | Check | Needs | Fault that must turn it red |
 | --- | --- | --- |
-| `fidelity` | Node, Python with lxml | Normalised line endings, a removed byte order mark, a tag closed automatically, an editor record written without a change |
+| `fidelity` | Chromium, Python with lxml | Normalised line endings, a removed byte order mark, a resolved character reference, a rewritten empty element. A tag closed automatically and an editor record written without a change are not planted yet |
 | `scanners-agree` | Node | A reader that ignores a comment or reads an attribute name inside another attribute value |
 | `core-manifest` | Node | One changed byte in a core or vendored file |
 | `edition-config` | Node | An unknown slot of an edition, a function of an edition that throws |
@@ -129,7 +129,7 @@ The type check of the JavaScript sources is a development step. It supports no p
 
 ## Public corpus
 
-The fidelity checks run over a corpus of public TEI files. The selection rule and the feature matrix are committed before the first run. A manifest names for every file its source, its licence as checked for that file, its hash and the day it was fetched. Variants derived mechanically from these files, with a byte order mark, with other line endings or without a final line break, are marked as derived.
+The fidelity checks run over a corpus of public TEI files. The selection rule and the feature matrix are committed before the first run. A manifest names for every file its source, its licence as checked for that file, its hash and the day it was fetched. Variants derived mechanically from these files, with a byte order mark, with other line endings or without a final line break, are marked as derived. The first corpus is the TEI files that the repository holds under `core/docs/data` with the licence their notices state, and its manifest carries the day of their import. Most features of the matrix are shown there only by derived variants, which the summary of a run lists, and no file from outside the repository has entered (`core/tools/fidelity/CORPUS.md`). The comparison does not establish genre and layout, and the set of files that must be refused is not built.
 
 The matrix covers genre (letter, play, dictionary, critical apparatus, transcription with zones, word-level encoding), size class, XML declaration, byte order mark, line endings, final line break, a document type declaration with internal subset, named, decimal and hexadecimal character references, CDATA sections, comments that contain tags, processing instructions, namespace prefixes and `xi:include`, quoting, the form of empty elements, characters outside the Basic Multilingual Plane, text that is not in normalisation form C, bidirectional and zero-width characters, layout (indented, inline, mixed content) and very long lines. Every cell is covered at least once. Files that must be refused form a set of their own.
 

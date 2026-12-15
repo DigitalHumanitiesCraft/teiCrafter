@@ -31,6 +31,16 @@ Received deltas awaiting verification and integration. Verify each source and cu
 
 Entries older than the five newest are condensed below into one entry per phase, and their full text stands in the [journal archive](journal-archive.md).
 
+## 2026-12-15 | Integrated | Independent comparison of an unedited save over a first corpus
+
+Package C1.7 of [milestone 1](plan.md#milestone-1-safe-starting-state). A program in Python with lxml under `core/tools/fidelity/` judges requirement TC-FID-01 and shares no code with the editor. The editor opens each file of the corpus in Chromium through the address parameter and saves it without an edit, and the program compares the bytes that reach the file handle and the text the editor held with the file. Selection rule, feature matrix and manifest were written before the first run (`CORPUS.md`, `manifest.json`). The corpus is the TEI files under `core/docs/data`, whose hashes equal those their import notice records, and variants derived from them by rule. Built by an LLM agent, and the session ran the comparison and one planted normalisation itself.
+
+Found: an unedited save writes the bytes of the file for every file of the corpus. The real files show few features of the matrix: an XML declaration, line feeds, a final line break, double quotes, the compact empty element, the default namespace, `xml:` attributes and predefined entity references. Every other feature is shown only by a derived variant, and the summary of a run lists them. The comparison fails and names file, offset and feature on line endings normalised, a character reference resolved, an empty element rewritten and a byte order mark removed, each planted as a switch of the test and not in the code of the editor. The editor's own reading back does not notice these plants, because it compares with what was encoded.
+
+Decided (session): the first corpus takes nothing from outside the repository. A feature no file shows and an error of the page each fail the run. Which public files from outside enter, so that real files replace derived variants, is a decision of the maintainer ([specification](specification.md#public-corpus)).
+
+Not checked: real handles of the File System Access API, other browsers, the run on the workflow's machine, and a reading by a fresh context. The comparison is not yet a step of the workflow.
+
 ## 2026-12-15 | Corrected | Save path and line endings inside an edit
 
 Packages C1.3 and C1.5 of [milestone 1](plan.md#milestone-1-safe-starting-state) are committed together, because both change the same modules. Saving an unchanged text writes nothing. The edits of a save are planned on the text, pass the check before the write and enter the editor only after the bytes read back equal the bytes encoded. A text with a lone surrogate is refused before the write. Every step on the disk ends within a time limit with a message, and a global handler shows errors and unhandled rejections. Wrapping and unwrapping write their tags as point changes, so line endings inside the selection keep their bytes (TC-SAV-02 to TC-SAV-05, TC-SAV-07, TC-FID-03, TC-FID-06). The browser cases under `core/test/browser/` drive the editor with real keys against a static server of their own and run in the workflow.

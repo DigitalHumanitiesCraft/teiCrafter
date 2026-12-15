@@ -25,6 +25,8 @@ python -m http.server 8000 --bind 127.0.0.1 --directory core/docs
 cd core/test && npm ci && node browser-check.mjs
 ```
 
+The comparison of an unedited save with the bytes of the file (TC-FID-01) runs from the repository root with `python core/tools/fidelity/fidelity.py` and needs Python with lxml beside Playwright, see `tools/fidelity/README.md`.
+
 A job of the repository workflow runs the unit tests and the browser cases on every push. On the import as taken, the browser check stopped at the first lookup in the authority service, in this folder and in the source repository alike, so the import did not cause it. The checks before that point passed, and the rest of the browser check has not been run on this folder.
 
 Data under `docs/data/` and `evidence/` is byte-exact and exempt from line-ending conversion. Its provenance and licence are stated in `docs/data/NOTICE.md`, `docs/data/IMPORT.md` and `docs/data/register/NOTICE.md`.
