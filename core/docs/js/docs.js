@@ -10,7 +10,7 @@ import { concepts } from "./concepts.js";
 import { fold } from "./register.js";
 import { $, arrowNavigation } from "./ui.js";
 
-/** @typedef {{ path: string, objectId: string, title: string, pages: number, open: number, status: string }} DocEntry */
+/** @typedef {{ path: string, objectId: string, title: string, pages: number, open: number | null | "checking", status: string }} DocEntry `open` is, for the open document, null when its open spots were not checked and "checking" while their check runs */
 
 /**
  * The state of an entry as icon, accessible name and tooltip. The common case,
@@ -20,6 +20,10 @@ import { $, arrowNavigation } from "./ui.js";
 function stateOf(d) {
   if (d.status === "approved") return { key: "approved", icon: "#i-ok", name: "Abgenommen", tip: concepts.acceptance };
   if (d.ready) return { key: "ready", icon: "#i-validate", name: "Bereit zur Abnahme", tip: concepts.workingState };
+  // Not checked is not free of open spots, so the entry does not go quiet.
+  if (d.open === null) return { key: "unchecked", icon: "#i-unchecked", name: "Offene Stellen nicht geprüft", tip: concepts.openSpot };
+  // A check that runs has no count yet, neither the one of the index nor zero.
+  if (d.open === "checking") return { key: "checking", icon: "#i-task", name: "Offene Stellen werden geprüft", tip: concepts.openSpot };
   if (d.open) return { key: "open", icon: "#i-task", name: d.open === 1 ? "1 offene Stelle" : `${d.open} offene Stellen`, tip: concepts.openSpot };
   return { key: "draft", icon: "#i-draft", name: "In Bearbeitung", tip: concepts.workingState };
 }
@@ -28,9 +32,11 @@ function stateOf(d) {
  * @param {{
  *   index: string,
  *   collections: { key: string, label: string, description: string }[],
- *   current: () => { path: string, open: number, status: string, ready: boolean },
+ *   current: () => { path: string, open: number | null | "checking", status: string, ready: boolean },
  *   choose: (path: string) => void,
- * }} options `current` describes the open document, `choose` opens another one
+ * }} options `current` describes the open document, with `open` null when
+ * its open spots were not checked and "checking" while their check runs,
+ * `choose` opens another one
  */
 export function createDocumentList({ index, collections: configured, current, choose }) {
   const dialog = /** @type {HTMLDialogElement} */ ($("docs-dialog"));
@@ -83,15 +89,23 @@ export function createDocumentList({ index, collections: configured, current, ch
     return li;
   }
 
-  /** The count line of a collection: documents, accepted, with open spots. @param {DocEntry[]} docs */
-  const countLine = (docs) =>
-    [
+  /**
+   * The count line of a collection: documents, accepted, with open spots. A
+   * document whose check runs counts in neither total until it has answered.
+   * @param {DocEntry[]} docs
+   */
+  const countLine = (docs) => {
+    const known = docs.filter((d) => d.open !== "checking");
+    return [
       docs.length === 1 ? "1 Dokument" : `${docs.length} Dokumente`,
-      `${docs.filter((d) => d.status === "approved").length} abgenommen`,
-      `${docs.filter((d) => d.open > 0).length} mit offenen Stellen`,
+      `${known.filter((d) => d.status === "approved").length} abgenommen`,
+      `${known.filter((d) => typeof d.open === "number" && d.open > 0).length} mit offenen Stellen`,
     ].join(" | ");
+  };
 
   function renderDocs() {
+    // The open document's check may have answered since the list was last drawn.
+    syncCurrentEntry();
     const words = fold(query.value).split(/\s+/).filter(Boolean);
     const state = $("docs-state").value;
     const currentPath = current().path;
@@ -105,8 +119,10 @@ export function createDocumentList({ index, collections: configured, current, ch
       const docs = c.documents.filter((d) => {
         const hay = fold(`${d.title} ${d.objectId} ${d.shelfmark ?? ""}`);
         if (!words.every((w) => hay.includes(w))) return false;
-        if (state === "open") return d.open > 0;
-        return !state || d.status === state;
+        // A document whose check runs may belong to any state, so no filter hides it meanwhile.
+        if (!state || d.open === "checking") return true;
+        if (state === "open") return typeof d.open === "number" && d.open > 0;
+        return d.status === state;
       });
       if (!docs.length) continue;
       shown += docs.length;
@@ -152,7 +168,6 @@ export function createDocumentList({ index, collections: configured, current, ch
   }
 
   $("docs-button").addEventListener("click", () => {
-    syncCurrentEntry();
     renderCollectionChips();
     renderDocs();
     dialog.showModal();

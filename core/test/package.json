@@ -7,7 +7,8 @@
   "scripts": {
     "unit": "node --test \"unit/*.test.mjs\"",
     "browser": "node --test --test-concurrency=1 \"browser/*.test.mjs\"",
-    "check": "node --test \"unit/*.test.mjs\" && node browser-check.mjs",
+    "fidelity": "python ../tools/fidelity/fidelity.py && python -m unittest discover -s ../tools/fidelity -p \"test_*.py\"",
+    "check": "npm run unit && npm run browser && npm run fidelity",
     "size": "node size-check.mjs"
   },
   "devDependencies": {

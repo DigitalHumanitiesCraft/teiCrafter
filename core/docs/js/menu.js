@@ -4,7 +4,7 @@
 // registry (js/actions.js). Actions without a dialog wrap at once; the others
 // hand over to their dialog.
 
-import { keptRange, suggests, tags, wrapChanges } from "./actions.js";
+import { tags, wrapChanges } from "./actions.js";
 import { scan, textProblem } from "./lib/xmlscan.js";
 import { unreadable } from "./state.js";
 import { $ } from "./ui.js";
@@ -33,6 +33,13 @@ function insideReference(text, pos) {
 }
 
 /**
+ * @typedef {{ ok: true, suggested: string | null, kept: Record<string, [number, number]> } | { ok: false, reason: string }} Matched
+ *   The action the patterns suggest for a selection and, per action with a
+ *   marker, the part of the selection that stays when the action wraps it;
+ *   or a German sentence saying why the patterns have no result.
+ */
+
+/**
  * @param {{
  *   editor: ReturnType<typeof import("./editor.js").createEditor>,
  *   onDialog: (action: import("./actions.js").LoadedAction, sel: { from: number, to: number, text: string }) => void,
@@ -40,13 +47,16 @@ function insideReference(text, pos) {
  *   report: (message: string) => void,
  *   markupNote: () => string,
  *   lineBreak?: string,
+ *   match: (text: string, actions: import("./actions.js").LoadedAction[]) => Promise<Matched>,
  * }} options `onDialog` opens the dialog an action names, `onNext` selects
  * the next open spot, `report` names a refusal in a calm tone, `markupNote`
  * says in the words of the current view why a selection with markup cannot
  * be annotated, `lineBreak` names the empty line-break element a selection
- * may span, so a name broken across lines becomes one element
+ * may span, so a name broken across lines becomes one element, `match` asks
+ * what the patterns of the actions say about a selection, which runs off the
+ * main thread under a time limit and may end without a result
  */
-export function createActionMenu({ editor, onDialog, onNext, report, markupNote, lineBreak }) {
+export function createActionMenu({ editor, onDialog, onNext, report, markupNote, lineBreak, match }) {
   const menu = $("actions");
   const box = $("actions-items");
   /** @type {import("./actions.js").LoadedAction[]} */
@@ -92,11 +102,26 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
     return problem;
   }
 
-  /** The action whose marker the selection carries, else the first whose suggest pattern matches. */
-  function suggestedAction() {
-    const { text } = editor.selection();
-    return actions.find((a) => a.resolves && suggests(a, text))?.id ?? actions.find((a) => !a.resolves && suggests(a, text))?.id ?? null;
+  /**
+   * What the patterns say about the selection the menu last opened on, asked
+   * once per selection and list of actions.
+   * @type {{ text: string, list: import("./actions.js").LoadedAction[], answer: Matched | null, promise: Promise<Matched> } | null}
+   */
+  let asked = null;
+  /** @param {string} text */
+  function ask(text) {
+    if (asked && asked.text === text && asked.list === actions) return asked;
+    const mine = { text, list: actions, answer: /** @type {Matched | null} */ (null), promise: match(text, actions) };
+    mine.promise.then((answer) => (mine.answer = answer));
+    asked = mine;
+    return mine;
   }
+  /** Counts the openings, so an answer for an earlier one changes nothing. */
+  let opening = 0;
+  /** Whether Enter was pressed before the patterns answered; it then applies to the action the answer suggests, and to nothing without one. */
+  let enterWaits = false;
+  /** Whether an action waits for its pattern, so a second key does not run another. */
+  let running = false;
 
   function position() {
     const at = editor.selectionCoords();
@@ -133,19 +158,44 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
     // replacing the selected text.
     if (problem) note = problem;
     for (const b of items) b.disabled = !!problem;
-    const suggested = note ? null : suggestedAction();
     // The marked text is quoted in the menu, so the judgement is made on what is
     // actually selected even where the menu covers part of the line.
     const { text } = editor.selection();
+    const matched = note ? null : ask(text);
+    const mine = ++opening;
+    enterWaits = false;
     $("actions-quote").textContent = `„${text.length > 90 ? `${text.slice(0, 87)}…` : text}“`;
     $("actions-note").textContent = note;
     $("actions-note").hidden = !note;
-    for (const b of items) b.toggleAttribute("data-suggested", b.dataset.action === suggested);
+    for (const b of items) b.removeAttribute("data-suggested");
     menu.hidden = false;
     position();
     // Without a suggestion Enter must not apply an arbitrary action, so the
-    // menu itself takes the focus; the arrow keys still reach every item.
-    if (withFocus) (note || !items.length ? menu : (items.find((b) => b.dataset.action === suggested) ?? items[0])).focus();
+    // menu itself takes the focus; the arrow keys still reach every item. That
+    // also holds until the patterns have answered.
+    if (withFocus) menu.focus();
+    /** @param {Matched} answer */
+    const show = (answer) => {
+      if (mine !== opening || menu.hidden || editor.selection().text !== text) return;
+      if (!answer.ok) {
+        $("actions-note").textContent = `Kein Vorschlag: ${answer.reason}`;
+        $("actions-note").hidden = false;
+        position();
+        return;
+      }
+      for (const b of items) b.toggleAttribute("data-suggested", b.dataset.action === answer.suggested);
+      if (!withFocus || document.activeElement !== menu) return;
+      // Without a suggestion the focus stays on the menu, so an Enter pressed before the answer applies nothing.
+      const target = items.find((b) => b.dataset.action === answer.suggested);
+      const pressed = enterWaits;
+      enterWaits = false;
+      if (!target) return;
+      target.focus();
+      if (pressed) target.click();
+    };
+    // An answer already there is shown at once, as when the patterns ran here.
+    if (matched?.answer) show(matched.answer);
+    else matched?.promise.then(show);
     return true;
   }
 
@@ -155,7 +205,8 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
   }
 
   /** @param {string} id */
-  function run(id) {
+  async function run(id) {
+    if (running) return;
     // The selection may have changed since the menu opened (typing, undo), so
     // the rule that kept markup out of an annotation is applied again here.
     const problem = refusal();
@@ -166,9 +217,32 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
       return;
     }
     const sel = editor.selection();
-    close(action.dialog === "none");
+    /** @type {[number, number]} */
+    let kept = [0, sel.text.length];
+    if (action.dialog === "none" && action.resolves) {
+      // The marker of the action is a pattern, so its answer is waited for. It
+      // is asked for this action alone unless the menu already has it, so the
+      // pattern of another action cannot cost this one.
+      const known = asked && asked.text === sel.text && asked.list === actions && asked.answer?.ok ? asked.answer : null;
+      running = true;
+      const answer = known ?? (await match(sel.text, [action]));
+      running = false;
+      // Closed while the pattern ran, as by Escape: the person took the action back.
+      if (menu.hidden) return;
+      const now = editor.selection();
+      close();
+      if (now.from !== sel.from || now.to !== sel.to || now.text !== sel.text) {
+        report("Nicht ausgezeichnet: Die Auswahl hat sich geändert, während das Muster der Aktion geprüft wurde. Der Text ist unverändert.");
+        return;
+      }
+      if (!answer.ok) {
+        report(`Nicht ausgezeichnet: ${answer.reason} Der Text ist unverändert.`);
+        return;
+      }
+      kept = answer.kept[action.id] ?? kept;
+    } else close(action.dialog === "none");
     // The tags replace only the marker syntax, so the kept text keeps every byte.
-    if (action.dialog === "none") editor.apply(wrapChanges(sel.from, sel.to, tags(action), keptRange(action, sel.text)));
+    if (action.dialog === "none") editor.apply(wrapChanges(sel.from, sel.to, tags(action), kept));
     else onDialog(action, sel);
   }
 
@@ -184,6 +258,9 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
     if (e.key === "Escape") {
       e.preventDefault();
       close();
+    } else if (e.key === "Enter" && document.activeElement === menu && asked && !asked.answer && !$("actions-note").textContent) {
+      e.preventDefault();
+      enterWaits = true;
     } else if (byKey) {
       e.preventDefault();
       run(byKey.id);

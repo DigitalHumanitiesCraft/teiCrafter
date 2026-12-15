@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { loadActions } from "../../docs/js/actions.js";
 import { openWorkFor } from "../../docs/js/source.js";
-import { acceptanceEdits, openSpots, storedStatus, withdrawalEdits, workChangeEdits } from "../../docs/js/state.js";
+import { acceptanceEdits, openSpots, storedStatus, withdrawalEdits, workChangeEdits, workingState } from "../../docs/js/state.js";
 
 const CHANGE = { date: "2026-10-30", note: "ok" };
 const APPROVING = '<change when="2026-10-30" status="approved">ok</change>';
@@ -162,4 +162,42 @@ test("an acceptance names the pseudonymous editor when one is set", () => {
   let out = header('    <revisionDesc status="draft"/>\n');
   for (const e of acceptanceEdits(out, { ...CHANGE, who: "editor-E01" }).edits) out = `${out.slice(0, e.from)}${e.insert}${out.slice(e.to)}`;
   assert.match(out, /<change when="2026-10-30" status="approved" who="#editor-E01">ok<\/change>/);
+});
+
+test("TC-VAL-04 a text whose well-formedness was not checked is never ready or accepted, and the state says what is missing", () => {
+  const unknown = { wellFormed: null, valid: true, open: 0, status: "", changedSinceAcceptance: false };
+  assert.deepEqual(workingState(unknown), { state: "draft", label: "In Bearbeitung", detail: "Wohlgeformtheit nicht geprüft" });
+  assert.deepEqual(workingState({ ...unknown, open: 3 }), { state: "draft", label: "In Bearbeitung", detail: "Wohlgeformtheit nicht geprüft" });
+  assert.deepEqual(workingState({ ...unknown, status: "approved" }), { state: "draft", label: "In Bearbeitung", detail: "Wohlgeformtheit nicht geprüft" });
+  // A withdrawal that cannot be written keeps the acceptance in the file, whatever the check says.
+  assert.equal(workingState({ ...unknown, status: "approved", changedSinceAcceptance: true, withdrawalBlocked: true }).state, "changed");
+  assert.equal(workingState({ ...unknown, wellFormed: false }).detail, "nicht wohlgeformt");
+});
+
+test("TC-VAL-04 a text whose open spots were not checked is never ready, and the state says what is missing", () => {
+  const unknown = { wellFormed: true, valid: true, open: null, status: "", changedSinceAcceptance: false };
+  assert.deepEqual(workingState(unknown), { state: "draft", label: "In Bearbeitung", detail: "offene Stellen nicht geprüft" });
+  assert.equal(workingState({ ...unknown, open: 0 }).state, "ready");
+});
+
+test("TC-VAL-04 a check that is running is named as running, states no count and is never ready, and differs from a check that ended without a result", () => {
+  const known = { wellFormed: true, valid: true, open: 0, status: "", changedSinceAcceptance: false };
+  assert.deepEqual(workingState({ ...known, wellFormed: "checking" }), { state: "checking", label: "In Bearbeitung", detail: "Wohlgeformtheit wird geprüft" });
+  // An edited text claiming an acceptance is in progress while it is checked.
+  assert.deepEqual(workingState({ ...known, wellFormed: "checking", status: "approved" }), { state: "checking", label: "In Bearbeitung", detail: "Wohlgeformtheit wird geprüft" });
+  // The opened, unedited file keeps the state it records while its first check runs, and names that check.
+  assert.deepEqual(workingState({ ...known, wellFormed: "checking", recorded: "approved" }), { state: "checking", label: "Abgenommen", detail: "Wohlgeformtheit wird geprüft" });
+  assert.deepEqual(workingState({ ...known, wellFormed: "checking", recorded: "draft" }), { state: "checking", label: "In Bearbeitung", detail: "Wohlgeformtheit wird geprüft" });
+  assert.deepEqual(workingState({ ...known, open: "checking" }), { state: "checking", label: "In Bearbeitung", detail: "offene Stellen werden geprüft" });
+  assert.equal(workingState({ ...known, wellFormed: false, open: "checking" }).detail, "nicht wohlgeformt");
+  assert.equal(workingState({ ...known, wellFormed: null }).detail, "Wohlgeformtheit nicht geprüft");
+  assert.equal(workingState({ ...known, open: null }).detail, "offene Stellen nicht geprüft");
+});
+
+test("TC-VAL-04 the open spots name each detector before it runs, so a check that is ended can say which one it was", () => {
+  /** @type {string[]} */
+  const order = [];
+  const detector = (/** @type {string} */ key) => ({ key, label: `Detektor ${key}`, find: () => (order.push(`find ${key}`), []) });
+  openSpots("<TEI><text><body><p>a</p></body></text></TEI>", [detector("a"), detector("b")], (d) => order.push(`step ${d.label}`));
+  assert.deepEqual(order, ["step Detektor a", "find a", "step Detektor b", "find b"]);
 });

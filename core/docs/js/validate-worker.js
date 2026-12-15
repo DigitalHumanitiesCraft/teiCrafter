@@ -1,9 +1,10 @@
 // Schema validation off the main thread: this module worker owns the
 // libxml2-wasm runtime and the compiled schemas, so compiling a large schema
-// such as TEI All never freezes the editor. Jobs run one at a time in the
-// order they arrive. Messages:
-//   { type: "prepare", schemaUrl }            compile ahead of the first use
-//   { type: "validate", id, xml, schemaUrl }  answered with { id, problems } or { id, error }
+// such as TEI All never freezes the editor. It is reached through
+// js/lib/worker-client.js, which sends one request at a time and ends this
+// worker when a request exceeds its time limit. Requests:
+//   { id, kind: "prepare", schemaUrl }        compile ahead of the first use, answered with { id, value: true }
+//   { id, kind: "validate", xml, schemaUrl }  answered with { id, value: problems } or { id, error }
 
 /** @typedef {{ message: string, line: number, column: number }} Diagnostic */
 
@@ -11,7 +12,6 @@
 let runtime = null;
 /** @type {Map<string, Promise<any>>} compiled validators per schema URL */
 const compiled = new Map();
-let queue = Promise.resolve();
 
 const loadRuntime = () => (runtime ??= import("../vendor/libxml2-wasm/lib/index.mjs"));
 
@@ -42,7 +42,8 @@ function validatorFor(schemaUrl) {
 async function validate(xml, schemaUrl) {
   const validator = await validatorFor(schemaUrl);
   const { XmlDocument } = await loadRuntime();
-  const doc = XmlDocument.fromString(xml);
+  // The text is a string, so the encoding its declaration names says nothing about it, as in the check worker.
+  const doc = XmlDocument.fromString(xml, { encoding: "utf-8" });
   try {
     validator.validate(doc);
     return [];
@@ -55,17 +56,16 @@ async function validate(xml, schemaUrl) {
   }
 }
 
-self.addEventListener("message", (/** @type {MessageEvent} */ event) => {
+self.addEventListener("message", async (/** @type {MessageEvent} */ event) => {
   const request = event.data;
-  if (request.type === "prepare") {
-    queue = queue.then(() => validatorFor(request.schemaUrl).catch(() => {}));
-  } else if (request.type === "validate") {
-    queue = queue.then(async () => {
-      try {
-        self.postMessage({ id: request.id, problems: await validate(request.xml, request.schemaUrl) });
-      } catch (error) {
-        self.postMessage({ id: request.id, error: error instanceof Error ? error.message : String(error) });
-      }
-    });
+  try {
+    if (request.kind === "prepare") {
+      await validatorFor(request.schemaUrl);
+      self.postMessage({ id: request.id, value: true });
+    } else if (request.kind === "validate") {
+      self.postMessage({ id: request.id, value: await validate(request.xml, request.schemaUrl) });
+    } else throw new Error(`Unbekannte Anfrage ${request.kind}`);
+  } catch (error) {
+    self.postMessage({ id: request.id, error: error instanceof Error ? error.message : String(error) });
   }
 });

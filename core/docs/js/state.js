@@ -61,12 +61,14 @@ function blank(text, ranges) {
  * Open editorial work: what the detectors find in the transcription, outside
  * header, comments, CDATA and processing instructions, in document order.
  * @param {string} text @param {Detector[]} detectors
+ * @param {(detector: Detector) => void} [onStep] told each detector before it runs
  * @returns {{ from: number, to: number, key: string }[]}
  */
-export function openSpots(text, detectors) {
+export function openSpots(text, detectors, onStep) {
   const searched = blank(text, quietRanges(text));
   const spots = [];
   for (const d of detectors) {
+    onStep?.(d);
     for (const r of d.find(searched)) spots.push({ from: r.from, to: r.to, key: d.key });
   }
   return spots.sort((a, b) => a.from - b.from || b.to - a.to);
@@ -81,17 +83,28 @@ export const matchesOf = (pattern) => (text) => [...text.matchAll(pattern)].map(
 
 /**
  * The badge for the working state. Only "approved" is stored; "ready" is
- * computed, and "changed" marks an accepted document edited since.
- * @param {{ wellFormed: boolean, valid: boolean, open: number, status: string, changedSinceAcceptance: boolean }} facts
- * @returns {{ state: "approved" | "changed" | "error" | "draft" | "ready", label: string, detail: string }}
+ * computed, and "changed" marks an accepted document edited since. A check
+ * that is still running is "checking" and states no count; a check that
+ * ended without a result is null. Either way the text is neither well-formed
+ * nor malformed and its open spots are not zero, so it is never ready and
+ * never accepted. While the first check of an opened, unedited file runs,
+ * `recorded` is the status the file records, and an accepted file is shown
+ * as accepted with the running check named; only an edited text is in
+ * progress.
+ * @param {{ wellFormed: boolean | null | "checking", valid: boolean, open: number | null | "checking", status: string, recorded?: string, changedSinceAcceptance: boolean, withdrawalBlocked?: boolean }} facts
+ * @returns {{ state: "approved" | "changed" | "error" | "draft" | "checking" | "ready", label: string, detail: string }}
  */
-export function workingState({ wellFormed, valid, open, status, changedSinceAcceptance, withdrawalBlocked = false }) {
+export function workingState({ wellFormed, valid, open, status, recorded = "", changedSinceAcceptance, withdrawalBlocked = false }) {
   // A file whose withdrawal cannot be written is saved as accepted, so it is shown so.
-  if (status === "approved" && (wellFormed || withdrawalBlocked)) {
+  if (status === "approved" && (wellFormed === true || withdrawalBlocked)) {
     if (!changedSinceAcceptance) return { state: "approved", label: "Abgenommen", detail: "" };
     return { state: "changed", label: "Abgenommen", detail: withdrawalBlocked ? "seither geändert, die Rücknahme lässt sich nicht schreiben" : "seither geändert" };
   }
+  if (wellFormed === "checking") return { state: "checking", label: recorded === "approved" ? "Abgenommen" : "In Bearbeitung", detail: "Wohlgeformtheit wird geprüft" };
+  if (wellFormed === null) return { state: "draft", label: "In Bearbeitung", detail: "Wohlgeformtheit nicht geprüft" };
   if (!wellFormed) return { state: "error", label: "In Bearbeitung", detail: "nicht wohlgeformt" };
+  if (open === "checking") return { state: "checking", label: "In Bearbeitung", detail: "offene Stellen werden geprüft" };
+  if (open === null) return { state: "draft", label: "In Bearbeitung", detail: "offene Stellen nicht geprüft" };
   if (open) return { state: "draft", label: "In Bearbeitung", detail: open === 1 ? "1 offene Stelle" : `${open} offene Stellen` };
   if (!valid) return { state: "draft", label: "In Bearbeitung", detail: "noch nicht validiert" };
   return { state: "ready", label: "Bereit zur Abnahme", detail: "" };

@@ -17,7 +17,7 @@ import { $, arrowNavigation, renderResults, setStatus } from "./ui.js";
  * }} options `nameOf` turns the selection into a search query, `tagsOf`
  * gives the tags of the place action or null when it cannot write them,
  * reporting why unless asked `quiet` for a preview
- * @returns {(sel: { from: number, to: number, text: string }, action: import("./actions.js").Action, apply?: (ref: string) => void, currentRef?: string) => void}
+ * @returns {(sel: { from: number, to: number, text: string, effects?: any[] }, action: import("./actions.js").Action, apply?: (ref: string) => void, currentRef?: string) => void}
  * opens the dialog for a selection with the place action; with `apply` it
  * changes the reference of an existing placeName
  */
@@ -26,6 +26,7 @@ export function createPlaceDialog({ editor, place, nameOf, tagsOf, onStale }) {
   const query = /** @type {HTMLInputElement} */ ($("place-query"));
   const idInput = /** @type {HTMLInputElement} */ ($("place-id"));
   const status = $("place-status");
+  /** The selection the dialog writes around, with the effects its transaction carries, such as the proposal it decides. @type {{ from: number, to: number, text: string, effects?: any[] }} */
   let pending = { from: 0, to: 0, text: "" };
   /** @type {import("./actions.js").Action | null} */
   let action = null;
@@ -120,7 +121,7 @@ export function createPlaceDialog({ editor, place, nameOf, tagsOf, onStale }) {
     }
     // Two point changes, so the text of the selection keeps every byte.
     const t = tagsFor(ref);
-    if (t) editor.apply(wrapChanges(pending.from, pending.to, t));
+    if (t) editor.apply(wrapChanges(pending.from, pending.to, t), pending.effects);
   });
   dialog.addEventListener("close", () => {
     session++;

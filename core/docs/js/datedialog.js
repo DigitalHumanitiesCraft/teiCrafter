@@ -16,13 +16,14 @@ const ALL = Object.values(FIELDS).flat();
  * @param {{ editor: ReturnType<typeof import("./editor.js").createEditor>, onStale: (message: string) => void, documentDate?: () => string | null }} options
  * `documentDate` gives the ISO date of the open document, from which an
  * incomplete date is completed and proposed as inferred
- * @returns {(sel: { from: number, to: number, text: string }, action: import("./actions.js").Action, current?: { attrs: Record<string, string>, apply: (attrs: Record<string, string | null>) => void }) => void}
+ * @returns {(sel: { from: number, to: number, text: string, effects?: any[] }, action: import("./actions.js").Action, current?: { attrs: Record<string, string>, apply: (attrs: Record<string, string | null>) => void }) => void}
  * opens the dialog for a selection; with `current` it edits the attributes of an existing date
  */
 export function createDateDialog({ editor, onStale, documentDate }) {
   const dialog = /** @type {HTMLDialogElement} */ ($("date-dialog"));
   const status = $("date-status");
   const input = (/** @type {string} */ name) => /** @type {HTMLInputElement} */ ($(`date-${name}`));
+  /** The selection the dialog writes around, with the effects its transaction carries, such as the proposal it decides. @type {{ from: number, to: number, text: string, effects?: any[] }} */
   let pending = { from: 0, to: 0, text: "" };
   let part = { from: 0, to: 0 };
   /** @type {import("./actions.js").Action | null} */
@@ -92,7 +93,7 @@ export function createDateDialog({ editor, onStale, documentDate }) {
     }
     const { from, to } = target();
     // Two point changes, so the text of the selection keeps every byte.
-    editor.apply(wrapChanges(from, to, tags(action, result.attrs)));
+    editor.apply(wrapChanges(from, to, tags(action, result.attrs)), pending.effects);
   });
   dialog.addEventListener("close", () => editor.focus());
 

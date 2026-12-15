@@ -7,6 +7,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
+import { afterEach } from "node:test";
 import { extname, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
@@ -54,6 +55,14 @@ export async function startServer() {
 
 export const launch = () => chromium.launch();
 
+/** The outside requests each editor a case opened did not expect, cleared after every case. @type {(() => string[])[]} */
+const opened = [];
+// Every case fails on an outside request it did not expect, whether or not it asks, as the scenario recorder does.
+afterEach(() => {
+  const urls = opened.splice(0).flatMap((unexpected) => unexpected());
+  assert.deepEqual(urls, [], "requests outside the test server that the case did not expect");
+});
+
 /**
  * Opens the editor in a context whose every outside request is aborted and
  * recorded, with a stubbed handle on `bytes` behind the file pickers. The
@@ -66,13 +75,15 @@ export const launch = () => chromium.launch();
  * save picker takes the focus from the editor and gives it back, as the
  * dialog of a real browser does.
  * @param {import("playwright").Browser} browser @param {string} origin
- * @param {{ bytes?: Uint8Array, name?: string, expected?: string[], code?: string, limit?: number, picker?: boolean, path?: string }} [options]
+ * @param {{ bytes?: Uint8Array, name?: string, expected?: string[], code?: string, limit?: number, picker?: boolean, path?: string, limits?: { wellFormed?: number, patterns?: number, validation?: number }, prepare?: (context: import("playwright").BrowserContext) => Promise<void> }} [options]
  *   `expected` lists the outside addresses the case expects, `code` an initials
  *   code set after loading, `limit` the time limit of a step on the disk in
- *   milliseconds, `picker` false for a browser without File System Access, and
- *   `path` the address opened
+ *   milliseconds, `picker` false for a browser without File System Access,
+ *   `path` the address opened, `limits` the time limits of the checks in the
+ *   workers in milliseconds, and `prepare` a step on the context before the
+ *   page loads, such as a route that answers a file of the editor differently
  */
-export async function openEditor(browser, origin, { bytes = LETTER, name = "o_szd.1222.tei.xml", expected = [LETTER_MANIFEST], code = "", limit = 0, picker = true, path = "/" } = {}) {
+export async function openEditor(browser, origin, { bytes = LETTER, name = "o_szd.1222.tei.xml", expected = [LETTER_MANIFEST], code = "", limit = 0, picker = true, path = "/", limits, prepare } = {}) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, acceptDownloads: true });
   /** @type {string[]} */
   const outside = [];
@@ -83,9 +94,10 @@ export async function openEditor(browser, origin, { bytes = LETTER, name = "o_sz
     return route.abort();
   });
   await context.addInitScript(
-    ({ b64, name, limit, picker }) => {
+    ({ b64, name, limit, picker, limits }) => {
       const w = /** @type {any} */ (window);
       if (limit) w.__teiCrafterSaveLimit = limit;
+      if (limits) w.__teiCrafterCheckLimits = limits;
       if (!picker) {
         delete w.showOpenFilePicker;
         delete w.showSaveFilePicker;
@@ -143,12 +155,15 @@ export async function openEditor(browser, origin, { bytes = LETTER, name = "o_sz
         return handle;
       };
     },
-    { b64: Buffer.from(bytes).toString("base64"), name, limit, picker },
+    { b64: Buffer.from(bytes).toString("base64"), name, limit, picker, limits },
   );
+  await prepare?.(context);
   const page = await context.newPage();
   /** @type {string[]} */
   const errors = [];
   page.on("pageerror", (err) => errors.push(err.message));
+  const unexpected = () => outside.filter((url) => !expected.includes(url));
+  opened.push(unexpected);
   await page.goto(`${origin}${path}`);
   if (code) {
     await page.click("#editor-button");
@@ -167,7 +182,7 @@ export async function openEditor(browser, origin, { bytes = LETTER, name = "o_sz
         return /** @type {any} */ (EditorView.findFromDOM(/** @type {HTMLElement} */ (document.querySelector(".cm-editor"))))?.state.sliceDoc();
       }),
     /** Outside requests the case did not expect. */
-    unexpected: () => outside.filter((url) => !expected.includes(url)),
+    unexpected,
     close: () => context.close(),
   };
 }
@@ -183,6 +198,8 @@ export async function openLetter(browser, origin, options = {}) {
   const name = options.name ?? "o_szd.1222.tei.xml";
   await app.page.click("#start-open");
   await app.page.waitForFunction((n) => document.getElementById("doc-meta")?.textContent?.startsWith(n), name);
+  // The document is named at once; a case starts once the check of the opened text has answered, as it did when the name waited for it.
+  await app.page.waitForFunction(() => document.getElementById("wf-label")?.textContent !== "Prüfe …");
   return app;
 }
 
@@ -211,6 +228,8 @@ export const saveState = (page) => page.locator("#save-state").textContent();
 export async function save(page, pattern) {
   await page.click("#tei-save");
   await page.waitForFunction((p) => new RegExp(p).test(document.getElementById("xml-status")?.innerText ?? ""), pattern.source, { timeout: 15000 }).catch(() => {});
+  // The confirmation is shown once the bytes are confirmed; the state of the saved text follows when its checks have answered.
+  await page.waitForFunction(() => !/^Gespeichert in/.test(document.getElementById("xml-status")?.innerText ?? "") || /Stand: /.test(document.getElementById("xml-status")?.innerText ?? ""), null, { timeout: 10000 }).catch(() => {});
 }
 
 /** Puts the caret at a text of the document, after it, through a click and the arrow keys. @param {import("playwright").Page} page @param {string} text */

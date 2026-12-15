@@ -282,6 +282,8 @@
     font-weight: 600;
     &[data-state="ok"] { color: var(--ok); border-color: color-mix(in oklch, var(--ok) 45%, var(--line)); }
     &[data-state="error"] { color: var(--error); border-color: color-mix(in oklch, var(--error) 55%, var(--line)); }
+    /* Not checked is no finding, so it does not take the colour of one. */
+    &[data-state="unchecked"] { color: var(--orange); border-color: color-mix(in oklch, var(--orange) 55%, var(--line)); }
     &[data-state="stale"], &[data-state="busy"] { color: var(--text); font-weight: 400; }
   }
 
@@ -579,7 +581,7 @@
     &[data-state="draft"] { opacity: 0.45; }
     &[data-state="approved"] { color: var(--ok); }
     &[data-state="ready"] { color: var(--blue); }
-    &[data-state="open"] { color: var(--orange); }
+    &[data-state="open"], &[data-state="unchecked"] { color: var(--orange); }
   }
   .chip-add { border-style: dashed; color: var(--muted); position: relative; }
   .chip-add[data-tip]::after { inset-inline: auto 0; inline-size: max-content; max-inline-size: min(22rem, calc(100vi - 2rem)); white-space: normal; }

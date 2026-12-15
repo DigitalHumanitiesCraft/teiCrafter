@@ -19,7 +19,7 @@ import { $, arrowNavigation, renderResults, setStatus } from "./ui.js";
  * otherwise, `tagsOf` gives the tags of the authority's action or null when it cannot write them,
  * reporting why unless asked `quiet` for a preview, `onStale`
  * reports that the marked text changed while the dialog was open.
- * @returns {(sel: { from: number, to: number, text: string }, apply?: (ref: string) => void, authority?: Authority, currentRef?: string) => void}
+ * @returns {(sel: { from: number, to: number, text: string, effects?: any[] }, apply?: (ref: string) => void, authority?: Authority, currentRef?: string) => void}
  * opens the dialog for a selection; with `apply` it changes an existing
  * reference instead of wrapping the selection
  */
@@ -27,12 +27,13 @@ export function createPersonDialog({ editor, person, tagsOf, onStale }) {
   /** The tags around the pending selection as two point changes, so its text keeps every byte. @param {string} ref */
   const annotate = (ref) => {
     const t = tagsOf(ref, authority);
-    if (t) editor.apply(wrapChanges(pending.from, pending.to, t));
+    if (t) editor.apply(wrapChanges(pending.from, pending.to, t), pending.effects);
   };
   const dialog = /** @type {HTMLDialogElement} */ ($("person-dialog"));
   const refInput = /** @type {HTMLInputElement} */ ($("person-gnd"));
   const query = /** @type {HTMLInputElement} */ ($("person-query"));
   const status = $("person-status");
+  /** The selection the dialog writes around, with the effects its transaction carries, such as the proposal it decides. @type {{ from: number, to: number, text: string, effects?: any[] }} */
   let pending = { from: 0, to: 0, text: "" };
   /** @type {((ref: string) => void) | null} */
   let change = null;

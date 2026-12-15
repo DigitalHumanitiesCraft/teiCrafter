@@ -17,13 +17,17 @@ import { unreadable } from "./state.js";
 
 /** Replaces the proposals of the document. */
 export const setProposals = StateEffect.define();
-/** Drops one proposal by its id, as a rejection does. */
+/** Drops one proposal by its id: a rejection, and the acceptance, which names the proposal it decides. */
 export const dropProposal = StateEffect.define();
 
 /**
- * The pending proposals of the open document. Positions follow the edits; an
- * edit inside or across a passage withdraws its proposal, which no longer
- * describes the text, and so does accepting it, which rewrites the passage.
+ * The pending proposals of the open document. Positions follow the edits. An
+ * edit withdraws a proposal when it changes a character of its passage, or
+ * when a pure insertion lands at the start or the end of the passage: typing
+ * there changes the word the proposal names, and tags written there by hand
+ * annotate it, so accepting it later would nest the markup. A replacement or
+ * deletion next to the passage that inserts nothing at its edges, as
+ * „Alle ersetzen“ on the spaces around it, leaves the proposal.
  */
 export const proposalField = StateField.define({
   create: () => /** @type {Proposal[]} */ ([]),
@@ -32,8 +36,9 @@ export const proposalField = StateField.define({
     if (tr.docChanged) {
       next = list.flatMap((p) => {
         let touched = false;
-        tr.changes.iterChangedRanges((fromA, toA) => {
+        tr.changes.iterChanges((fromA, toA, fromB, toB) => {
           if (fromA < p.to && toA > p.from) touched = true;
+          if (fromA === toA && toB > fromB && (fromA === p.from || fromA === p.to)) touched = true;
         });
         return touched ? [] : [{ ...p, from: tr.changes.mapPos(p.from, 1), to: tr.changes.mapPos(p.to, -1) }];
       });

@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { EditorState } from "../../docs/vendor/codemirror/codemirror.js";
-import { loadActions } from "../../docs/js/actions.js";
+import { loadActions, wrapChanges } from "../../docs/js/actions.js";
 import { declarationEdits, dropProposal, proposalField, readProposals, setProposals } from "../../docs/js/proposals.js";
 import { source } from "../../docs/js/source.js";
 
@@ -63,6 +63,54 @@ test("accepting declares the roles once, on lines of their own in titleStmt", ()
   assert.deepEqual(declarationEdits(after, [producer, reviewer]).edits, []);
 });
 
+test("the transaction that accepts a proposal withdraws it and leaves the others", () => {
+  const at = LETTER.indexOf("Reichner");
+  const p = { id: "a", from: at, to: at + 8, element: "persName", attributes: {}, text: "Reichner", basis: [], doubt: "" };
+  const q = { ...p, id: "b", from: LETTER.indexOf("Fuchs"), to: LETTER.indexOf("Fuchs") + 5, text: "Fuchs" };
+  const start = EditorState.create({ doc: LETTER, extensions: [proposalField] }).update({ effects: setProposals.of([p, q]) }).state;
+  // The changes of an accepted proposal: the tags as two insertions and a declaration in the header, named as the acceptance of a.
+  const wrapped = start.update({ changes: [{ from: 10, insert: "<!-- -->" }, ...wrapChanges(p.from, p.to, { open: "<persName>", close: "</persName>" })], effects: dropProposal.of("a") }).state;
+  assert.equal(wrapped.doc.sliceString(at + 8, at + 8 + 29), "<persName>Reichner</persName>");
+  assert.deepEqual(wrapped.field(proposalField).map((x) => `${x.id}:${wrapped.doc.sliceString(x.from, x.to)}`), ["b:Fuchs"]);
+});
+
+test("TC-FID-04 tags written around a passage by hand withdraw its proposal, so accepting it later cannot nest the markup", () => {
+  const at = LETTER.indexOf("Reichner");
+  const p = { id: "a", from: at, to: at + 8, element: "persName", attributes: {}, text: "Reichner", basis: [], doubt: "" };
+  const q = { ...p, id: "b", from: LETTER.indexOf("Fuchs"), to: LETTER.indexOf("Fuchs") + 5, text: "Fuchs" };
+  const start = EditorState.create({ doc: LETTER, extensions: [proposalField] }).update({ effects: setProposals.of([p, q]) }).state;
+  const byHand = start.update({ changes: wrapChanges(p.from, p.to, { open: '<persName ref="#x">', close: "</persName>" }) }).state;
+  assert.deepEqual(byHand.field(proposalField).map((x) => x.id), ["b"]);
+});
+
+test("TC-FID-04 an insertion at the start or the end of a passage withdraws its proposal, since it changes the word the proposal names", () => {
+  const at = LETTER.indexOf("Reichner");
+  const p = { id: "a", from: at, to: at + 8, element: "persName", attributes: {}, text: "Reichner", basis: [], doubt: "" };
+  const start = EditorState.create({ doc: LETTER, extensions: [proposalField] }).update({ effects: setProposals.of([p]) }).state;
+  for (const pos of [p.from, p.to]) {
+    const typed = start.update({ changes: { from: pos, insert: "s" } }).state;
+    assert.deepEqual(typed.field(proposalField), [], `an insertion at ${pos === p.from ? "the start" : "the end"} left the proposal on part of the word`);
+  }
+  // Inside the passage, also a replacement of one letter by the same.
+  const inside = start.update({ changes: { from: at + 3, to: at + 4, insert: LETTER[at + 3] } }).state;
+  assert.deepEqual(inside.field(proposalField), []);
+});
+
+test("TC-FID-04 a replacement or deletion next to a passage that inserts nothing at its edges leaves the proposal, as „Alle ersetzen“ on the spaces around it does", () => {
+  const at = LETTER.indexOf("Reichner");
+  assert.equal(LETTER.slice(at - 1, at + 9), " Reichner ", "the passage no longer stands between two spaces");
+  const p = { id: "a", from: at, to: at + 8, element: "persName", attributes: {}, text: "Reichner", basis: [], doubt: "" };
+  const start = EditorState.create({ doc: LETTER, extensions: [proposalField] }).update({ effects: setProposals.of([p]) }).state;
+  const kept = (/** @type {import("@codemirror/state").EditorState} */ s) => s.field(proposalField).map((x) => s.doc.sliceString(x.from, x.to));
+  // Every space replaced by a no-break space in one transaction.
+  const changes = [...LETTER.matchAll(/ /g)].map((m) => ({ from: /** @type {number} */ (m.index), to: /** @type {number} */ (m.index) + 1, insert: "\u00a0" }));
+  assert.deepEqual(kept(start.update({ changes }).state), ["Reichner"]);
+  // A deletion that ends at the start and one that begins at the end.
+  assert.deepEqual(kept(start.update({ changes: { from: at - 5, to: at } }).state), ["Reichner"]);
+  assert.deepEqual(kept(start.update({ changes: { from: at + 8, to: at + 9 } }).state), ["Reichner"]);
+  // An insertion one character away.
+  assert.deepEqual(kept(start.update({ changes: { from: at - 1, insert: "x" } }).state), ["Reichner"]);
+});
 test("an edit inside a proposal withdraws it, an edit elsewhere moves it", () => {
   const at = LETTER.indexOf("Reichner");
   let state = EditorState.create({ doc: LETTER, extensions: [proposalField] });

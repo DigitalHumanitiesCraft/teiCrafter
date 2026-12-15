@@ -5,8 +5,6 @@
 import {
   autocompletion,
   bracketMatching,
-  closeBrackets,
-  closeBracketsKeymap,
   Compartment,
   Decoration,
   completionKeymap,
@@ -23,7 +21,6 @@ import {
   highlightSpecialChars,
   history,
   historyKeymap,
-  indentOnInput,
   indentWithTab,
   keymap,
   lineNumbers,
@@ -257,6 +254,26 @@ export function lineEndings(text) {
   return { separator: crlf > lf ? "\r\n" : "\n", crlf, lf, cr, mixed: [crlf, lf, cr].filter(Boolean).length > 1 };
 }
 
+/**
+ * Characters that take no room on screen are drawn as a marked placeholder
+ * that names their code point, in both views: control characters, the format
+ * characters of Unicode, among them the zero-width and the bidirectional
+ * controls, and the line and paragraph separators. A line break of the
+ * minority kind in a mixed file stays inside a line and is one of them.
+ */
+const invisibleCharacters = highlightSpecialChars({
+  addSpecialChars: /\p{Cf}/gu,
+  render(code, _description, placeholder) {
+    const span = document.createElement("span");
+    span.className = "cm-specialChar";
+    span.textContent = placeholder;
+    const point = `U+${code.toString(16).toUpperCase().padStart(4, "0")}`;
+    span.title = code === 10 ? `Zeilenende LF innerhalb einer Zeile (${point})` : code === 13 ? `Zeilenende CR innerhalb einer Zeile (${point})` : `Unsichtbares Zeichen ${point}`;
+    span.setAttribute("aria-label", span.title);
+    return span;
+  },
+});
+
 /** What the XML view shows besides the text: gutters, the active line and the hanging indent. */
 const xmlChrome = [lineNumbers(), foldGutter(), lintGutter(), highlightActiveLineGutter(), highlightActiveLine(), hangingIndent];
 
@@ -290,23 +307,22 @@ export function createEditor(parent, { elements, keys, onChange, onCaret, onZoom
       extensions: [
         history(),
         drawSelection(),
-        indentOnInput(),
         bracketMatching(),
-        closeBrackets(),
-        autocompletion(),
+        // Typing writes the typed characters and nothing else: no extension closes a
+        // bracket or a tag or reindents a line. The list of suggestions opens with no
+        // entry chosen, so Enter stays a line break until the person picks one.
+        autocompletion({ selectOnOpen: false }),
         highlightSelectionMatches(),
         syntaxHighlighting(highlight),
         chrome,
         germanPhrases,
-        xml({ elements, autoCloseTags: true }),
+        xml({ elements, autoCloseTags: false }),
         EditorState.tabSize.of(2),
         // The document keeps the line endings of the opened file, so saving changes
         // no byte the user did not edit, whatever platform the file came from.
         EditorState.lineSeparator.of(separator),
         sameLineBreaks,
-        // A line break of the minority kind in a mixed file stays inside a
-        // line; it is drawn as a marked placeholder instead of breaking it.
-        highlightSpecialChars({ specialChars: /[\r\n]/g }),
+        invisibleCharacters,
         wrapping.of(wrapped ? EditorView.lineWrapping : []),
         fontSize.of(sizeTheme(zoom)),
         // Application commands first, so they win over defaults with the same key.
@@ -314,7 +330,6 @@ export function createEditor(parent, { elements, keys, onChange, onCaret, onZoom
         presentation.of(shown),
         extensions,
         keymap.of([
-          ...closeBracketsKeymap,
           ...defaultKeymap,
           ...searchKeymap,
           ...historyKeymap,
@@ -426,8 +441,11 @@ export function createEditor(parent, { elements, keys, onChange, onCaret, onZoom
       const diagnostics = problems
         .filter((p) => p.line > 0)
         .map((p) => {
-          const from = posOf(p.line, p.column, starts);
-          const line = view.state.doc.lineAt(from);
+          const at = posOf(p.line, p.column, starts);
+          const line = view.state.doc.lineAt(at);
+          // A position after the last character of its line has nothing to
+          // underline there, so the mark takes that character.
+          const from = at === line.to && line.length ? at - 1 : at;
           // Underline to the end of the line when the position is a point.
           const to = from < line.to ? line.to : Math.min(from + 1, view.state.doc.length);
           return { from, to, severity: p.severity ?? "error", message: p.message };
@@ -457,10 +475,11 @@ export function createEditor(parent, { elements, keys, onChange, onCaret, onZoom
      * Point changes of the application to the same starting state, as one
      * undo step, with the caret after the last of them.
      * @param {{ from: number, to: number, insert: string }[]} list
+     * @param {readonly import("../vendor/codemirror/codemirror.js").StateEffect<any>[]} [effects] carried by the same transaction, such as the proposal it decides
      */
-    apply(list) {
+    apply(list, effects = []) {
       const changes = view.state.changes(list);
-      view.dispatch({ changes, selection: { anchor: changes.mapPos(Math.max(...list.map((c) => c.to)), 1) }, userEvent: APP_EDIT });
+      view.dispatch({ changes, effects, selection: { anchor: changes.mapPos(Math.max(...list.map((c) => c.to)), 1) }, userEvent: APP_EDIT });
       view.focus();
     },
     /**
@@ -470,15 +489,16 @@ export function createEditor(parent, { elements, keys, onChange, onCaret, onZoom
      * selection or focus change between planning and applying does not
      * count, and the person's selection is kept, mapped through the edit.
      * @param {{ from: number, to: number, insert: string }[]} list
+     * @param {readonly import("../vendor/codemirror/codemirror.js").StateEffect<any>[]} [effects] carried by the same transaction, such as the proposal it decides
      */
-    plan(list) {
+    plan(list, effects = []) {
       const start = view.state;
-      const tr = start.update({ changes: list, userEvent: APP_EDIT });
+      const tr = start.update({ changes: list, effects, userEvent: APP_EDIT });
       return {
         text: tr.state.sliceDoc(),
         apply() {
           if (view.state === start) view.dispatch(tr);
-          else if (view.state.doc.eq(start.doc)) view.dispatch({ changes: tr.changes, userEvent: APP_EDIT });
+          else if (view.state.doc.eq(start.doc)) view.dispatch({ changes: tr.changes, effects, userEvent: APP_EDIT });
           else throw new Error("Das Dokument hat sich geändert, bevor die geprüfte Änderung eingetragen wurde");
         },
       };

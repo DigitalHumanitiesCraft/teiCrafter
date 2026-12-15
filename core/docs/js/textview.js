@@ -17,11 +17,13 @@ import { readAttribute } from "./lib/xmlscan.js";
  *   badges: { pattern: string, text: string, tip: string }[],
  * }} TextViewConfig the part of the source configuration this module reads
  * @typedef {{
- *   openWork: (text: string) => { from: number, to: number, key: string }[],
+ *   openWork: (text: string, state: EditorState) => { from: number, to: number, key: string }[],
+ *   refresh?: (tr: import("../vendor/codemirror/codemirror.js").Transaction) => boolean,
  *   onRefuse: (message: string) => void,
  *   onPage: (pos: number) => void,
  *   onMarkKey: (mark: Mark) => void,
- * }} TextViewHooks how the view reaches the application
+ * }} TextViewHooks how the view reaches the application; `refresh` says
+ * whether a transaction that leaves the text as it is changes the open work
  * @typedef {{ name: string, attrs: string, openFrom: number, openTo: number, closeFrom: number, closeTo: number }} Mark
  * A marked passage: the element, its attribute text and the positions of its tags.
  * @typedef {{ deco: import("../vendor/codemirror/codemirror.js").DecorationSet, atomic: RangeSet<any>, hidden: { from: number, to: number }[], marks: Mark[], root: { from: number, to: number } | null }} Built
@@ -265,7 +267,7 @@ function build(state, config, hooks, layout) {
   // Open spots: orange, with badges in place of their marker where configured.
   const badges = config.badges.map((b) => ({ ...b, re: new RegExp(b.pattern, "g") }));
   const isHidden = (/** @type {number} */ a, /** @type {number} */ b) => hidden.some((h) => h.from < b && h.to > a);
-  for (const spot of hooks.openWork(text)) {
+  for (const spot of hooks.openWork(text, state)) {
     if (spot.from < start || spot.to > end) continue;
     decos.push(Decoration.mark({ class: `tv-open tv-open-${spot.key}` }).range(spot.from, spot.to));
     for (const b of badges) {
@@ -326,7 +328,7 @@ export const plainText = (text) =>
 export function textView(config, hooks, layout) {
   const field = StateField.define({
     create: (state) => build(state, config, hooks, layout),
-    update: (value, tr) => (tr.docChanged ? build(tr.state, config, hooks, layout) : value),
+    update: (value, tr) => (tr.docChanged || hooks.refresh?.(tr) ? build(tr.state, config, hooks, layout) : value),
     provide: (f) => [EditorView.decorations.from(f, (v) => v.deco), EditorView.atomicRanges.of((view) => view.state.field(f).atomic)],
   });
 

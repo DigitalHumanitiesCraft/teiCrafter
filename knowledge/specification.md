@@ -32,9 +32,9 @@ The requirements stem from decisions of the maintainer and from reviews of the t
 
 - **TC-FID-01 Unchanged bytes.** A UTF-8 TEI file opened and saved without an edit is byte-identical, including a byte order mark, line endings, the final line break, character references, quoting and the form of empty elements. It is accepted when an independent program outside the application code compares the bytes over the [public corpus](#public-corpus) and the comparison fails on a planted normalisation.
 - **TC-FID-02 An edit is its difference.** After an edit the saved file differs from the opened file exactly where the edit intends. It is accepted when, for every operation on a hostile corpus, the saved file equals an expected file that was written from the description of the operation and not from its code, and when text whose decoded form an edit leaves unchanged keeps its bytes.
-- **TC-FID-03 Refused input.** A file that is not UTF-8, among them UTF-16 with or without a byte order mark, is refused before editing with a reason. A text that holds a lone surrogate is never encoded and written.
+- **TC-FID-03 Refused input.** A file that is not UTF-8, among them UTF-16 and UTF-32 with or without a byte order mark, is refused before editing with a reason that names the encoding where it can be recognised. A file that holds a NUL byte is refused, because XML allows no such character and it marks a wide encoding without a byte order mark. A text that holds a lone surrogate is never encoded and written.
 - **TC-FID-04 No change without a deliberate edit.** Typing a start tag inserts the typed characters and nothing else. The editor closes no tag, completes no bracket and reindents no line on its own. Invisible characters such as zero-width and bidirectional controls are shown.
-- **TC-FID-05 One opening path.** Every way a file reaches the editor, the picker, the document list, an address parameter and a file dropped on the window, takes the same strict opening path. A dropped file is never inserted into the open document.
+- **TC-FID-05 One opening path.** Every way a file reaches the editor, the picker, the document list, an address parameter and a file dropped on the window, takes the same strict opening path. A dropped file is never inserted into the open document. A drop opens a file by the extension the picker names and is refused, with the reason, while a dialog is open or a save runs.
 - **TC-FID-06 Line endings inside an edit.** An operation that wraps or unwraps a selection writes its tags as point changes and leaves the line endings inside the selection as they are.
 
 ### Editing
@@ -56,10 +56,10 @@ The requirements stem from decisions of the maintainer and from reviews of the t
 
 ### Validation and checks of the edition
 
-- **TC-VAL-01 Well-formedness.** Well-formedness is checked after a typing pause off the main thread. A check that could not run says so and never reports the text as malformed.
+- **TC-VAL-01 Well-formedness.** Well-formedness is checked after a typing pause off the main thread. A check that could not run says so and never reports the text as malformed. The verdict shown comes from one parser, libxml2 in the worker. A limit of that parser, among them a declared version 1.1 and nesting beyond its depth, is a check that could not run when it is the only error, and a warning alone leaves a text well-formed.
 - **TC-VAL-02 Schema set.** Every entry of the schema set of the edition runs and reports its own result. An entry can be marked as fallback, which runs only when no other entry loads.
 - **TC-VAL-03 Acceptance requirements.** The edition names the checks an acceptance requires. Acceptance is refused while one of them has not passed for the current text.
-- **TC-VAL-04 Time limit.** Validation, the well-formedness check and every pattern the edition supplies run in a worker with a time limit. A worker that exceeds it is ended and replaced, and its result is reported as not checked.
+- **TC-VAL-04 Time limit.** Validation, the well-formedness check and every pattern the edition supplies run in a worker with a time limit. A worker that exceeds it is ended and replaced, and its result is reported as not checked. A check that runs is named as running and shows neither a count nor a state that needs its answer.
 - **TC-VAL-05 Narrow interface.** Withdrawn as a requirement. The interface of the validator is a rule of the [architecture](architecture.md#workers).
 
 ### Edition contract
@@ -78,7 +78,7 @@ A setting of the edition enters version 1.0 only when one of its editions uses i
 
 - **TC-FAC-01 Facsimile source declared by the edition.** The edition declares how the pages of a document are found: an IIIF manifest from an identifier pattern and an address template, an image folder with an order of file endings, or the surfaces of the TEI file. A page that cannot be loaded is stated and leaves text and annotation usable.
 - **TC-REG-01 Registers and authorities declared by the edition.** A register and an authority are declared by prefix, pattern and the order of their fields. Looking up an authority from the browser is a setting that is off by default, and without it the interface shows no lookup field.
-- **TC-PRO-01 Proposals.** Annotations produced outside the editor are loaded as a proposal file and accepted or rejected one by one. A proposal is bound to its document, an undecided proposal never reaches the saved file, and an accepted one records the producing and the reviewing role. An edition can switch the layer off.
+- **TC-PRO-01 Proposals.** Annotations produced outside the editor are loaded as a proposal file and accepted or rejected one by one. A proposal is bound to its document, an undecided proposal never reaches the saved file, and an accepted one records the producing and the reviewing role. An edit inside the passage of a proposal, or an insertion at one of its edges, withdraws the proposal, and an acceptance names the proposal it decides. An edition can switch the layer off.
 - **TC-TEAM-01 Work in a Git clone.** The editor shows what changed since the last save by lines and recognises Git conflict markers in a file. It performs no Git operation.
 
 ### Trust boundaries
@@ -163,23 +163,20 @@ Reviews of the code under `core/` found these deviations from the requirements a
 
 | Requirement | Deviation |
 | --- | --- |
-| TC-FID-03 | A UTF-16 file without a byte order mark is refused only when its bytes are not valid UTF-8, and then as a file that is not UTF-8. One whose bytes are valid UTF-8, as every file of ASCII characters is, opens as text with NUL characters (reproduced) |
-| TC-FID-04 | Brackets and tags are closed automatically, lines are reindented on input, and invisible characters are not shown |
-| TC-FID-05 | No drop handler exists, so the editor component inserts a dropped file into the open document (reproduced) |
+| TC-FID-04 | Enter breaks the line and indents the new line as the editor component computes it for XML, which adds white space nobody typed. Whether this stays as a named exception of the requirement is an open decision of the operator |
 | TC-EDT-03 | A selection that contains the empty line-break element of the edition is admitted (reproduced) |
 | TC-SEC-02 | The tokenizer of the text view is a reader of its own. It sets the bounds of the text view and the offsets of a mark's start tag, and a `<body>` inside the document type declaration misleads it (reproduced). The readers that only feed the display are no deviation ([architecture](architecture.md#library-layer)). Text pasted into the text view is escaped and not examined for characters that XML forbids. The acceptance and the work record insert their date, their note and the reference to the editor without escaping and without that examination (reproduced), and the result is well-formed only because these values come from the clock, from constants of the edition module and from an initials code limited to letters, digits, hyphen and underscore |
 | TC-SEC-02, TC-SAV-04 | The stored status is read twice, by the DOM in `app.js` and by the scanner for the withdrawal, each at the first `revisionDesc` of the document, while the acceptance writes into the `revisionDesc` that is a child of the first `teiHeader`. The places differ in a `teiCorpus` whose first header has no `revisionDesc` and whose member has one (reproduced). The DOM also finds a prefixed `tei:revisionDesc` that the scanner does not, so the withdrawal of such a file is not written and no message says so |
-| TC-SAV-07 | A worker that does not answer ends in no message, because no worker has a time limit |
 | TC-VAL-02 | Validation takes the first schema that loads |
-| TC-VAL-01, TC-VAL-04 | The well-formedness check and the patterns of the registry run on the main thread. Validation runs in a worker. None of the three has a time limit |
+| TC-VAL-01, TC-VAL-04 | The badge patterns of the text view, which the edition supplies, run on the main thread without a time limit (`textview.js`). Before a save or an acceptance of a text the worker has not answered for, the parser of the browser decides for that one step whether the text is well-formed. It runs on the main thread without a time limit, and it refuses a reference to an undeclared entity beside an external subset, which libxml2 reads as well-formed with a warning (reported by the agent that built the package, not rerun) |
 | TC-EDN-01 to TC-EDN-07 | No edition folder, no checked slots, no version or hash list. The Stefan Zweig Digital edition is part of the core, and interface texts are German in most modules |
 | TC-FAC-01 | The facsimile source is one function of the edition module that builds the address of a IIIF manifest from an identifier, beside an address the person types. No image folder and no surfaces of the TEI file are read |
 | TC-REG-01 | The authority lookup of persons and organisations has no switch. The lookup of places follows a field of the action and is switched on in the registry of the edition. One authority service is fixed in the code |
 | TC-SEC-01 | The page carries no Content Security Policy |
-| TC-PRO-01 | A proposal file is refused as belonging to another document only when it names a document and the open document yields an identifier. A file that names no document is placed in the open document (reproduced) |
+| TC-PRO-01 | A proposal file is refused as belonging to another document only when it names a document and the open document yields an identifier. A file that names no document is placed in the open document (reproduced). Undoing an acceptance takes the markup back and leaves the proposal decided, and the review log keeps the acceptance (read in the code). A proposal takes the identifier of its document from the parser of the browser, so a document that parser refuses yields none |
 | TC-SEC-03, TC-SEC-04 | The image description is passed on unfiltered, the document list bypasses the check of the address parameter, and the document index and the registers are read without validation. Duplicate identifiers of proposals are accepted, and no file beside the document has a size limit. Saving the action registry asks for write permission for the whole repository folder |
 | TC-NFR-03 | No starter creates TEI from plain text, and opening offers XML files only |
-| Mandatory check | The browser check is one script that depends on the image and authority services of the edition and compares strings from stubbed handles |
+| Mandatory check | The one command with its run summary is not built (package C2.8). Unit tests, browser cases and the fidelity comparison run as steps of one job of the workflow, and the other named checks of the table are not built as such. The browser cases compare strings from stand-ins for file handles |
 | Type check | No type check and no lint read `core/`. The scripts `typecheck`, `typecheck:src` and `check:biome` of the repository and the lint step of the workflow read `docs/js`, `src/` and the tests of the frozen application |
 
 ## Source-first library under `src/`
