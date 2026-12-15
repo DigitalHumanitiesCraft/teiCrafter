@@ -2,6 +2,7 @@
 // well-formed through open spots and validation to accepted. Pure functions on
 // text, so the document list tool and the browser check can use them as well.
 
+import { decodeValue } from "./lib/escape.js";
 import { attributeChange, elementAttribute, findElement, readAttribute, scan } from "./lib/xmlscan.js";
 
 /**
@@ -224,10 +225,63 @@ function indentBefore(text, at) {
 }
 
 /**
+ * @typedef {{ wellFormed: boolean, ids: Map<string, number>, status: string }} Facts
+ * What a reader finds in a text for the check before writing: each xml:id
+ * with its count and revisionDesc/@status, both as a parser reads them.
+ */
+
+/**
+ * The facts of a text a parser refuses, read by the scanner with values
+ * decoded as a parser would decode them. Identifiers after the first
+ * construct the scanner cannot read are not counted; such a text is not
+ * well-formed, and a parser refuses it whatever they are.
+ * @param {string} text
+ * @returns {Facts}
+ */
+export function scannedFacts(text) {
+  const s = scan(text);
+  /** @type {Map<string, number>} */
+  const ids = new Map();
+  for (const t of s.tokens) {
+    if (t.kind !== "start" && t.kind !== "empty") continue;
+    const { attribute } = readAttribute(text, t.from, "xml:id");
+    if (!attribute) continue;
+    const id = decodeValue(text.slice(attribute.valueFrom, attribute.valueTo));
+    ids.set(id, (ids.get(id) ?? 0) + 1);
+  }
+  return { wellFormed: false, ids, status: decodeValue(storedStatus(s)) };
+}
+
+/**
+ * Why a text after programmatic edits (editor record, role declaration,
+ * acceptance, withdrawal) must not be written, in German, or "". The scanner
+ * planned the edits, so for a well-formed text the facts come from a parser
+ * that did not. A text the parser refuses is read by the scanner instead,
+ * which serves a withdrawal, since it points to nothing; a record that
+ * points to an identifier needs the parser. No ranges are compared, since
+ * the code that planned them would also confirm them.
+ * @param {Facts} facts of the text after the edits
+ * @param {{ wasWellFormed: boolean, pointers?: string[], status?: string }} expected
+ *   `pointers` are the identifiers the new records point to, `status` the
+ *   stored status the edits must leave
+ */
+export function writeProblem(facts, { wasWellFormed, pointers = [], status }) {
+  if (wasWellFormed && !facts.wellFormed) return "der Text wäre danach nicht mehr wohlgeformt";
+  // The scanner counts only up to the first construct it cannot read, so a pointer needs the parser.
+  if (pointers.length && !facts.wellFormed) return "der Text ist nicht wohlgeformt, daher lässt sich der Verweis nicht prüfen";
+  for (const id of pointers) {
+    const n = facts.ids.get(id) ?? 0;
+    if (n !== 1) return `die Kennung ${id}, auf die der Eintrag verweist, steht ${n ? `${n}-mal` : "nicht"} als xml:id im Dokument`;
+  }
+  if (status !== undefined && facts.status !== status) return `revisionDesc/@status lautet danach „${facts.status}“ statt „${status}“`;
+  return "";
+}
+
+/**
  * The stored working state, revisionDesc/@status, read as the editor reads it:
  * comments do not count and either quote works; "" without one. The document
  * index tool uses it, so the list and the editor agree.
- * @param {string} text
+ * @param {string | import("./lib/xmlscan.js").Scan} text
  */
 export function storedStatus(text) {
   return elementAttribute(text, ["revisionDesc"], "status").value ?? "";
@@ -247,6 +301,7 @@ export function withdrawalEdits(text) {
   const read = readAttribute(text, element.start.from, "status");
   if (read.reason) return { edits: [], reason: unreadable(text, element.start.from) };
   const status = read.attribute;
-  if (!status || text.slice(status.valueFrom, status.valueTo) !== "approved") return { edits: [], reason: "" };
+  // Compared as a parser reads it, so an acceptance written through a character reference is withdrawn as well.
+  if (!status || decodeValue(text.slice(status.valueFrom, status.valueTo)) !== "approved") return { edits: [], reason: "" };
   return { edits: [{ from: status.valueFrom, to: status.valueTo, insert: "draft" }], reason: "" };
 }

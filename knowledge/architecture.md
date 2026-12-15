@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/architecture
 status: draft
 created: 2026-02-05
-updated: 2026-12-14
+updated: 2026-12-15
 language: en
 topics: ["[[Software Architecture]]", "[[TEI XML]]"]
 related: [specification, data, design, testing, derivation, views]
@@ -53,6 +53,8 @@ A changed core file turns the check of the hash list red. That is intended: a co
 
 `core/js/lib/` holds what works on text and bytes alone. A structure check enforces its rule: no import from outside `lib/`, no `document` or `window`, no vendored library, no interface text. The layer is written once, in this repository. An editor that is not an edition of the core, as the Wenzelsbibel editor, copies a module at a named commit and records that commit, so that the same module is not written twice.
 
+Of the modules below, `xmlscan.js` and `escape.js` exist. The other rows are the target, and their last column names where the code lies today. Line comparison already exists as `core/docs/js/diff.js`, which imports nothing.
+
 | Module | Task | Taken from |
 | --- | --- | --- |
 | `xmlscan.js` | One tokenizer without regular expressions for tags, comments, CDATA sections, processing instructions and the document type declaration with its internal subset, a sequential reader of the attributes of one tag, and helpers that find an element by its path, read or change one attribute as a point change and say why a range is not character data. It stops at the first construct it cannot read and returns the offset and the reason, and from there on the text counts as unread. It imports nothing, because other editors copy it unchanged | Written new in `core/docs/js/lib/` |
@@ -64,7 +66,7 @@ A changed core file turns the check of the hash list red. That is intended: a co
 | `operations.js` | Planning of named operations with their changes and the identifiers they declare | Action registry of the core |
 | `worker-client.js` | One client for workers with request identifiers, time limit and replacement of a worker that hangs | Wenzelsbibel `check.js` |
 
-Several independent readers of the same XML are the root of the deviations that the specification lists under TC-SAV-03 and TC-SEC-02. Every reader that decides where the editor writes therefore becomes a caller of `xmlscan.js`. In the present code these are the role declaration, the attribute setter, the stored status, the withdrawal, the work record, the placing of proposals, the check of a selection and the attribute reader of the text view. They still live in `state.js`, `proposals.js`, `actions.js`, `menu.js` and `textview.js`. Each returns its edits together with a reason, and no edits with a reason means that the text could not be read far enough. The readers that only feed the display, the open spots and the document date, stay tolerant so that a half-typed tag does not empty them. The Lezer grammar cannot confirm the end of a document type declaration with an internal subset, so libxml2 confirms it in the tests. The scanner plans and does not examine itself. Three parsers already read the document beside it, the syntax tree of the editor, the DOM parser of the browser and libxml2 in the worker, and lxml reads it in the fidelity chain. The check before a write and the check `scanners-agree` compare the result of the scanner with one of them.
+Several independent readers of the same XML can disagree about where an element lies, and a comment or an attribute value in a document then redirects an edit, which TC-SEC-02 excludes. Every reader that decides where the editor writes therefore becomes a caller of `xmlscan.js`. In the present code these are the role declaration, the attribute setter, the stored status, the acceptance, the withdrawal, the work record, the placing of proposals, the check of a selection and the attribute reader of the text view. They still live in `state.js`, `proposals.js`, `actions.js`, `menu.js` and `textview.js`. The role declaration, the acceptance, the withdrawal and the work record return their edits together with a reason, and no edits with a reason means that the place to write could not be determined. The attribute setter returns the changed tag, or no tag and a reason. The placing of proposals returns a range, a reason, or nothing for a passage it cannot place, and the check of a selection returns its reason as a string. The stored status and the attribute reader of the text view return a value alone, which is empty where they find nothing or cannot read. The readers that only feed the display, the open spots and the document date, stay tolerant so that a half-typed tag does not empty them. The Lezer grammar cannot confirm the end of a document type declaration with an internal subset, so libxml2 confirms it in the tests. The scanner plans and does not examine itself. Three parsers already read the document beside it, the syntax tree of the editor, the DOM parser of the browser and libxml2 in the worker, and lxml reads it in the fidelity chain. The check before a write and the check `scanners-agree` compare the result of the scanner with one of them.
 
 ## Editor state and positions
 
@@ -84,20 +86,24 @@ action or programmatic edit
 editor transaction (one undo step)
    ...
 save
-   │  1  nothing changed since the opened or last saved text: write nothing, say so
+   │  1  nothing changed since the opened or last saved text: write nothing, say so.
+   │     A document without a file is written as a new file without a record
    │  2  plan the programmatic edits (record, role, acceptance, withdrawal) on a copy
    │  3  check: encodable, still well-formed, and a parser finds every declared
    │     identifier exactly once as the identifier of an element
-   │  4  check failed or a function of the edition threw: drop the programmatic edits,
-   │     keep the text of the person, name the missing record, and an acceptance counts as not given
-   │  5  compare the disk with the version last read, write, close, read back, compare bytes
+   │  4  check failed or a function of the edition threw: drop the edit that causes the
+   │     failure, the withdrawal examined first and alone, keep the other edits and the text
+   │     of the person, name the missing record, and an acceptance counts as not given
+   │  5  compare the disk with the version last read, write, close, read back, compare bytes.
+   │     No answer within the limit or differing bytes: the state on disk is unknown and
+   │     the editor remembers the unconfirmed write
    │  6  the programmatic edits enter the editor state as one undo step, and the text
    │     that was written is the last saved text
    ▼
 saved, with the state the file was saved in
 ```
 
-The whole path runs inside one error handler, and a global handler shows errors and unhandled rejections in the status area. The guarded write stays a pure byte writer. There is one save path with one branch at step 4, because a second path that runs rarely stays untested. The check at step 3 compares no ranges: the same code would declare and apply them, so the comparison could not fail. Whether an operation writes what it should is examined in its test against an expected file.
+The whole path runs inside one error handler, and a global handler shows errors and unhandled rejections in the status area. The guarded write stays a pure byte writer. There is one save path with one branch at step 4, because a second path that runs rarely stays untested. The edits enter the editor in step 6 when its text still equals the text the save was planned from, and a selection or focus change in between does not count. Until step 6 the save changes nothing in the editor, so a refused permission, a cancelled dialog, a time limit or a failed reading back leaves the text, the undo history and the remembered accepted text as they were. The editor remembers the text as accepted, and step 2 plans a withdrawal whenever the text claims the acceptance and differs from it. The withdrawal is one attribute value that the scanner places, so the scanner confirms it where the parser cannot read the text. The modification time the editor remembers after a write comes from the file object of the reading back. The check at step 3 compares no ranges: the same code would declare and apply them, so the comparison could not fail. Whether an operation writes what it should is examined in its test against an expected file.
 
 ## Edition contract
 
@@ -139,7 +145,7 @@ A static search of the edition folder for network calls and dynamic imports is a
 
 ## Checks
 
-The [mandatory check](specification.md#mandatory-check) is `core/tools/check.mjs`. Its checks without a browser run as `node:test` cases next to the unit tests, and the fidelity chain adds the independent comparison in Python with lxml that the frozen application already has ([testing](testing.md#fidelity-and-adversarial-checks)). The chain is bound to the core through four functions: open bytes, save bytes, apply a raw change, and return the literal text. The browser checks are named cases with a server of their own, without the services of an edition, and the fidelity case writes through real handles of the origin private file system.
+The [mandatory check](specification.md#mandatory-check) is `core/tools/check.mjs`, which package C2.8 of the [plan](plan.md#milestone-2-edition-boundary-found-by-derivation) builds. Until then the checks of the core are the unit tests and the browser cases under `core/test/`, which a job of the workflow runs. Its checks without a browser run as `node:test` cases next to the unit tests, and the fidelity chain adds the independent comparison in Python with lxml that the frozen application already has ([testing](testing.md#fidelity-and-adversarial-checks)). The chain is bound to the core through four functions: open bytes, save bytes, apply a raw change, and return the literal text. The browser checks are named cases with a server of their own, without the services of an edition, and the fidelity case writes through real handles of the origin private file system.
 
 ## Order of the refactoring
 

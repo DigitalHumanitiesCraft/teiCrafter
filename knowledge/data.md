@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/data
 status: complete
 created: 2026-05-27
-updated: 2026-12-14
+updated: 2026-12-15
 language: en
 topics: ["[[TEI XML]]", "[[Data Modelling]]"]
 knowledge-sources:
@@ -28,7 +28,7 @@ related: [project, specification, architecture, testing]
 
 # teiCrafter Data and Test Material
 
-This document describes the frozen application under `docs/`. The contracts of the editor core under `core/` stand in the [specification](specification.md) and [architecture](architecture.md).
+This document describes the frozen application under `docs/`. The [specification](specification.md) and the [architecture](architecture.md) hold the requirements and the trust boundaries of the editor core under `core/`. The formats of its action registry, proposal file, document index and registers are described in no document of this repository. The code under `core/docs/js/` reads them in the form the SZD editor gave them, which `knowledge/data.md` and `knowledge/specification.md` of szd-teiCrafter at commit `2db102b` describe for the proposal file, the document index and the action registry.
 
 ## Canonical XML contract
 

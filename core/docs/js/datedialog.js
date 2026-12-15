@@ -6,7 +6,7 @@
 // with words before or after the date is offered trimmed to the date part.
 
 import { dateContext, isIsoDate, parseDate } from "./dates.js";
-import { wrap } from "./actions.js";
+import { tags, wrap, wrapChanges } from "./actions.js";
 import { $, setStatus } from "./ui.js";
 
 const FIELDS = { when: ["when"], range: ["from", "to"], span: ["notBefore", "notAfter"] };
@@ -91,7 +91,8 @@ export function createDateDialog({ editor, onStale, documentDate }) {
       return;
     }
     const { from, to } = target();
-    editor.replace(from, to, wrap(action, editor.slice(from, to), result.attrs));
+    // Two point changes, so the text of the selection keeps every byte.
+    editor.apply(wrapChanges(from, to, tags(action, result.attrs)));
   });
   dialog.addEventListener("close", () => editor.focus());
 

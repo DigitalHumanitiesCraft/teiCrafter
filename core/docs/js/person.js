@@ -3,6 +3,7 @@
 // searches the register at once; the GND is asked on request, since it is a
 // network service and the register covers the edition's names.
 
+import { wrapChanges } from "./actions.js";
 import { isGndId, searchGnd } from "./gnd.js";
 import { cleanQuery, searchRegister } from "./register.js";
 import { $, arrowNavigation, renderResults, setStatus } from "./ui.js";
@@ -12,16 +13,22 @@ import { $, arrowNavigation, renderResults, setStatus } from "./ui.js";
  * @param {{
  *   editor: ReturnType<typeof import("./editor.js").createEditor>,
  *   person: Authority,
- *   markup: (text: string, ref: string, authority: Authority) => string,
+ *   tagsOf: (ref: string, authority: Authority, quiet?: boolean) => { open: string, close: string } | null,
  *   onStale: (message: string) => void,
  * }} options `person` is the authority the dialog opens with unless told
- * otherwise, `markup` writes the element of the authority's action, `onStale`
+ * otherwise, `tagsOf` gives the tags of the authority's action or null when it cannot write them,
+ * reporting why unless asked `quiet` for a preview, `onStale`
  * reports that the marked text changed while the dialog was open.
  * @returns {(sel: { from: number, to: number, text: string }, apply?: (ref: string) => void, authority?: Authority, currentRef?: string) => void}
  * opens the dialog for a selection; with `apply` it changes an existing
  * reference instead of wrapping the selection
  */
-export function createPersonDialog({ editor, person, markup, onStale }) {
+export function createPersonDialog({ editor, person, tagsOf, onStale }) {
+  /** The tags around the pending selection as two point changes, so its text keeps every byte. @param {string} ref */
+  const annotate = (ref) => {
+    const t = tagsOf(ref, authority);
+    if (t) editor.apply(wrapChanges(pending.from, pending.to, t));
+  };
   const dialog = /** @type {HTMLDialogElement} */ ($("person-dialog"));
   const refInput = /** @type {HTMLInputElement} */ ($("person-gnd"));
   const query = /** @type {HTMLInputElement} */ ($("person-query"));
@@ -46,7 +53,8 @@ export function createPersonDialog({ editor, person, markup, onStale }) {
     const ref = chosenRef();
     // A valid choice answers an earlier "please choose" message.
     if (ref && status.dataset.state === "error") setStatus(status, "", "");
-    $("person-preview").textContent = ref ? markup(pending.text, ref, authority) : "";
+    const t = ref ? tagsOf(ref, authority, true) : null;
+    $("person-preview").textContent = t ? t.open + pending.text + t.close : "";
   }
 
   /** Both result lists share one choice. @param {HTMLElement} list @param {{ id: string, title: string, meta: string }[]} items */
@@ -113,7 +121,7 @@ export function createPersonDialog({ editor, person, markup, onStale }) {
   $("person-unlinked").addEventListener("click", () => {
     if (change) change("");
     else if (editor.slice(pending.from, pending.to) !== pending.text) onStale("Der markierte Text hat sich verändert; bitte erneut markieren.");
-    else editor.replace(pending.from, pending.to, markup(pending.text, "", authority));
+    else annotate("");
     dialog.close();
   });
   $("person-form").addEventListener("submit", (/** @type {SubmitEvent} */ e) => {
@@ -133,7 +141,7 @@ export function createPersonDialog({ editor, person, markup, onStale }) {
       onStale("Der markierte Text hat sich verändert; bitte erneut markieren.");
       return;
     }
-    editor.replace(pending.from, pending.to, markup(pending.text, ref, authority));
+    annotate(ref);
   });
   dialog.addEventListener("close", () => {
     session++;

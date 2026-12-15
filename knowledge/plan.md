@@ -13,7 +13,7 @@ template:
   alias: https://dhcraft.org/Promptotyping/#promptotyping-document-plan
 status: active
 created: 2026-10-10
-updated: 2026-12-14
+updated: 2026-12-15
 language: en
 related: [project, architecture, specification, testing, wenzelsbibel, derivation, views, journal, INDEX]
 ---
@@ -24,9 +24,11 @@ The product is the editor core under [`core/`](../core/README.md), specified in 
 
 ## State and next step
 
-C1.1 is done for the unit tests: a job of the workflow runs them on every push. The browser check of the core is not in the workflow yet, because it needs the image and authority services of the SZD edition, and it joins the job once it runs against local stand-ins (C1.4). The starting state is the unchanged import of the SZD editor at commit `2db102b` under `core/docs/`, with its tests under `core/test/`. C1.2 is done: the functions that decide where the editor writes read the text through `lib/xmlscan.js`, and an independent review of the change was worked in before it was committed. The remaining defects stand in the [specification](specification.md#known-deviations-of-the-starting-state).
+The code under `core/docs/`, with its tests under `core/test/`, comes from the import of the SZD editor at commit `2db102b`. C1.1 is done for the unit tests: a job of the workflow runs them on every push. The old browser check is one script that needs the image and authority services of the SZD edition and stays outside the workflow until it runs against local stand-ins (C1.4). C1.2 is done for the readers that the [architecture](architecture.md#library-layer) lists: each reads the text through `lib/xmlscan.js`. The tokenizer of the text view is not among them and is package C1.8. The remaining defects stand in the [specification](specification.md#known-deviations-of-the-starting-state), and the [journal](journal.md) records what the independent reviews found.
 
-The work continues with C1.3. The Wenzelsbibel editor copies the scanner at the commit that added it. C1.3 to C1.6 follow in this order, and C1.7 can run beside them.
+C1.3 and C1.5 are done. A save plans its edits on the text, checks them, writes, reads the bytes back and only then lets the edits enter the editor, every step ends within a time limit, and wrapping writes its tags as point changes. The browser cases under `core/test/browser/` run in the job of the workflow beside the unit tests. C1.4 and C1.6 follow because they change the same files, then C1.8. C1.7 can run beside them. The Wenzelsbibel editor copies the scanner at the commit that added it, `cf5a6fc`.
+
+The job of the workflow that evaluates the frozen application fails in browser scenarios of that application, which the [open defects in the base](plan-frozen-application.md#open-defects-in-the-base) name. The core does not cause it.
 
 No open decision blocks milestone 1. These decisions of the operator are needed later, each with its options in the [specification](specification.md#open-decisions-of-the-core) or the [variant](variant-common-core.md#open):
 
@@ -38,13 +40,16 @@ No open decision blocks milestone 1. These decisions of the operator are needed 
 
 ## How a work package proceeds
 
-One package is worked at a time, so that the operator follows every change.
+Since 2026-12-15 the operator lets the session carry out milestone 1 with subagents. Packages that touch different files run side by side, packages that touch the same files follow each other, and the session stops only for a decision that lies with the operator.
 
-1. The session names the package, its requirements and the test that will fail.
+1. The brief of a package names its requirements and the test that will fail.
 2. The test is written and shown to fail on the present state.
 3. The correction follows, the test passes, and the tests of `core/test/` run as a whole.
-4. Where the package changes something visible, the operator repeats one action in the browser at a local address, as named under milestone 1.
-5. The session reports what changed, the evidence and what was not checked, and commits. The operator decides whether the next package starts.
+4. The session runs the tests itself and reads the change. A reader with a fresh context, who receives the change and the requirements without the builder's report, examines every package that changes where or when the editor writes. Its findings go back to the builder and are corrected with a test each before the commit.
+5. Where the package changes something visible, the session exercises it in the browser at a local address, and the operator can repeat the action named under milestone 1.
+6. The session writes the knowledge documents, commits and reports what changed, the evidence and what was not checked.
+
+Step 4 exists because the tests of the builder passed in both packages on the write path while the independent reader found regressions in the wiring of the callers, among them an acceptance that stayed in a file whose text had changed.
 
 A finding that contradicts the specification or the architecture is written into that document before the code follows.
 
@@ -61,11 +66,12 @@ Version 1.0 is reached in three milestones. A work package is cut so that one co
 | Package | Work | Requirements | Closing evidence |
 | --- | --- | --- | --- |
 | C1.1 Checks in the workflow | A job runs the unit tests of `core/test/`, and the browser test dependency is pinned. The steps that test `src/` and `docs/` are named after them. The browser check joins the job with C1.4 | Mandatory check | A run of the workflow on main |
-| C1.2 Scanner | `lib/xmlscan.js` with the ranges that are not markup and the sequential attribute reader, and `lib/escape.js`. The role declaration, the attribute setter and the header readers become its callers, and a parser confirms each result in the test | TC-SEC-02, TC-SAV-03 | Tests with a comment that contains the end of `titleStmt`, an attribute value that contains `$` and an attribute name inside another value. Each failed before the correction |
+| C1.2 Scanner | `lib/xmlscan.js` with the ranges that are not markup and the sequential attribute reader, and `lib/escape.js`. The role declaration, the attribute setter and the header readers become its callers, and a parser confirms each result in the test | TC-SEC-02 | Tests with a comment that contains the end of `titleStmt`, an attribute value that contains `$` and an attribute name inside another value. Each failed before the correction |
 | C1.3 Save path | Saving an unchanged text writes nothing. The step before saving runs inside the error handling, a global handler shows errors, the check before the write runs, and the bytes are read back | TC-SAV-02 to TC-SAV-05, TC-SAV-07, TC-FID-03 | Tests with an unedited file and an initials code set, and with a lone surrogate. Each failed before the correction |
-| C1.4 No automatic completion, strict opening | The completing extensions leave the editor, invisible characters are shown, and a dropped file takes the opening path. The browser check runs against local stand-ins for the image and authority services and joins the workflow | TC-FID-04, TC-FID-05 | Typing a start tag writes exactly its characters, and a drop leaves the open text unchanged |
+| C1.4 No automatic completion, strict opening | The completing extensions leave the editor, invisible characters are shown, a dropped file takes the opening path, and a UTF-16 file without a byte order mark is refused. The browser check runs against local stand-ins for the image and authority services and joins the workflow | TC-FID-03, TC-FID-04, TC-FID-05 | Typing a start tag writes exactly its characters, a drop leaves the open text unchanged, and a UTF-16 file of ASCII characters without a byte order mark does not open |
 | C1.5 Line endings inside an edit | Wrapping and unwrapping write their tags as point changes | TC-FID-06 | A test with deviating line endings inside the selection |
-| C1.6 Time limits | Validation and the patterns of the registry run in a worker with a time limit | TC-VAL-04 | A test with a pattern that backtracks catastrophically |
+| C1.6 Time limits | Validation, the well-formedness check and the patterns of the registry run in a worker with a time limit, and a well-formedness check that could not run says so | TC-VAL-01, TC-VAL-04 | A test with a pattern that backtracks catastrophically, and a test in which a well-formedness check that did not answer is reported as not checked |
+| C1.8 Text view on the scanner | The text view takes its bounds and the offsets of its marks from `lib/xmlscan.js`, and text pasted into it is examined for characters that XML forbids | TC-SEC-02 | A test with a `<body>` inside the document type declaration, and one with a pasted control character. Each failed before the correction |
 | C1.7 Fidelity over a first corpus | The independent comparison in Python with lxml, bound to the core through the four functions of the [architecture](architecture.md#checks), over public TEI files whose licence is checked per file | TC-FID-01 | The run, and its failure on a planted normalisation |
 
 The operator can trigger each reproduced defect once by hand before and after its correction: drop a file on an open document, save an unedited file with an initials code set, insert a comment that contains the end of `titleStmt` and declare a role, and type a start tag. Each is one action in the browser.
@@ -80,8 +86,8 @@ The operator can trigger each reproduced defect once by hand before and after it
 | C2.4 Slots from the register | Each recorded place becomes a slot of the edition module or a correction of the core, among them English interface texts with overrides, the authority service, the kinds of dialog and the facsimile source | TC-EDN-02, TC-EDN-05, TC-EDN-07, TC-FAC-01, TC-REG-01, TC-EDT-02 | The derivations of C2.2 and C2.3 are repeated without a change of a core file |
 | C2.5 Schema set and acceptance | Every entry runs, fallback entries, the checks an acceptance requires. With the operator's decision, XSD and Schematron from the schema runtime of the frozen application | TC-VAL-02, TC-VAL-03 | A set with two entries reports two results |
 | C2.6 Network and files beside the document | The Content Security Policy from the declared hosts, known fields of an image description, the document list under the check of the address parameter, proposals bound to their document, limits and duplicate identifiers, write permission per file | TC-SEC-01, TC-SEC-03, TC-SEC-04, TC-PRO-01 | A request of the example edition to an undeclared host fails the check |
-| C2.7 Example edition and default edition | A neutral edition with freely licensed data and marked provenance, and the default edition without a folder | TC-EDN-03, uses 1 and 2 of the variant | The operations of the example edition yield their expected files |
-| C2.8 Candidate | `core/tools/check.mjs` as the one command with a run summary in which a skipped check is a failure, the listing of requirements without a check, the remaining modules of the library layer, the size measurement on a named machine, the Firefox download path, and the register in which every public statement points to its evidence | TC-NFR-02, TC-NFR-04, TC-NFR-05 | The mandatory check passes without a skip |
+| C2.7 Example edition and default edition | A neutral edition with freely licensed data and marked provenance, and the default edition without a folder | TC-EDN-03, TC-FID-02, uses 1 and 2 of the variant | The operations of the example edition yield their expected files |
+| C2.8 Candidate | `core/tools/check.mjs` as the one command with a run summary in which a skipped check is a failure, the listing of requirements without a check, a check for each requirement that no other package names, with a correction and its regression test where that check finds a deviation, the remaining modules of the library layer, the size measurement on a named machine, the Firefox download path, and the register in which every public statement points to its evidence | TC-NFR-01, TC-NFR-02, TC-NFR-04, TC-NFR-05, TC-EDT-01, TC-EDT-03, TC-SAV-01, TC-SAV-06, TC-TEAM-01 | The mandatory check passes without a skip |
 
 C2.1 precedes the derivations, and C2.4 follows them. C2.5 and C2.6 do not depend on the derivations.
 

@@ -6,7 +6,7 @@
 // stream opens, an aborted stream on failure), and downloads it otherwise.
 
 import { serializeRegistry } from "./actions.js";
-import { guardedWrite, mayWrite } from "./files.js";
+import { encodeXml, guardedWrite, mayWrite } from "./files.js";
 import { $, ask, setStatus } from "./ui.js";
 
 /**
@@ -104,7 +104,7 @@ export function createSettings({ path, load, onChange }) {
     const target = await dir.getFileHandle(/** @type {string} */ (parts.at(-1)));
     if (!(await mayWrite(target))) return "Nicht gespeichert: Der Browser hat das Schreiben nicht erlaubt.";
     // The registry is small, so its content is the state compared.
-    const written = await guardedWrite(target, text, {
+    const written = await guardedWrite(target, encodeXml(text, false), {
       expected: savedText,
       stamp: async (/** @type {any} */ t) => (await t.getFile()).text(),
       confirm: async (/** @type {any} */ t) => {

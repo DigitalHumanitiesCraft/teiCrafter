@@ -451,9 +451,37 @@ export function createEditor(parent, { elements, keys, onChange, onCaret, onZoom
      * @param {number} from @param {number} to @param {string} insert
      */
     replace(from, to, insert) {
-      const changes = view.state.changes({ from, to, insert });
-      view.dispatch({ changes, selection: { anchor: changes.mapPos(to, 1) }, userEvent: APP_EDIT });
+      api.apply([{ from, to, insert }]);
+    },
+    /**
+     * Point changes of the application to the same starting state, as one
+     * undo step, with the caret after the last of them.
+     * @param {{ from: number, to: number, insert: string }[]} list
+     */
+    apply(list) {
+      const changes = view.state.changes(list);
+      view.dispatch({ changes, selection: { anchor: changes.mapPos(Math.max(...list.map((c) => c.to)), 1) }, userEvent: APP_EDIT });
       view.focus();
+    },
+    /**
+     * The text an application edit would leave, as saving would write it,
+     * without applying it, and the step that applies exactly that edit as one
+     * undo step. Applying fails only when the text changed in between; a
+     * selection or focus change between planning and applying does not
+     * count, and the person's selection is kept, mapped through the edit.
+     * @param {{ from: number, to: number, insert: string }[]} list
+     */
+    plan(list) {
+      const start = view.state;
+      const tr = start.update({ changes: list, userEvent: APP_EDIT });
+      return {
+        text: tr.state.sliceDoc(),
+        apply() {
+          if (view.state === start) view.dispatch(tr);
+          else if (view.state.doc.eq(start.doc)) view.dispatch({ changes: tr.changes, userEvent: APP_EDIT });
+          else throw new Error("Das Dokument hat sich geändert, bevor die geprüfte Änderung eingetragen wurde");
+        },
+      };
     },
     /** @param {number} direction +1 larger, -1 smaller, 0 reset */
     zoomBy(direction) {

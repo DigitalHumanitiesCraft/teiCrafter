@@ -54,27 +54,92 @@ export async function mayWrite(target) {
 }
 
 /**
- * Writes into a file handle without overwriting a version the user has not
- * seen. `stamp` reads what identifies the file's state on disk (a modification
- * time, the content), `expected` is that state as last seen, or null to skip
- * the comparison. A differing state goes to `confirm`, which resolves to the
- * handle to write to or null to keep the file. The state is read again once
- * the stream is open, since another program may write in between; then
- * nothing is written and the comparison repeats. A failed write aborts the
- * stream, so the file on disk stays as it was. Write permission is the
- * caller's, before this, so a permission prompt cannot fall between the
- * comparison and the writing.
+ * Rejects with a German reason when a step on the disk does not end within
+ * `ms`, so a hanging file system cannot keep the save path open for ever.
+ * The step itself may still finish later; its result is then ignored.
+ * @template T @param {Promise<T>} step @param {number} ms @param {string} what
+ * @returns {Promise<T>}
+ */
+function within(step, ms, what) {
+  let timer = 0;
+  const late = new Promise((_, reject) => {
+    timer = /** @type {any} */ (setTimeout(() => reject(Object.assign(new Error(`${what} hat nicht innerhalb von ${(ms / 1000).toLocaleString("de-AT")} s geantwortet`), { timedOut: true })), ms));
+  });
+  return /** @type {Promise<T>} */ (Promise.race([step, late]).finally(() => clearTimeout(timer)));
+}
+
+/** A state on disk no comparison can match, for a file whose last write is unconfirmed. */
+const UNSEEN = Symbol("unseen");
+
+/** Discarding an unfinished stream changes nothing on disk, so it is not awaited long. */
+const ABORT_LIMIT = 1000;
+
+/**
+ * The error of a step after which the bytes may be on disk: a close that did
+ * not answer, or a read-back that failed or differs. Marked, so the caller
+ * can remember that the state on disk is unknown.
+ * @param {string} reason in German
+ */
+const unconfirmed = (reason) => Object.assign(new Error(`${reason}. Die Datei wurde vielleicht geschrieben, ihr Stand auf der Festplatte ist unbekannt`), { unconfirmed: true });
+
+/**
+ * How a save confirmation reads: an error when an entry failed or could not
+ * enter the editor, a plain notice when one only waits for a later save.
+ * @param {{ complete: boolean, notice: boolean }} plan @param {string} late
+ * @returns {"ok" | "" | "error"}
+ */
+const levelOf = (plan, late) => (!plan.complete || late ? "error" : plan.notice ? "" : "ok");
+
+/** @param {unknown} err */
+const messageOf = (err) => (err instanceof Error ? err.message : String(err));
+
+/**
+ * The time limit of a step on the disk, read once when this module loads. A
+ * browser case may shorten it by a script that runs before the page loads,
+ * so a hanging disk is tested in a fraction of a second; a script running
+ * later cannot change it, no interface sets it, and it is never lengthened.
+ */
+const SAVE_LIMIT = (() => {
+  const set = /** @type {any} */ (globalThis).__teiCrafterSaveLimit;
+  return Number.isInteger(set) && set > 0 && set < 30000 ? set : 30000;
+})();
+
+/** @param {Uint8Array} a @param {Uint8Array} b */
+function sameBytes(a, b) {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+/**
+ * Writes bytes into a file handle without overwriting a version the user has
+ * not seen, and reads them back. `stamp` reads what identifies the file's
+ * state on disk (a modification time, the content), `expected` is that state
+ * as last seen, or null to skip the comparison. A differing state goes to
+ * `confirm`, which resolves to the handle to write to or null to keep the
+ * file. The state is read again once the stream is open, since another
+ * program may write in between; then nothing is written and the comparison
+ * repeats. A failed write aborts the stream, so the file on disk stays as it
+ * was. Write permission is the caller's, before this, so a permission prompt
+ * cannot fall between the comparison and the writing. Every step on the disk
+ * ends within `limit` milliseconds, an abort within a short limit of its own;
+ * the questions to the person have none. The modification time is the one of
+ * the file read back, so a write by another program after it is not taken as
+ * the editor's own.
  * @template T
  * @param {any} target
- * @param {string} data
- * @param {{ expected: T | null, stamp: (target: any) => Promise<T>, confirm: (target: any, current: T) => Promise<any> }} guard
- * @returns {Promise<any>} the handle written to, or null when nothing was written
+ * @param {Uint8Array} bytes from encodeXml
+ * @param {{ expected: T | null, stamp: (target: any) => Promise<T>, confirm: (target: any, current: T) => Promise<any>, limit?: number }} guard
+ * @returns {Promise<{ handle: any, modified: number } | null>} the handle written to
+ *   with the modification time of what was read back, or null when nothing was written
+ * @throws {Error} with a German reason when a step fails or the bytes read back
+ *   differ, marked `unconfirmed` when the bytes may be on disk
  */
-export async function guardedWrite(target, data, { expected, stamp, confirm }) {
+export async function guardedWrite(target, bytes, { expected, stamp, confirm, limit = 30000 }) {
   for (;;) {
     let seen = expected;
     if (expected !== null) {
-      const current = await stamp(target);
+      const current = await within(stamp(target), limit, "Das Lesen der Datei auf der Festplatte");
       if (!Object.is(current, expected)) {
         const next = await confirm(target, current);
         if (!next) return null;
@@ -85,39 +150,85 @@ export async function guardedWrite(target, data, { expected, stamp, confirm }) {
         seen = expected === null ? null : current;
       }
     }
-    const writable = await target.createWritable();
-    if (seen !== null && !Object.is(await stamp(target), seen)) {
-      await writable.abort?.();
+    const writable = await within(target.createWritable(), limit, "Das Öffnen der Datei zum Schreiben");
+    const abort = () => within(writable.abort?.() ?? Promise.resolve(), Math.min(limit, ABORT_LIMIT), "Das Abbrechen des Schreibens");
+    if (seen !== null && !Object.is(await within(stamp(target), limit, "Das Lesen der Datei auf der Festplatte"), seen)) {
+      // Nothing was written into this stream, so a failed abort leaves the file as it was, and the comparison repeats.
+      await abort().catch(() => {});
       continue;
     }
     try {
-      await writable.write(data);
-      await writable.close();
+      await within(writable.write(bytes), limit, "Das Schreiben");
     } catch (err) {
-      await writable.abort?.().catch(() => {});
+      await abort().catch(() => {});
       throw err;
     }
-    return target;
+    try {
+      await within(writable.close(), limit, "Das Abschließen des Schreibens");
+    } catch (err) {
+      await abort().catch(() => {});
+      // A close that did not answer may still move the bytes into place; one that failed did not.
+      throw /** @type {any} */ (err)?.timedOut ? unconfirmed(messageOf(err)) : err;
+    }
+    /** @type {{ file: File, back: Uint8Array }} */
+    let read;
+    try {
+      read = await within(
+        target.getFile().then(async (/** @type {File} */ file) => ({ file, back: new Uint8Array(await file.arrayBuffer()) })),
+        limit,
+        "Das Zurücklesen der Datei",
+      );
+    } catch (err) {
+      throw unconfirmed(messageOf(err));
+    }
+    if (!sameBytes(read.back, bytes)) throw unconfirmed(`Die zurückgelesenen ${read.back.length} Bytes weichen von den ${bytes.length} geschriebenen ab`);
+    return { handle: target, modified: read.file.lastModified };
   }
 }
 
-/** The text as written to disk, with the byte order mark the file had. @param {string} text @param {boolean} bom */
-export const encodeXml = (text, bom) => (bom ? BOM + text : text);
+/**
+ * Why a text cannot be encoded, in German, or "". A lone surrogate has no
+ * UTF-8 form, and the encoder would replace it silently.
+ * @param {string} text
+ */
+export function encodingProblem(text) {
+  if (text.isWellFormed()) return "";
+  const at = text.search(/\p{Cs}/u);
+  const line = (text.slice(0, at).match(/\r\n|\r|\n/g)?.length ?? 0) + 1;
+  const code = text.charCodeAt(at).toString(16).toUpperCase();
+  return `Zeile ${line} enthält ein einzelnes Surrogat U+${code}, die Hälfte eines Zeichenpaars ohne die andere, das sich nicht als UTF-8 schreiben lässt. Bitte das Zeichen löschen`;
+}
+
+/**
+ * The bytes written to disk, with the byte order mark the file had.
+ * @param {string} text @param {boolean} bom
+ * @returns {Uint8Array}
+ * @throws {Error} with the German reason of encodingProblem
+ */
+export function encodeXml(text, bom) {
+  const problem = encodingProblem(text);
+  if (problem) throw new Error(problem);
+  return new TextEncoder().encode(bom ? BOM + text : text);
+}
 
 /**
  * @param {{
  *   editor: ReturnType<typeof import("./editor.js").createEditor>,
  *   fallbackName: string,
- *   report: (state: "ok" | "error", message: string) => void,
+ *   report: (state: "ok" | "error" | "", message: string) => void,
  *   onOpened: () => void,
- *   beforeSave: () => { note: string, complete: boolean },
+ *   planSave: (edited: boolean) => { text: string, note: string, complete: boolean, notice: boolean, commit: () => string },
  *   stateNote: () => string,
  *   onSaved: () => void,
- * }} options `beforeSave` may adjust the text and returns a note for the
- *   confirmation, and whether it wrote all it had to, else the note names
- *   what is missing; `stateNote` names the working state of the saved text.
+ * }} options `planSave` gives the text to write, the editor's text with the
+ *   programmatic edits a save adds when it was `edited`, a note for the
+ *   confirmation and whether all edits it had to add passed their check, else
+ *   the note names what is missing, and `notice` when what is missing
+ *   follows later without the person's doing; `commit` enters those edits into the
+ *   editor once the file holds them and returns what it could not enter, or "".
+ *   `stateNote` names the working state of the saved text.
  */
-export function createFiles({ editor, fallbackName, report, onOpened, beforeSave, stateNote, onSaved }) {
+export function createFiles({ editor, fallbackName, report, onOpened, planSave, stateNote, onSaved }) {
   let name = fallbackName;
   /** Repository path of a document loaded from the server, "" for a file from disk. */
   let path = "";
@@ -137,14 +248,28 @@ export function createFiles({ editor, fallbackName, report, onOpened, beforeSave
   /** Counts document requests from the list, so a slower earlier one cannot open after a later one. */
   let loading = 0;
   let saving = false;
+  /**
+   * The file of the last write that may have reached the disk without being
+   * confirmed, or null. While it is set, every save asks its question naming
+   * that cause; only a confirmed write or opening a document clears it.
+   */
+  let unconfirmedWrite = /** @type {any} */ (null);
 
   const unsaved = () => editor.text !== savedText;
+  /** A document from the list has no file until it is saved; one opened from disk has one, even where it is saved as a download. */
+  const hasFile = () => handle !== null || !path;
 
   /** Shows whether the text differs from what was last opened or saved. */
   function updateMark() {
-    const dirty = unsaved();
-    const downloaded = dirty && editor.text === handedOver;
-    $("save-state").textContent = downloaded ? "Als Download übergeben, Ankunft nicht bestätigt" : dirty ? "Ungespeicherte Änderungen" : "";
+    const dirty = unsaved() || unconfirmedWrite !== null;
+    const downloaded = unsaved() && editor.text === handedOver;
+    $("save-state").textContent = downloaded
+      ? "Als Download übergeben, Ankunft nicht bestätigt"
+      : unsaved()
+        ? "Ungespeicherte Änderungen"
+        : dirty
+          ? "Speichern nicht bestätigt"
+          : "";
     $("tei-save").toggleAttribute("data-unsaved", dirty);
     $("tei-save").dataset.tip = downloaded
       ? "Als Download übergeben, ob er ankam, ist nicht bestätigt. Erneut herunterladen (Strg+S)"
@@ -182,6 +307,7 @@ export function createFiles({ editor, fallbackName, report, onOpened, beforeSave
     diskModified = from.modified ?? null;
     bom = decoded.bom;
     handedOver = null;
+    unconfirmedWrite = null;
     const endings = editor.setText(decoded.text);
     savedText = editor.text;
     savedBy = "Öffnen";
@@ -257,7 +383,9 @@ export function createFiles({ editor, fallbackName, report, onOpened, beforeSave
   async function confirmChanged(target, current) {
     const changed = Number.isNaN(current)
       ? `${target.name} ist auf der Festplatte nicht mehr lesbar, vielleicht verschoben oder gelöscht.`
-      : `${target.name} wurde seit dem ${savedBy} auf der Festplatte geändert, zuletzt am ${new Date(current).toLocaleString("de-AT")}, etwa durch einen Git-Pull.`;
+      : unconfirmedWrite === target
+        ? `Der letzte Speichervorgang in ${target.name} wurde nicht bestätigt: Die Datei wurde vielleicht geschrieben, zuletzt geändert am ${new Date(current).toLocaleString("de-AT")}, ihr Stand ist unbekannt.`
+        : `${target.name} wurde seit dem ${savedBy} auf der Festplatte geändert, zuletzt am ${new Date(current).toLocaleString("de-AT")}, etwa durch einen Git-Pull.`;
     const choice = await ask({
       title: "Datei auf der Festplatte geändert",
       text: `${changed} Überschreiben ersetzt diese Fassung durch den Text im Editor. Der Text im Editor bleibt in jedem Fall erhalten.`,
@@ -281,64 +409,89 @@ export function createFiles({ editor, fallbackName, report, onOpened, beforeSave
   }
 
   /**
-   * A download is handed to the browser, which may ask where to put it or be
-   * cancelled; the editor learns neither. The text therefore stays unsaved, and
-   * leaving the page still asks.
-   * @param {string} text @param {string} [note] said before the download message
-   * @param {"ok" | "error"} [state] "error" when the note names something not written
+   * Hands bytes to the browser as a download, which may ask where to put them
+   * or be cancelled; the editor learns neither. The text therefore stays
+   * unsaved, and leaving the page still asks.
+   * @param {Uint8Array} bytes
    */
-  function download(text, note = "", state = "ok") {
+  function download(bytes) {
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([encodeXml(text, bom)], { type: "application/xml" }));
+    a.href = URL.createObjectURL(new Blob([bytes], { type: "application/xml" }));
     a.download = name;
     a.click();
     // Revoked later, since some browsers still read the URL after the click.
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-    handedOver = text;
-    updateMark();
-    report(state, `${note ? `${note} ` : ""}${name} wurde dem Browser als Download übergeben. Ob die Datei ankam, kann der Editor nicht prüfen, daher gilt der Text weiter als ungespeichert.`);
   }
 
   async function saveNow() {
-    const { note, complete } = beforeSave();
-    const state = complete ? "ok" : "error";
-    // Text and document are fixed before the first wait: what is written is
-    // what the user saved, and the state below is only updated for that document.
-    const text = editor.text;
-    const opened = generation;
-    if (!canWriteInPlace()) {
-      download(text, note, state);
+    const edited = unsaved();
+    // The editor record is written only together with a change of the text,
+    // so an unchanged text never reaches the step before saving. A document
+    // from the list has no file yet, so saving it unchanged writes one.
+    if (!edited && hasFile() && !unconfirmedWrite) {
+      report("ok", `Nichts gespeichert: ${name} ist seit dem ${savedBy} unverändert.`);
       return;
     }
+    // Refused before the programmatic edits are planned on a text that cannot be written.
+    const problem = encodingProblem(editor.text);
+    if (problem) throw new Error(problem);
+    // The edits a save adds are planned on a copy and enter the editor only
+    // once the file holds them, so a save that writes nothing leaves the
+    // editor, its undo history and its memory of the acceptance as they were.
+    const plan = planSave(edited);
+    // Text and document are fixed before the first wait: what is written is
+    // what the user saved, and the state below is only updated for that document.
+    const { text, note } = plan;
+    const bytes = encodeXml(text, bom);
+    const opened = generation;
+    if (!canWriteInPlace()) {
+      download(bytes);
+      // Handing the download over is all the writing there is in this browser.
+      const late = plan.commit();
+      handedOver = text;
+      updateMark();
+      report(
+        levelOf(plan, late),
+        `${[note, late].filter(Boolean).join(" ")}${note || late ? " " : ""}${name} wurde dem Browser als Download übergeben. Ob die Datei ankam, kann der Editor nicht prüfen, daher gilt der Text weiter als ungespeichert.`,
+      );
+      return;
+    }
+    // After an unconfirmed write the file it went to is written again, so the question names it.
+    const target = unconfirmedWrite ?? handle ?? (await /** @type {any} */ (window).showSaveFilePicker({ suggestedName: name, types: XML_TYPES }));
+    if (!(await mayWrite(target))) {
+      report("error", `Nicht gespeichert: Der Browser hat das Schreiben in ${target.name} nicht erlaubt. Der Text im Editor ist erhalten und gilt als ungespeichert.`);
+      return;
+    }
+    let written;
     try {
-      const target = handle ?? (await /** @type {any} */ (window).showSaveFilePicker({ suggestedName: name, types: XML_TYPES }));
-      if (!(await mayWrite(target))) {
-        report("error", `Nicht gespeichert: Der Browser hat das Schreiben in ${target.name} nicht erlaubt. Der Text im Editor ist unverändert erhalten.`);
-        return;
-      }
       // Only the opened file is compared; a newly chosen one has no earlier state.
-      const written = await guardedWrite(target, encodeXml(text, bom), {
-        expected: diskModified !== null && target === handle ? diskModified : null,
+      written = await guardedWrite(target, bytes, {
+        // An unconfirmed write is a state on disk nobody has seen, so it is never taken as the one expected.
+        expected: target === unconfirmedWrite ? UNSEEN : diskModified !== null && target === handle ? diskModified : null,
         stamp: modifiedOf,
         confirm: confirmChanged,
+        limit: SAVE_LIMIT,
       });
-      if (!written) {
-        report("error", "Nicht gespeichert. Der Text im Editor ist unverändert erhalten.");
-        return;
-      }
-      if (opened === generation) {
-        handle = written;
-        name = written.name;
-        diskModified = await modifiedOf(written);
-        markSaved(text);
-        report(state, [`Gespeichert in ${name}.`, note, stateNote()].filter(Boolean).join(" "));
-        onSaved();
-        return;
-      }
-      report("ok", `${written.name} wurde gespeichert. Inzwischen ist ein anderes Dokument geöffnet, das davon unberührt bleibt.`);
     } catch (err) {
-      if (/** @type {any} */ (err)?.name !== "AbortError") report("error", `Speichern fehlgeschlagen: ${err}`);
+      if (/** @type {any} */ (err)?.unconfirmed && opened === generation) unconfirmedWrite = target;
+      throw err;
     }
+    if (!written) {
+      report("error", "Nicht gespeichert. Der Text im Editor ist erhalten und gilt als ungespeichert.");
+      return;
+    }
+    if (opened === generation) {
+      const late = plan.commit();
+      handle = written.handle;
+      name = written.handle.name;
+      diskModified = written.modified;
+      unconfirmedWrite = null;
+      markSaved(text);
+      report(levelOf(plan, late), [`Gespeichert in ${name}.`, note, late, stateNote()].filter(Boolean).join(" "));
+      onSaved();
+      return;
+    }
+    report("ok", `${written.handle.name} wurde gespeichert. Inzwischen ist ein anderes Dokument geöffnet, das davon unberührt bleibt.`);
   }
 
   async function save() {
@@ -347,10 +500,16 @@ export function createFiles({ editor, fallbackName, report, onOpened, beforeSave
     // A second Ctrl+S while the question is open must not ask twice.
     if (saving) return;
     saving = true;
+    // Every step of the save path runs inside this handler, the step before saving included.
     try {
       await saveNow();
+    } catch (err) {
+      if (/** @type {any} */ (err)?.name === "AbortError") report("", "Nicht gespeichert: Die Dateiauswahl wurde abgebrochen.");
+      else if (/** @type {any} */ (err)?.unconfirmed) report("error", `Speichern nicht bestätigt: ${messageOf(err)}. Der Text im Editor ist erhalten und gilt als ungespeichert.`);
+      else report("error", `Nicht gespeichert: ${messageOf(err)}. Der Text im Editor ist erhalten und gilt als ungespeichert.`);
     } finally {
       saving = false;
+      updateMark();
     }
   }
 
@@ -384,7 +543,7 @@ export function createFiles({ editor, fallbackName, report, onOpened, beforeSave
   });
   // The browser asks before a tab with unsaved work is closed or reloaded.
   window.addEventListener("beforeunload", (e) => {
-    if (unsaved()) e.preventDefault();
+    if (unsaved() || unconfirmedWrite) e.preventDefault();
   });
 
   return {

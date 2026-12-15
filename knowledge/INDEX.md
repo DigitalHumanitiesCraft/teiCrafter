@@ -12,11 +12,11 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/index
 status: complete
 created: 2026-05-27
-updated: 2026-12-14
+updated: 2026-12-15
 language: en
 version: "0.23"
 topics: ["[[TEI XML]]", "[[Knowledge Base]]", "[[Promptotyping]]"]
-related: [project, data, specification, architecture, design, views, plan, plan-frozen-application, journal, journal-archive, testing, integration, derivation, converter-reference, worked-examples, wenzelsbibel]
+related: [project, data, specification, architecture, design, views, plan, plan-frozen-application, variant-common-core, journal, journal-archive, testing, integration, derivation, converter-reference, worked-examples, wenzelsbibel]
 ---
 
 # teiCrafter Knowledge Base

@@ -13,14 +13,14 @@ test("a file with a UTF-8 byte order mark is saved with it, byte-exact", () => {
   const { text, bom } = decodeXml(bytes.buffer, "a.xml");
   assert.equal(bom, true);
   assert.equal(text, XML);
-  assert.deepEqual(utf8(encodeXml(text, bom)), bytes);
+  assert.deepEqual(encodeXml(text, bom), bytes);
 });
 
 test("a file without a byte order mark gains none", () => {
   const bytes = utf8(XML);
   const { text, bom } = decodeXml(bytes, "a.xml");
   assert.equal(bom, false);
-  assert.deepEqual(utf8(encodeXml(text, bom)), bytes);
+  assert.deepEqual(encodeXml(text, bom), bytes);
 });
 
 test("bytes that are not UTF-8 are refused, not replaced", () => {
@@ -39,16 +39,17 @@ test("UTF-16 is refused", () => {
 });
 
 /** A file handle whose state is a version number; `onCreate` may change it while the stream opens. */
-function disk({ version = 1, failWrite = false, onCreate = () => {} } = {}) {
+function disk({ version = 1, failWrite = false, failAbort = false, onCreate = () => {} } = {}) {
   const log = [];
   const handle = {
     version,
-    content: "alt",
+    content: utf8("alt"),
+    getFile: async () => new Blob([handle.content]),
     createWritable: async () => {
       log.push("create");
       onCreate(handle);
       return {
-        write: async (/** @type {string} */ data) => {
+        write: async (/** @type {Uint8Array} */ data) => {
           if (failWrite) throw new Error("voll");
           handle.pending = data;
         },
@@ -57,7 +58,10 @@ function disk({ version = 1, failWrite = false, onCreate = () => {} } = {}) {
           handle.version++;
           log.push("close");
         },
-        abort: async () => log.push("abort"),
+        abort: async () => {
+          log.push("abort");
+          if (failAbort) throw new Error("Abbruch verweigert");
+        },
       };
     },
   };
@@ -67,18 +71,18 @@ function disk({ version = 1, failWrite = false, onCreate = () => {} } = {}) {
 test("an unchanged file is written without asking", async () => {
   const { handle, log, stamp } = disk();
   let asked = 0;
-  const written = await guardedWrite(handle, "neu", { expected: 1, stamp, confirm: async () => (asked++, handle) });
-  assert.equal(written, handle);
-  assert.equal(handle.content, "neu");
+  const written = await guardedWrite(handle, utf8("neu"), { expected: 1, stamp, confirm: async () => (asked++, handle) });
+  assert.equal(written?.handle, handle);
+  assert.deepEqual(handle.content, utf8("neu"));
   assert.equal(asked, 0);
   assert.deepEqual(log, ["create", "close"]);
 });
 
 test("a file changed on disk is kept when the user cancels", async () => {
   const { handle, log, stamp } = disk({ version: 2 });
-  const written = await guardedWrite(handle, "neu", { expected: 1, stamp, confirm: async () => null });
+  const written = await guardedWrite(handle, utf8("neu"), { expected: 1, stamp, confirm: async () => null });
   assert.equal(written, null);
-  assert.equal(handle.content, "alt");
+  assert.deepEqual(handle.content, utf8("alt"));
   assert.deepEqual(log, []);
 });
 
@@ -86,24 +90,34 @@ test("a change while the stream opens aborts it and asks again", async () => {
   let changes = 1;
   const { handle, log, stamp } = disk({ onCreate: (h) => changes-- > 0 && h.version++ });
   let asked = 0;
-  const written = await guardedWrite(handle, "neu", { expected: 1, stamp, confirm: async (h) => (asked++, h) });
-  assert.equal(written, handle);
+  const written = await guardedWrite(handle, utf8("neu"), { expected: 1, stamp, confirm: async (h) => (asked++, h) });
+  assert.equal(written?.handle, handle);
+  assert.equal(asked, 1);
+  assert.deepEqual(log, ["create", "abort", "create", "close"]);
+});
+
+test("an abort that fails after a change while the stream opens does not end the save, which asks again", async () => {
+  let changes = 1;
+  const { handle, log, stamp } = disk({ failAbort: true, onCreate: (h) => changes-- > 0 && h.version++ });
+  let asked = 0;
+  const written = await guardedWrite(handle, utf8("neu"), { expected: 1, stamp, confirm: async (h) => (asked++, h) });
+  assert.equal(written?.handle, handle);
   assert.equal(asked, 1);
   assert.deepEqual(log, ["create", "abort", "create", "close"]);
 });
 
 test("a failed write aborts the stream and leaves the file as it was", async () => {
   const { handle, log, stamp } = disk({ failWrite: true });
-  await assert.rejects(guardedWrite(handle, "neu", { expected: 1, stamp, confirm: async (h) => h }));
-  assert.equal(handle.content, "alt");
+  await assert.rejects(guardedWrite(handle, utf8("neu"), { expected: 1, stamp, confirm: async (h) => h }));
+  assert.deepEqual(handle.content, utf8("alt"));
   assert.deepEqual(log, ["create", "abort"]);
 });
 
 test("a newly chosen file is written without comparison", async () => {
   const { handle, stamp } = disk({ version: 9 });
   const other = disk();
-  const written = await guardedWrite(handle, "neu", { expected: 1, stamp, confirm: async () => other.handle });
-  assert.equal(written, other.handle);
-  assert.equal(other.handle.content, "neu");
-  assert.equal(handle.content, "alt");
+  const written = await guardedWrite(handle, utf8("neu"), { expected: 1, stamp, confirm: async () => other.handle });
+  assert.equal(written?.handle, other.handle);
+  assert.deepEqual(other.handle.content, utf8("neu"));
+  assert.deepEqual(handle.content, utf8("alt"));
 });

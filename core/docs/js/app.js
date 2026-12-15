@@ -2,7 +2,7 @@
 // dialogs, connects them, and keeps the checks, the working state and the
 // view (XML or text) of the open document.
 
-import { checkAgainstSchema, elementSuggestions, loadActions, offered, withAttributes, wrap } from "./actions.js";
+import { checkAgainstSchema, elementSuggestions, loadActions, offered, tags, withAttributes, wrapChanges } from "./actions.js";
 import { showChanges } from "./changes.js";
 import { concepts } from "./concepts.js";
 import { createDateDialog } from "./datedialog.js";
@@ -22,7 +22,7 @@ import { schemaChecker } from "./schema.js";
 import { createSettings } from "./settings.js";
 import { openWorkFor, source } from "./source.js";
 import { attachSplit } from "./split.js";
-import { acceptanceEdits, openSpots, withdrawalEdits, workChangeEdits, workingState } from "./state.js";
+import { acceptanceEdits, openSpots, scannedFacts, withdrawalEdits, workChangeEdits, workingState, writeProblem } from "./state.js";
 import { documentFacts, labelReferenceProblems, pageAtOffset, parseXml, referenceProblems } from "./tei.js";
 import { attributeOf, hasLineBreaks, textView } from "./textview.js";
 import { $, setStatus } from "./ui.js";
@@ -35,6 +35,21 @@ const iiifInput = /** @type {HTMLInputElement} */ ($("iiif-url"));
 const wfButton = $("wf-button");
 const validButton = $("valid-button");
 const workButton = $("work-button");
+
+// An error that no caller handles still reaches the person, with its cause.
+// The mark of unsaved work is kept up to date by every edit, so it tells
+// whether the text in the editor is saved.
+const unhandled = (/** @type {unknown} */ cause) =>
+  setStatus(
+    xmlStatus,
+    "error",
+    `Unerwarteter Fehler: ${cause instanceof Error ? cause.message : String(cause)}. ${$("save-state").textContent ? "Der Text im Editor ist noch nicht gespeichert." : "Der Text im Editor entspricht dem zuletzt gespeicherten oder geöffneten Stand."}`,
+  );
+// Only an event that carries an error is one; a browser also fires error events without one, such as for a resize loop.
+window.addEventListener("error", (e) => {
+  if (e.error) unhandled(e.error);
+});
+window.addEventListener("unhandledrejection", (e) => unhandled(e.reason));
 
 // Per-browser conveniences; blocked storage only loses the preference.
 const remembered = (/** @type {string} */ key) => {
@@ -269,50 +284,143 @@ function workRecordEdits(/** @type {string} */ text) {
   return { edits: [...declared.edits, ...work.edits].sort((a, b) => a.from - b.from), reason: "" };
 }
 
+const XML_NS = "http://www.w3.org/XML/1998/namespace";
+
+/**
+ * What a reader that did not plan the programmatic edits finds in a text: the
+ * parser of the browser where it accepts the text, else the scanner with
+ * decoded values, so a check does not depend on the person's text being
+ * well-formed.
+ * @param {string} text
+ * @returns {import("./state.js").Facts}
+ */
+function factsOf(text) {
+  const { doc } = parseXml(text);
+  if (!doc) return scannedFacts(text);
+  /** @type {Map<string, number>} */
+  const ids = new Map();
+  for (const el of doc.getElementsByTagName("*")) {
+    const id = el.getAttributeNS(XML_NS, "id");
+    if (id !== null) ids.set(id, (ids.get(id) ?? 0) + 1);
+  }
+  return { wellFormed: true, ids, status: doc.getElementsByTagNameNS("*", "revisionDesc")[0]?.getAttribute("status") ?? "" };
+}
+
+/**
+ * Plans programmatic edits on the current state, without applying them, and
+ * checks the planned text.
+ * @param {{ from: number, to: number, insert: string }[]} edits
+ * @param {{ wasWellFormed: boolean, pointers?: string[], status?: string }} expected
+ * @returns {{ plan: ReturnType<typeof editor.plan>, problem: string }} the plan and why it must not be applied, or ""
+ */
+function checkedPlan(edits, expected) {
+  const plan = editor.plan([...edits].sort((a, b) => a.from - b.from));
+  return { plan, problem: writeProblem(factsOf(plan.text), expected) };
+}
+
+/**
+ * Applies programmatic edits as one undo step only when the planned text
+ * passes the check; otherwise nothing is applied.
+ * @param {{ from: number, to: number, insert: string }[]} edits
+ * @param {{ wasWellFormed: boolean, pointers?: string[], status?: string }} expected
+ * @returns {string} why nothing was applied, or ""
+ */
+function applyChecked(edits, expected) {
+  const { plan, problem } = checkedPlan(edits, expected);
+  if (!problem) plan.apply();
+  return problem;
+}
+
+/**
+ * Whether the last save could not write the withdrawal of an acceptance, so
+ * the file keeps it; the working state shows this until a save writes the
+ * withdrawal, an acceptance is given or another document is opened.
+ */
+let withdrawalRefused = false;
+
 const files = createFiles({
   editor,
   fallbackName: "dokument.tei.xml",
   report,
   onOpened: documentOpened,
   // Run the pending check now, so it cannot overwrite the save confirmation.
-  // A document changed since its acceptance is saved as in progress, so the
-  // file never claims an acceptance of a text nobody accepted.
-  // What could not be written is named, and the confirmation then reads as an error.
-  beforeSave() {
+  // A text that claims an acceptance and is not the text accepted is saved
+  // as in progress, so the file never claims an acceptance of a text nobody
+  // accepted. What could not be written is named, and the confirmation then
+  // reads as an error.
+  planSave(edited) {
     clearTimeout(checkTimer);
     checkSource();
+    const wasWellFormed = !xmlError;
+    const text = editor.docText();
     const notes = [];
     let complete = true;
-    let changed = false;
-    if (docStatus === "approved" && acceptedText !== null && editor.text !== acceptedText) {
-      const { edits, reason } = withdrawalEdits(editor.docText());
-      if (edits.length) {
-        editor.dispatch({ changes: edits });
-        changed = true;
-        acceptedText = null;
-        notes.push("Die Abnahme ist zurückgenommen, weil der Text seither geändert wurde.");
+    /** Whether a note names something the person need not act on, so the confirmation is no error. */
+    let notice = false;
+    /** The edits that passed their check so far, and the plan of the text with them. */
+    let edits = /** @type {{ from: number, to: number, insert: string }[]} */ ([]);
+    let plan = editor.plan([]);
+    if (edited && editor.text !== acceptedText) {
+      const withdrawal = withdrawalEdits(text);
+      // Checked on its own first, so a failure of the record cannot keep a false acceptance, nor the reverse drop the record.
+      const checked = withdrawal.edits.length ? checkedPlan(withdrawal.edits, { wasWellFormed, status: "draft" }) : null;
+      const reason = checked ? checked.problem : docStatus === "approved" ? withdrawal.reason : "";
+      // An acceptance this editor neither gave nor read on opening was typed or pasted, which the person is told.
+      const why = acceptedText === null ? "der Text eine Abnahme angibt, die in diesem Editor nicht gegeben wurde" : "der Text seither geändert wurde";
+      if (checked && !checked.problem) {
+        edits = withdrawal.edits;
+        plan = checked.plan;
+        withdrawalRefused = false;
+        notes.push(`Die Abnahme ist zurückgenommen, weil ${why}.`);
       } else if (reason) {
         complete = false;
-        notes.push(`Die Abnahme ließ sich nicht zurücknehmen, obwohl der Text seither geändert wurde: ${reason}. Die Datei weist den Text daher weiter als abgenommen aus.`);
+        withdrawalRefused = true;
+        notes.push(`Die Abnahme ließ sich nicht zurücknehmen, obwohl ${why}: ${reason}. Die Datei weist den Text daher weiter als abgenommen aus.`);
       }
     }
     // The editor's pseudonym and today's work go into the file it is saved to.
-    const record = workRecordEdits(editor.docText());
-    if (record.edits.length) {
-      editor.dispatch({ changes: record.edits });
-      changed = true;
-      notes.push(`Bearbeitung als ${pseudonym} vermerkt.`);
+    const record = edited ? workRecordEdits(text) : { edits: [], reason: "" };
+    // Only the parser counts every identifier of a text; the scanner stops at
+    // the first construct it cannot read, so on a text the parser refuses the
+    // record waits for a save of a well-formed text, and nothing is wrong.
+    if (record.edits.length && !wasWellFormed) {
+      notice = true;
+      notes.push(`Die Bearbeitung als ${pseudonym} ist nicht vermerkt, weil der Text nicht wohlgeformt ist. Der Eintrag wird mit dem nächsten Speichern eines wohlgeformten Textes geschrieben.`);
+    } else if (record.edits.length) {
+      const id = source.editorRecord.id(pseudonym);
+      const checked = checkedPlan([...edits, ...record.edits], { wasWellFormed, pointers: [id], status: edits.length ? "draft" : undefined });
+      if (checked.problem) {
+        complete = false;
+        notes.push(`Die Bearbeitung als ${pseudonym} ist nicht vermerkt, der Eintrag mit dem Verweis auf ${id} fehlt in der Datei: ${checked.problem}.`);
+      } else {
+        edits = [...edits, ...record.edits];
+        plan = checked.plan;
+        notes.push(`Bearbeitung als ${pseudonym} vermerkt.`);
+      }
     } else if (record.reason) {
       complete = false;
       notes.push(`Die Bearbeitung als ${pseudonym} ist nicht vermerkt: ${record.reason}.`);
     }
-    if (changed) {
-      clearTimeout(checkTimer);
-      checkSource();
-    }
     const references = referenceCheck.problems.length;
     if (references) notes.push(references === 1 ? "Ein Referenzbefund bleibt offen." : references + " Referenzbefunde bleiben offen.");
-    return { note: notes.join(" "), complete };
+    return {
+      text: plan.text,
+      note: notes.join(" "),
+      complete,
+      notice,
+      // One undo step takes the edits of the save back; the accepted text stays remembered, so undoing to it restores the acceptance.
+      commit() {
+        if (!edits.length) return "";
+        try {
+          plan.apply();
+        } catch {
+          return "Die Einträge dieses Speicherns stehen in der Datei, aber nicht im Editor, weil sich der Text währenddessen geändert hat; der Text im Editor gilt daher als ungespeichert.";
+        }
+        clearTimeout(checkTimer);
+        checkSource();
+        return "";
+      },
+    };
   },
   // The confirmation names the state the file was saved in (ADR-008).
   stateNote() {
@@ -325,25 +433,32 @@ const files = createFiles({
 const actionFor = (/** @type {string} */ dialog) => actions.find((a) => a.dialog === dialog && !a.refused);
 const actionForElement = (/** @type {string} */ element) => actions.find((a) => a.element === element && !a.refused);
 /**
- * The markup an action writes around a text. A value XML cannot hold is
- * reported, and the text stays as it is, so nothing half-written appears.
- * @param {import("./actions.js").LoadedAction} action @param {string} text @param {Record<string, string>} attrs
+ * The tags an action writes around a selection, or null with the reason in
+ * the status area, so nothing half-written appears: a value XML cannot hold,
+ * or no loaded action for the element. A preview asks `quiet`, since it
+ * writes nothing and must not report as if it had tried.
+ * @param {import("./actions.js").LoadedAction | undefined} action @param {Record<string, string>} attrs @param {string} what the kind of element, for the message
+ * @param {boolean} [quiet]
  */
-function markupOf(action, text, attrs) {
+function tagsOf(action, attrs, what, quiet = false) {
+  if (!action) {
+    if (!quiet) report("error", `Nicht ausgezeichnet: Für ${what} ist keine Aktion geladen.`);
+    return null;
+  }
   try {
-    return wrap(action, text, attrs);
+    return tags(action, attrs);
   } catch (err) {
-    report("error", `Nicht ausgezeichnet: ${err instanceof Error ? err.message : err}.`);
-    return text;
+    if (!quiet) report("error", `Nicht ausgezeichnet: ${err instanceof Error ? err.message : err}.`);
+    return null;
   }
 }
 
 const openPersonDialog = createPersonDialog({
   editor,
   person: source.person,
-  markup: (text, ref, authority) => {
-    const a = actionFor(authority === source.organisation ? "organisation" : "person");
-    return a ? markupOf(a, text, { ref }) : text;
+  tagsOf: (ref, authority, quiet) => {
+    const kind = authority === source.organisation ? "organisation" : "person";
+    return tagsOf(actionFor(kind), { ref }, authority.title, quiet);
   },
   onStale: stale,
 });
@@ -351,7 +466,7 @@ const openPlaceDialog = createPlaceDialog({
   editor,
   place: source.place,
   nameOf: source.person.nameOf,
-  markup: (action, text, ref) => markupOf(action, text, { ref }),
+  tagsOf: (action, ref, quiet) => tagsOf(action, { ref }, action.label, quiet),
   onStale: stale,
 });
 const openDateDialog = createDateDialog({ editor, onStale: stale, documentDate: () => source.documentDate(editor.docText()) });
@@ -558,15 +673,16 @@ validButton.addEventListener("click", runValidation);
 $("doc-state").dataset.tip = `${concepts.workingState} Abnehmen geht, wenn das Dokument gültig ist und nichts mehr offen ist.`;
 
 function updateDocState() {
-  const changedSinceAcceptance = acceptedText !== null && editor.text !== acceptedText;
+  // A text that claims an acceptance and is not exactly the text accepted counts as changed since, as after an undo past a withdrawal.
+  const changedSinceAcceptance = docStatus === "approved" && editor.text !== acceptedText;
   const facts = workingState({
     wellFormed: !xmlError,
     valid: validated() && !validation?.problems.length,
     open: currentSpots().length + referenceCheck.problems.filter((problem) => problem.severity === "error").length,
     status: docStatus,
     changedSinceAcceptance,
-    // Saving would keep the acceptance, so the state shows what the file will say.
-    withdrawalBlocked: docStatus === "approved" && changedSinceAcceptance && !!withdrawalEdits(editor.docText()).reason,
+    // Saving would keep the acceptance, or a save already kept it, so the state shows what the file says.
+    withdrawalBlocked: changedSinceAcceptance && (withdrawalRefused || !!withdrawalEdits(editor.docText()).reason),
   });
   $("doc-state").dataset.state = facts.state;
   $("doc-state-label").textContent = facts.label;
@@ -592,21 +708,29 @@ $("accept").addEventListener("click", async () => {
     report("error", `Nicht abgenommen: ${before.label}${before.detail ? `, ${before.detail}` : ""}.`);
     return;
   }
-  const { edits, reason } = acceptanceEdits(editor.docText(), { date: localDate(), note: `Abgenommen im ${source.product}.`, who: pseudonym ? source.editorRecord.id(pseudonym) : undefined });
+  const text = editor.docText();
+  const who = pseudonym ? source.editorRecord.id(pseudonym) : undefined;
+  const { edits, reason } = acceptanceEdits(text, { date: localDate(), note: `Abgenommen im ${source.product}.`, who });
   if (!edits.length) {
     report("error", `Nicht abgenommen: ${reason || "Die Abnahme hat im teiHeader keinen Platz"}.`);
     return;
   }
-  // One transaction, so one undo takes the whole acceptance back.
-  editor.dispatch({ changes: [...edits].sort((a, b) => a.from - b.from) });
-  clearTimeout(checkTimer);
-  checkSource();
-  // The edits count only if the parsed document now carries the status.
-  if (docStatus !== "approved") {
-    report("error", "Die Abnahme ist im revisionDesc nicht angekommen. Bitte den teiHeader prüfen; Strg+Z nimmt die Änderung zurück.");
+  // The record names its editor, so the editor is declared in the same step.
+  const declared = who ? declarationEdits(text, [{ id: who, xml: source.editorRecord.xml(pseudonym) }]) : { edits: [], reason: "" };
+  if (declared.reason) {
+    report("error", `Nicht abgenommen: Der Eintrag der Abnahme verweist auf ${who}, das sich nicht eintragen lässt: ${declared.reason}.`);
     return;
   }
+  // One transaction, so one undo takes the whole acceptance back, and only once a parser confirms it.
+  const problem = applyChecked([...edits, ...declared.edits], { wasWellFormed: true, pointers: who ? [who] : [], status: "approved" });
+  if (problem) {
+    report("error", `Nicht abgenommen: Der Eintrag der Abnahme besteht die Prüfung vor dem Schreiben nicht, ${problem}. Der Text ist unverändert.`);
+    return;
+  }
+  clearTimeout(checkTimer);
+  checkSource();
   acceptedText = editor.text;
+  withdrawalRefused = false;
   updateDocState();
   report("ok", "Abgenommen. Speichern hält die Abnahme in der Datei fest.");
   // Only the header changed; validating again shows the accepted text as valid.
@@ -749,6 +873,9 @@ const review = createReview({
     return { title, detail: ref ? (dialog ? await identify(dialog, ref) : ref) : "noch nicht verknüpft" };
   },
   accept(p) {
+    // The pending check runs first, so the check below knows whether the text was well-formed.
+    clearTimeout(checkTimer);
+    checkSource();
     const action = actionForElement(p.element);
     const text = editor.docText();
     if (!action || text.slice(p.from, p.to) !== p.text) return "Der Vorschlag passt nicht mehr zum Text und wurde nicht übernommen.";
@@ -756,14 +883,15 @@ const review = createReview({
     // Markup whose @resp points to undeclared roles is not written at all.
     const declared = declarationEdits(text, [producer, reviewer]);
     if (declared.reason) return `Der Vorschlag ist nicht übernommen, weil sich die Rollen für @resp nicht eintragen lassen: ${declared.reason}.`;
-    let markup;
+    let written;
     try {
-      markup = wrap(action, p.text, { ...p.attributes, resp: `#${producer.id} #${reviewer.id}` });
+      written = tags(action, { ...p.attributes, resp: `#${producer.id} #${reviewer.id}` });
     } catch (err) {
       return `Der Vorschlag ist nicht übernommen: ${err instanceof Error ? err.message : err}.`;
     }
-    // Markup and declarations in one transaction, so one undo takes both back.
-    editor.dispatch({ changes: [...declared.edits, { from: p.from, to: p.to, insert: markup }].sort((a, b) => a.from - b.from) });
+    // Markup and declarations in one transaction, so one undo takes both back, and only once the roles it points to pass the check.
+    const problem = applyChecked([...declared.edits, ...wrapChanges(p.from, p.to, written)], { wasWellFormed: !xmlError, pointers: [producer.id, reviewer.id] });
+    if (problem) return `Der Vorschlag ist nicht übernommen: Die Auszeichnung besteht die Prüfung vor dem Schreiben nicht, ${problem}.`;
     return "";
   },
   change(p) {
@@ -885,8 +1013,10 @@ function documentOpened() {
   docStatus = "";
   $("doc-title").textContent = files.name;
   acceptedText = null;
+  withdrawalRefused = false;
   const facts = checkSource(true);
-  if (docStatus === "approved") {
+  // A file opened as accepted is remembered so also when it is not well-formed, as the scanner reads it.
+  if (docStatus === "approved" || (xmlError && scannedFacts(editor.docText()).status === "approved")) {
     acceptedText = editor.text;
     updateDocState();
   }

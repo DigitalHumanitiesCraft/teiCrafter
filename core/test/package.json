@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "unit": "node --test \"unit/*.test.mjs\"",
+    "browser": "node --test --test-concurrency=1 \"browser/*.test.mjs\"",
     "check": "node --test \"unit/*.test.mjs\" && node browser-check.mjs",
     "size": "node size-check.mjs"
   },

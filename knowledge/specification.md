@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/specification
 status: draft
 created: 2026-02-05
-updated: 2026-12-14
+updated: 2026-12-15
 language: en
 topics: ["[[Requirements Engineering]]", "[[TEI XML]]", "[[Decision Records]]"]
 related: [project, data, architecture, design, views, testing, journal, converter-reference]
@@ -24,7 +24,7 @@ This document specifies the editor core that the [adopted variant](variant-commo
 
 ## Requirements of the core
 
-Each requirement carries an identifier and a short title. The identifier names the area and stays with the requirement when its text changes, so that checks, the plan and public statements refer to it. A withdrawn requirement keeps its identifier. The observation that accepts a requirement stands with it where it is fixed, and is otherwise fixed with its check in the [plan](plan.md#milestones-of-version-10). A requirement of the areas fidelity, saving and trust boundaries is met only when a named check exists that fails on a fault introduced on purpose. For the other areas a check that names the identifier is enough. Which requirements the present code under `core/` already meets is not established: no check names an identifier yet, and the [known deviations](#known-deviations-of-the-starting-state) list what reviews of the starting state found.
+Each requirement carries an identifier and a short title. The identifier names the area and stays with the requirement when its text changes, so that checks, the plan and public statements refer to it. A withdrawn requirement keeps its identifier. The observation that accepts a requirement stands with it where it is fixed, and is otherwise fixed with its check in the [plan](plan.md#milestones-of-version-10). A requirement of the areas fidelity, saving and trust boundaries is met only when a named check exists that fails on a fault introduced on purpose. For the other areas a check that names the identifier is enough. Which requirements the present code under `core/` already meets is not established: only the tests written with a correction name an identifier, no check lists the requirements without one, and the [known deviations](#known-deviations-of-the-starting-state) list what reviews of the starting state found.
 
 The requirements stem from decisions of the maintainer and from reviews of the three edition editors by LLM agents. No requirement rests on a statement of an edition team yet, and one that does will name it.
 
@@ -41,17 +41,17 @@ The requirements stem from decisions of the maintainer and from reviews of the t
 
 - **TC-EDT-01 Two views on one state.** The XML source and the text view without visible markup are two presentations of one editor state, with one undo history. An edit in either view is one edit.
 - **TC-EDT-02 Actions from the registry.** Annotation actions come from the action registry of the edition and are validated when the edition is loaded. An action is offered where the schema of the edition allows its element.
-- **TC-EDT-03 Selections across markup.** A selection that contains markup is refused with a reason. Admitting a balanced range and refusing only a cut is a second value of this setting, under the [rule for settings](#edition-contract).
+- **TC-EDT-03 Selections across markup.** A selection that contains markup is refused with a reason. Whether a selection across markup is admitted is a setting of the edition. Its second value admits a balanced range and refuses only a cut. Under the [rule for settings](#edition-contract) that value enters version 1.0 only when the SZD edition, the Hersch edition or the edition of the derivation trial uses it. The Wenzelsbibel editor, which needs it, is no edition of the core.
 - **TC-EDT-04 Positions.** Withdrawn as a requirement. The rule on the two coordinate systems is a rule of the [architecture](architecture.md#editor-state-and-positions).
 
 ### Saving and working state
 
 - **TC-SAV-01 Saving in every state.** A file can be saved in every working state, and the state shows what has been checked. A text that was not well-formed when the person saved stays savable.
-- **TC-SAV-02 Nothing to save.** Saving a text that equals the opened or last saved text writes nothing and says so. The editor record is written only together with a change of the text. An explicit acceptance is such a change.
-- **TC-SAV-03 Check before the write.** Programmatic edits of a save (editor record, role declaration, acceptance, withdrawal of an acceptance) pass one check before bytes reach the disk: the text can be encoded, a text that was well-formed stays well-formed, and a parser that did not plan the edit finds every identifier a new record points to exactly once as an identifier of an element. If the check fails, the programmatic edits are taken back as one step, the text of the person is saved, and the message names the record that is missing.
-- **TC-SAV-04 Acceptance is never claimed falsely.** An acceptance whose record does not pass the check is not written. A withdrawal that cannot be written is shown as a contradiction between state and text and is never passed over silently.
-- **TC-SAV-05 Saved means read back.** A file counts as saved after the write was closed and the bytes read back equal the bytes encoded. A download is reported as handed to the browser and the text stays marked as unsaved.
-- **TC-SAV-06 Overwrite protection.** Before a write the editor compares the file on disk with the version it last read and refuses to overwrite a file changed elsewhere.
+- **TC-SAV-02 Nothing to save.** Saving a text that equals the opened or last saved text writes nothing and says so. The editor record is written only together with a change of the text. An explicit acceptance is such a change. A document that has no file yet, opened from the document list or through the address parameter, can be saved without an edit and is then written as a new file without an editor record.
+- **TC-SAV-03 Check before the write.** Programmatic edits (editor record, role declaration, acceptance, withdrawal of an acceptance) pass one check before bytes reach the disk: the text can be encoded, a text that was well-formed stays well-formed, and a parser that did not plan the edit finds every identifier a new record points to exactly once as an identifier of an element. The edits of a save are planned on the text and enter the editor only after the write has succeeded, and then whenever the text of the editor still equals the text the save was planned from, whatever selection or focus changed in between, so a save that is refused or fails leaves the text of the editor and what it remembers about the acceptance as they were. A failure is attributed to the edit that causes it: that edit is dropped with its reason, the other edits and the text of the person are saved, and the message names the record that is missing. An acceptance and the role declaration of an accepted proposal pass the same check at the moment they are given. The withdrawal of an acceptance changes one attribute value and points to nothing, so its check does not depend on the text being well-formed. A record that points to an identifier is written only when the parser reads the text. On a text that is not well-formed it is left out, the text of the person is saved, and a notice names the record and says that it follows with the next save of a well-formed text.
+- **TC-SAV-04 Acceptance is never claimed falsely.** An acceptance whose record does not pass the check is not written. The editor keeps the text as accepted until a new acceptance or a new opening, and every save whose text claims the acceptance and differs from the accepted text withdraws it, also after an undo. A withdrawal that cannot be written is shown in the working state as a contradiction between state and text for as long as it lasts and is never passed over silently.
+- **TC-SAV-05 Saved means read back.** A file counts as saved after the write was closed and the bytes read back equal the bytes encoded. A download is reported as handed to the browser and the text stays marked as unsaved. The edits of the save enter the editor at the handover, so that the editor holds the text of the downloaded file. A write whose closing or reading back does not answer within its limit, or whose bytes read back differ, leaves the file in a state the editor does not know: the message says that the file may have been written, and the next save names this cause in its question. While a write is unconfirmed, every save asks that question, also for a text that equals the opened one and for an unchanged time on disk, and writes to the same file on the choice of the person. Only a confirmed write or the opening of a document ends this state.
+- **TC-SAV-06 Overwrite protection.** Before a write the editor compares the file on disk with the version it last read and overwrites a file changed elsewhere only on the explicit choice of the person.
 - **TC-SAV-07 Failures are visible.** An error on the save path, in a worker or in a promise nobody awaits reaches the status area with its cause. Every step of the save path ends within a time limit with a message.
 
 ### Validation and checks of the edition
@@ -123,6 +123,8 @@ One command runs the named checks below and prints a run summary with the checks
 | `trace` | Node | A requirement of this document without a check that names its identifier |
 | `predecessor` | Chromium | A scripted edit that yields other bytes than in the SZD editor at commit `2db102b`, where no decision changed the behaviour |
 
+The check `predecessor` exempts the differences listed here, each with the requirement that causes it. Setting an attribute that a tag already has replaces the value inside its own quotes and leaves the white space around the equals sign as it is (TC-FID-02). This holds for the attributes an action sets and for `revisionDesc/@status` on an acceptance and on its withdrawal. An attribute of an action whose decoded value does not change keeps its bytes (TC-SEC-02). In each of these cases the SZD editor at commit `2db102b` writes the attribute anew with double quotes. A correction that changes what a scripted edit writes adds its difference to this list.
+
 The type check of the JavaScript sources is a development step. It supports no public statement and is not part of the mandatory check.
 
 ## Public corpus
@@ -148,27 +150,37 @@ The matrix covers genre (letter, play, dictionary, critical apparatus, transcrip
 - Where the runnable tree lies in a repository. GitHub Pages serves a branch from its root or from `docs/`, and a tree at the root would publish `knowledge/` with it. The proposal is that an edition repository holds `core/`, `edition/` and `index.html` inside `docs/`, and that this repository does the same once the frozen application has left `docs/`.
 - The removal of `src/`, `public/` and of the knowledge documents that describe them and the frozen application.
 - Functions that the requirements review found in no requirement and that an edition team may expect: input of special characters, search and replace, an export for proofreading, a report of the changes of a day, and a statement on two people working on one file. Each needs a statement of an edition team or a decision of the maintainer before it becomes a requirement.
+- Where the deterministic starter of TC-NFR-03 is built, or whether the requirement leaves version 1.0. No work package names it. The package of the example and default edition is the nearest by its text.
+- Whether TC-EDT-03 gains the exception the code has: a selection may contain the empty line-break element of the edition, so that a name broken across two lines becomes one element. Recommendation: the requirement gains it as a setting of the edition, because the SZD edition uses it.
+- Whether a type check and a lint of `core/` join a work package. The scripts of the repository read the frozen application and the paused library only.
+- Whether the design principles that the agent instructions call binding bind the interface of the core, whose style sheet uses other token names than [design](design.md).
+- Which document describes the data formats of the core (action registry, proposal file, document index, registers) and its present test evidence. [Data](data.md) and [testing](testing.md) describe the frozen application.
+- Questions a review of 2026-12-15 found unasked: which result of the derivation trial with two arms would make the maintainer rescope or drop the core, how an edition receives an urgent correction between two versions of a core it never changes, in which files the register of changes and the register of public statements are kept, and whether an edition team has been asked about taking over the core and about English as the language of the interface.
 
 ## Known deviations of the starting state
 
-Reviews of the import under `core/` on 2026-12-14 found these deviations from the requirements above. Each was read in the code, and those marked reproduced were run.
+Reviews of the code under `core/` found these deviations from the requirements above. Each was read in the code, and those marked reproduced were run.
 
 | Requirement | Deviation |
 | --- | --- |
+| TC-FID-03 | A UTF-16 file without a byte order mark is refused only when its bytes are not valid UTF-8, and then as a file that is not UTF-8. One whose bytes are valid UTF-8, as every file of ASCII characters is, opens as text with NUL characters (reproduced) |
 | TC-FID-04 | Brackets and tags are closed automatically, lines are reindented on input, and invisible characters are not shown |
 | TC-FID-05 | No drop handler exists, so the editor component inserts a dropped file into the open document (reproduced) |
-| TC-FID-06 | An edit that reinserts the selection normalises deviating line endings inside it |
-| TC-SAV-02 | Saving an unedited file with an initials code set writes the editor record (reproduced) |
-| TC-SEC-02 | The tokenizer of the text view is a reader of its own. It sets the bounds of the text view and the offsets of a mark's start tag, and a `<body>` inside the document type declaration misleads it (reproduced). The readers that only feed the display, the open spots and the document date, are tolerant readers of their own by decision |
-| TC-SAV-05 | No check that the text can be encoded and no reading back |
-| TC-SAV-07 | The step before saving runs outside the error handling, and no handler catches unhandled rejections |
+| TC-EDT-03 | A selection that contains the empty line-break element of the edition is admitted (reproduced) |
+| TC-SEC-02 | The tokenizer of the text view is a reader of its own. It sets the bounds of the text view and the offsets of a mark's start tag, and a `<body>` inside the document type declaration misleads it (reproduced). The readers that only feed the display are no deviation ([architecture](architecture.md#library-layer)). Text pasted into the text view is escaped and not examined for characters that XML forbids. The acceptance and the work record insert their date, their note and the reference to the editor without escaping and without that examination (reproduced), and the result is well-formed only because these values come from the clock, from constants of the edition module and from an initials code limited to letters, digits, hyphen and underscore |
+| TC-SEC-02, TC-SAV-04 | The stored status is read twice, by the DOM in `app.js` and by the scanner for the withdrawal, each at the first `revisionDesc` of the document, while the acceptance writes into the `revisionDesc` that is a child of the first `teiHeader`. The places differ in a `teiCorpus` whose first header has no `revisionDesc` and whose member has one (reproduced). The DOM also finds a prefixed `tei:revisionDesc` that the scanner does not, so the withdrawal of such a file is not written and no message says so |
+| TC-SAV-07 | A worker that does not answer ends in no message, because no worker has a time limit |
 | TC-VAL-02 | Validation takes the first schema that loads |
-| TC-VAL-04 | Validation and the patterns of the registry run without a time limit |
+| TC-VAL-01, TC-VAL-04 | The well-formedness check and the patterns of the registry run on the main thread. Validation runs in a worker. None of the three has a time limit |
 | TC-EDN-01 to TC-EDN-07 | No edition folder, no checked slots, no version or hash list. The Stefan Zweig Digital edition is part of the core, and interface texts are German in most modules |
-| TC-REG-01 | The authority lookup has no switch, and one authority service is fixed in the code |
+| TC-FAC-01 | The facsimile source is one function of the edition module that builds the address of a IIIF manifest from an identifier, beside an address the person types. No image folder and no surfaces of the TEI file are read |
+| TC-REG-01 | The authority lookup of persons and organisations has no switch. The lookup of places follows a field of the action and is switched on in the registry of the edition. One authority service is fixed in the code |
 | TC-SEC-01 | The page carries no Content Security Policy |
-| TC-SEC-03, TC-SEC-04 | The image description is passed on unfiltered, the document list bypasses the check of the address parameter, proposals are not bound to a document, and write permission is asked for the whole repository folder |
+| TC-PRO-01 | A proposal file is refused as belonging to another document only when it names a document and the open document yields an identifier. A file that names no document is placed in the open document (reproduced) |
+| TC-SEC-03, TC-SEC-04 | The image description is passed on unfiltered, the document list bypasses the check of the address parameter, and the document index and the registers are read without validation. Duplicate identifiers of proposals are accepted, and no file beside the document has a size limit. Saving the action registry asks for write permission for the whole repository folder |
+| TC-NFR-03 | No starter creates TEI from plain text, and opening offers XML files only |
 | Mandatory check | The browser check is one script that depends on the image and authority services of the edition and compares strings from stubbed handles |
+| Type check | No type check and no lint read `core/`. The scripts `typecheck`, `typecheck:src` and `check:biome` of the repository and the lint step of the workflow read `docs/js`, `src/` and the tests of the frozen application |
 
 ## Source-first library under `src/`
 
@@ -261,9 +273,13 @@ Whether schema errors block Save is undecided. The options are:
 
 ## Key decisions
 
+### Editor core under `core/` as the product, 2026-12-14
+
+None of the three edition editors took a module of the application under `docs/`, and two of them started from a copy of the SZD editor. The operator decided that teiCrafter becomes one editor core for editions, formed from the SZD editor, whose starting state lies under `core/`. Extracting a core from `docs/` and resuming `src/` were set aside, because the edition teams change a static application themselves and no edition chose `docs/`. This supersedes the decision of 2026-11-05 that `docs/` is the product: the application under `docs/` is frozen and the library under `src/` stays paused. The [variant](variant-common-core.md#decisions) holds the decisions taken with it.
+
 ### Rebuild paused, 2026-11-05
 
-The workshop audit found the published application under `docs/` without data loss and correctable in hours, while `src/` had no interface and the fork waited on the base. The operator decided to pause the rebuild and develop `docs/` as the product. This specification stays the requirement set for the core library under `src/` and for a later shell; the base keeps the behaviour of the [specification at revision 6d720a6](https://github.com/DigitalHumanitiesCraft/teiCrafter/blob/6d720a632e5ad307e98d7eae536b3d7e8a981bbd/knowledge/specification.md).
+The workshop audit found the published application under `docs/` without data loss and correctable in hours, while `src/` had no interface and the fork waited on the base. The operator decided to pause the rebuild and develop `docs/` as the product, which the decision of 2026-12-14 supersedes while the pause stands. The sections from [Source-first library under `src/`](#source-first-library-under-src) onward stay the requirement set for the library under `src/` and for a later shell, and the application under `docs/` keeps the behaviour of the [specification at revision 6d720a6](https://github.com/DigitalHumanitiesCraft/teiCrafter/blob/6d720a632e5ad307e98d7eae536b3d7e8a981bbd/knowledge/specification.md).
 
 ### View model, 2026-10-30
 
@@ -271,7 +287,7 @@ The source-first editor is prototype A's source view plus a hidden-markup text l
 
 ### Legacy application as derivable base, 2026-10-10
 
-Project-specific versions of teiCrafter are needed before the source-first editor carries an application, and the first of them, wenzelsbibel-teiCrafter, builds on the legacy application. The application under `docs/` therefore stays the derivable base from which such versions are forked, and the retirement of its projection and workspace clusters is suspended until the new editor can take over that role. This specification covers the source-first core under `src/`. The base keeps the normative behaviour recorded in the [specification at revision 6d720a6](https://github.com/DigitalHumanitiesCraft/teiCrafter/blob/6d720a632e5ad307e98d7eae536b3d7e8a981bbd/knowledge/specification.md), and changes to the base stay limited to generic mechanisms a derivation needs and to bug fixes.
+Project-specific versions of teiCrafter are needed before the source-first editor carries an application, and the first of them, wenzelsbibel-teiCrafter, builds on the legacy application. The application under `docs/` therefore stays the derivable base from which such versions are forked, and the retirement of its projection and workspace clusters is suspended until the new editor can take over that role. The source-first library under `src/` is specified in the sections from [Source-first library under `src/`](#source-first-library-under-src) onward. The base keeps the normative behaviour recorded in the [specification at revision 6d720a6](https://github.com/DigitalHumanitiesCraft/teiCrafter/blob/6d720a632e5ad307e98d7eae536b3d7e8a981bbd/knowledge/specification.md), and changes to the base stay limited to generic mechanisms a derivation needs and to bug fixes.
 
 ### Source-first editor, 2026-10-04
 

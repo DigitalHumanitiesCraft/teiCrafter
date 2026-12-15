@@ -3,6 +3,7 @@
 // verknüpft“ otherwise. The GND is asked only on request and only where the
 // action configures a lookup.
 
+import { wrapChanges } from "./actions.js";
 import { isGndId, searchGnd } from "./gnd.js";
 import { $, arrowNavigation, renderResults, setStatus } from "./ui.js";
 
@@ -11,15 +12,16 @@ import { $, arrowNavigation, renderResults, setStatus } from "./ui.js";
  *   editor: ReturnType<typeof import("./editor.js").createEditor>,
  *   place: typeof import("./source.js").source.place,
  *   nameOf: (text: string) => string,
- *   markup: (action: import("./actions.js").Action, text: string, ref: string) => string,
+ *   tagsOf: (action: import("./actions.js").Action, ref: string, quiet?: boolean) => { open: string, close: string } | null,
  *   onStale: (message: string) => void,
- * }} options `nameOf` turns the selection into a search query, `markup`
- * writes the element of the place action
+ * }} options `nameOf` turns the selection into a search query, `tagsOf`
+ * gives the tags of the place action or null when it cannot write them,
+ * reporting why unless asked `quiet` for a preview
  * @returns {(sel: { from: number, to: number, text: string }, action: import("./actions.js").Action, apply?: (ref: string) => void, currentRef?: string) => void}
  * opens the dialog for a selection with the place action; with `apply` it
  * changes the reference of an existing placeName
  */
-export function createPlaceDialog({ editor, place, nameOf, markup: write, onStale }) {
+export function createPlaceDialog({ editor, place, nameOf, tagsOf, onStale }) {
   const dialog = /** @type {HTMLDialogElement} */ ($("place-dialog"));
   const query = /** @type {HTMLInputElement} */ ($("place-query"));
   const idInput = /** @type {HTMLInputElement} */ ($("place-id"));
@@ -48,7 +50,7 @@ export function createPlaceDialog({ editor, place, nameOf, markup: write, onStal
     return place.ref(gnd, geonames);
   }
 
-  const markup = (/** @type {string} */ ref) => (action ? write(action, pending.text, ref) : "");
+  const tagsFor = (/** @type {string} */ ref, quiet = false) => (action ? tagsOf(action, ref, quiet) : null);
 
   function updatePreview() {
     const ref = chosenRef();
@@ -58,7 +60,8 @@ export function createPlaceDialog({ editor, place, nameOf, markup: write, onStal
       return;
     }
     if (status.dataset.state === "error") setStatus(status, "", "");
-    $("place-preview").textContent = markup(ref);
+    const t = tagsFor(ref, true);
+    $("place-preview").textContent = t ? t.open + pending.text + t.close : "";
     $("place-unlinked").hidden = !!ref;
   }
 
@@ -115,7 +118,9 @@ export function createPlaceDialog({ editor, place, nameOf, markup: write, onStal
       onStale("Der markierte Text hat sich verändert; bitte erneut markieren.");
       return;
     }
-    editor.replace(pending.from, pending.to, markup(ref));
+    // Two point changes, so the text of the selection keeps every byte.
+    const t = tagsFor(ref);
+    if (t) editor.apply(wrapChanges(pending.from, pending.to, t));
   });
   dialog.addEventListener("close", () => {
     session++;

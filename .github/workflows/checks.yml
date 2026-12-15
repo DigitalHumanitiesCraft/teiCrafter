@@ -26,10 +26,15 @@ jobs:
           cache-dependency-path: core/test/package-lock.json
       - name: Install pinned test dependencies of the editor core
         run: npm ci
-      # The browser check of the core still needs the image and authority services of the
-      # SZD edition. It joins this job once it runs against local stand-ins.
       - name: Unit tests of the editor core
         run: npm run unit
+      # The named browser cases under core/test/browser run here; every request outside
+      # their own server is aborted. The older browser-check.mjs does not run, since it
+      # still needs the image and authority services of the SZD edition.
+      - name: Browser cases of the editor core with their own static server
+        run: |
+          npx playwright install --with-deps chromium
+          npm run browser
 
   verify-and-e2e:
     runs-on: ubuntu-latest

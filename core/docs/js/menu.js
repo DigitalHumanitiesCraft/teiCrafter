@@ -4,7 +4,7 @@
 // registry (js/actions.js). Actions without a dialog wrap at once; the others
 // hand over to their dialog.
 
-import { stripMarker, suggests, wrap } from "./actions.js";
+import { keptRange, suggests, tags, wrapChanges } from "./actions.js";
 import { scan, textProblem } from "./lib/xmlscan.js";
 import { unreadable } from "./state.js";
 import { $ } from "./ui.js";
@@ -167,7 +167,8 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
     }
     const sel = editor.selection();
     close(action.dialog === "none");
-    if (action.dialog === "none") editor.replace(sel.from, sel.to, wrap(action, stripMarker(action, sel.text)));
+    // The tags replace only the marker syntax, so the kept text keeps every byte.
+    if (action.dialog === "none") editor.apply(wrapChanges(sel.from, sel.to, tags(action), keptRange(action, sel.text)));
     else onDialog(action, sel);
   }
 

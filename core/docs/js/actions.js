@@ -132,9 +132,20 @@ export function markerDetectors(actions) {
  * @param {Action} a @param {string} text
  */
 export function stripMarker(a, text) {
-  if (!a.resolves) return text;
-  const m = new RegExp(`^(?:${a.resolves.marker})$`).exec(text);
-  return m ? (m[1] ?? text) : text;
+  return text.slice(...keptRange(a, text));
+}
+
+/**
+ * The part of a selection that stays when the action wraps it, as offsets
+ * into the selection: the content of the marker when the selection is
+ * exactly one marker of the action, else all of it.
+ * @param {Action} a @param {string} text
+ * @returns {[number, number]}
+ */
+export function keptRange(a, text) {
+  if (!a.resolves) return [0, text.length];
+  const kept = new RegExp(`^(?:${a.resolves.marker})$`, "d").exec(text)?.indices?.[1];
+  return kept ? [kept[0], kept[1]] : [0, text.length];
 }
 
 /** Whether the selection suggests this action: it is one of its markers, or matches its suggest pattern. @param {Action} a @param {string} text */
@@ -150,18 +161,43 @@ function valueProblem(name, value) {
 }
 
 /**
- * The element of an action around a text, with the given attributes in order.
+ * The start and end tag of an action, with the given attributes in order.
  * Throws with the reason when a value holds a character XML forbids, since no
  * reference can stand for it either.
- * @param {Action} a @param {string} text already XML text @param {Record<string, string>} [attrs]
+ * @param {Action} a @param {Record<string, string>} [attrs]
+ * @returns {{ open: string, close: string }}
  */
-export function wrap(a, text, attrs = {}) {
+export function tags(a, attrs = {}) {
   const list = Object.entries(attrs).filter(([, v]) => v !== "");
   for (const [k, v] of list) {
     const problem = valueProblem(k, v);
     if (problem) throw new Error(problem);
   }
-  return `<${a.element}${list.map(([k, v]) => ` ${k}="${escapeAttribute(v)}"`).join("")}>${text}</${a.element}>`;
+  return { open: `<${a.element}${list.map(([k, v]) => ` ${k}="${escapeAttribute(v)}"`).join("")}>`, close: `</${a.element}>` };
+}
+
+/**
+ * The element of an action around a text, as a preview shows it.
+ * @param {Action} a @param {string} text already XML text @param {Record<string, string>} [attrs]
+ */
+export function wrap(a, text, attrs = {}) {
+  const { open, close } = tags(a, attrs);
+  return open + text + close;
+}
+
+/**
+ * The changes that write tags around the selection [from, to): an insertion
+ * before and one after the part that stays, which also replaces the marker
+ * syntax around it. Every character of that part keeps its place and its
+ * bytes, line endings included, because nothing reinserts it.
+ * @param {number} from @param {number} to @param {{ open: string, close: string }} t from tags()
+ * @param {[number, number]} [kept] from keptRange(), the whole selection by default
+ */
+export function wrapChanges(from, to, { open, close }, kept = [0, to - from]) {
+  return [
+    { from, to: from + kept[0], insert: open },
+    { from: from + kept[1], to, insert: close },
+  ];
 }
 
 /**

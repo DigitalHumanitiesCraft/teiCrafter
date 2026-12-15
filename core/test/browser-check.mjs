@@ -424,7 +424,7 @@ const LOBID_FIXTURE = {
     window.__mtime = 1761800000000;
     const handle = {
       name: "o_szd.1222.tei.xml",
-      getFile: async () => new File([await (await fetch("data/o_szd.1222.tei.xml")).text()], "o_szd.1222.tei.xml", { lastModified: window.__mtime }),
+      getFile: async () => new File([window.__writes.at(-1) ?? (await (await fetch("data/o_szd.1222.tei.xml")).text())], "o_szd.1222.tei.xml", { lastModified: window.__mtime }),
       createWritable: async () => ({ write: async (t) => window.__writes.push(t), close: async () => (window.__mtime += 1000) }),
     };
     window.showOpenFilePicker = async () => [handle];
@@ -520,7 +520,7 @@ const LOBID_FIXTURE = {
       name: "crlf.tei.xml",
       getFile: async () => {
         const text = (await (await fetch("data/o_szd.1222.tei.xml")).text()).replace(/\r?\n/g, "\r\n");
-        return new File([text], "crlf.tei.xml", { lastModified: 1761800000000 });
+        return new File([window.__writes.at(-1) ?? text], "crlf.tei.xml", { lastModified: 1761800000000 + window.__writes.length });
       },
       createWritable: async () => ({ write: async (t) => window.__writes.push(t), close: async () => {} }),
     };
@@ -654,7 +654,7 @@ const LOBID_FIXTURE = {
       window.__writes = [];
       const handle = {
         name: "konflikt.tei.xml",
-        getFile: async () => new File([text], "konflikt.tei.xml", { lastModified: 1761800000000 }),
+        getFile: async () => new File([window.__writes.at(-1) ?? text], "konflikt.tei.xml", { lastModified: 1761800000000 + window.__writes.length }),
         createWritable: async () => ({ write: async (t) => window.__writes.push(t), close: async () => {} }),
       };
       window.showOpenFilePicker = async () => [handle];
@@ -941,7 +941,8 @@ async function chooseDocument(page, objectId) {
         getFile: async () => {
           window.__log.push("getFile");
           const f = served[key];
-          return new File([f.bytes ? new Uint8Array(f.bytes) : f.text], f.name, { lastModified: window.__mtime });
+          const last = window.__writes.filter((w) => w.key === key).at(-1);
+          return new File([last ? last.data : f.bytes ? new Uint8Array(f.bytes) : f.text], f.name, { lastModified: window.__mtime });
         },
         createWritable: async () => {
           window.__log.push("create");
@@ -1191,7 +1192,7 @@ const shownText = (page) => page.evaluate(() => document.querySelector(".cm-cont
       Object.assign(window, { __writes: [], __next: "a" });
       const make = (key) => ({
         name: served[key].name,
-        getFile: async () => new File([served[key].text], served[key].name, { lastModified: 1761800000000 + window.__writes.length }),
+        getFile: async () => new File([window.__writes.filter((w) => w.key === key).at(-1)?.data ?? served[key].text], served[key].name, { lastModified: 1761800000000 + window.__writes.length }),
         createWritable: async () => ({ write: async (data) => window.__writes.push({ key, data }), close: async () => {} }),
       });
       const handles = Object.fromEntries(Object.keys(served).map((k) => [k, make(k)]));

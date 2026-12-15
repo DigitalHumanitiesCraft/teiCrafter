@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/integration
 status: complete
 created: 2026-10-30
-updated: 2026-12-14
+updated: 2026-12-15
 language: en
 topics: ["[[TEI XML]]", "[[Promptotyping]]"]
 related: [integration, architecture, specification, plan, wenzelsbibel, journal]
@@ -20,7 +20,7 @@ related: [integration, architecture, specification, plan, wenzelsbibel, journal]
 
 # Derived project versions
 
-This document registers the edition editors outside this repository and the coupling of the frozen application under `docs/`. The editor core under `core/` is formed from the SZD editor registered below ([variant](variant-common-core.md)). This repository holds the knowledge about the software and the finished code of the editor core, from which the tool of an edition is derived. The editions are tools of their own in repositories of their own, and no edition runs in this repository. The Wenzelsbibel editor stays a separate product.
+This document registers the edition editors outside this repository and the coupling of the frozen application under `docs/`. The editor core under `core/` is formed from the SZD editor registered below ([variant](variant-common-core.md)). This repository holds the knowledge about the software and the code of the editor core, from which the tool of an edition is derived. The editions are tools of their own in repositories of their own, and no edition runs in this repository. The Wenzelsbibel editor stays a separate product.
 
 An edition can [use the generic application with its existing manifest](../README.md#open-an-edition-project). A derivation is a separate editor for one edition. The forms and common properties below describe the registered cases and establish no requirement to fork, share modules or migrate. Verify reference checks and save behaviour in each editor independently.
 
