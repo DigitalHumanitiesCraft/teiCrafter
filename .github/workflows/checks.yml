@@ -12,6 +12,25 @@ permissions:
   contents: read
 
 jobs:
+  core:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: core/test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.13.0"
+          cache: npm
+          cache-dependency-path: core/test/package-lock.json
+      - name: Install pinned test dependencies of the editor core
+        run: npm ci
+      # The browser check of the core still needs the image and authority services of the
+      # SZD edition. It joins this job once it runs against local stand-ins.
+      - name: Unit tests of the editor core
+        run: npm run unit
+
   verify-and-e2e:
     runs-on: ubuntu-latest
     steps:
@@ -30,13 +49,13 @@ jobs:
         run: npm ci
       - name: Install Playwright Chromium and Firefox
         run: npx playwright install --with-deps chromium firefox
-      - name: Test the source-first core
+      - name: Test the paused library under src
         run: npm run test:src
-      - name: Typecheck the source-first core
+      - name: Typecheck the paused library under src
         run: npm run typecheck:src
-      - name: Lint the source-first core with Biome
+      - name: Lint the paused library under src with Biome
         run: npx biome check --files-ignore-unknown=true src
-      - name: Evaluate proofs, harness, types, build and browser workflows without retries
+      - name: Evaluate the frozen application under docs without retries
         run: npm run evaluate:editorial
       - name: Preserve browser verification reports
         if: ${{ !cancelled() }}

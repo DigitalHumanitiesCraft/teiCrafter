@@ -24,9 +24,9 @@ The product is the editor core under [`core/`](../core/README.md), specified in 
 
 ## State and next step
 
-No work package has begun. The starting state is the unchanged import of the SZD editor at commit `2db102b` under `core/docs/`, with its tests under `core/test/`. The defects that reviews reproduced on it stand in the [specification](specification.md#known-deviations-of-the-starting-state) and are still in the code.
+C1.1 is done for the unit tests: a job of the workflow runs them on every push. The browser check of the core is not in the workflow yet, because it needs the image and authority services of the SZD edition, and it joins the job once it runs against local stand-ins (C1.4). The starting state is the unchanged import of the SZD editor at commit `2db102b` under `core/docs/`, with its tests under `core/test/`. The defects that reviews reproduced on it stand in the [specification](specification.md#known-deviations-of-the-starting-state) and are still in the code.
 
-The work begins with C1.1, so that every later correction is checked by the workflow of the repository, and continues with C1.2. The Wenzelsbibel editor waits for the scanner of C1.2, which it copies at a named commit. C1.3 to C1.6 follow in this order, and C1.7 can run beside them.
+The work continues with C1.2. The Wenzelsbibel editor waits for the scanner of C1.2, which it copies at a named commit. C1.3 to C1.6 follow in this order, and C1.7 can run beside them.
 
 No open decision blocks milestone 1. These decisions of the operator are needed later, each with its options in the [specification](specification.md#open-decisions-of-the-core) or the [variant](variant-common-core.md#open):
 
@@ -60,10 +60,10 @@ Version 1.0 is reached in three milestones. A work package is cut so that one co
 
 | Package | Work | Requirements | Closing evidence |
 | --- | --- | --- | --- |
-| C1.1 Checks in the workflow | A job runs the unit tests and the browser check of `core/test/` with a pinned browser version. The steps that test `src/` are named after `src/` | Mandatory check | A run of the workflow on main |
+| C1.1 Checks in the workflow | A job runs the unit tests of `core/test/`, and the browser test dependency is pinned. The steps that test `src/` and `docs/` are named after them. The browser check joins the job with C1.4 | Mandatory check | A run of the workflow on main |
 | C1.2 Scanner | `lib/xmlscan.js` with the ranges that are not markup and the sequential attribute reader, and `lib/escape.js`. The role declaration, the attribute setter and the header readers become its callers, and a parser confirms each result in the test | TC-SEC-02, TC-SAV-03 | Tests with a comment that contains the end of `titleStmt`, an attribute value that contains `$` and an attribute name inside another value. Each failed before the correction |
 | C1.3 Save path | Saving an unchanged text writes nothing. The step before saving runs inside the error handling, a global handler shows errors, the check before the write runs, and the bytes are read back | TC-SAV-02 to TC-SAV-05, TC-SAV-07, TC-FID-03 | Tests with an unedited file and an initials code set, and with a lone surrogate. Each failed before the correction |
-| C1.4 No automatic completion, strict opening | The completing extensions leave the editor, invisible characters are shown, and a dropped file takes the opening path | TC-FID-04, TC-FID-05 | Typing a start tag writes exactly its characters, and a drop leaves the open text unchanged |
+| C1.4 No automatic completion, strict opening | The completing extensions leave the editor, invisible characters are shown, and a dropped file takes the opening path. The browser check runs against local stand-ins for the image and authority services and joins the workflow | TC-FID-04, TC-FID-05 | Typing a start tag writes exactly its characters, and a drop leaves the open text unchanged |
 | C1.5 Line endings inside an edit | Wrapping and unwrapping write their tags as point changes | TC-FID-06 | A test with deviating line endings inside the selection |
 | C1.6 Time limits | Validation and the patterns of the registry run in a worker with a time limit | TC-VAL-04 | A test with a pattern that backtracks catastrophically |
 | C1.7 Fidelity over a first corpus | The independent comparison in Python with lxml, bound to the core through the four functions of the [architecture](architecture.md#checks), over public TEI files whose licence is checked per file | TC-FID-01 | The run, and its failure on a planted normalisation |
