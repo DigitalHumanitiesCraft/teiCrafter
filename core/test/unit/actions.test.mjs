@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { checkAgainstSchema, lineBreakPattern, loadActions, markerDetectors, serializeRegistry, stripMarker, withAttributes, wrap } from "../../docs/js/actions.js";
+import { checkAgainstSchema, loadActions, markerDetectors, serializeRegistry, stripMarker, withAttributes, wrap } from "../../docs/js/actions.js";
 import { dateContext, isIsoDate, parseDate } from "../../docs/js/dates.js";
 import { schemaChecker } from "../../docs/js/schema.js";
 import { source } from "../../docs/js/source.js";
@@ -74,10 +74,10 @@ test("markers are declarative patterns: detection, stripping and wrapping", () =
 });
 
 test("attributes are set, replaced and removed on an opening tag", () => {
-  assert.equal(withAttributes('<persName ref="a">', { ref: "b" }), '<persName ref="b">');
-  assert.equal(withAttributes("<placeName>", { ref: "http://d-nb.info/gnd/1" }), '<placeName ref="http://d-nb.info/gnd/1">');
-  assert.equal(withAttributes("<date when='1935' type=\"x\">", { when: null, from: "1935", to: "1936" }), '<date type="x" from="1935" to="1936">');
-  assert.equal(withAttributes("<date>", { when: 'a"<b' }), '<date when="a&quot;&lt;b">');
+  assert.equal(withAttributes('<persName ref="a">', { ref: "b" }).tag, '<persName ref="b">');
+  assert.equal(withAttributes("<placeName>", { ref: "http://d-nb.info/gnd/1" }).tag, '<placeName ref="http://d-nb.info/gnd/1">');
+  assert.equal(withAttributes("<date when='1935' type=\"x\">", { when: null, from: "1935", to: "1936" }).tag, '<date type="x" from="1935" to="1936">');
+  assert.equal(withAttributes("<date>", { when: 'a"<b' }).tag, '<date when="a&quot;&lt;b">');
 });
 
 test("dates in German text become ISO values", () => {
@@ -147,11 +147,4 @@ test("the document date comes from the title, and „o. D.“ names none", () =>
   assert.equal(source.documentDate(doc("Brief an Anna Meingast vom 4. Januar 1935, SZ-SAM/B7.52")), "1935-01-04");
   assert.equal(source.documentDate(doc("Postkarte, 1906-11-23, Palermo")), "1906-11-23");
   assert.equal(source.documentDate(doc('Deckblatt "Copyr. Bureau Korresp. 1939", o. D.')), null);
-});
-
-test("a passage may span line breaks with or without attributes, and nothing else", () => {
-  const strip = (/** @type {string} */ t) => t.replace(lineBreakPattern("lb"), "");
-  assert.equal(strip('H~~amb~~[?]\n        <lb/>Goetzfried'), "H~~amb~~[?]\n        Goetzfried");
-  assert.equal(strip('Goetz-\n<lb n="12" break="no"/>fried'), "Goetz-\nfried");
-  assert.equal(strip("a<lbx/>b<p/>"), "a<lbx/>b<p/>");
 });

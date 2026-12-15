@@ -7,6 +7,8 @@
 // conventions through its configuration only, never an edition.
 
 import { Decoration, EditorSelection, EditorState, EditorView, keymap, Prec, RangeSet, StateField, WidgetType } from "../vendor/codemirror/codemirror.js";
+import { decodeValue, escapeText } from "./lib/escape.js";
+import { readAttribute } from "./lib/xmlscan.js";
 
 /**
  * @typedef {{
@@ -79,8 +81,19 @@ function decodeEntity(ref) {
   return NAMED[/** @type {keyof typeof NAMED} */ (ref)] ?? `&${ref};`;
 }
 
-/** The value of an attribute in an attribute text, or "". @param {string} attrs @param {string} name */
-export const attributeOf = (attrs, name) => new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`).exec(attrs)?.slice(1).find((v) => v !== undefined) ?? "";
+/**
+ * The value of an attribute in the attribute text of a tag as a parser reads
+ * it, references resolved, or "". The dialogs get this value, so writing it
+ * back unchanged does not escape a reference a second time. The scanner reads
+ * the attributes in order, so name="…" inside another value is not taken for
+ * the attribute.
+ * @param {string} attrs @param {string} name
+ */
+export function attributeOf(attrs, name) {
+  const tag = `<x${attrs}>`;
+  const { attribute } = readAttribute(tag, 0, name);
+  return attribute ? decodeValue(tag.slice(attribute.valueFrom, attribute.valueTo)) : "";
+}
 
 /** Whether the shown part of a text carries explicit line breaks, which decides the default layout. @param {string} text @param {TextViewConfig} config */
 export function hasLineBreaks(text, config) {
@@ -304,8 +317,6 @@ export const plainText = (text) =>
     .replace(LAYOUT, "\n")
     .replace(ENTITY, (_, ref) => decodeEntity(ref))
     .trim();
-
-const escapeText = (/** @type {string} */ s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 /**
  * The text view as an editor extension in one layout, with the functions the

@@ -1,0 +1,357 @@
+// One scanner over the raw XML string for every function that decides where
+// the editor writes (TC-SEC-02). It reads the markup and skips the text
+// between. It never repairs: a construct it cannot read ends the scan with
+// its offset and reason, and every helper answers with that reason instead
+// of a guess. Offsets are UTF-16 code units of the string. Every function is
+// linear in the length of the text and uses no regular expression, so a
+// hostile document cannot make it backtrack. The module imports nothing,
+// because other editors copy it unchanged.
+
+/**
+ * @typedef {"start" | "end" | "empty" | "comment" | "cdata" | "pi" | "doctype"} Kind
+ * @typedef {{ kind: Kind, from: number, to: number, name: string }} Token name is
+ *   the element name of a tag as written, with its prefix, the target of a
+ *   processing instruction, and "" otherwise
+ * @typedef {{ at: number, reason: string }} ScanError
+ * @typedef {{ text: string, tokens: Token[], error: ScanError | null }} Scan the
+ *   tokens before the first construct that cannot be read, and that construct
+ * @typedef {{ name: string, nameFrom: number, nameTo: number, valueFrom: number, valueTo: number, quote: '"' | "'" }} Attribute
+ *   valueFrom and valueTo bound the value as written, inside its quotes
+ * @typedef {{ from: number, to: number, name: string, empty: boolean, attributes: Attribute[] }} Tag
+ * @typedef {{ start: Token, end: Token | null, index: number }} Element end is
+ *   the start token itself for an empty tag, and null when no end was found
+ * @typedef {{ from: number, to: number, insert: string }} Change
+ */
+
+const QUIET = new Set(["comment", "cdata", "pi", "doctype"]);
+
+/** XML white space, which is narrower than the \s of a regular expression. @param {number} c */
+const isSpace = (c) => c === 0x20 || c === 0x09 || c === 0x0a || c === 0x0d;
+// The ASCII part follows the XML name rules exactly. Beyond ASCII every code
+// unit except the two arithmetic signs counts, so a name the parsers refuse
+// reaches them as a malformed document, never as a misplaced edit.
+/** @param {number} c */
+const isNameStart = (c) => (c >= 0x61 && c <= 0x7a) || (c >= 0x41 && c <= 0x5a) || c === 0x5f || c === 0x3a || (c >= 0xc0 && c !== 0xd7 && c !== 0xf7);
+/** @param {number} c */
+const isNameChar = (c) => isNameStart(c) || (c >= 0x30 && c <= 0x39) || c === 0x2d || c === 0x2e || c === 0xb7;
+
+/** The offset after the name that begins at `at`, or `at` when none does. @param {string} text @param {number} at */
+function nameEnd(text, at) {
+  if (at >= text.length || !isNameStart(text.charCodeAt(at))) return at;
+  let i = at + 1;
+  while (i < text.length && isNameChar(text.charCodeAt(i))) i++;
+  return i;
+}
+
+/** @param {string} text @param {number} at */
+function skipSpace(text, at) {
+  let i = at;
+  while (i < text.length && isSpace(text.charCodeAt(i))) i++;
+  return i;
+}
+
+/** @param {number} at @param {string} reason @returns {{ tag: null, error: ScanError }} */
+const refuse = (at, reason) => ({ tag: null, error: { at, reason } });
+
+/**
+ * Reads the start tag or empty tag that begins at `at`, attribute by
+ * attribute in order, so the text name="…" inside another attribute's value
+ * is never taken for an attribute.
+ * @param {string} text @param {number} at offset of its "<"
+ * @returns {{ tag: Tag, error: null } | { tag: null, error: ScanError }}
+ */
+export function readTag(text, at) {
+  const nameTo = nameEnd(text, at + 1);
+  if (text.charCodeAt(at) !== 0x3c || nameTo === at + 1) return refuse(at, `a "<" at offset ${at} starts no tag`);
+  const name = text.slice(at + 1, nameTo);
+  /** @type {Attribute[]} */
+  const attributes = [];
+  const seen = new Set();
+  for (let i = nameTo; ; ) {
+    const gap = i;
+    i = skipSpace(text, i);
+    if (i >= text.length) return refuse(at, `the tag <${name}> at offset ${at} is not closed`);
+    const c = text.charCodeAt(i);
+    if (c === 0x3e) return { tag: { from: at, to: i + 1, name, empty: false, attributes }, error: null };
+    if (c === 0x2f) {
+      if (text.charCodeAt(i + 1) === 0x3e) return { tag: { from: at, to: i + 2, name, empty: true, attributes }, error: null };
+      return refuse(i, `a "/" inside the tag <${name}> at offset ${i}`);
+    }
+    if (i === gap) return refuse(i, `no space before offset ${i} in the tag <${name}>`);
+    const nameFrom = i;
+    i = nameEnd(text, i);
+    if (i === nameFrom) return refuse(nameFrom, `no attribute name at offset ${nameFrom} in the tag <${name}>`);
+    const attribute = text.slice(nameFrom, i);
+    const attributeTo = i;
+    i = skipSpace(text, i);
+    if (text.charCodeAt(i) !== 0x3d) return refuse(nameFrom, `no "=" after the attribute ${attribute} at offset ${nameFrom}`);
+    i = skipSpace(text, i + 1);
+    const quote = text.charCodeAt(i);
+    if (quote !== 0x22 && quote !== 0x27) return refuse(nameFrom, `the value of the attribute ${attribute} at offset ${nameFrom} has no quote`);
+    const valueFrom = ++i;
+    for (; i < text.length && text.charCodeAt(i) !== quote; i++) {
+      if (text.charCodeAt(i) === 0x3c) return refuse(i, `a "<" at offset ${i} inside the value of the attribute ${attribute}`);
+    }
+    if (i >= text.length) return refuse(nameFrom, `the value of the attribute ${attribute} at offset ${nameFrom} is not closed`);
+    if (seen.has(attribute)) return refuse(nameFrom, `the attribute ${attribute} occurs twice in the tag <${name}> at offset ${at}`);
+    seen.add(attribute);
+    attributes.push({ name: attribute, nameFrom, nameTo: attributeTo, valueFrom, valueTo: i, quote: quote === 0x22 ? '"' : "'" });
+    i++;
+  }
+}
+
+/**
+ * The end of a document type declaration, quoted literals and the comments
+ * and processing instructions of its internal subset included, or -1.
+ * @param {string} text @param {number} at offset of its "<"
+ */
+function doctypeEnd(text, at) {
+  let subset = false;
+  for (let i = at + "<!DOCTYPE".length; i < text.length; ) {
+    const c = text.charCodeAt(i);
+    if (subset && text.startsWith("<!--", i)) {
+      const close = text.indexOf("-->", i + 4);
+      if (close < 0) return -1;
+      i = close + 3;
+    } else if (subset && text.startsWith("<?", i)) {
+      const close = text.indexOf("?>", i + 2);
+      if (close < 0) return -1;
+      i = close + 2;
+    } else if (c === 0x22 || c === 0x27) {
+      const close = text.indexOf(text[i], i + 1);
+      if (close < 0) return -1;
+      i = close + 1;
+    } else {
+      if (!subset && c === 0x3e) return i + 1;
+      if (!subset && c === 0x3c) return -1;
+      if (c === 0x5b) subset = true;
+      else if (c === 0x5d) subset = false;
+      i++;
+    }
+  }
+  return -1;
+}
+
+/**
+ * Every piece of markup of a text in document order, up to the first
+ * construct that cannot be read.
+ * @param {string} text
+ * @returns {Scan}
+ */
+export function scan(text) {
+  /** @type {Token[]} */
+  const tokens = [];
+  const stop = (/** @type {number} */ at, /** @type {string} */ reason) => ({ text, tokens, error: { at, reason } });
+  for (let i = text.indexOf("<"); i >= 0; i = text.indexOf("<", i)) {
+    const c = text.charCodeAt(i + 1);
+    /** @type {Kind} */
+    let kind;
+    let name = "";
+    let to;
+    if (c === 0x21) {
+      if (text.startsWith("<!--", i)) {
+        const close = text.indexOf("-->", i + 4);
+        if (close < 0) return stop(i, `the comment at offset ${i} is not closed`);
+        if (text.indexOf("--", i + 4) < close) return stop(i, `the comment at offset ${i} holds "--"`);
+        kind = "comment";
+        to = close + 3;
+      } else if (text.startsWith("<![CDATA[", i)) {
+        const close = text.indexOf("]]>", i + 9);
+        if (close < 0) return stop(i, `the CDATA section at offset ${i} is not closed`);
+        kind = "cdata";
+        to = close + 3;
+      } else if (text.startsWith("<!DOCTYPE", i) && isSpace(text.charCodeAt(i + 9))) {
+        to = doctypeEnd(text, i);
+        if (to < 0) return stop(i, `the document type declaration at offset ${i} is not closed`);
+        kind = "doctype";
+      } else {
+        return stop(i, `a "<!" at offset ${i} starts no comment, CDATA section or document type declaration`);
+      }
+    } else if (c === 0x3f) {
+      const targetTo = nameEnd(text, i + 2);
+      if (targetTo === i + 2) return stop(i, `the processing instruction at offset ${i} has no target`);
+      const close = text.indexOf("?>", targetTo);
+      if (close < 0) return stop(i, `the processing instruction at offset ${i} is not closed`);
+      kind = "pi";
+      name = text.slice(i + 2, targetTo);
+      to = close + 2;
+    } else if (c === 0x2f) {
+      const nameTo = nameEnd(text, i + 2);
+      const close = skipSpace(text, nameTo);
+      if (nameTo === i + 2 || text.charCodeAt(close) !== 0x3e) return stop(i, `the end tag at offset ${i} is not closed`);
+      kind = "end";
+      name = text.slice(i + 2, nameTo);
+      to = close + 1;
+    } else {
+      const { tag, error } = readTag(text, i);
+      if (!tag) return { text, tokens, error };
+      kind = tag.empty ? "empty" : "start";
+      name = tag.name;
+      to = tag.to;
+    }
+    tokens.push({ kind, from: i, to, name });
+    i = to;
+  }
+  return { text, tokens, error: null };
+}
+
+/** @param {string | Scan} source */
+const asScan = (source) => (typeof source === "string" ? scan(source) : source);
+
+/** @param {ScanError} error */
+const unread = (error) => `the text cannot be read from offset ${error.at}: ${error.reason}`;
+
+/**
+ * The ranges that hold no markup for a search: comments, CDATA sections,
+ * processing instructions and the document type declaration. From a
+ * construct that cannot be read on, the rest of the text is one range of the
+ * kind "unread", because what follows it may be inside a comment or a value.
+ * @param {string | Scan} source
+ * @returns {{ ranges: { kind: Kind | "unread", from: number, to: number }[], error: ScanError | null }}
+ */
+export function quietRanges(source) {
+  const s = asScan(source);
+  /** @type {{ kind: Kind | "unread", from: number, to: number }[]} */
+  const ranges = s.tokens.filter((t) => QUIET.has(t.kind)).map(({ kind, from, to }) => ({ kind, from, to }));
+  if (s.error) ranges.push({ kind: "unread", from: s.error.at, to: s.text.length });
+  return { ranges, error: s.error };
+}
+
+/**
+ * The end tag that closes the start tag at a token index, the token itself
+ * for an empty tag. An end tag that closes another element than the open one
+ * stops the search with its reason; `at` is the offset where reading stopped,
+ * -1 without a reason.
+ * @param {string | Scan} source @param {number} index
+ * @returns {{ end: Token | null, reason: string, at: number }}
+ */
+export function elementEnd(source, index) {
+  const s = asScan(source);
+  const start = s.tokens[index];
+  if (start?.kind === "empty") return { end: start, reason: "", at: -1 };
+  if (start?.kind !== "start") return { end: null, reason: `token ${index} is no start tag`, at: start?.from ?? -1 };
+  const open = [start.name];
+  for (let i = index + 1; i < s.tokens.length; i++) {
+    const t = s.tokens[i];
+    if (t.kind === "start") open.push(t.name);
+    else if (t.kind === "end") {
+      const name = open.pop();
+      if (t.name !== name) return { end: null, reason: `the end tag </${t.name}> at offset ${t.from} does not close <${name}>`, at: t.from };
+      if (!open.length) return { end: t, reason: "", at: -1 };
+    }
+  }
+  if (s.error) return { end: null, reason: unread(s.error), at: s.error.at };
+  return { end: null, reason: `the element <${start.name}> at offset ${start.from} is not closed`, at: start.from };
+}
+
+/**
+ * The first element in document order whose name and the names of its
+ * enclosing elements end with `path`, so ["teiHeader", "revisionDesc"]
+ * finds a revisionDesc that is a child of a teiHeader. Names compare as
+ * written, prefix included. No element and a reason means that the text
+ * could not be read far enough to decide; no element without a reason means
+ * that there is none. `at` is the offset where reading stopped, -1 without a
+ * reason.
+ * @param {string | Scan} source @param {string[]} path
+ * @returns {{ element: Element | null, reason: string, at: number }}
+ */
+export function findElement(source, path) {
+  const s = asScan(source);
+  const last = path.length - 1;
+  /** @type {string[]} */
+  const open = [];
+  for (let i = 0; i < s.tokens.length; i++) {
+    const t = s.tokens[i];
+    if (t.kind === "end") {
+      const name = open.pop();
+      if (t.name !== name) return { element: null, reason: `the end tag </${t.name}> at offset ${t.from} does not close ${name ? `<${name}>` : "an element"}`, at: t.from };
+      continue;
+    }
+    if (t.kind !== "start" && t.kind !== "empty") continue;
+    let match = t.name === path[last] && open.length >= last;
+    for (let k = 0; match && k < last; k++) match = open[open.length - last + k] === path[k];
+    if (match) {
+      const { end, reason, at } = elementEnd(s, i);
+      return { element: { start: t, end, index: i }, reason, at };
+    }
+    if (t.kind === "start") open.push(t.name);
+  }
+  return s.error ? { element: null, reason: unread(s.error), at: s.error.at } : { element: null, reason: "", at: -1 };
+}
+
+/**
+ * One attribute of the tag at `at`, null when the tag has none of that name.
+ * @param {string} text @param {number} at @param {string} name
+ * @returns {{ attribute: Attribute | null, reason: string }}
+ */
+export function readAttribute(text, at, name) {
+  const { tag, error } = readTag(text, at);
+  if (!tag) return { attribute: null, reason: error.reason };
+  return { attribute: tag.attributes.find((a) => a.name === name) ?? null, reason: "" };
+}
+
+/**
+ * One attribute of the first element on a path, for instance the status of
+ * the revisionDesc in the header, with its value as written.
+ * @param {string | Scan} source @param {string[]} path @param {string} name
+ * @returns {{ attribute: Attribute | null, value: string | null, reason: string }}
+ */
+export function elementAttribute(source, path, name) {
+  const s = asScan(source);
+  const { element, reason } = findElement(s, path);
+  if (!element) return { attribute: null, value: null, reason };
+  const read = readAttribute(s.text, element.start.from, name);
+  return { ...read, value: read.attribute ? s.text.slice(read.attribute.valueFrom, read.attribute.valueTo) : null };
+}
+
+/**
+ * The change that sets or removes one attribute of the tag at `at`. An
+ * existing value is replaced inside its quotes, a new attribute follows the
+ * last one, and a removed attribute takes the white space before it along.
+ * The module escapes nothing: `encode` returns the value as it is to be
+ * written in the given quote, and null removes the attribute. No change and
+ * no reason means that there is nothing to remove.
+ * @param {string} text @param {number} at @param {string} name
+ * @param {((quote: '"' | "'") => string) | null} encode
+ * @returns {{ change: Change | null, reason: string }}
+ */
+export function attributeChange(text, at, name, encode) {
+  const { tag, error } = readTag(text, at);
+  if (!tag) return { change: null, reason: error.reason };
+  const list = tag.attributes;
+  const k = list.findIndex((a) => a.name === name);
+  const after = (/** @type {number} */ i) => (i < 0 ? tag.from + 1 + tag.name.length : list[i].valueTo + 1);
+  if (encode === null) {
+    if (k < 0) return { change: null, reason: "" };
+    return { change: { from: after(k - 1), to: after(k), insert: "" }, reason: "" };
+  }
+  if (k >= 0) return { change: { from: list[k].valueFrom, to: list[k].valueTo, insert: encode(list[k].quote) }, reason: "" };
+  const end = after(list.length - 1);
+  return { change: { from: end, to: end, insert: ` ${name}="${encode('"')}"` }, reason: "" };
+}
+
+/**
+ * Why [from, to) is not a range of character data between markup, or "" when
+ * it is. Markup must not overlap it, except empty tags named `crossable` that
+ * lie wholly inside it, as a line break inside an annotated name.
+ * @param {string | Scan} source @param {number} from @param {number} to @param {string} [crossable]
+ */
+export function textProblem(source, from, to, crossable = "") {
+  const s = asScan(source);
+  if (s.error && (from === to ? from > s.error.at : to > s.error.at)) return unread(s.error);
+  const { tokens } = s;
+  let lo = 0;
+  let hi = tokens.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (tokens[mid].to <= from) lo = mid + 1;
+    else hi = mid;
+  }
+  for (let i = lo; i < tokens.length; i++) {
+    const t = tokens[i];
+    if (t.from >= to) break;
+    if (t.from >= from && t.to <= to && t.kind === "empty" && t.name === crossable) continue;
+    return `offset ${from} to ${to} meets markup at offset ${t.from}`;
+  }
+  return "";
+}

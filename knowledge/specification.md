@@ -84,7 +84,7 @@ A setting of the edition enters version 1.0 only when one of its editions uses i
 ### Trust boundaries
 
 - **TC-SEC-01 Network boundary.** The page carries a Content Security Policy whose hosts are the ones the edition declares, and none by default. The check compares policy and declaration and fails when the example edition makes a request to another host.
-- **TC-SEC-02 The document is untrusted input.** Every function that decides where the editor writes reads the text through one scanner that knows comments, CDATA sections, processing instructions and attribute values. A comment or an attribute value in a document never redirects an edit. The scanner is examined against a parser and never against itself.
+- **TC-SEC-02 The document is untrusted input.** Every function that decides where the editor writes reads the text through one scanner that knows comments, CDATA sections, processing instructions and attribute values. A comment or an attribute value in a document never redirects an edit. The scanner is examined against a parser and never against itself. A function that cannot determine its place writes nothing and returns the reason, and the interface shows that reason and names what was not written. An inserted value with a character that XML forbids is refused, and an attribute whose decoded value does not change keeps its bytes.
 - **TC-SEC-03 Files beside the document are untrusted input.** The action registry, the proposal file, the document index, the registers and the image description of a facsimile service are validated at the boundary, with limits on size and with duplicate identifiers refused. Only known fields of an image description reach the viewer.
 - **TC-SEC-04 Write permission.** The editor asks for write permission for the file it saves, not for a folder beyond what the person granted.
 - **TC-SEC-05 Vendored libraries.** Every vendored file stands in the hash list of the core, with version and licence.
@@ -159,7 +159,7 @@ Reviews of the import under `core/` on 2026-12-14 found these deviations from th
 | TC-FID-05 | No drop handler exists, so the editor component inserts a dropped file into the open document (reproduced) |
 | TC-FID-06 | An edit that reinserts the selection normalises deviating line endings inside it |
 | TC-SAV-02 | Saving an unedited file with an initials code set writes the editor record (reproduced) |
-| TC-SAV-03, TC-SEC-02 | The role declaration searches the end of `titleStmt` as a string and writes into a comment that contains it (reproduced). Attribute values are set with a replacement that interprets `$` |
+| TC-SEC-02 | The tokenizer of the text view is a reader of its own. It sets the bounds of the text view and the offsets of a mark's start tag, and a `<body>` inside the document type declaration misleads it (reproduced). The readers that only feed the display, the open spots and the document date, are tolerant readers of their own by decision |
 | TC-SAV-05 | No check that the text can be encoded and no reading back |
 | TC-SAV-07 | The step before saving runs outside the error handling, and no handler catches unhandled rejections |
 | TC-VAL-02 | Validation takes the first schema that loads |

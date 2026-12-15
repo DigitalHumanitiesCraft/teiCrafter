@@ -2,6 +2,8 @@
 // well-formed through open spots and validation to accepted. Pure functions on
 // text, so the document list tool and the browser check can use them as well.
 
+import { attributeChange, elementAttribute, findElement, readAttribute, scan } from "./lib/xmlscan.js";
+
 /**
  * @typedef {{ key: string, label: string, find: (text: string) => { from: number, to: number }[], action?: string }} Detector
  * A kind of open editorial work: `find` returns its ranges in a text, and
@@ -82,11 +84,11 @@ export const matchesOf = (pattern) => (text) => [...text.matchAll(pattern)].map(
  * @param {{ wellFormed: boolean, valid: boolean, open: number, status: string, changedSinceAcceptance: boolean }} facts
  * @returns {{ state: "approved" | "changed" | "error" | "draft" | "ready", label: string, detail: string }}
  */
-export function workingState({ wellFormed, valid, open, status, changedSinceAcceptance }) {
-  if (status === "approved" && wellFormed) {
-    return changedSinceAcceptance
-      ? { state: "changed", label: "Abgenommen", detail: "seither geändert" }
-      : { state: "approved", label: "Abgenommen", detail: "" };
+export function workingState({ wellFormed, valid, open, status, changedSinceAcceptance, withdrawalBlocked = false }) {
+  // A file whose withdrawal cannot be written is saved as accepted, so it is shown so.
+  if (status === "approved" && (wellFormed || withdrawalBlocked)) {
+    if (!changedSinceAcceptance) return { state: "approved", label: "Abgenommen", detail: "" };
+    return { state: "changed", label: "Abgenommen", detail: withdrawalBlocked ? "seither geändert, die Rücknahme lässt sich nicht schreiben" : "seither geändert" };
   }
   if (!wellFormed) return { state: "error", label: "In Bearbeitung", detail: "nicht wohlgeformt" };
   if (open) return { state: "draft", label: "In Bearbeitung", detail: open === 1 ? "1 offene Stelle" : `${open} offene Stellen` };
@@ -95,90 +97,131 @@ export function workingState({ wellFormed, valid, open, status, changedSinceAcce
 }
 
 /**
+ * @typedef {{ edits: { from: number, to: number, insert: string }[], reason: string }} Edits
+ * Point changes to the same starting text, or none and a German reason why
+ * the place to write could not be determined. No edits and no reason means
+ * that there is nothing to write.
+ */
+
+/**
+ * Why nothing is written: the text cannot be read from an offset on. The
+ * caller names what was not written.
+ * @param {string} text @param {number} at
+ */
+export function unreadable(text, at) {
+  let line = 1;
+  for (let i = text.indexOf("\n"); i >= 0 && i < at; i = text.indexOf("\n", i + 1)) line++;
+  return `Der Text lässt sich ab Zeile ${line} nicht eindeutig lesen`;
+}
+
+/**
  * Text edits recording an acceptance: revisionDesc/@status="approved" and a
  * change with the date, either in the existing revisionDesc (inside its
  * listChange if there is one) or in a new revisionDesc at the end of the
  * header. Tags inside comments, CDATA and processing instructions do not
- * count, and attribute values may hold ">" and either quote. Offsets refer
- * to `text` and the edits are ordered from the end, so they can be applied
- * one after another. Empty when the header is missing.
+ * count, and attribute values may hold ">" and either quote.
  * @param {string} text with LF line breaks
  * @param {{ date: string, note: string, who?: string }} change who is the
  *   xml:id of the pseudonymous editor, when one is set
- * @returns {{ from: number, to: number, insert: string }[]}
+ * @returns {Edits}
  */
 export function acceptanceEdits(text, { date, note, who }) {
   const by = who ? ` who="#${who}"` : "";
-  return changeEdits(text, `<change when="${date}" status="approved"${by}>${note}</change>`, "approved");
+  const s = scan(text);
+  const place = changePlace(s);
+  return "reason" in place ? { edits: [], reason: place.reason } : changeEdits(s, place, `<change when="${date}" status="approved"${by}>${note}</change>`, "approved");
 }
 
 /**
  * Text edits recording that a pseudonymous editor worked on the document on a
  * day: one change per editor and day in the revisionDesc, placed as an
  * acceptance is, so saving again on the same day adds nothing. The working
- * state in revisionDesc/@status stays as it is. Empty when the change exists
- * or the header is missing.
+ * state in revisionDesc/@status stays as it is.
  * @param {string} text with LF line breaks
  * @param {{ date: string, who: string, note: string }} change who is an xml:id
- * @returns {{ from: number, to: number, insert: string }[]}
+ * @returns {Edits}
  */
 export function workChangeEdits(text, { date, who, note }) {
-  const markup = blank(text, nonMarkup(text));
-  const quoted = (/** @type {string} */ v) => `\\s*=\\s*["']${v.replace(/[.#-]/g, "\\$&")}["']`;
-  const same = new RegExp(`<change\\b(?=[^>]*\\bwhen${quoted(date)})(?=[^>]*\\bwho${quoted(`#${who}`)})`);
-  if (same.test(markup)) return [];
-  return changeEdits(text, `<change when="${date}" who="#${who}">${note}</change>`, null);
+  const s = scan(text);
+  const place = changePlace(s);
+  if ("reason" in place) return { edits: [], reason: place.reason };
+  const value = (/** @type {number} */ at, /** @type {string} */ name) => {
+    const { attribute } = readAttribute(text, at, name);
+    return attribute && text.slice(attribute.valueFrom, attribute.valueTo);
+  };
+  for (const t of place.inside) {
+    if (t.name === "change" && t.kind !== "end" && value(t.from, "when") === date && value(t.from, "who") === `#${who}`) return { edits: [], reason: "" };
+  }
+  return changeEdits(s, place, `<change when="${date}" who="#${who}">${note}</change>`, null);
+}
+
+/**
+ * Where a change goes: the revisionDesc of the header with the markup inside
+ * it, else the end tag of the header. Only the header is read, so a construct
+ * the scanner cannot read in the body does not stop the record.
+ * @param {import("./lib/xmlscan.js").Scan} s
+ * @returns {{ reason: string } | { desc: import("./lib/xmlscan.js").Element | null, inside: import("./lib/xmlscan.js").Token[], headerEnd: import("./lib/xmlscan.js").Token }}
+ */
+function changePlace(s) {
+  const header = findElement(s, ["teiHeader"]);
+  if (!header.element) return { reason: header.reason ? unreadable(s.text, header.at) : "Das Dokument hat keinen teiHeader, in dem der Eintrag stehen könnte" };
+  const headerEnd = header.element.end;
+  if (!headerEnd) return { reason: unreadable(s.text, header.at) };
+  if (headerEnd.kind !== "end") return { reason: "Der teiHeader ist leer geschrieben, daher hat der Eintrag keinen Platz" };
+  const last = s.tokens.indexOf(headerEnd, header.element.index);
+  const own = { text: s.text, tokens: s.tokens.slice(header.element.index, last + 1), error: null };
+  const { element: desc, reason, at } = findElement(own, ["teiHeader", "revisionDesc"]);
+  if (reason) return { reason: unreadable(s.text, at) };
+  const inside = desc?.end ? own.tokens.slice(desc.index, own.tokens.indexOf(desc.end, desc.index) + 1) : [];
+  return { desc, inside, headerEnd };
 }
 
 /**
  * Inserts one change element into the revisionDesc, creating it at the end of
  * the header when it is missing, and sets its status when one is given.
- * @param {string} text @param {string} change @param {string | null} status
+ * @param {import("./lib/xmlscan.js").Scan} s
+ * @param {{ desc: import("./lib/xmlscan.js").Element | null, inside: import("./lib/xmlscan.js").Token[], headerEnd: import("./lib/xmlscan.js").Token }} place
+ * @param {string} change @param {string | null} status
+ * @returns {Edits}
  */
-function changeEdits(text, change, status) {
-  // Only markup counts: comments and the like are blanked, offsets stay.
-  const markup = blank(text, nonMarkup(text));
-  // Attribute-aware, so a ">" inside a quoted value does not end the tag.
-  const open = /<revisionDesc(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*?)(\/?)>/.exec(markup);
-  if (open) {
-    const attrs = text.slice(open.index + "<revisionDesc".length, open.index + "<revisionDesc".length + open[1].length);
-    const pattern = /(\s)status\s*=\s*(?:"[^"]*"|'[^']*')/;
-    const withStatus = status === null ? attrs : pattern.test(attrs) ? attrs.replace(pattern, `$1status="${status}"`) : `${attrs.trimEnd()} status="${status}"`;
-    const indent = /[ \t]*$/.exec(text.slice(0, open.index))?.[0] ?? "";
-    // An empty <revisionDesc/> becomes an element holding the change.
-    if (open[2]) {
-      return [{ from: open.index, to: open.index + open[0].length, insert: `<revisionDesc${withStatus.trimEnd()}>\n${indent}  ${change}\n${indent}</revisionDesc>` }];
+function changeEdits(s, { desc, inside, headerEnd }, change, status) {
+  const { text } = s;
+  if (desc?.end) {
+    const tag = text.slice(desc.start.from, desc.start.to);
+    let open = tag;
+    if (status !== null) {
+      const set = attributeChange(tag, 0, "status", () => status);
+      if (!set.change) return { edits: [], reason: unreadable(text, desc.start.from) };
+      open = tag.slice(0, set.change.from) + set.change.insert + tag.slice(set.change.to);
     }
-    const close = markup.indexOf("</revisionDesc>", open.index);
-    if (close < 0) return [];
-    const list = markup.lastIndexOf("</listChange>", close);
-    const at = list > open.index ? list : close;
-    const before = /[ \t]*$/.exec(text.slice(0, at))?.[0] ?? "";
+    const indent = indentBefore(text, desc.start.from);
+    // An empty <revisionDesc/> becomes an element holding the change.
+    if (desc.start.kind === "empty") {
+      return { edits: [{ from: desc.start.from, to: desc.start.to, insert: `${open.slice(0, -2)}>\n${indent}  ${change}\n${indent}</revisionDesc>` }], reason: "" };
+    }
+    let at = desc.end.from;
+    for (const t of inside) if (t.kind === "end" && t.name === "listChange") at = t.from;
+    const before = indentBefore(text, at);
     const edits = [{ from: at, to: at, insert: `  ${change}\n${before}` }];
-    if (withStatus !== attrs) edits.push({ from: open.index, to: open.index + open[0].length, insert: `<revisionDesc${withStatus}>` });
-    return edits;
+    if (open !== tag) edits.push({ from: desc.start.from, to: desc.start.to, insert: open });
+    return { edits, reason: "" };
   }
-  const end = markup.indexOf("</teiHeader>");
-  if (end < 0) return [];
+  const end = headerEnd.from;
   const lineStart = text.lastIndexOf("\n", end) + 1;
   const indent = /^[ \t]*/.exec(text.slice(lineStart))?.[0] ?? "";
   const element = `<revisionDesc${status === null ? "" : ` status="${status}"`}>\n${indent}    ${change}\n${indent}  </revisionDesc>`;
   // revisionDesc is the last child of the header, so it goes right before the
   // closing tag, on a line of its own when that tag shares its line with content.
-  if (/^[ \t]*$/.test(text.slice(lineStart, end))) return [{ from: lineStart, to: lineStart, insert: `${indent}  ${element}\n` }];
-  return [{ from: end, to: end, insert: `\n${indent}  ${element}\n${indent}` }];
+  if (/^[ \t]*$/.test(text.slice(lineStart, end))) return { edits: [{ from: lineStart, to: lineStart, insert: `${indent}  ${element}\n` }], reason: "" };
+  return { edits: [{ from: end, to: end, insert: `\n${indent}  ${element}\n${indent}` }], reason: "" };
 }
 
-/** The opening revisionDesc tag outside comments and the like, with its attribute text. @param {string} text */
-function revisionDescTag(text) {
-  const markup = blank(text, nonMarkup(text));
-  const open = /<revisionDesc(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*?)(\/?)>/.exec(markup);
-  if (!open) return null;
-  const attrsFrom = open.index + "<revisionDesc".length;
-  return { attrsFrom, attrs: text.slice(attrsFrom, attrsFrom + open[1].length) };
+/** The spaces and tabs that end at an offset, read backwards so a long run costs no more than its length. @param {string} text @param {number} at */
+function indentBefore(text, at) {
+  let i = at;
+  while (i > 0 && (text[i - 1] === " " || text[i - 1] === "\t")) i--;
+  return text.slice(i, at);
 }
-
-const STATUS = /(\s)status\s*=\s*(?:"([^"]*)"|'([^']*)')/;
 
 /**
  * The stored working state, revisionDesc/@status, read as the editor reads it:
@@ -187,22 +230,23 @@ const STATUS = /(\s)status\s*=\s*(?:"([^"]*)"|'([^']*)')/;
  * @param {string} text
  */
 export function storedStatus(text) {
-  const tag = revisionDescTag(text);
-  const m = tag && STATUS.exec(tag.attrs);
-  return m ? (m[2] ?? m[3] ?? "") : "";
+  return elementAttribute(text, ["revisionDesc"], "status").value ?? "";
 }
 
 /**
  * The edit that withdraws an acceptance by setting revisionDesc/@status to
- * "draft", so a file changed after its acceptance never claims it. Empty when
- * the stored status is not "approved".
+ * "draft", so a file changed after its acceptance never claims it. No edit
+ * when the stored status is not "approved", and a reason when the text
+ * cannot be read as far as the revisionDesc.
  * @param {string} text
- * @returns {{ from: number, to: number, insert: string }[]}
+ * @returns {Edits}
  */
 export function withdrawalEdits(text) {
-  const tag = revisionDescTag(text);
-  const m = tag && STATUS.exec(tag.attrs);
-  if (!tag || !m || (m[2] ?? m[3]) !== "approved") return [];
-  const from = tag.attrsFrom + (m.index ?? 0);
-  return [{ from, to: from + m[0].length, insert: `${m[1]}status="draft"` }];
+  const { element, reason, at } = findElement(text, ["revisionDesc"]);
+  if (!element) return { edits: [], reason: reason ? unreadable(text, at) : "" };
+  const read = readAttribute(text, element.start.from, "status");
+  if (read.reason) return { edits: [], reason: unreadable(text, element.start.from) };
+  const status = read.attribute;
+  if (!status || text.slice(status.valueFrom, status.valueTo) !== "approved") return { edits: [], reason: "" };
+  return { edits: [{ from: status.valueFrom, to: status.valueTo, insert: "draft" }], reason: "" };
 }

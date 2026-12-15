@@ -110,11 +110,12 @@ export const encodeXml = (text, bom) => (bom ? BOM + text : text);
  *   fallbackName: string,
  *   report: (state: "ok" | "error", message: string) => void,
  *   onOpened: () => void,
- *   beforeSave: () => string,
+ *   beforeSave: () => { note: string, complete: boolean },
  *   stateNote: () => string,
  *   onSaved: () => void,
  * }} options `beforeSave` may adjust the text and returns a note for the
- *   confirmation; `stateNote` names the working state of the saved text.
+ *   confirmation, and whether it wrote all it had to, else the note names
+ *   what is missing; `stateNote` names the working state of the saved text.
  */
 export function createFiles({ editor, fallbackName, report, onOpened, beforeSave, stateNote, onSaved }) {
   let name = fallbackName;
@@ -284,8 +285,9 @@ export function createFiles({ editor, fallbackName, report, onOpened, beforeSave
    * cancelled; the editor learns neither. The text therefore stays unsaved, and
    * leaving the page still asks.
    * @param {string} text @param {string} [note] said before the download message
+   * @param {"ok" | "error"} [state] "error" when the note names something not written
    */
-  function download(text, note = "") {
+  function download(text, note = "", state = "ok") {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([encodeXml(text, bom)], { type: "application/xml" }));
     a.download = name;
@@ -294,17 +296,18 @@ export function createFiles({ editor, fallbackName, report, onOpened, beforeSave
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
     handedOver = text;
     updateMark();
-    report("ok", `${note ? `${note} ` : ""}${name} wurde dem Browser als Download übergeben. Ob die Datei ankam, kann der Editor nicht prüfen, daher gilt der Text weiter als ungespeichert.`);
+    report(state, `${note ? `${note} ` : ""}${name} wurde dem Browser als Download übergeben. Ob die Datei ankam, kann der Editor nicht prüfen, daher gilt der Text weiter als ungespeichert.`);
   }
 
   async function saveNow() {
-    const note = beforeSave();
+    const { note, complete } = beforeSave();
+    const state = complete ? "ok" : "error";
     // Text and document are fixed before the first wait: what is written is
     // what the user saved, and the state below is only updated for that document.
     const text = editor.text;
     const opened = generation;
     if (!canWriteInPlace()) {
-      download(text, note);
+      download(text, note, state);
       return;
     }
     try {
@@ -328,7 +331,7 @@ export function createFiles({ editor, fallbackName, report, onOpened, beforeSave
         name = written.name;
         diskModified = await modifiedOf(written);
         markSaved(text);
-        report("ok", [`Gespeichert in ${name}.`, note, stateNote()].filter(Boolean).join(" "));
+        report(state, [`Gespeichert in ${name}.`, note, stateNote()].filter(Boolean).join(" "));
         onSaved();
         return;
       }

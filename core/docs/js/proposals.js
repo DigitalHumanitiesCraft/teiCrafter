@@ -6,7 +6,8 @@
 // an edition: the actions and the declarations come from the caller.
 
 import { Decoration, EditorView, StateEffect, StateField } from "../vendor/codemirror/codemirror.js";
-import { lineBreakPattern } from "./actions.js";
+import { findElement, readAttribute, scan, textProblem } from "./lib/xmlscan.js";
+import { unreadable } from "./state.js";
 
 /**
  * @typedef {{ kind: string, id?: string, label?: string, source?: string }} Basis
@@ -81,13 +82,19 @@ function refusal(raw, actions) {
 /**
  * Where a proposal stands in the text: at its offsets when the text there is
  * still the proposed one, else at the occurrence whose context matches best,
- * else at its numbered occurrence. A passage inside a tag, outside the body or
- * across markup other than line breaks cannot be marked and is not placed.
+ * else at its numbered occurrence. A passage counts from the start tag of the
+ * first body on, so a later text of a group and the back count as well. One
+ * that is not character data, or that crosses markup other than empty
+ * line-break elements, cannot be marked and is not placed; one the scanner
+ * cannot read up to gets the reason instead.
  * @param {any} raw @param {string} text with line breaks as \n
- * @param {RegExp} crossable markup a passage may span
- * @returns {{ from: number, to: number } | null}
+ * @param {{ scanned: import("./lib/xmlscan.js").Scan, bodyFrom: number, unreadFrom: number, crossable: string }} place
+ *   the scan of `text`, where the first body's content starts (-1 without
+ *   one), where reading stopped before it (-1 if it did not) and the name of
+ *   the line-break element a passage may span
+ * @returns {{ from: number, to: number } | { why: string } | null}
  */
-function anchor(raw, text, crossable) {
+function anchor(raw, text, { scanned, bodyFrom, unreadFrom, crossable }) {
   const lf = (/** @type {unknown} */ s) => (typeof s === "string" ? s.replace(/\r\n?/g, "\n") : "");
   const wanted = lf(raw.text);
   const offsets = raw.offset ?? raw.range;
@@ -107,11 +114,10 @@ function anchor(raw, text, crossable) {
   }
   if (from < 0) return null;
   const to = from + wanted.length;
-  const body = text.indexOf("<body");
-  if (body < 0 || from < body) return null;
-  if (/[<>]/.test(wanted.replace(crossable, ""))) return null;
-  const head = text.slice(Math.max(0, from - 4000), from);
-  if (head.lastIndexOf("<") > head.lastIndexOf(">")) return null;
+  if (unreadFrom >= 0) return { why: unreadable(text, unreadFrom) };
+  if (bodyFrom < 0 || from < bodyFrom) return null;
+  if (scanned.error && to > scanned.error.at) return { why: unreadable(text, scanned.error.at) };
+  if (textProblem(scanned, from, to, crossable)) return null;
   return { from, to };
 }
 
@@ -125,7 +131,9 @@ function anchor(raw, text, crossable) {
 export function readProposals(json, text, { documentId, actions, lineBreak = "lb" }) {
   if (!json || typeof json !== "object" || !Array.isArray(json.proposals)) throw new Error("Das ist keine Vorschlagsdatei: Es fehlt die Liste „proposals“.");
   if (json.document && documentId && json.document !== documentId) throw new Error(`Die Vorschläge gehören zu ${json.document}, geöffnet ist ${documentId}.`);
-  const crossable = lineBreakPattern(lineBreak);
+  const scanned = scan(text);
+  const body = findElement(scanned, ["body"]);
+  const place = { scanned, bodyFrom: body.element?.start.to ?? -1, unreadFrom: body.element ? -1 : body.at, crossable: lineBreak };
   /** @type {Proposal[]} */
   const placed = [];
   const stale = [];
@@ -138,7 +146,11 @@ export function readProposals(json, text, { documentId, actions, lineBreak = "lb
       refused.push({ id, why });
       continue;
     }
-    const at = anchor(raw, text, crossable);
+    const at = anchor(raw, text, place);
+    if (at && "why" in at) {
+      refused.push({ id, why: at.why });
+      continue;
+    }
     // Two proposals on overlapping passages cannot both become markup.
     if (!at || placed.some((p) => p.from < at.to && at.from < p.to)) {
       stale.push({ id, text: String(raw.text) });
@@ -164,19 +176,33 @@ export function readProposals(json, text, { documentId, actions, lineBreak = "lb
 }
 
 /**
- * The edits that declare the given respStmt elements in titleStmt where the
- * document lacks them, each on a line of its own before </titleStmt>.
+ * The edits that declare the given respStmt elements in the titleStmt of the
+ * header where no element carries their identifier, each on a line of its own
+ * before its end tag. A reason instead when an identifier is missing and the
+ * scanner cannot read the whole text, since it might be declared further on.
  * @param {string} text with line breaks as \n
  * @param {Declaration[]} declarations
- * @returns {{ from: number, to: number, insert: string }[]}
+ * @returns {import("./state.js").Edits}
  */
 export function declarationEdits(text, declarations) {
-  const missing = declarations.filter((d) => !new RegExp(`xml:id\\s*=\\s*["']${d.id.replace(/[.]/g, "\\.")}["']`).test(text));
-  const end = text.indexOf("</titleStmt>");
-  if (!missing.length || end < 0) return [];
+  const s = scan(text);
+  const ids = new Set();
+  for (const t of s.tokens) {
+    if (t.kind !== "start" && t.kind !== "empty") continue;
+    const { attribute } = readAttribute(text, t.from, "xml:id");
+    if (attribute) ids.add(text.slice(attribute.valueFrom, attribute.valueTo));
+  }
+  const missing = declarations.filter((d) => !ids.has(d.id));
+  if (!missing.length) return { edits: [], reason: "" };
+  if (s.error) return { edits: [], reason: unreadable(text, s.error.at) };
+  const { element, reason, at } = findElement(s, ["teiHeader", "fileDesc", "titleStmt"]);
+  if (reason) return { edits: [], reason: unreadable(text, at) };
+  if (!element) return { edits: [], reason: "Das Dokument hat kein titleStmt im teiHeader, in dem die Rollen stehen könnten" };
+  if (element.end?.kind !== "end") return { edits: [], reason: "Das titleStmt ist leer geschrieben, daher haben die Rollen keinen Platz" };
+  const end = element.end.from;
   const lineStart = text.lastIndexOf("\n", end) + 1;
   const indent = /^[ \t]*/.exec(text.slice(lineStart))?.[0] ?? "";
   const lines = missing.map((d) => `${indent}  ${d.xml}\n`).join("");
-  if (/^[ \t]*$/.test(text.slice(lineStart, end))) return [{ from: lineStart, to: lineStart, insert: lines }];
-  return [{ from: end, to: end, insert: `\n${lines}${indent}` }];
+  if (/^[ \t]*$/.test(text.slice(lineStart, end))) return { edits: [{ from: lineStart, to: lineStart, insert: lines }], reason: "" };
+  return { edits: [{ from: end, to: end, insert: `\n${lines}${indent}` }], reason: "" };
 }

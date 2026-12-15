@@ -56,11 +56,11 @@ test("a proposal file may not claim a review, and must belong to the document", 
 
 test("accepting declares the roles once, on lines of their own in titleStmt", () => {
   const { producer, reviewer } = source.review;
-  const edits = declarationEdits(LETTER, [producer, reviewer]);
+  const edits = declarationEdits(LETTER, [producer, reviewer]).edits;
   assert.equal(edits.length, 1);
   const after = LETTER.slice(0, edits[0].from) + edits[0].insert + LETTER.slice(edits[0].to);
   assert.match(after, /<\/title>\n        <respStmt xml:id="resp-agent-annotation">.*<\/respStmt>\n        <respStmt xml:id="resp-editor-review">.*<\/respStmt>\n      <\/titleStmt>/);
-  assert.deepEqual(declarationEdits(after, [producer, reviewer]), []);
+  assert.deepEqual(declarationEdits(after, [producer, reviewer]).edits, []);
 });
 
 test("an edit inside a proposal withdraws it, an edit elsewhere moves it", () => {

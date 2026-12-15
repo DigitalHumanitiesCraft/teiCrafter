@@ -573,7 +573,7 @@ const LOBID_FIXTURE = {
   const { workChangeEdits } = await import("../docs/js/state.js");
   const date = /<change when="([^"]+)" who="#editor-E01"/.exec(first)?.[1] ?? "";
   let expected = original;
-  const edits = [...declarationEdits(original, [{ id: "editor-E01", xml: declared }]), ...workChangeEdits(original, { date, who: "editor-E01", note: "Bearbeitet im teiCrafter SZD." })].sort((x, y) => y.from - x.from);
+  const edits = [...declarationEdits(original, [{ id: "editor-E01", xml: declared }]).edits, ...workChangeEdits(original, { date, who: "editor-E01", note: "Bearbeitet im teiCrafter SZD." }).edits].sort((x, y) => y.from - x.from);
   for (const e of edits) expected = `${expected.slice(0, e.from)}${e.insert}${expected.slice(e.to)}`;
   check("nothing else of the file changes", first === expected);
   check("a second save on the same day adds nothing", second === first);

@@ -15,12 +15,12 @@ import { $ } from "./ui.js";
  *   actions: () => import("./actions.js").LoadedAction[],
  *   lineBreak: string,
  *   describe: (p: Proposal) => Promise<{ title: string, detail: string }>,
- *   accept: (p: Proposal) => boolean,
+ *   accept: (p: Proposal) => string,
  *   change: (p: Proposal) => void,
  *   report: (state: "" | "ok" | "error", message: string) => void,
  *   onDecided: () => void,
  *   next: () => void,
- * }} options `accept` writes the markup and says whether it could, `change`
+ * }} options `accept` writes the markup or says in German why it did not, `change`
  * opens the action's dialog on the passage, `onDecided` refreshes counters and
  * state, `next` moves on to the next proposal
  */
@@ -138,9 +138,10 @@ export function createReview({ editor, documentId, actions, lineBreak, describe,
     // The edit that accepts withdraws the proposal as well; it must not be
     // logged as edited first.
     known.delete(p.id);
-    if (!accept(p)) {
+    const why = accept(p);
+    if (why) {
       known.add(p.id);
-      report("error", "Der Vorschlag passt nicht mehr zum Text und wurde nicht übernommen.");
+      report("error", why);
       return;
     }
     record(p.id, "accepted");

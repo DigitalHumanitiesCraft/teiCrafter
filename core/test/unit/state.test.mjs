@@ -15,7 +15,7 @@ const APPROVING = '<change when="2026-10-30" status="approved">ok</change>';
 /** Applies the edits in the given order, as the editor does. @param {string} text */
 function accept(text) {
   let out = text;
-  for (const e of acceptanceEdits(text, CHANGE)) out = `${out.slice(0, e.from)}${e.insert}${out.slice(e.to)}`;
+  for (const e of acceptanceEdits(text, CHANGE).edits) out = `${out.slice(0, e.from)}${e.insert}${out.slice(e.to)}`;
   return out;
 }
 const header = (/** @type {string} */ inner) => `<TEI>\n  <teiHeader>\n${inner}  </teiHeader>\n  <text/>\n</TEI>`;
@@ -42,7 +42,7 @@ test("acceptance adds a revisionDesc when there is none", () => {
 
 test("acceptance replaces a single-quoted status instead of adding a second one", () => {
   const out = accept(header("    <revisionDesc status='draft'>\n      <change when=\"2026-10-01\">Import</change>\n    </revisionDesc>\n"));
-  assert.match(out, /<revisionDesc status="approved">/);
+  assert.match(out, /<revisionDesc status='approved'>/, "the value is replaced inside its own quotes");
   assert.equal(out.match(/status=/g)?.length, 2, out);
 });
 
@@ -66,7 +66,7 @@ test("acceptance with only a commented-out revisionDesc adds a real one", () => 
 });
 
 test("acceptance without a header changes nothing", () => {
-  assert.deepEqual(acceptanceEdits("<TEI><text/></TEI>", CHANGE), []);
+  assert.deepEqual(acceptanceEdits("<TEI><text/></TEI>", CHANGE).edits, []);
 });
 
 const openWork = openWorkFor(loadActions(JSON.parse(readFileSync(new URL("../../docs/data/actions.json", import.meta.url), "utf8"))));
@@ -114,10 +114,10 @@ test("the stored status is read as the editor reads it", () => {
 test("withdrawing an acceptance sets the status to draft and nothing else", () => {
   const text = '<teiHeader><revisionDesc status="approved"><change/></revisionDesc></teiHeader>';
   let out = text;
-  for (const e of withdrawalEdits(text)) out = `${out.slice(0, e.from)}${e.insert}${out.slice(e.to)}`;
+  for (const e of withdrawalEdits(text).edits) out = `${out.slice(0, e.from)}${e.insert}${out.slice(e.to)}`;
   assert.equal(out, '<teiHeader><revisionDesc status="draft"><change/></revisionDesc></teiHeader>');
-  assert.deepEqual(withdrawalEdits('<revisionDesc status="draft">'), []);
-  assert.deepEqual(withdrawalEdits("<TEI/>"), []);
+  assert.deepEqual(withdrawalEdits('<revisionDesc status="draft">').edits, []);
+  assert.deepEqual(withdrawalEdits("<TEI/>").edits, []);
 });
 
 test("open work counts marker syntax that runs over a line break", () => {
@@ -136,7 +136,7 @@ const WORKED = '<change when="2026-11-06" who="#editor-E01">Bearbeitet.</change>
 /** Applies the work record edits in the given order. @param {string} text */
 function record(text) {
   let out = text;
-  for (const e of workChangeEdits(text, WORK)) out = `${out.slice(0, e.from)}${e.insert}${out.slice(e.to)}`;
+  for (const e of workChangeEdits(text, WORK).edits) out = `${out.slice(0, e.from)}${e.insert}${out.slice(e.to)}`;
   return out;
 }
 
@@ -154,12 +154,12 @@ test("a work record creates a revisionDesc without a status when there is none",
 test("a second save on the same day by the same editor adds nothing", () => {
   const once = record(header('    <revisionDesc status="draft"/>\n'));
   assert.equal(record(once), once);
-  assert.notEqual(workChangeEdits(once, { ...WORK, who: "editor-E02" }).length, 0);
-  assert.notEqual(workChangeEdits(once, { ...WORK, date: "2026-11-07" }).length, 0);
+  assert.notEqual(workChangeEdits(once, { ...WORK, who: "editor-E02" }).edits.length, 0);
+  assert.notEqual(workChangeEdits(once, { ...WORK, date: "2026-11-07" }).edits.length, 0);
 });
 
 test("an acceptance names the pseudonymous editor when one is set", () => {
   let out = header('    <revisionDesc status="draft"/>\n');
-  for (const e of acceptanceEdits(out, { ...CHANGE, who: "editor-E01" })) out = `${out.slice(0, e.from)}${e.insert}${out.slice(e.to)}`;
+  for (const e of acceptanceEdits(out, { ...CHANGE, who: "editor-E01" }).edits) out = `${out.slice(0, e.from)}${e.insert}${out.slice(e.to)}`;
   assert.match(out, /<change when="2026-10-30" status="approved" who="#editor-E01">ok<\/change>/);
 });

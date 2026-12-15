@@ -4,8 +4,33 @@
 // registry (js/actions.js). Actions without a dialog wrap at once; the others
 // hand over to their dialog.
 
-import { lineBreakPattern, stripMarker, suggests, wrap } from "./actions.js";
+import { stripMarker, suggests, wrap } from "./actions.js";
+import { scan, textProblem } from "./lib/xmlscan.js";
+import { unreadable } from "./state.js";
 import { $ } from "./ui.js";
+
+/**
+ * Why a selection cannot be annotated: "empty" for white space only, "markup"
+ * when it meets markup or cuts a character reference, a German reason when
+ * the text cannot be read up to its end, else "". The scanner decides, so a
+ * comment or an attribute value holding ">" never lets an annotation be
+ * written into it.
+ * @param {string} text the document with line breaks as \n
+ * @param {number} from @param {number} to
+ * @param {string} lineBreak the empty line-break element a selection may span
+ */
+export function selectionProblem(text, from, to, lineBreak) {
+  if (!text.slice(from, to).trim()) return "empty";
+  const s = scan(text);
+  if (s.error && to > s.error.at) return unreadable(text, s.error.at);
+  if (textProblem(s, from, to, lineBreak) || insideReference(text, from) || insideReference(text, to)) return "markup";
+  return "";
+}
+
+/** Whether a position lies inside a character reference, where wrapping would break it. @param {string} text @param {number} pos */
+function insideReference(text, pos) {
+  return /&[#\w]*$/.test(text.slice(Math.max(0, pos - 4000), pos)) && /^[#\w]*;/.test(text.slice(pos, pos + 40));
+}
 
 /**
  * @param {{
@@ -22,7 +47,6 @@ import { $ } from "./ui.js";
  * may span, so a name broken across lines becomes one element
  */
 export function createActionMenu({ editor, onDialog, onNext, report, markupNote, lineBreak }) {
-  const crossable = lineBreak ? lineBreakPattern(lineBreak) : null;
   const menu = $("actions");
   const box = $("actions-items");
   /** @type {import("./actions.js").LoadedAction[]} */
@@ -59,20 +83,13 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
     $("actions-empty").hidden = items.length > 0;
   }
 
-  /** Whether a position lies inside a tag or a character reference, where wrapping would break the markup. @param {number} pos */
-  function insideMarkup(pos) {
-    const before = editor.slice(Math.max(0, pos - 4000), pos);
-    const after = editor.slice(pos, pos + 40);
-    if (before.lastIndexOf("<") > before.lastIndexOf(">")) return true;
-    return /&[#\w]*$/.test(before) && /^[#\w]*;/.test(after);
-  }
-
-  function selectionProblem() {
-    const { from, to, text } = editor.selection();
-    if (!text.trim()) return "empty";
-    const plain = crossable ? text.replace(crossable, "") : text;
-    if (/[<>]/.test(plain) || insideMarkup(from) || insideMarkup(to)) return markupNote();
-    return "";
+  /** The refusal for the current selection in the words of the view, "empty" or "". */
+  function refusal() {
+    const { from, to } = editor.selection();
+    const problem = selectionProblem(editor.docText(), from, to, lineBreak ?? "");
+    if (problem === "markup") return markupNote();
+    if (problem && problem !== "empty") return `${problem}, daher lässt sich hier nichts auszeichnen. Bitte in der XML-Ansicht prüfen.`;
+    return problem;
   }
 
   /** The action whose marker the selection carries, else the first whose suggest pattern matches. */
@@ -103,7 +120,7 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
     // A late pointer event must not reopen a menu the keyboard is working in,
     // which would drop its note and suggestion.
     if (!withFocus && !menu.hidden && menu.contains(document.activeElement)) return true;
-    const problem = selectionProblem();
+    const problem = refusal();
     // A pointer selection across markup is ordinary while reading; the menu
     // stays closed without a message, which only an explicit request gets.
     if (problem === "empty" || (problem && !withFocus)) {
@@ -141,7 +158,7 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
   function run(id) {
     // The selection may have changed since the menu opened (typing, undo), so
     // the rule that kept markup out of an annotation is applied again here.
-    const problem = selectionProblem();
+    const problem = refusal();
     const action = actions.find((a) => a.id === id);
     if (problem || !action) {
       close();

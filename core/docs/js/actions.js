@@ -4,6 +4,9 @@
 // This module reads, checks and writes that registry and holds no edition
 // knowledge; patterns arrive as strings and are compiled here.
 
+import { decodeValue, escapeAttribute, forbiddenCharacter } from "./lib/escape.js";
+import { attributeChange, readAttribute } from "./lib/xmlscan.js";
+
 /**
  * @typedef {{ name: string, required?: boolean, values?: string[] }} ActionAttribute
  * @typedef {{ kind: string, label: string, marker: string }} Resolves
@@ -140,43 +143,49 @@ export function suggests(a, text) {
   return !!a.suggest && new RegExp(a.suggest, "u").test(text.trim());
 }
 
-/** @param {string} value */
-/**
- * The empty line-break element, with or without attributes, that an
- * annotated passage may span, so a name broken across lines becomes one
- * element. @param {string} name e.g. lb
- */
-export const lineBreakPattern = (name) => new RegExp(`<${name}(?:\\s[^<>]*)?/>`, "g");
-
-export const escapeAttribute =(value) => value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+/** Why an attribute value cannot be written, in German, or "". @param {string} name @param {string} value */
+function valueProblem(name, value) {
+  const bad = forbiddenCharacter(value);
+  return bad ? `@${name} enthält das in XML unzulässige Zeichen ${bad}` : "";
+}
 
 /**
  * The element of an action around a text, with the given attributes in order.
+ * Throws with the reason when a value holds a character XML forbids, since no
+ * reference can stand for it either.
  * @param {Action} a @param {string} text already XML text @param {Record<string, string>} [attrs]
  */
 export function wrap(a, text, attrs = {}) {
-  const list = Object.entries(attrs)
-    .filter(([, v]) => v !== "")
-    .map(([k, v]) => ` ${k}="${escapeAttribute(v)}"`)
-    .join("");
-  return `<${a.element}${list}>${text}</${a.element}>`;
+  const list = Object.entries(attrs).filter(([, v]) => v !== "");
+  for (const [k, v] of list) {
+    const problem = valueProblem(k, v);
+    if (problem) throw new Error(problem);
+  }
+  return `<${a.element}${list.map(([k, v]) => ` ${k}="${escapeAttribute(v)}"`).join("")}>${text}</${a.element}>`;
 }
 
 /**
  * An opening tag with attributes set, replaced or removed (null), keeping the
- * others and their quoting.
+ * others, their quoting and the layout of the tag. An attribute whose value as
+ * read already equals the new one keeps its bytes. No tag and a German reason
+ * when the tag cannot be read or a value cannot be written, so nothing is
+ * written into a place nobody chose.
  * @param {string} tag e.g. <persName ref="x" type='y'>
  * @param {Record<string, string | null>} changes
+ * @returns {{ tag: string | null, reason: string }}
  */
 export function withAttributes(tag, changes) {
   let out = tag;
   for (const [name, value] of Object.entries(changes)) {
-    const re = new RegExp(`\\s${name.replace(/[.]/g, "\\.")}\\s*=\\s*(?:"[^"]*"|'[^']*')`);
-    if (value === null) out = out.replace(re, "");
-    else if (re.test(out)) out = out.replace(re, ` ${name}="${escapeAttribute(value)}"`);
-    else out = out.replace(/\s*(\/?)>$/, ` ${name}="${escapeAttribute(value)}"$1>`);
+    const problem = value === null ? "" : valueProblem(name, value);
+    if (problem) return { tag: null, reason: problem };
+    const { attribute, reason } = readAttribute(out, 0, name);
+    if (reason) return { tag: null, reason: "Der Tag der Auszeichnung lässt sich nicht lesen" };
+    if (attribute && value !== null && decodeValue(out.slice(attribute.valueFrom, attribute.valueTo)) === value) continue;
+    const { change } = attributeChange(out, 0, name, value === null ? null : (quote) => escapeAttribute(value, quote));
+    if (change) out = out.slice(0, change.from) + change.insert + out.slice(change.to);
   }
-  return out;
+  return { tag: out, reason: "" };
 }
 
 /**

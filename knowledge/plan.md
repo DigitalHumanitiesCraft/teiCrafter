@@ -24,9 +24,9 @@ The product is the editor core under [`core/`](../core/README.md), specified in 
 
 ## State and next step
 
-C1.1 is done for the unit tests: a job of the workflow runs them on every push. The browser check of the core is not in the workflow yet, because it needs the image and authority services of the SZD edition, and it joins the job once it runs against local stand-ins (C1.4). The starting state is the unchanged import of the SZD editor at commit `2db102b` under `core/docs/`, with its tests under `core/test/`. The defects that reviews reproduced on it stand in the [specification](specification.md#known-deviations-of-the-starting-state) and are still in the code.
+C1.1 is done for the unit tests: a job of the workflow runs them on every push. The browser check of the core is not in the workflow yet, because it needs the image and authority services of the SZD edition, and it joins the job once it runs against local stand-ins (C1.4). The starting state is the unchanged import of the SZD editor at commit `2db102b` under `core/docs/`, with its tests under `core/test/`. C1.2 is done: the functions that decide where the editor writes read the text through `lib/xmlscan.js`, and an independent review of the change was worked in before it was committed. The remaining defects stand in the [specification](specification.md#known-deviations-of-the-starting-state).
 
-The work continues with C1.2. The Wenzelsbibel editor waits for the scanner of C1.2, which it copies at a named commit. C1.3 to C1.6 follow in this order, and C1.7 can run beside them.
+The work continues with C1.3. The Wenzelsbibel editor copies the scanner at the commit that added it. C1.3 to C1.6 follow in this order, and C1.7 can run beside them.
 
 No open decision blocks milestone 1. These decisions of the operator are needed later, each with its options in the [specification](specification.md#open-decisions-of-the-core) or the [variant](variant-common-core.md#open):
 
