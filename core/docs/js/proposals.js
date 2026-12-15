@@ -20,27 +20,70 @@ export const setProposals = StateEffect.define();
 /** Drops one proposal by its id: a rejection, and the acceptance, which names the proposal it decides. */
 export const dropProposal = StateEffect.define();
 
+/** What may stand against a passage: white space and punctuation. A letter, digit or mark there withdraws it. */
+const SEPARATOR = /[\p{Z}\p{P}\p{S}\t\n\r]/u;
+
+/**
+ * Whether what now stands directly against one edge of a passage leaves the
+ * proposal standing: white space or punctuation, an end tag before its start
+ * or a start tag after its end. A letter or digit makes the passage part of a
+ * longer word, a start tag opening at its start or an end tag closing at its
+ * end makes markup wrap it, and a neighbour that cannot be classified, inside
+ * a tag, a reference or text the scanner cannot read, withdraws it as well.
+ * @param {() => import("./lib/xmlscan.js").Scan} scanned the scan of the new text
+ * @param {number} at the edge in the new text @param {"start" | "end"} side
+ */
+function edgeHolds(scanned, at, side) {
+  const s = scanned();
+  const text = s.text;
+  if (side === "start" ? at === 0 : at === text.length) return true;
+  if (s.error && s.error.at <= at) return false;
+  if (s.tokens.some((t) => t.from < at && at < t.to)) return false;
+  const tag = s.tokens.find((t) => (side === "start" ? t.to === at : t.from === at));
+  if (tag) return side === "start" ? tag.kind === "end" : tag.kind === "start";
+  const c = side === "start" ? text[at - 1] : text[at];
+  // A markup character outside every tag the scanner read is a tag being typed or one it could not read.
+  if (c === "<" || c === ">") return false;
+  // A reference stands for a character nobody reads here, so it is not classified.
+  if (side === "end" ? c === "&" : c === ";" && /&#?[\p{L}\p{N}_.:-]*$/u.test(text.slice(Math.max(0, at - 40), at - 1))) return false;
+  return SEPARATOR.test(c);
+}
+
 /**
  * The pending proposals of the open document. Positions follow the edits. An
- * edit withdraws a proposal when it changes a character of its passage, or
- * when a pure insertion lands at the start or the end of the passage: typing
- * there changes the word the proposal names, and tags written there by hand
- * annotate it, so accepting it later would nest the markup. A replacement or
- * deletion next to the passage that inserts nothing at its edges, as
- * „Alle ersetzen“ on the spaces around it, leaves the proposal.
+ * edit withdraws a proposal when it changes a character of its passage. An
+ * edit that touches an edge without changing the passage, an insertion there
+ * or a replacement or deletion whose old range ends at its start or begins at
+ * its end, is judged by what then stands directly against that edge
+ * (`edgeHolds`): so accepting a proposal leaves an adjacent one, tags or a
+ * letter written at an edge by hand withdraw it, „Alle ersetzen“ on the
+ * spaces around it leaves it, and „Graz“ turned into „Grazer“ withdraws it.
  */
 export const proposalField = StateField.define({
   create: () => /** @type {Proposal[]} */ ([]),
   update(list, tr) {
     let next = list;
     if (tr.docChanged) {
+      /** @type {import("./lib/xmlscan.js").Scan | null} */
+      let cached = null;
+      // Read and scanned only when an edit touches an edge, which is rare while typing.
+      const scanned = () => (cached ??= scan(tr.newDoc.toString()));
       next = list.flatMap((p) => {
-        let touched = false;
-        tr.changes.iterChanges((fromA, toA, fromB, toB) => {
-          if (fromA < p.to && toA > p.from) touched = true;
-          if (fromA === toA && toB > fromB && (fromA === p.from || fromA === p.to)) touched = true;
+        let inside = false;
+        let atStart = false;
+        let atEnd = false;
+        tr.changes.iterChanges((fromA, toA) => {
+          if (fromA < p.to && toA > p.from) inside = true;
+          else {
+            if (toA === p.from) atStart = true;
+            if (fromA === p.to) atEnd = true;
+          }
         });
-        return touched ? [] : [{ ...p, from: tr.changes.mapPos(p.from, 1), to: tr.changes.mapPos(p.to, -1) }];
+        if (inside) return [];
+        const from = tr.changes.mapPos(p.from, 1);
+        const to = tr.changes.mapPos(p.to, -1);
+        if ((atStart && !edgeHolds(scanned, from, "start")) || (atEnd && !edgeHolds(scanned, to, "end"))) return [];
+        return [{ ...p, from, to }];
       });
     }
     for (const e of tr.effects) {

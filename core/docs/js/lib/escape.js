@@ -36,6 +36,15 @@ export function forbiddenCharacter(value) {
   return found ? `U+${(found[0].codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}` : "";
 }
 
+/**
+ * The offset of that character in UTF-16 code units, or -1, so a refusal can
+ * say where it stands.
+ * @param {string} value
+ */
+export function forbiddenAt(value) {
+  return FORBIDDEN.exec(value)?.index ?? -1;
+}
+
 const NAMED = /** @type {Record<string, string>} */ ({ amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" });
 
 /**

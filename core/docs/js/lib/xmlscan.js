@@ -50,6 +50,39 @@ function skipSpace(text, at) {
   return i;
 }
 
+/** @param {number} c */
+const isDigit = (c) => c >= 0x30 && c <= 0x39;
+/** @param {number} c */
+const isHexDigit = (c) => isDigit(c) || (c >= 0x61 && c <= 0x66) || (c >= 0x41 && c <= 0x46);
+
+/**
+ * The end of the entity or character reference that begins with the "&" at
+ * `at`: "&" and a name, "&#" and decimal digits, or "&#x" and hexadecimal
+ * digits, each closed by ";". Names follow the same rules as element names.
+ * Whether a character reference names a character XML allows, and whether an
+ * entity is declared, is left to the parsers.
+ * @param {string} text @param {number} at
+ * @returns {{ to: number, reason: string }} to is the offset after the ";",
+ *   or -1 with the reason when no complete reference begins at `at`
+ */
+export function referenceEnd(text, at) {
+  if (text.charCodeAt(at) !== 0x26) return { to: -1, reason: `no "&" at offset ${at}` };
+  let i = at + 1;
+  if (text.charCodeAt(i) === 0x23) {
+    const hex = text.charCodeAt(i + 1) === 0x78;
+    i += hex ? 2 : 1;
+    const digits = i;
+    while (i < text.length && (hex ? isHexDigit(text.charCodeAt(i)) : isDigit(text.charCodeAt(i)))) i++;
+    if (i === digits) return { to: -1, reason: `the character reference at offset ${at} has no digits` };
+  } else {
+    const end = nameEnd(text, i);
+    if (end === i) return { to: -1, reason: `the "&" at offset ${at} starts no name` };
+    i = end;
+  }
+  if (text.charCodeAt(i) !== 0x3b) return { to: -1, reason: `the reference at offset ${at} is not closed by ";"` };
+  return { to: i + 1, reason: "" };
+}
+
 /** @param {number} at @param {string} reason @returns {{ tag: null, error: ScanError }} */
 const refuse = (at, reason) => ({ tag: null, error: { at, reason } });
 

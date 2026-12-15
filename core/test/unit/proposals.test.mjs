@@ -102,14 +102,55 @@ test("TC-FID-04 a replacement or deletion next to a passage that inserts nothing
   const p = { id: "a", from: at, to: at + 8, element: "persName", attributes: {}, text: "Reichner", basis: [], doubt: "" };
   const start = EditorState.create({ doc: LETTER, extensions: [proposalField] }).update({ effects: setProposals.of([p]) }).state;
   const kept = (/** @type {import("@codemirror/state").EditorState} */ s) => s.field(proposalField).map((x) => s.doc.sliceString(x.from, x.to));
-  // Every space replaced by a no-break space in one transaction.
-  const changes = [...LETTER.matchAll(/ /g)].map((m) => ({ from: /** @type {number} */ (m.index), to: /** @type {number} */ (m.index) + 1, insert: "\u00a0" }));
+  // The spaces around the passage and one further on replaced by a no-break space in one transaction.
+  const changes = [at - 1, at + 8, at - 6].map((from) => ({ from, to: from + 1, insert: "\u00a0" }));
+  assert.deepEqual(changes.map((c) => LETTER[c.from]), [" ", " ", " "]);
   assert.deepEqual(kept(start.update({ changes }).state), ["Reichner"]);
-  // A deletion that ends at the start and one that begins at the end.
+  // A deletion that ends at the start and one that begins at the end, each moving up a space.
   assert.deepEqual(kept(start.update({ changes: { from: at - 5, to: at } }).state), ["Reichner"]);
-  assert.deepEqual(kept(start.update({ changes: { from: at + 8, to: at + 9 } }).state), ["Reichner"]);
+  assert.deepEqual(kept(start.update({ changes: { from: at + 8, to: at + 12 } }).state), ["Reichner"]);
   // An insertion one character away.
   assert.deepEqual(kept(start.update({ changes: { from: at - 1, insert: "x" } }).state), ["Reichner"]);
+});
+
+/** A proposal on the first occurrence of `text` in the body of the letter. @param {string} id @param {string} text */
+const onBody = (id, text) => {
+  const from = LETTER.indexOf(text, LETTER.indexOf("<body"));
+  return { id, from, to: from + text.length, element: "placeName", attributes: {}, text, basis: [], doubt: "" };
+};
+const startWith = (/** @type {any[]} */ proposals) => EditorState.create({ doc: LETTER, extensions: [proposalField] }).update({ effects: setProposals.of(proposals) }).state;
+const pendingIn = (/** @type {import("@codemirror/state").EditorState} */ s) => s.field(proposalField).map((x) => `${x.id}:${s.doc.sliceString(x.from, x.to)}`);
+
+test("TC-PRO-01 accepting a proposal leaves an adjacent one, on either side, since an end tag before a passage or a start tag after it leaves its word alone", () => {
+  // Proposals may touch: „Hotel “ ends where „Westminster“ starts.
+  const hotel = onBody("h", "Hotel ");
+  const west = onBody("w", "Westminster");
+  assert.equal(hotel.to, west.from);
+  for (const [accepted, other] of [[west, hotel], [hotel, west]]) {
+    const done = startWith([hotel, west]).update({ changes: wrapChanges(accepted.from, accepted.to, { open: "<placeName>", close: "</placeName>" }), effects: dropProposal.of(accepted.id) }).state;
+    assert.deepEqual(pendingIn(done), [`${other.id}:${other.text}`], `accepting ${accepted.id} withdrew ${other.id}`);
+  }
+});
+
+test("TC-PRO-01 an edit at an edge is judged by what then stands against the passage: a letter, a start tag at its start or an unreadable neighbour withdraws it, white space and punctuation leave it", () => {
+  const nizza = onBody("n", "Nizza");
+  assert.equal(LETTER[nizza.to], ",");
+  const start = startWith([nizza]);
+  const after = (/** @type {any} */ changes) => pendingIn(start.update({ changes }).state);
+  // A replacement that begins at the end and yields a longer word, as „Graz“ turned into „Grazer Str.“.
+  assert.deepEqual(after({ from: nizza.to, to: nizza.to + 1, insert: "er Str.," }), []);
+  // A replacement that ends at the start and puts a letter or a no-break space there.
+  assert.deepEqual(after({ from: nizza.from - 1, to: nizza.from, insert: "X" }), []);
+  assert.deepEqual(after({ from: nizza.from - 1, to: nizza.from, insert: "\u00a0" }), ["n:Nizza"]);
+  // Punctuation typed at an edge, a start tag opening at the start, an end tag closing at the end.
+  assert.deepEqual(after({ from: nizza.from, insert: "(" }), ["n:Nizza"]);
+  assert.deepEqual(after({ from: nizza.from, insert: "<hi>" }), []);
+  assert.deepEqual(after({ from: nizza.to, insert: "</hi>" }), []);
+  // The first character of a tag typed by hand, and a reference against the passage, cannot be classified.
+  assert.deepEqual(after({ from: nizza.from, insert: "<" }), []);
+  assert.deepEqual(after({ from: nizza.to, insert: "&amp;" }), []);
+  // An empty line-break element is neither a start nor an end tag.
+  assert.deepEqual(after({ from: nizza.from, insert: "<lb/>" }), []);
 });
 test("an edit inside a proposal withdraws it, an edit elsewhere moves it", () => {
   const at = LETTER.indexOf("Reichner");

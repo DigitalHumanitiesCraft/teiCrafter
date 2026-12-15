@@ -236,6 +236,37 @@ async function decisions(page) {
   return JSON.parse(readFileSync(/** @type {string} */ (await download.path()), "utf8")).decisions.map((/** @type {any} */ d) => `${d.id}:${d.decision}`);
 }
 
+test("TC-PRO-01 accepting a proposal, or deciding it through „Ändern“, leaves an adjacent one pending, and the log names only the decided one", async () => {
+  const app = await openLetter(browser, server.origin);
+  try {
+    const { page } = app;
+    await page.waitForFunction(() => document.getElementById("work-label")?.textContent === "7 offene Stellen", null, { timeout: 10000 });
+    // „Hotel “ ends where „Westminster“ starts.
+    await loadProposals(page, [
+      { id: "A", text: "Westminster", element: "placeName", attributes: {} },
+      { id: "B", text: "Hotel ", element: "placeName", attributes: {} },
+    ]);
+    assert.deepEqual(await pendingIds(page), ["B", "A"]);
+    await page.locator('[data-proposal="A"]').first().click();
+    await page.waitForSelector("#proposal-card:not([hidden])");
+    await page.click("#proposal-accept");
+    await page.waitForFunction(() => !document.querySelector('[data-proposal="A"]'), null, { timeout: 5000 }).catch(() => {});
+    assert.match(await app.text(), /Hotel <placeName resp="[^"]+">Westminster<\/placeName>/);
+    assert.deepEqual(await pendingIds(page), ["B"], "accepting A withdrew the adjacent B");
+    // B, decided through the place dialog, writes its end tag right before the start tag of A.
+    await page.locator('[data-proposal="B"]').first().click();
+    await page.waitForSelector("#proposal-card:not([hidden])");
+    await page.click("#proposal-change");
+    await page.waitForSelector("#place-dialog[open]");
+    await page.click("#place-apply");
+    await page.waitForFunction(() => !document.querySelector("#place-dialog[open]"), null, { timeout: 5000 }).catch(() => {});
+    assert.deepEqual(await pendingIds(page), []);
+    assert.deepEqual(await decisions(page), ["A:accepted", "B:edited"]);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
 test("TC-FID-04 accepting, and „Ändern“ through the person, place and date dialogs, write the markup in a transaction that names the proposal it decides", async () => {
   const app = await openLetter(browser, server.origin);
   try {

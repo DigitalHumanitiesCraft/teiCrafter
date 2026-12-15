@@ -1,8 +1,10 @@
 // One client for the workers of the editor. A request gets an identifier and
 // a time limit and is answered in every case: with the value the worker sent,
-// or as not checked with the cause. A worker that exceeds the limit or fails
-// is ended and replaced, since a worker caught in a loop reads no message that
-// could stop it. Requests run one at a time, so the limit of a request counts
+// or as not checked with the cause. A worker that exceeds the limit, fails or
+// answers that it could not run the request is ended and replaced, since a
+// worker caught in a loop reads no message that could stop it, and one whose
+// runtime broke, such as a compiled library that lost memory to an exception,
+// would fail every later request the same way. Requests run one at a time, so the limit of a request counts
 // the time the worker spent on it and not the time it waited. Nothing here
 // words a message for a person; the caller does that from the cause.
 //
@@ -64,7 +66,11 @@ export function createWorkerClient(spawn) {
     w.addEventListener("message", (/** @type {MessageEvent} */ e) => {
       if (w !== worker || !running || e.data?.id !== running.id) return;
       if ("step" in e.data) running.step = String(e.data.step);
-      else if ("error" in e.data) finish(unchecked(running, "error", String(e.data.error)));
+      else if ("error" in e.data) {
+        // A finding about the text is a value; an error is the worker failing, so the next request gets a fresh one.
+        end();
+        finish(unchecked(running, "error", String(e.data.error)));
+      }
       else finish({ ok: true, value: e.data.value });
     });
     const failed = (/** @type {any} */ e) => {

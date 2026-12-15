@@ -142,6 +142,14 @@ const chrome = EditorView.theme({
     lineHeight: "1.4",
     verticalAlign: "0.1em",
   },
+  // Text of a CDATA section: shown where it stands, framed as not editable
+  // here, with its line breaks as written, so it reads as text without colour.
+  ".tv-cdata": {
+    whiteSpace: "pre-wrap",
+    borderBottom: "1px dotted var(--muted)",
+    backgroundColor: "color-mix(in oklch, var(--muted) 10%, transparent)",
+    cursor: "not-allowed",
+  },
 });
 
 // Wrapped continuation lines hang two columns under the start of their own

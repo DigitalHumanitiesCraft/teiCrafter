@@ -232,6 +232,14 @@
     gap: var(--space-2);
   }
   .toolbar-gap { flex: 1; }
+  /* The text toolbar keeps one row whatever font the system gives it: the
+     check buttons give way first, their labels end in an ellipsis, and the
+     full words stay in the tooltip and for assistive technology. */
+  .pane-text > .toolbar { flex-wrap: nowrap; }
+  .pane-text > .toolbar > * { flex-shrink: 0; }
+  .pane-text > .toolbar > .check { flex-shrink: 1; min-inline-size: 0; }
+  .check > .icon, .check > .key { flex-shrink: 0; }
+  .check .label { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .source-form:not([hidden]) + .toolbar-gap { display: none; }
 
   .icon-button {

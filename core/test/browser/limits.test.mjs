@@ -363,11 +363,13 @@ test("TC-SAV-03 a save that leaves the record out because the check of the text 
     await reads(page, "wf-label", "Wohlgeformt");
     await caretAfter(page, "Liebe Frau Meingast!");
     // Malformed for the parser of the browser, and a text the worker never answers on.
-    await page.keyboard.type(" §§ <");
+    // Inserted at once: typed key by key, a slow machine checks " §§" first, and
+    // "Nicht geprüft" may then belong to that text rather than to the saved one.
+    await page.keyboard.insertText(" §§ <");
     await reads(page, "wf-label", "Nicht geprüft", 10000);
     assert.equal(await labelOf(page, "wf-label"), "Nicht geprüft");
     await save(page, /Gespeichert in/);
-    assert.match((await status(page)).trim(), /^Gespeichert in o_szd\.1222\.tei\.xml\. Die Bearbeitung als E01 ist nicht vermerkt, weil der Text für den Parser des Browsers nicht wohlgeformt ist und die Prüfung der Wohlgeformtheit für ihn ohne Ergebnis geblieben ist\. /);
+    assert.match((await status(page)).trim(), /^Gespeichert in o_szd\.1222\.tei\.xml\. Die Bearbeitung als E01 wurde nicht vermerkt, weil der Text beim Speichern nicht als wohlgeformt bestätigt war: Der Parser des Browsers las ihn als nicht wohlgeformt, und die Prüfung der Wohlgeformtheit war für ihn ohne Ergebnis geblieben\. /);
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();
@@ -395,6 +397,155 @@ test("TC-VAL-01 a save inside the typing pause starts the check of the saved tex
     await heldReach(page, 2);
     await release(page);
     await writesReach(app, 1, 6000);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+test("TC-SAV-07 an unexpected error shown while the state of a save is determined stays, and the state is not laid over it", { timeout: 60000 }, async () => {
+  const app = await openLetter(browser, server.origin, { prepare: heldCheck("spots") });
+  try {
+    const { page } = app;
+    await heldReach(page, 1);
+    await release(page);
+    await reads(page, "work-label", "7 offene Stellen", 10000);
+    await recordStatus(page);
+    await caretAfter(page, "Liebe Frau Meingast!");
+    await page.keyboard.type("a");
+    await page.keyboard.press("Control+s");
+    await writesReach(app, 1);
+    await page.waitForFunction(() => /^Gespeichert in/.test(document.getElementById("xml-status")?.innerText ?? ""), null, { timeout: 5000 });
+    // The spots of the saved text are held, so its state is still being determined when the error happens.
+    await heldReach(page, 2);
+    await page.evaluate(() => setTimeout(() => { throw new Error("Probe"); }, 0));
+    await page.waitForFunction(() => /^Unerwarteter Fehler: Probe\./.test(document.getElementById("xml-status")?.innerText ?? ""), null, { timeout: 3000 });
+    await release(page);
+    await reads(page, "work-label", "7 offene Stellen", 10000);
+    await page.waitForTimeout(300);
+    assert.match((await status(page)).trim(), /^Unerwarteter Fehler: Probe\. /);
+    assert.deepEqual((await page.evaluate(() => /** @type {any} */ (window).__statuses)).filter((/** @type {string} */ s) => /Stand: /.test(s)), []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("TC-SAV-03 the confirmation of a save of a text with Git conflict markers stays and names the conflict", { timeout: 60000 }, async () => {
+  const lines = ORIGINAL.split("\n");
+  const at = lines.findIndex((l) => l.includes("Herr Reichner"));
+  const conflicted = [...lines.slice(0, at), "<<<<<<< HEAD", lines[at], "=======", lines[at].replace("Herr Reichner", "Herrn Reichner"), ">>>>>>> origin/main", ...lines.slice(at + 1)].join("\n");
+  const app = await openLetter(browser, server.origin, { bytes: Buffer.from(conflicted, "utf8") });
+  try {
+    const { page } = app;
+    await reads(page, "wf-label", `Git-Konflikt Zeile ${at + 1}`, 10000);
+    await caretAfter(page, "Liebe Frau Meingast!");
+    await page.keyboard.type("a");
+    await reads(page, "wf-label", `Git-Konflikt Zeile ${at + 1}`, 10000);
+    await save(page, /Gespeichert in/);
+    await writesReach(app, 1);
+    await page.waitForTimeout(500);
+    const shown = (await status(page)).trim();
+    assert.match(shown, /^Gespeichert in o_szd\.1222\.tei\.xml\. /);
+    assert.ok(shown.includes(`Git-Konflikt ab Zeile ${at + 1}: Die Datei enthält hier zwei Fassungen derselben Stelle.`), shown);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+test("TC-SAV-03 a note of a save says what was the case when the text was saved, so it stays true beside the state and when a later save repeats it", { timeout: 60000 }, async () => {
+  const app = await openEditor(browser, server.origin, { bytes: Buffer.from(DECLARED_E01, "utf8"), code: "E01", prepare: heldCheck("wellformed") });
+  try {
+    const { page } = app;
+    await page.click("#start-open");
+    // The opening check is held until the test lets it answer.
+    await heldReach(page, 1);
+    await release(page);
+    await reads(page, "wf-label", "Wohlgeformt", 10000);
+    await caretAfter(page, "Liebe Frau Meingast!");
+    await page.keyboard.type(" a < b");
+    // Saved while the check of the edited text has not answered.
+    await page.keyboard.press("Control+s");
+    await writesReach(app, 1);
+    const note = "Die Bearbeitung als E01 wurde nicht vermerkt, weil der Text beim Speichern nicht als wohlgeformt bestätigt war: Der Parser des Browsers las ihn als nicht wohlgeformt, und die Prüfung der Wohlgeformtheit hatte für ihn noch kein Ergebnis. Der Eintrag wird mit dem nächsten Speichern eines wohlgeformten Textes geschrieben.";
+    await page.waitForFunction(() => /^Gespeichert in/.test(document.getElementById("xml-status")?.innerText ?? ""), null, { timeout: 5000 });
+    assert.equal((await status(page)).trim(), `Gespeichert in o_szd.1222.tei.xml. ${note}`);
+    const level = await page.getAttribute("#xml-status", "data-state");
+    await release(page);
+    await page.waitForFunction(() => /^Fehler/.test(document.getElementById("wf-label")?.textContent ?? ""), null, { timeout: 8000 });
+    await page.waitForFunction(() => /Stand: /.test(document.getElementById("xml-status")?.innerText ?? ""), null, { timeout: 8000 });
+    assert.match((await status(page)).trim(), new RegExp(`^Gespeichert in o_szd\\.1222\\.tei\\.xml\\. ${note.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} Stand: In Bearbeitung, nicht wohlgeformt\\.$`));
+    await page.keyboard.press("Control+s");
+    await page.waitForFunction(() => /^Nichts gespeichert/.test(document.getElementById("xml-status")?.innerText ?? ""), null, { timeout: 5000 });
+    assert.equal((await status(page)).trim(), `Nichts gespeichert: o_szd.1222.tei.xml ist seit dem Speichern unverändert. ${note}`);
+    // Repeated at the level of the save it repeats: a record that follows later is no error, and no confirmation either.
+    assert.equal(await page.getAttribute("#xml-status", "data-state"), level);
+    assert.equal(level, "");
+    // The same file opened again is another document: saving it unchanged repeats nothing of the save before.
+    const held = await heldCount(page);
+    await page.click("#tei-open");
+    // The opened text may already be answered for, so the check is not always asked again.
+    await heldReach(page, held + 1, 1500);
+    await release(page);
+    await page.waitForFunction(() => document.getElementById("wf-label")?.textContent?.startsWith("Fehler"), null, { timeout: 8000 });
+    await page.keyboard.press("Control+s");
+    await page.waitForFunction(() => /^Nichts gespeichert/.test(document.getElementById("xml-status")?.innerText ?? ""), null, { timeout: 5000 });
+    assert.equal((await status(page)).trim(), "Nichts gespeichert: o_szd.1222.tei.xml ist seit dem Öffnen unverändert.");
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+test("TC-SAV-05 a document opened after another shows its own facsimile, never the manifest of the one before", { timeout: 60000 }, async () => {
+  const OTHER_MANIFEST = "https://gams.uni-graz.at/o:szd.1481/sdef:IIIF/getManifest";
+  const app = await openLetter(browser, server.origin, { expected: [LETTER_MANIFEST, OTHER_MANIFEST] });
+  try {
+    const { page } = app;
+    await page.waitForFunction((m) => /** @type {HTMLInputElement} */ (document.getElementById("iiif-url")).value === m, LETTER_MANIFEST, { timeout: 8000 });
+    await chooseFromList(page, "o_szd.1481");
+    await reads(page, "wf-label", "Wohlgeformt", 10000);
+    assert.equal(await page.inputValue("#iiif-url"), OTHER_MANIFEST);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("TC-SAV-05 the facsimile is looked up once per document: a later successful check neither reloads it nor fills a field the person emptied", { timeout: 60000 }, async () => {
+  const app = await openLetter(browser, server.origin);
+  try {
+    const { page } = app;
+    let asked = 0;
+    page.on("request", (r) => {
+      if (r.url() === LETTER_MANIFEST) asked++;
+    });
+    await page.waitForFunction((m) => /** @type {HTMLInputElement} */ (document.getElementById("iiif-url")).value === m, LETTER_MANIFEST, { timeout: 8000 });
+    await page.fill("#iiif-url", "");
+    await caretAfter(page, "Liebe Frau Meingast!");
+    await page.keyboard.type("a");
+    await reads(page, "wf-label", "Prüfe …", 2000);
+    await reads(page, "wf-label", "Wohlgeformt", 10000);
+    await page.waitForTimeout(300);
+    assert.equal(await page.inputValue("#iiif-url"), "");
+    assert.equal(asked, 0);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("TC-SAV-03 a validation after a save ends what the save reported, and its result is shown", { timeout: 120000 }, async () => {
+  const app = await openLetter(browser, server.origin);
+  try {
+    const { page } = app;
+    await reads(page, "work-label", "7 offene Stellen", 10000);
+    await caretAfter(page, "Liebe Frau Meingast!");
+    await page.keyboard.type("a");
+    await save(page, /Gespeichert in/);
+    await page.click("#valid-button");
+    await page.waitForFunction(() => document.getElementById("valid-label")?.textContent === "TEI-konform", null, { timeout: 90000 });
+    await page.waitForTimeout(200);
+    const shown = await status(page);
+    assert.doesNotMatch(shown, /^Gespeichert in/);
+    assert.match(shown, /Gültig gegen /);
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();
@@ -490,7 +641,9 @@ test("TC-VAL-01 the check in the worker agrees with the parser of the browser on
             continue;
           }
           const worker = answer.value;
-          const status = doc ? doc.getElementsByTagNameNS("*", "revisionDesc")[0]?.getAttribute("status") ?? "" : "";
+          // The status the acceptance writes: revisionDesc as a TEI child of the first teiHeader.
+          const header = doc?.getElementsByTagNameNS("http://www.tei-c.org/ns/1.0", "teiHeader")[0];
+          const status = [...(header?.children ?? [])].find((c) => c.namespaceURI === "http://www.tei-c.org/ns/1.0" && c.localName === "revisionDesc")?.getAttribute("status") ?? "";
           const page = doc ? JSON.stringify({ wellFormed: true, facts: { ...documentFacts(doc), status } }) : JSON.stringify({ wellFormed: false, line: error?.line });
           const own = worker.state === "ok" ? JSON.stringify({ wellFormed: true, facts: worker.facts }) : worker.state === "error" ? JSON.stringify({ wellFormed: false, line: worker.error.line }) : JSON.stringify({ unchecked: worker.why });
           // With an external subset an undeclared entity is a matter of validity, not of well-formedness (XML 1.0, WFC Entity Declared).
@@ -677,6 +830,103 @@ test("TC-VAL-04 while the open spots of an edited text are checked, button, badg
   }
 });
 
+/**
+ * The state icon of a document's entry under every filter of the list, or
+ * "hidden", and the count line of its collection, read with the list open.
+ * @param {import("playwright").Page} page @param {string} objectId
+ */
+const entryUnderFilters = (page, objectId) =>
+  page.evaluate((id) => {
+    const select = /** @type {HTMLSelectElement} */ (document.getElementById("docs-state"));
+    /** @type {Record<string, string>} */
+    const seen = {};
+    for (const value of ["", "open", "draft", "approved"]) {
+      select.value = value;
+      select.dispatchEvent(new Event("change"));
+      const item = [...document.querySelectorAll(".doc-item")].find((b) => b.textContent?.includes(id));
+      seen[value || "all"] = item ? /** @type {HTMLElement} */ (item.querySelector(".doc-state-icon")).dataset.state ?? "" : "hidden";
+      if (!value) seen.line = item?.closest("section")?.querySelector(".docs-progress")?.textContent ?? "";
+    }
+    select.value = "";
+    select.dispatchEvent(new Event("change"));
+    return seen;
+  }, objectId);
+
+/** Chooses a document from the list, discarding unsaved work when asked. @param {import("playwright").Page} page @param {string} objectId */
+async function chooseFromList(page, objectId) {
+  if (!(await page.isVisible("#docs-dialog"))) await page.click("#docs-button");
+  await page.locator(".doc-item", { hasText: objectId }).first().click();
+  const discard = page.locator("dialog[open] button", { hasText: "Verwerfen" });
+  await discard.waitFor({ timeout: 1500 }).catch(() => {});
+  if (await discard.count()) await discard.click();
+  await page.waitForFunction((id) => document.getElementById("doc-meta")?.textContent?.startsWith(id), objectId, { timeout: 10000 });
+}
+
+test("TC-VAL-04 a document left while its open spots are checked shows in the list what was last answered for it, under every filter and in the totals", { timeout: 90000 }, async () => {
+  const app = await openEditor(browser, server.origin, {
+    path: "/?doc=data/korrespondenzen/o_szd.1481.tei.xml",
+    expected: ["https://gams.uni-graz.at/o:szd.1481/sdef:IIIF/getManifest", "https://gams.uni-graz.at/o:szd.1437/sdef:IIIF/getManifest"],
+    prepare: heldCheck("spots"),
+  });
+  try {
+    const { page } = app;
+    await heldReach(page, 1);
+    await release(page);
+    await reads(page, "work-label", "Keine offenen Stellen", 10000);
+    const collection = INDEX.collections.find((/** @type {any} */ c) => c.key === "korrespondenzen");
+    const indexLine = `${collection.documents.length} Dokumente | ${collection.documents.filter((/** @type {any} */ d) => d.status === "approved").length} abgenommen | ${collection.documents.filter((/** @type {any} */ d) => d.open > 0).length} mit offenen Stellen`;
+    // An edit starts a check of the open spots, which is held while the document is left.
+    await page.evaluate(async () => {
+      const { EditorView } = await import("./vendor/codemirror/codemirror.js");
+      const view = /** @type {any} */ (EditorView.findFromDOM(/** @type {HTMLElement} */ (document.querySelector(".cm-editor"))));
+      const text = view.state.doc.toString();
+      view.dispatch({ changes: { from: text.indexOf("</p>", text.indexOf("<body")), insert: " x" }, userEvent: "input.type" });
+    });
+    await heldReach(page, 2);
+    await reads(page, "work-label", "Offene Stellen werden geprüft", 3000);
+    await chooseFromList(page, "o_szd.1437");
+    await heldReach(page, 3);
+    await release(page);
+    await reads(page, "work-label", "Keine offenen Stellen", 10000);
+    await page.click("#docs-button");
+    // The last answer for o_szd.1481 was no open spots in a draft.
+    assert.deepEqual(await entryUnderFilters(page, "o_szd.1481"), { all: "draft", line: indexLine, open: "hidden", draft: "draft", approved: "hidden" });
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("TC-VAL-04 a document left before any check read its status keeps the state of the index, an accepted one stays accepted", { timeout: 90000 }, async () => {
+  // The index names o_szd.1481 as accepted; nothing else of it changes.
+  const index = structuredClone(INDEX);
+  const entry = index.collections.flatMap((/** @type {any} */ c) => c.documents).find((/** @type {any} */ d) => d.objectId === "o_szd.1481");
+  entry.status = "approved";
+  const app = await openEditor(browser, server.origin, {
+    path: "/?doc=data/korrespondenzen/o_szd.1481.tei.xml",
+    expected: ["https://gams.uni-graz.at/o:szd.1437/sdef:IIIF/getManifest"],
+    prepare: async (context) => {
+      await answered("data/index.json", JSON.stringify(index), "application/json")(context);
+      await heldCheck("wellformed")(context);
+    },
+  });
+  try {
+    const { page } = app;
+    await heldReach(page, 1);
+    await chooseFromList(page, "o_szd.1437");
+    await release(page);
+    await heldReach(page, 2);
+    await release(page);
+    await reads(page, "wf-label", "Wohlgeformt", 10000);
+    await page.click("#docs-button");
+    const seen = await entryUnderFilters(page, "o_szd.1481");
+    assert.equal(seen.all, "approved");
+    assert.equal(seen.approved, "approved");
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
 test("TC-VAL-04 while the open spots of the open document are checked it stays visible under every filter of the document list and is counted in neither total", { timeout: 60000 }, async () => {
   const app = await openEditor(browser, server.origin, {
     path: "/?doc=data/korrespondenzen/o_szd.1481.tei.xml",
@@ -941,13 +1191,13 @@ test("TC-SAV-03 the confirmation is shown once the bytes are confirmed, and a se
     await writesReach(app, 1);
     // The patterns of the saved text still run, and the save already says what it wrote and what it left out.
     await page.waitForFunction(() => /^Gespeichert in/.test(document.getElementById("xml-status")?.innerText ?? ""), null, { timeout: 1000 }).catch(() => {});
-    assert.match((await status(page)).trim(), /^Gespeichert in o_szd\.1222\.tei\.xml\. Die Bearbeitung als E01 ist nicht vermerkt, weil /);
+    assert.match((await status(page)).trim(), /^Gespeichert in o_szd\.1222\.tei\.xml\. Die Bearbeitung als E01 wurde nicht vermerkt, weil /);
     await page.keyboard.press("Control+s");
-    assert.match((await status(page)).trim(), /^Nichts gespeichert: o_szd\.1222\.tei\.xml ist seit dem Speichern unverändert\. Die Bearbeitung als E01 ist nicht vermerkt, weil /);
+    assert.match((await status(page)).trim(), /^Nichts gespeichert: o_szd\.1222\.tei\.xml ist seit dem Speichern unverändert\. Die Bearbeitung als E01 wurde nicht vermerkt, weil /);
     // Once the state of the first save is known, it replaces nothing the second one reported.
     await reads(page, "work-label", "7 offene Stellen", 10000);
     await page.waitForTimeout(300);
-    assert.match((await status(page)).trim(), /^Nichts gespeichert: .* Die Bearbeitung als E01 ist nicht vermerkt, weil /);
+    assert.match((await status(page)).trim(), /^Nichts gespeichert: .* Die Bearbeitung als E01 wurde nicht vermerkt, weil /);
     assert.equal((await app.writes()).length, 1);
     // Asking the check again ends what the saves held, and the fault of the text is listed.
     await page.click("#wf-button");

@@ -224,12 +224,27 @@ export const status = (page) => page.locator("#xml-status").innerText();
 /** Whether the document is marked as unsaved. @param {import("playwright").Page} page */
 export const saveState = (page) => page.locator("#save-state").textContent();
 
-/** Clicks save and waits until the status area matches `pattern`. @param {import("playwright").Page} page @param {RegExp} pattern */
-export async function save(page, pattern) {
+/**
+ * Clicks save and waits until the status area matches `pattern`, and after a
+ * confirmation until the state of the saved text follows it, unless the case
+ * says it expects none. Fails with what the status area read instead.
+ * @param {import("playwright").Page} page @param {RegExp} pattern @param {{ state?: boolean }} [options]
+ */
+export async function save(page, pattern, { state = true } = {}) {
+  const read = () => page.evaluate(() => document.getElementById("xml-status")?.innerText ?? "");
   await page.click("#tei-save");
-  await page.waitForFunction((p) => new RegExp(p).test(document.getElementById("xml-status")?.innerText ?? ""), pattern.source, { timeout: 15000 }).catch(() => {});
+  try {
+    await page.waitForFunction((p) => new RegExp(p).test(document.getElementById("xml-status")?.innerText ?? ""), pattern.source, { timeout: 15000 });
+  } catch {
+    throw new Error(`The status area never showed ${pattern} after saving; it read: ${JSON.stringify(await read())}`);
+  }
+  if (!state || !/^Gespeichert in/.test(await read())) return;
   // The confirmation is shown once the bytes are confirmed; the state of the saved text follows when its checks have answered.
-  await page.waitForFunction(() => !/^Gespeichert in/.test(document.getElementById("xml-status")?.innerText ?? "") || /Stand: /.test(document.getElementById("xml-status")?.innerText ?? ""), null, { timeout: 10000 }).catch(() => {});
+  try {
+    await page.waitForFunction(() => /Stand: /.test(document.getElementById("xml-status")?.innerText ?? ""), null, { timeout: 10000 });
+  } catch {
+    throw new Error(`No state followed the confirmation of the save; the status area read: ${JSON.stringify(await read())}`);
+  }
 }
 
 /** Puts the caret at a text of the document, after it, through a click and the arrow keys. @param {import("playwright").Page} page @param {string} text */

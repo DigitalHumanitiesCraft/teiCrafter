@@ -220,7 +220,7 @@ test("saving while another document is chosen, undo across a switch, permission 
       bareLf(crlfWrite) === 0 &&
         crlfWrite.includes('<revisionDesc status="draft">\r\n') &&
         crlfWrite.endsWith("\r\neins\r\nzwei\r\ndrei") &&
-        (await label(page, "#xml-status")).includes("Die Abnahme ist zurückgenommen"),
+        (await label(page, "#xml-status")).includes("Die Abnahme wurde zurückgenommen"),
       `${bareLf(crlfWrite)} bare LF, ${await label(page, "#xml-status")}`,
     );
 

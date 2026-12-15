@@ -331,11 +331,12 @@ test("TC-FID-05 a dropped file opens by the ending the file input names, in any 
       assert.equal(await status(app.page), refusal(file.name));
       assert.equal(await app.text(), ORIGINAL);
     }
+    // Each file carries its own name in a comment, so each opening is proven by its own text and name.
     for (const name of ["o_szd.1481.XML", "o_szd.1481.tei.xml"]) {
-      await app.page.evaluate(() => (document.getElementById("doc-meta").textContent = ""));
-      await dropFiles(app.page, ".cm-content", [{ name, bytes: OTHER, type: "" }]);
-      await shown(app.page, name);
-      assert.equal(await app.text(), OTHER.toString("utf8"), name);
+      const text = `${OTHER.toString("utf8")}<!-- ${name} -->\n`;
+      await dropFiles(app.page, ".cm-content", [{ name, bytes: Buffer.from(text, "utf8"), type: "" }]);
+      await app.page.waitForFunction((n) => document.getElementById("doc-meta")?.textContent?.startsWith(n), name, { timeout: 8000 });
+      assert.equal(await app.text(), text, name);
     }
     assert.deepEqual(app.errors, []);
   } finally {

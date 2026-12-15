@@ -23,14 +23,19 @@ export function parseXml(text) {
 }
 
 /**
+ * The facts of a document as the check worker reads them (js/wellformed.js):
+ * title and idnos from the fileDesc of the first teiHeader, since an idno or
+ * a title in the body names another work, and the pages of the whole text.
  * @param {Document} doc
  * @returns {{ title: string, idnos: Record<string, string>, pageCount: number }}
  */
 export function documentFacts(doc) {
-  const title = doc.getElementsByTagNameNS(TEI_NS, "title")[0]?.textContent.trim() ?? "";
+  const header = doc.getElementsByTagNameNS(TEI_NS, "teiHeader")[0];
+  const fileDesc = header ? [...header.children].find((c) => c.namespaceURI === TEI_NS && c.localName === "fileDesc") : undefined;
+  const title = fileDesc?.getElementsByTagNameNS(TEI_NS, "title")[0]?.textContent.trim() ?? "";
   /** @type {Record<string, string>} */
   const idnos = {};
-  for (const el of doc.getElementsByTagNameNS(TEI_NS, "idno")) {
+  for (const el of fileDesc?.getElementsByTagNameNS(TEI_NS, "idno") ?? []) {
     idnos[el.getAttribute("type") ?? ""] = el.textContent.trim();
   }
   const pageCount = doc.getElementsByTagNameNS(TEI_NS, "pb").length;

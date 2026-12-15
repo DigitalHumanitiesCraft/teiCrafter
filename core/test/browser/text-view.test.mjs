@@ -5,9 +5,10 @@
 // compared with the original plus exactly the expected edits. Ported from the
 // text view run of the single script that held the browser checks before; each check keeps its name from there.
 
+import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { launch, startServer } from "./harness.mjs";
-import { ORIGINAL, bareLf, caretAt, doubleClickWord, editorText, label, pressed, scenario, selectText, selection, shownText, validate } from "./scenario.mjs";
+import { launch, openLetter, startServer, status } from "./harness.mjs";
+import { ORIGINAL, bareLf, caretAt, doubleClickWord, editorText, label, paste, pressed, scenario, selectText, selection, shownText, validate } from "./scenario.mjs";
 
 /** @type {Awaited<ReturnType<typeof startServer>>} */
 let server;
@@ -347,4 +348,90 @@ test("the text view: annotating, undo across the switch, refused edits, the mark
     await again.close();
     check("no console errors (text view run)", errors.length === 0, errors.slice(0, 3).join(" | "));
   });
+});
+
+/**
+ * The scroll position of the editor once it holds still over three animation
+ * frames, since the editor scrolls to a selection in its measure cycles.
+ * @param {import("playwright").Page} page
+ */
+const settledScroll = (page) =>
+  page.evaluate(async () => {
+    const scroller = /** @type {HTMLElement} */ (document.querySelector(".cm-scroller"));
+    const frame = () => new Promise((done) => requestAnimationFrame(done));
+    let last = -1;
+    let still = 0;
+    while (still < 3) {
+      await frame();
+      still = scroller.scrollTop === last ? still + 1 : 0;
+      last = scroller.scrollTop;
+    }
+    return last;
+  });
+
+/** Waits until the editor holds `expected`, at most five seconds. @param {import("playwright").Page} page @param {string} expected */
+const textIs = (page, expected) =>
+  page
+    .waitForFunction(async (e) => {
+      const { EditorView } = await import("./vendor/codemirror/codemirror.js");
+      return EditorView.findFromDOM(/** @type {HTMLElement} */ (document.querySelector(".cm-editor")))?.state.sliceDoc() === e;
+    }, expected, { timeout: 5000 })
+    .catch(() => {});
+
+test("TC-SEC-02 a control character pasted into the text view is refused with its code point and place: the status says so and the document stays as it was", async () => {
+  const app = await openLetter(browser, server.origin);
+  try {
+    const { page } = app;
+    await page.click("#view-text");
+    await page.waitForSelector(".cm-textview");
+    // A line further down, so the editor has scrolled before the paste.
+    await caretAt(page, "Lesung durch den Geist");
+    const before = await app.text();
+    const kept = await settledScroll(page);
+    const where = await selection(page);
+    assert.ok(kept > 0, "the editor did not scroll to the line");
+    const message = "Nichts geschrieben: Der eingefügte Text enthält als 3. Zeichen U+0007, und XML 1.0 erlaubt dieses Zeichen nicht.";
+    await paste(page, "Ho\u0007tel ");
+    await page.waitForFunction((m) => document.getElementById("xml-status")?.innerText === m, message, { timeout: 5000 }).catch(() => {});
+    assert.equal(await status(page), message);
+    assert.equal(await app.text(), before, "the refused paste wrote into the document");
+    assert.deepEqual(await selection(page), where, "the refusal moved the caret");
+    assert.equal(await settledScroll(page), kept, "the refusal scrolled the editor");
+    // The same paste without the character is written, escaped where it has to be.
+    await paste(page, "Ho<tel ");
+    const at = before.indexOf("Lesung durch den Geist");
+    const expected = `${before.slice(0, at)}Ho&lt;tel ${before.slice(at)}`;
+    await textIs(page, expected);
+    assert.equal(await app.text(), expected);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("TC-SEC-02 text typed right after switching to the text view and after Ctrl+Home lands before the first visible text, never before the XML declaration", async () => {
+  const app = await openLetter(browser, server.origin);
+  try {
+    const { page } = app;
+    const before = await app.text();
+    const at = before.indexOf("Hotel Westminster");
+    await page.click("#view-text");
+    await page.waitForSelector(".cm-textview");
+    await page.focus(".cm-content");
+    await page.keyboard.type("X");
+    const first = `${before.slice(0, at)}X${before.slice(at)}`;
+    await textIs(page, first);
+    assert.equal(await app.text(), first);
+    const line = page.locator(".cm-line", { hasText: "Liebe Frau Meingast" }).first();
+    await line.click();
+    await page.keyboard.press("Control+Home");
+    await page.keyboard.type("Y");
+    const second = `${before.slice(0, at)}YX${before.slice(at)}`;
+    await textIs(page, second);
+    assert.equal(await app.text(), second);
+    assert.ok(await page.$(".cm-textview"), "the view left the text view");
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
 });

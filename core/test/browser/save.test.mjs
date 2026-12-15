@@ -91,7 +91,7 @@ test("TC-SAV-03 a record whose identifier the parser does not find exactly once 
     assert.equal(writes.length, 1);
     sameWrites(writes, [utf8(typed(AMBIGUOUS, " X"))]);
     const message = await status(app.page);
-    assert.match(message, /Bearbeitung als E01 ist nicht vermerkt/);
+    assert.match(message, /Bearbeitung als E01 wurde nicht vermerkt/);
     assert.match(message, /editor-E01, auf die der Eintrag verweist, steht 2-mal als xml:id im Dokument/);
     assert.equal(await app.page.getAttribute("#xml-status", "data-state"), "error");
     assert.equal(await saveState(app.page), "");
@@ -115,7 +115,7 @@ test("TC-SAV-04 an accepted text edited afterwards is saved with the acceptance 
     await caretAfter(app.page, "Liebe Frau Meingast!");
     await app.page.keyboard.type(" X");
     await save(app.page, /Gespeichert in/);
-    assert.match(await status(app.page), /Die Abnahme ist zurückgenommen/);
+    assert.match(await status(app.page), /Die Abnahme wurde zurückgenommen/);
     const expected = typed(ready, " X")
       .replace(
         "      </titleStmt>",
@@ -279,7 +279,7 @@ test("TC-SAV-04 an accepted text edited into one that is not well-formed is save
     await app.page.keyboard.type(" a < b");
     await save(app.page, /Gespeichert in|Nicht gespeichert/);
     sameWrites(await app.writes(), [utf8(withdrawn(typed(APPROVED, " a < b")))]);
-    assert.match(await status(app.page), /Die Abnahme ist zurückgenommen/);
+    assert.match(await status(app.page), /Die Abnahme wurde zurückgenommen/);
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();
@@ -295,7 +295,7 @@ test("TC-SAV-04 an acceptance the scanner cannot reach is written as it stands, 
     assert.deepEqual(await docState(app.page), ["Abgenommen", "seither geändert, die Rücknahme lässt sich nicht schreiben"]);
     await save(app.page, /Gespeichert in|Nicht gespeichert/);
     sameWrites(await app.writes(), [utf8(APPROVED.replace('<idno type="objectId">o_szd.1222</idno>', '<idno type="objectId">o_szd.1222</idno> <!x'))]);
-    assert.match(await status(app.page), /Die Abnahme ließ sich nicht zurücknehmen.*weiter als abgenommen aus/);
+    assert.match(await status(app.page), /Die Abnahme ließ sich nicht zurücknehmen.*weiter als abgenommen gespeichert/);
   } finally {
     await app.close();
   }
@@ -314,7 +314,7 @@ test("TC-SAV-03 on a text that is not well-formed the record is not written, the
     await app.page.keyboard.type(" a < b");
     await save(app.page, /Gespeichert in|Nicht gespeichert/);
     sameWrites(await app.writes(), [utf8(typed(DECLARED, " a < b"))]);
-    assert.match(await status(app.page), /Bearbeitung als E01 ist nicht vermerkt.*nicht wohlgeformt.*mit dem nächsten Speichern eines wohlgeformten Textes/);
+    assert.match(await status(app.page), /Bearbeitung als E01 wurde nicht vermerkt.*nicht wohlgeformt.*mit dem nächsten Speichern eines wohlgeformten Textes/);
     assert.notEqual(await app.page.getAttribute("#xml-status", "data-state"), "error");
   } finally {
     await app.close();
@@ -330,7 +330,7 @@ test("TC-SAV-03 an identifier after a construct the scanner cannot read is not c
     await app.page.keyboard.type(" X");
     await save(app.page, /Gespeichert in|Nicht gespeichert/);
     sameWrites(await app.writes(), [utf8(twice.replace("a < b\n", "a < b X\n"))]);
-    assert.match(await status(app.page), /Bearbeitung als E01 ist nicht vermerkt/);
+    assert.match(await status(app.page), /Bearbeitung als E01 wurde nicht vermerkt/);
   } finally {
     await app.close();
   }
@@ -354,8 +354,8 @@ test("TC-SAV-04 a withdrawal that fails its check is named with its own reason, 
     sameWrites(await app.writes(), [utf8(expected)]);
     const message = await status(app.page);
     assert.match(message, /Die Abnahme ließ sich nicht zurücknehmen.*„approved“ statt „draft“/);
-    assert.match(message, /Bearbeitung als E01 vermerkt/);
-    assert.doesNotMatch(message, /Bearbeitung als E01 ist nicht vermerkt/);
+    assert.match(message, /Die Bearbeitung als E01 wurde vermerkt\./);
+    assert.doesNotMatch(message, /Bearbeitung als E01 wurde nicht vermerkt/);
     assert.deepEqual(await docState(app.page), ["Abgenommen", "seither geändert, die Rücknahme lässt sich nicht schreiben"]);
   } finally {
     await app.close();
@@ -715,7 +715,7 @@ test("TC-SAV-04 an acceptance typed by hand is withdrawn with that reason", asyn
     await app.page.keyboard.type("approved");
     await save(app.page, /Gespeichert in|Nicht gespeichert/);
     sameWrites(await app.writes(), [utf8(withdrawn(APPROVED))]);
-    assert.match(await status(app.page), /Die Abnahme ist zurückgenommen, weil der Text eine Abnahme angibt, die in diesem Editor nicht gegeben wurde/);
+    assert.match(await status(app.page), /Die Abnahme wurde zurückgenommen, weil der Text eine Abnahme angab, die in diesem Editor nicht gegeben worden war/);
   } finally {
     await app.close();
   }

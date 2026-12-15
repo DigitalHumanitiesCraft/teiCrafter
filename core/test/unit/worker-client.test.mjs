@@ -126,12 +126,13 @@ test("TC-SAV-07 a worker that cannot be started ends the request with the cause"
   assert.deepEqual(await client.request({ text: "x" }, { limit: 500 }), { ok: false, cause: "crash", detail: "Worker blocked", limit: 500, step: "" });
 });
 
-test("TC-VAL-04 an error the worker reports for a request is its cause, and the worker stays", async () => {
-  const { client, workers } = clientOver((w, m) => w.answer(m.text === "bad" ? { id: m.id, error: "Schema nicht geladen (Status 404)." } : { id: m.id, value: 1 }));
-  assert.deepEqual(await client.request({ text: "bad" }, { limit: 500 }), { ok: false, cause: "error", detail: "Schema nicht geladen (Status 404).", limit: 500, step: "" });
+test("TC-VAL-04 an error the worker reports for a request is its cause, and the worker is replaced before the next request, since its runtime may be broken", async () => {
+  const { client, workers } = clientOver((w, m) => w.answer(m.text === "bad" ? { id: m.id, error: "Access with null pointer" } : { id: m.id, value: 1 }));
+  assert.deepEqual(await client.request({ text: "bad" }, { limit: 500 }), { ok: false, cause: "error", detail: "Access with null pointer", limit: 500, step: "" });
+  assert.equal(workers[0].terminated, true);
   assert.deepEqual(await client.request({ text: "good" }, { limit: 500 }), { ok: true, value: 1 });
-  assert.equal(workers.length, 1);
-  assert.equal(workers[0].terminated, false);
+  assert.equal(workers.length, 2);
+  assert.equal(workers[1].terminated, false);
 });
 
 test("TC-VAL-04 a waiting request is replaced by a newer one of the same kind, and the one that runs is left alone", async () => {

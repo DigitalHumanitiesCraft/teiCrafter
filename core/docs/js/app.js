@@ -32,6 +32,18 @@ import { chooseSchema, createValidator } from "./validate.js";
 import { createViewer } from "./viewer.js";
 
 const xmlStatus = $("xml-status");
+/** Counts the reports the status area was given, so a save can tell whether its report is still the one shown. */
+let statusShown = 0;
+/**
+ * Writes one report into the status area. Every report goes through here or
+ * through `showMessages`, both of which count it, so a later report is never
+ * extended or laid over by the continuation of an earlier one.
+ * @param {"ok" | "error" | ""} state @param {string} message
+ */
+const report = (state, message) => {
+  statusShown++;
+  setStatus(xmlStatus, state, message);
+};
 const iiifStatus = $("iiif-status");
 const iiifInput = /** @type {HTMLInputElement} */ ($("iiif-url"));
 const wfButton = $("wf-button");
@@ -42,8 +54,7 @@ const workButton = $("work-button");
 // The mark of unsaved work is kept up to date by every edit, so it tells
 // whether the text in the editor is saved.
 const unhandled = (/** @type {unknown} */ cause) =>
-  setStatus(
-    xmlStatus,
+  report(
     "error",
     `Unerwarteter Fehler: ${cause instanceof Error ? cause.message : String(cause)}. ${$("save-state").textContent ? "Der Text im Editor ist noch nicht gespeichert." : "Der Text im Editor entspricht dem zuletzt gespeicherten oder geöffneten Stand."}`,
   );
@@ -252,13 +263,16 @@ function currentSpots() {
   return [...spots, ...pending.map((p) => ({ from: p.from, to: p.to, key: "proposal" }))].sort((a, b) => a.from - b.from || b.to - a.to);
 }
 
+/** What the counter of open spots explains; its tooltip adds the count, since a narrow toolbar may cut the label. */
+let workTip = "";
 /** Hands an edited or loaded registry to menu, counter and tooltips. @param {import("./actions.js").LoadedAction[]} list */
 function applyActions(list) {
   actions = list;
   actionsData = JSON.parse(JSON.stringify(list));
   openWork = openWorkFor(list);
   // The counter names what this edition counts as open work.
-  workButton.dataset.tip = `F8 springt zur nächsten offenen Stelle. Offen zählen hier: ${openWork.map((d) => d.label).join(", ")}.`;
+  workTip = `F8 springt zur nächsten offenen Stelle. Offen zählen hier: ${openWork.map((d) => d.label).join(", ")}.`;
+  workButton.dataset.tip = `${workTip} ${$("work-label").textContent}.`;
   const refused = list.filter((a) => a.refused);
   $("actions-button").dataset.tip = refused.length ? `${concepts.action} ${refused.length === 1 ? "Eine Aktion ist" : `${refused.length} Aktionen sind`} nicht geladen.` : concepts.action;
   $("actions-button").toggleAttribute("data-refused", refused.length > 0);
@@ -278,7 +292,7 @@ try {
   await settings.init();
 } catch (err) {
   applyActions([]);
-  setStatus(xmlStatus, "error", `Aktionen nicht geladen: ${err instanceof Error ? err.message : err}`);
+  report("error", `Aktionen nicht geladen: ${err instanceof Error ? err.message : err}`);
 }
 
 /** @type {string[]} */
@@ -320,8 +334,7 @@ let checkTimer = 0;
  * @type {string | null}
  */
 let heldFor = null;
-/** Counts what the status area was given to show, so a save can tell whether its report is still the one shown. */
-let statusShown = 0;
+
 /**
  * The last schema validation with the exact text it ran on.
  * @type {{ text: string, problems: { message: string, line: number, column: number }[] } | null}
@@ -336,6 +349,8 @@ let validSummary = "Gültig.";
 schemaReady.then((schema) => (validSummary = schemaNote(schema))).catch(() => {});
 /** revisionDesc/@status of the last well-formed parse (ADR-011). */
 let docStatus = "";
+/** Whether a check has read the status of the open document, so `docStatus` is an answer and not the reset of opening. */
+let statusRead = false;
 /** The opened text and the status its file records as the scanner reads it, which the badge shows until the first check of that text answers. */
 let openedState = { text: /** @type {string | null} */ (null), status: "" };
 /** The document whose facsimile was looked up, so the lookup happens once per document. */
@@ -407,10 +422,6 @@ viewer.onError((message) => {
 
 attachSplit({ workspace: $("workspace"), splitter: $("splitter"), hide: $("facs-hide"), show: $("facs-show"), storageKey: `${source.storageKey}:split` });
 
-const report = (/** @type {"ok" | "error" | ""} */ state, /** @type {string} */ message) => {
-  statusShown++;
-  setStatus(xmlStatus, state, message);
-};
 const stale = (/** @type {string} */ message) => report("error", message);
 
 // The pseudonymous editor (ADR-018). The code becomes part of an xml:id, so
@@ -521,7 +532,9 @@ const files = createFiles({
   // A text that claims an acceptance and is not the text accepted is saved
   // as in progress, so the file never claims an acceptance of a text nobody
   // accepted. What could not be written is named, and the confirmation then
-  // reads as an error.
+  // reads as an error. Every note says what was the case when the text was
+  // saved, in the past tense, so it stays true when a later save of the same
+  // text repeats it or the state of the saved text is added after it.
   planSave(edited) {
     const known = guardWellFormed();
     const wasWellFormed = known.wellFormed;
@@ -539,16 +552,16 @@ const files = createFiles({
       const checked = withdrawal.edits.length ? checkedPlan(withdrawal.edits, { wasWellFormed, status: "draft" }) : null;
       const reason = checked ? checked.problem : docStatus === "approved" ? withdrawal.reason : "";
       // An acceptance this editor neither gave nor read on opening was typed or pasted, which the person is told.
-      const why = acceptedText === null ? "der Text eine Abnahme angibt, die in diesem Editor nicht gegeben wurde" : "der Text seither geändert wurde";
+      const why = acceptedText === null ? "der Text eine Abnahme angab, die in diesem Editor nicht gegeben worden war" : "der Text seit der Abnahme geändert worden war";
       if (checked && !checked.problem) {
         edits = withdrawal.edits;
         plan = checked.plan;
         withdrawalRefused = false;
-        notes.push(`Die Abnahme ist zurückgenommen, weil ${why}.`);
+        notes.push(`Die Abnahme wurde zurückgenommen, weil ${why}.`);
       } else if (reason) {
         complete = false;
         withdrawalRefused = true;
-        notes.push(`Die Abnahme ließ sich nicht zurücknehmen, obwohl ${why}: ${reason}. Die Datei weist den Text daher weiter als abgenommen aus.`);
+        notes.push(`Die Abnahme ließ sich nicht zurücknehmen, obwohl ${why}: ${reason}. Der Text wurde daher weiter als abgenommen gespeichert.`);
       }
     }
     // The editor's pseudonym and today's work go into the file it is saved to.
@@ -559,26 +572,26 @@ const files = createFiles({
     if (record.edits.length && !wasWellFormed) {
       notice = true;
       const why = !known.byBrowser
-        ? "der Text nicht wohlgeformt ist"
-        : `der Text für den Parser des Browsers nicht wohlgeformt ist und die Prüfung der Wohlgeformtheit für ihn ${known.ended ? "ohne Ergebnis geblieben ist" : "noch kein Ergebnis hat"}`;
-      notes.push(`Die Bearbeitung als ${pseudonym} ist nicht vermerkt, weil ${why}. Der Eintrag wird mit dem nächsten Speichern eines wohlgeformten Textes geschrieben.`);
+        ? "der Text beim Speichern nicht wohlgeformt war"
+        : `der Text beim Speichern nicht als wohlgeformt bestätigt war: Der Parser des Browsers las ihn als nicht wohlgeformt, und die Prüfung der Wohlgeformtheit ${known.ended ? "war für ihn ohne Ergebnis geblieben" : "hatte für ihn noch kein Ergebnis"}`;
+      notes.push(`Die Bearbeitung als ${pseudonym} wurde nicht vermerkt, weil ${why}. Der Eintrag wird mit dem nächsten Speichern eines wohlgeformten Textes geschrieben.`);
     } else if (record.edits.length) {
       const id = source.editorRecord.id(pseudonym);
       const checked = checkedPlan([...edits, ...record.edits], { wasWellFormed, pointers: [id], status: edits.length ? "draft" : undefined });
       if (checked.problem) {
         complete = false;
-        notes.push(`Die Bearbeitung als ${pseudonym} ist nicht vermerkt, der Eintrag mit dem Verweis auf ${id} fehlt in der Datei: ${checked.problem}.`);
+        notes.push(`Die Bearbeitung als ${pseudonym} wurde nicht vermerkt, weil der Eintrag mit dem Verweis auf ${id} die Prüfung vor dem Schreiben nicht bestand: ${checked.problem}.`);
       } else {
         edits = [...edits, ...record.edits];
         plan = checked.plan;
-        notes.push(`Bearbeitung als ${pseudonym} vermerkt.`);
+        notes.push(`Die Bearbeitung als ${pseudonym} wurde vermerkt.`);
       }
     } else if (record.reason) {
       complete = false;
-      notes.push(`Die Bearbeitung als ${pseudonym} ist nicht vermerkt: ${record.reason}.`);
+      notes.push(`Die Bearbeitung als ${pseudonym} wurde nicht vermerkt: ${record.reason}.`);
     }
     const references = referenceCheck.problems.length;
-    if (references) notes.push(references === 1 ? "Ein Referenzbefund bleibt offen." : references + " Referenzbefunde bleiben offen.");
+    if (references) notes.push(references === 1 ? "Beim Speichern war ein Referenzbefund offen." : `Beim Speichern waren ${references} Referenzbefunde offen.`);
     return {
       text: plan.text,
       note: notes.join(" "),
@@ -590,7 +603,7 @@ const files = createFiles({
         try {
           plan.apply();
         } catch {
-          return "Die Einträge dieses Speicherns stehen in der Datei, aber nicht im Editor, weil sich der Text währenddessen geändert hat; der Text im Editor gilt daher als ungespeichert.";
+          return "Die Einträge dieses Speicherns wurden in die Datei geschrieben, aber nicht in den Editor übernommen, weil sich der Text währenddessen geändert hatte. Der Text im Editor blieb daher als ungespeichert markiert.";
         }
         // The saved text is checked now; the confirmation waits for that check, so its outcome cannot replace the confirmation.
         check();
@@ -611,7 +624,12 @@ const files = createFiles({
   },
   onSaved: showMeta,
   // A report about a text the editor no longer holds is never held, also not when an undo returns to that text.
-  holdStatus: (text) => (heldFor = editor.text === text ? text : null),
+  holdStatus: (text) => {
+    heldFor = editor.text === text ? text : null;
+    // Git conflict markers hold for the saved text as well, so the report of its save names them.
+    const conflicts = heldFor === null ? [] : conflictMarkers(text);
+    if (conflicts.length) xmlStatus.append(` ${conflictNote(conflicts[0].line)}`);
+  },
   statusMark: () => statusShown,
 });
 
@@ -685,7 +703,7 @@ editorReady = true;
 createDocumentList({
   index: source.documents,
   collections: source.collections,
-  current: () => ({ path: files.path, open: openCount(), status: docStatus, ready: updateDocState().state === "ready" }),
+  current: () => ({ path: files.path, open: openCount(), status: statusRead ? docStatus : null, ready: updateDocState().state === "ready" }),
   async choose(path) {
     if (await files.mayDiscard()) files.load(path);
   },
@@ -701,7 +719,8 @@ createDocumentList({
 function setCheck(button, state, label, idleIcon = "#i-ok") {
   button.dataset.state = state;
   button.querySelector(".label").textContent = label;
-  if (button !== workButton) button.dataset.tip = label;
+  // The label may be cut where the toolbar is narrow, so the tooltip always carries its full words.
+  button.dataset.tip = button === workButton ? `${workTip} ${label}.` : label;
   // Not checked has a mark of its own shape, so a toolbar of icons alone does not show it as an error.
   const icon = state === "ok" ? "#i-ok" : state === "error" ? "#i-error" : state === "unchecked" ? "#i-unchecked" : idleIcon;
   button.querySelector("use").setAttribute("href", icon);
@@ -872,6 +891,7 @@ function render() {
   editor.setProblems(problems);
   $("doc-title").textContent = known.facts.title || files.name;
   docStatus = known.facts.status;
+  statusRead = true;
   showFacsimile(known.facts);
   updateDocState();
   updateViewSwitch();
@@ -924,12 +944,14 @@ function showConflicts(conflicts) {
   xmlError = { message: "Git-Konflikt", line: first, column: 1 };
   setCheck(wfButton, "error", `Git-Konflikt Zeile ${first}`);
   const problems = conflicts.map((c) => ({ message: CONFLICT_PARTS[c.kind], line: c.line, column: 1 }));
-  showMessages(
-    problems,
-    `Git-Konflikt ab Zeile ${first}: Die Datei enthält hier zwei Fassungen derselben Stelle. Eine Fassung behalten oder beide zusammenführen, dann die Markierungszeilen löschen.`,
-  );
+  // The report of a save of this text stays and already names the conflict.
+  if (heldFor !== editor.text) showMessages(problems, conflictNote(first));
   editor.setProblems(problems);
 }
+
+/** @param {number} first the line of the first conflict marker */
+const conflictNote = (first) =>
+  `Git-Konflikt ab Zeile ${first}: Die Datei enthält hier zwei Fassungen derselben Stelle. Eine Fassung behalten oder beide zusammenführen, dann die Markierungszeilen löschen.`;
 
 wfButton.addEventListener("click", async () => {
   heldFor = null;
@@ -1378,6 +1400,7 @@ function documentOpened(notice) {
   // Title and state of the previous document must not survive a new one that
   // is not well-formed; the parse below sets them when it can.
   docStatus = "";
+  statusRead = false;
   // The file is identified at once; the header facts follow with the first answer of the check that reads them.
   $("doc-title").textContent = files.name;
   showMeta();

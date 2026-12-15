@@ -10,7 +10,13 @@ import { concepts } from "./concepts.js";
 import { fold } from "./register.js";
 import { $, arrowNavigation } from "./ui.js";
 
-/** @typedef {{ path: string, objectId: string, title: string, pages: number, open: number | null | "checking", status: string }} DocEntry `open` is, for the open document, null when its open spots were not checked and "checking" while their check runs */
+/**
+ * @typedef {{ path: string, objectId: string, title: string, pages: number, open: number | null | "checking", status: string, answered?: { open: number | null, status: string } }} DocEntry
+ * `open` is, for the open document, null when its open spots were not checked
+ * and "checking" while their check runs. `answered` keeps what the checks last
+ * answered for a document opened in this session, which its entry shows once
+ * the document is left.
+ */
 
 /**
  * The state of an entry as icon, accessible name and tooltip. The common case,
@@ -32,11 +38,11 @@ function stateOf(d) {
  * @param {{
  *   index: string,
  *   collections: { key: string, label: string, description: string }[],
- *   current: () => { path: string, open: number | null | "checking", status: string, ready: boolean },
+ *   current: () => { path: string, open: number | null | "checking", status: string | null, ready: boolean },
  *   choose: (path: string) => void,
  * }} options `current` describes the open document, with `open` null when
- * its open spots were not checked and "checking" while their check runs,
- * `choose` opens another one
+ * its open spots were not checked and "checking" while their check runs, and
+ * `status` null while no check has read it, `choose` opens another one
  */
 export function createDocumentList({ index, collections: configured, current, choose }) {
   const dialog = /** @type {HTMLDialogElement} */ ($("docs-dialog"));
@@ -45,14 +51,24 @@ export function createDocumentList({ index, collections: configured, current, ch
   let collections = [];
   let collectionFilter = "";
 
-  /** Keeps the list entry of the open document in step with the editor. */
+  /**
+   * Keeps the list entry of the open document in step with the editor. An
+   * entry shows a running check only while its document is open; once it is
+   * left, it shows what was last answered for it, or the index where nothing
+   * was, never a state no check established.
+   */
   function syncCurrentEntry() {
     const now = current();
-    for (const d of collections.flatMap((c) => c.documents)) d.ready = false;
+    for (const d of collections.flatMap((c) => c.documents)) {
+      d.ready = false;
+      if (d.path !== now.path && d.open === "checking" && d.answered) Object.assign(d, d.answered);
+    }
     const entry = collections.flatMap((c) => c.documents).find((d) => d.path === now.path);
     if (!entry) return;
+    entry.answered ??= { open: /** @type {number | null} */ (entry.open), status: entry.status };
+    if (now.status !== null) entry.answered.status = entry.status = now.status || "draft";
+    if (now.open !== "checking") entry.answered.open = now.open;
     entry.open = now.open;
-    entry.status = now.status || "draft";
     entry.ready = now.ready;
   }
 
