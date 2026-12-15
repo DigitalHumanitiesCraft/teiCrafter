@@ -70,7 +70,7 @@ The left pane holds Reading text, XML source and Metadata. The right pane holds 
 
 Document identity below the toolbar identifies the source, project interpretation and save target. Unsaved changes and a failed local recovery appear as words beside the file name, outside the shortened name, so a narrow strip cannot hide them. The recovery word stays until a later checkpoint succeeds, and its explanation names the working copy as the route that keeps the work. The empty editor provides a direct load prompt, recent handles where supported and independent recovery offers. View tabs stay in their pane headers. Pane-header controls wrap according to the available pane width so that resized panes retain accessible targets.
 
-The toolbar distinguishes actions by their actual effect. The text toolbar keeps one row whatever font the system supplies: the check buttons give way first, their labels end in an ellipsis, and the tooltip and the accessible name keep the full words.
+The toolbar distinguishes actions by their actual effect.
 
 | Action | Meaning presented to the editor |
 | --- | --- |

@@ -31,6 +31,18 @@ Received deltas awaiting verification and integration. Verify each source and cu
 
 Entries older than the five newest are condensed below into one entry per phase, and their full text stands in the [journal archive](journal-archive.md).
 
+## 2026-12-15 | Corrected | Edits of source the text view does not show, names and version 1.1 by the productions, and a toolbar that wraps when it must
+
+A fifth round on C1.4, C1.6 and C1.8 of [milestone 1](plan.md#milestone-1-safe-starting-state), built by two LLM agents on separate files and committed as `c885575`.
+
+The run of the workflow for `20258fb` passed the job of the core in every step, which supports the explanation that the font of the runner had wrapped the toolbar. A fourth reader with a fresh context then examined `20258fb` and reproduced faults while every test passed. Two came from the round before. In the text view Shift+Tab and Ctrl+[ removed source indentation without a message, because the move onto the scanner had lost the refusal of a deletion that ends in hidden white space. The toolbar that no longer wrapped let its buttons overlap in a narrow pane. Older and still there: one keystroke removed an element the view does not draw, several refusals were untrue where they appeared, a typed „]“ could form „]]>“, the name rule of the scanner let through names that no parser accepts, characters that both versions of XML forbid were reported as not checked under 1.1, the document list showed the answer for a discarded text, and a proposal could stay on part of a word.
+
+Corrected, each with a case that fails on it, and now part of TC-SEC-02, TC-VAL-01, TC-VAL-04, TC-PRO-01 and TC-NFR-05. Decided by the session, each reversible: in the text view nothing goes that the person cannot see go, and commands on source lines are refused there. Names and the verdict under version 1.1 follow the productions of the recommendations and not the wording or the code of a parser message. An entry of the document list speaks of its file. A proposal is judged by whether its passage became part of a word, looking through tags. The toolbar keeps one row where it has the room and wraps where it has not. Not built and left as a question of interaction for milestone 2: Backspace that passes invisible markup and removes the nearest visible character beyond it.
+
+A fifth reader examined this round before it was pushed and again reproduced faults, one caused by the round (a character reference inside an entity value under 1.1) and the others older. They stand among the [known deviations](specification.md#known-deviations-of-the-starting-state) and go into the next round. Each round so far has passed every test and still held faults that only a reader with a fresh context found, so a package of this kind counts as examined only after such a reading.
+
+Evidence: the session ran the unit tests, the browser cases and the fidelity comparison on the committed state, all passing without a skip, and looked at the screenshots of the toolbar at the narrow widths. The scanner reads every XML file of the repository as before the change of the name rule (compared by the agent and again by the reader). Not checked: input methods on a real keyboard, a real pointer drag, browsers other than Chromium, and the font of the runner itself.
+
 ## 2026-12-15 | Corrected | Text view on the scanner, a fourth round on proposals, limits and status, and a toolbar that keeps one row
 
 Package C1.8 of [milestone 1](plan.md#milestone-1-safe-starting-state) and a fourth round of corrections on C1.4 and C1.6, built by LLM agents in the same working tree and committed together.
