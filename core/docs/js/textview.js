@@ -12,11 +12,15 @@
 // after the view has moved it: it lies inside the shown part, in character
 // data between tokens and outside a reference, so a comment, a CDATA section,
 // a processing instruction or the document type declaration never moves the
-// range that may be edited. A deletion removes nothing the person cannot see
-// go: no element the view draws nothing for, no comment, CDATA section or
-// processing instruction, and no hidden source alone.
+// range that may be edited. A deletion or a replacement passes only where
+// what the view draws changes afterwards, in the layout shown: its characters,
+// its lines and its widgets; besides, it never removes an element the view
+// draws nothing for, a comment, a CDATA section or a processing instruction.
+// Source places drawn at the same spot are one place for the person: the
+// caret rests on one of them, an arrow key always moves it on screen, and
+// Backspace and Delete work on what is drawn beside it.
 
-import { Decoration, EditorSelection, EditorState, EditorView, keymap, Prec, RangeSet, StateField, WidgetType } from "../vendor/codemirror/codemirror.js";
+import { Decoration, defaultKeymap, EditorSelection, EditorState, EditorView, keymap, Prec, RangeSet, StateField, WidgetType } from "../vendor/codemirror/codemirror.js";
 import { decodeValue, escapeText, forbiddenAt, forbiddenCharacter } from "./lib/escape.js";
 import { readAttribute, readTag, referenceEnd, scan } from "./lib/xmlscan.js";
 
@@ -34,19 +38,23 @@ import { readAttribute, readTag, referenceEnd, scan } from "./lib/xmlscan.js";
  *   openWork: (text: string, state: EditorState) => { from: number, to: number, key: string }[],
  *   refresh?: (tr: import("../vendor/codemirror/codemirror.js").Transaction) => boolean,
  *   onRefuse: (message: string) => void,
+ *   onNote?: (message: string) => void,
  *   onPage: (pos: number) => void,
  *   onMarkKey: (mark: Mark) => void,
  * }} TextViewHooks how the view reaches the application; `refresh` says
- * whether a transaction that leaves the text as it is changes the open work
+ * whether a transaction that leaves the text as it is changes the open work;
+ * `onNote` takes a calm note that is no refusal, and without it `onRefuse` does
  * @typedef {{ name: string, attrs: string, openFrom: number, openTo: number, closeFrom: number, closeTo: number }} Mark
  * A marked passage: the element, its attribute text and the positions of its tags.
- * @typedef {{ from: number, to: number, kind: "markup" | "reference" | "badge" | "cdata" }} Hidden a
- * range drawn hidden or as a widget; every kind but markup stands for text
+ * @typedef {{ from: number, to: number, kind: "markup" | "reference" | "badge" | "cdata", shows: string }} Hidden a
+ * range drawn hidden or as a widget; every kind but markup stands for text;
+ * `shows` is what it puts on screen, "" where it is drawn as nothing
  * @typedef {{ from: number, to: number, closed: boolean }} Blocked an "&" that starts no
  * complete reference, up to the next ";" (closed) or white space or "<"
  * @typedef {import("./lib/xmlscan.js").Token} Token
- * @typedef {{ deco: import("../vendor/codemirror/codemirror.js").DecorationSet, atomic: RangeSet<any>, hidden: Hidden[], marks: Mark[], root: { from: number, to: number } | null, tokens: Token[], blocked: Blocked[] }} Built
- * tokens is the markup inside the shown part as the scanner reads it
+ * @typedef {{ deco: import("../vendor/codemirror/codemirror.js").DecorationSet, atomic: RangeSet<any>, hidden: Hidden[], marks: Mark[], root: { from: number, to: number } | null, tokens: Token[], blocked: Blocked[], starts: number[] }} Built
+ * tokens is the markup inside the shown part as the scanner reads it; starts
+ * are the places where a drawn line opens a block or a page, ascending
  */
 
 export const REFUSED = "Hier liegt eine Auszeichnung; zum Entfernen die Markierung öffnen.";
@@ -95,6 +103,18 @@ const sourceHere = (verb) => `Nichts ${verb}: Hier steht Quelltext, den die Text
 const elementLost = (verb, name) => `Nichts ${verb}: Dabei ginge das Element <${name}> verloren, das die Textansicht nicht zeigt. Die XML-Ansicht zeigt es.`;
 /** @param {string} verb */
 const cdataEnd = (verb) => `Nichts ${verb}: Danach stünde im Text die Zeichenfolge „]]>“, die XML 1.0 außerhalb eines CDATA-Abschnitts nicht erlaubt.`;
+/** A deletion after which the view would draw the same. @param {string} verb @param {string} what */
+const unchanged = (verb, what) => `Nichts ${verb}: Dabei ginge ${what} verloren, und die Textansicht sähe danach genauso aus.${SOURCE}`;
+/** @param {string[]} items */
+const dragRefused = (items) => `Nichts verschoben: Die gezogene Passage enthält ${listed(items)}. Ziehen verschiebt in der Textansicht nur Text ohne Auszeichnung und ohne Zeichenverweise.${SOURCE}`;
+/** Replace all with `outside` of `all` hits outside the main text. @param {number} outside @param {number} all */
+const hitsOutside = (outside, all) => {
+  const where = "außerhalb des Haupttexts, wo die Textansicht nichts ändert. Dort ersetzt die XML-Ansicht.";
+  if (outside < all) return `Nichts ersetzt: ${outside} von ${all} Treffern ${outside === 1 ? "liegt" : "liegen"} ${where}`;
+  return `Nichts ersetzt: ${all === 1 ? "Der Treffer liegt" : `Alle ${all} Treffer liegen`} ${where}`;
+};
+const UNDONE = "Rückgängig gemacht: eine Änderung am Quelltext, die die Textansicht nicht zeigt. Die XML-Ansicht zeigt sie.";
+const REDONE = "Wiederhergestellt: eine Änderung am Quelltext, die die Textansicht nicht zeigt. Die XML-Ansicht zeigt sie.";
 
 /** How the text an edit brings was given, for the refusal of a character. */
 const GIVEN = /** @type {const} */ ([["input.paste", "eingefügte"], ["input.drop", "abgelegte"], ["move.drop", "abgelegte"]]);
@@ -112,6 +132,12 @@ class Label extends WidgetType {
     this.cls = cls;
     this.tip = tip;
     this.onClick = onClick;
+  }
+  /** What the label puts on screen, as the comparison of drawn text reads it: text as text, a block line break as a line end, a label of its own kind framed. */
+  get shows() {
+    if (this.cls === "tv-space" || this.cls === "tv-entity" || this.cls === "tv-cdata") return this.text;
+    if (this.cls === "tv-break") return "\n";
+    return `\uE000${this.text}\uE000`;
   }
   /** A clickable label is never reused, since its handler holds the position of its own build. @param {Label} other */
   eq(other) {
@@ -314,10 +340,12 @@ function build(state, config, hooks, layout) {
   const marks = [];
   /** @type {Blocked[]} */
   const blocked = [];
-  const hide = (/** @type {number} */ from, /** @type {number} */ to, /** @type {WidgetType | null} */ widget = null, /** @type {Hidden["kind"]} */ kind = "markup") => {
+  /** @type {number[]} */
+  const starts = [];
+  const hide = (/** @type {number} */ from, /** @type {number} */ to, /** @type {Label | null} */ widget = null, /** @type {Hidden["kind"]} */ kind = "markup") => {
     if (to <= from && !widget) return;
     decos.push(Decoration.replace(widget ? { widget } : {}).range(from, to));
-    hidden.push({ from, to, kind });
+    hidden.push({ from, to, kind, shows: widget ? widget.shows : "" });
   };
   const lineClass = (/** @type {number} */ pos, /** @type {string} */ cls) => decos.push(Decoration.line({ class: cls }).range(pos));
 
@@ -326,7 +354,7 @@ function build(state, config, hooks, layout) {
   if (!("from" in part)) {
     // Without bounds the scanner confirms, nothing is shown and every edit is refused.
     hide(0, text.length, new Label(part.why, "tv-head"));
-    return finish(decos, hidden, marks, null, [], blocked);
+    return finish(decos, hidden, marks, null, [], blocked, starts);
   }
   const { from: start, to: end } = part;
   const tokens = s.tokens.slice(part.first, part.last);
@@ -352,7 +380,7 @@ function build(state, config, hooks, layout) {
     const lb = g.tags.some((t) => t.name === config.lineBreak && t.kind !== "end");
     /** @type {{ at: number, line: string }[]} kept line breaks with the class of the line after them */
     const keep = [];
-    /** @type {{ from: number, to: number, widget: WidgetType }[]} */
+    /** @type {{ from: number, to: number, widget: Label }[]} */
     const widgets = [];
     if (pages.length) {
       let cursor = g.from;
@@ -369,7 +397,10 @@ function build(state, config, hooks, layout) {
     } else if (block || (lb && layout === "lines")) {
       const last = newlines.at(-1);
       if (last !== undefined) keep.push({ at: last, line: block ? "tv-block-start" : "" });
-      else widgets.push({ from: g.from, to: g.to, widget: new Label("", "tv-break") });
+      else {
+        widgets.push({ from: g.from, to: g.to, widget: new Label("", "tv-break") });
+        if (block) starts.push(g.to);
+      }
     } else if (lb || g.layout) {
       // A word divided at the line end keeps its hyphen and joins the next line.
       widgets.push({ from: g.from, to: g.to, widget: new Label(lb && /[-¬]$/.test(lastVisible) ? "" : " ", "tv-space") });
@@ -388,7 +419,11 @@ function build(state, config, hooks, layout) {
       at = Math.max(at, c.to);
     }
     if (g.to > at) hide(at, g.to);
-    for (const k of keep) if (k.line) lineClass(k.at + 1, k.line);
+    for (const k of keep) {
+      if (!k.line) continue;
+      lineClass(k.at + 1, k.line);
+      starts.push(k.at + 1);
+    }
   };
 
   // The next "&" of the text, kept across pieces: a search from each piece
@@ -486,7 +521,9 @@ function build(state, config, hooks, layout) {
   const badges = config.badges.map((b) => ({ ...b, re: new RegExp(b.pattern, "g") }));
   const isHidden = (/** @type {number} */ a, /** @type {number} */ b) => hidden.some((h) => h.from < b && h.to > a);
   for (const spot of hooks.openWork(text, state)) {
-    if (spot.from < start || spot.to > end) continue;
+    // A spot over an element whose text was deleted is empty and has nothing
+    // to colour; CodeMirror refuses an empty mark, and the view would fail.
+    if (spot.from < start || spot.to > end || spot.to <= spot.from) continue;
     decos.push(Decoration.mark({ class: `tv-open tv-open-${spot.key}` }).range(spot.from, spot.to));
     for (const b of badges) {
       for (const m of text.slice(spot.from, spot.to).matchAll(b.re)) {
@@ -495,11 +532,11 @@ function build(state, config, hooks, layout) {
       }
     }
   }
-  return finish(decos, hidden, marks, { from: start, to: end }, tokens, blocked);
+  return finish(decos, hidden, marks, { from: start, to: end }, tokens, blocked, starts);
 }
 
-/** @param {any[]} decos @param {Hidden[]} hidden @param {Mark[]} marks @param {{ from: number, to: number } | null} root @param {Token[]} tokens @param {Blocked[]} blocked */
-function finish(decos, hidden, marks, root, tokens, blocked) {
+/** @param {any[]} decos @param {Hidden[]} hidden @param {Mark[]} marks @param {{ from: number, to: number } | null} root @param {Token[]} tokens @param {Blocked[]} blocked @param {number[]} starts */
+function finish(decos, hidden, marks, root, tokens, blocked, starts) {
   const replaced = hidden.filter((h) => h.to > h.from).sort((a, b) => a.from - b.from);
   return {
     deco: Decoration.set(decos, true),
@@ -509,6 +546,7 @@ function finish(decos, hidden, marks, root, tokens, blocked) {
     root,
     tokens,
     blocked,
+    starts,
   };
 }
 
@@ -596,6 +634,193 @@ function visibleIn(built, from, to) {
   return hiddenLength < to - from;
 }
 
+/** A tag as it is named in a refusal. @param {Token} t */
+const tagName = (t) => (t.kind === "end" ? `</${t.name}>` : t.kind === "empty" ? `<${t.name}/>` : `<${t.name}>`);
+
+/** @type {WeakMap<Built, string>} */
+const drawnCache = new WeakMap();
+/**
+ * What the view draws of a document, as one string: the characters outside
+ * hidden ranges and what each widget shows. Two documents the view draws the
+ * same give the same string, whatever their source; spacing of blocks and
+ * marks of a passage are not part of it, so a change that only they would
+ * show counts as unseen.
+ * @param {Built} built @param {EditorState["doc"]} doc
+ */
+function drawnText(built, doc) {
+  let drawn = drawnCache.get(built);
+  if (drawn === undefined) {
+    const parts = [];
+    let at = 0;
+    for (const h of built.hidden) {
+      parts.push(doc.sliceString(at, h.from), h.shows);
+      at = h.to;
+    }
+    parts.push(doc.sliceString(at));
+    drawn = parts.join("");
+    drawnCache.set(built, drawn);
+  }
+  return drawn;
+}
+
+/**
+ * The source places drawn at the same spot as `p`: the run [a, b] that hidden
+ * ranges drawn as nothing join, such as tags and source indentation.
+ * @param {Built} built @param {number} p
+ */
+function spotAround(built, p) {
+  let a = p;
+  let b = p;
+  for (let h = endingAt(built.hidden, a); h && !h.shows; h = endingAt(built.hidden, a)) a = h.from;
+  for (let h = startingAt(built.hidden, b); h && !h.shows; h = startingAt(built.hidden, b)) b = h.to;
+  return { a, b };
+}
+
+/** Whether a drawn line starts at `a`, behind a kept line break or a block break. @param {Built} built @param {EditorState["doc"]} doc @param {number} a */
+function opensLine(built, doc, a) {
+  const h = endingAt(built.hidden, a);
+  return h ? h.shows === "\n" : doc.sliceString(a - 1, a) === "\n";
+}
+
+/**
+ * The one place the caret rests on for the spot of `p`: at the first visible
+ * text anywhere before it and at the end of the last one anywhere behind it;
+ * behind the hidden source at the start of a drawn line, where typing starts
+ * the line and Backspace takes its line break; in front of it everywhere
+ * else, where Backspace takes the character drawn before.
+ * @param {Built} built @param {EditorState["doc"]} doc @param {number} p
+ */
+function restPlace(built, doc, p) {
+  const root = built.root;
+  if (!root) return p;
+  const first = firstText(built, doc, root.from);
+  if (first < 0) return p;
+  if (p <= first) return first;
+  const last = lastText(built, doc);
+  if (p >= last) return last;
+  const h = around(built.hidden, p);
+  const { a, b } = spotAround(built, h ? (h.shows ? h.to : h.from) : p);
+  return a !== b && opensLine(built, doc, a) ? b : a;
+}
+
+/** Whether the units at `i - 1` and `i` are the two halves of one character. @param {EditorState["doc"]} doc @param {number} i */
+const pairAt = (doc, i) => /^[\uD800-\uDBFF][\uDC00-\uDFFF]$/.test(doc.sliceString(i - 1, i + 1));
+
+/**
+ * The place an arrow key reaches from the spot of `pos` in direction `dir`:
+ * past the one drawn thing beside the spot, or the end of the text it stands at.
+ * @param {Built} built @param {EditorState["doc"]} doc @param {number} pos @param {number} dir
+ */
+function beyond(built, doc, pos, dir) {
+  const root = built.root;
+  if (!root) return pos;
+  const first = firstText(built, doc, root.from);
+  if (first < 0) return pos;
+  const last = lastText(built, doc);
+  const { a, b } = spotAround(built, pos);
+  if (dir < 0) {
+    if (a <= first) return first;
+    const q = pairAt(doc, a - 1) ? a - 2 : a - 1;
+    const h = around(built.hidden, q);
+    return restPlace(built, doc, h ? h.from : q);
+  }
+  if (b >= last) return last;
+  const q = pairAt(doc, b + 1) ? b + 2 : b + 1;
+  const h = around(built.hidden, q);
+  return restPlace(built, doc, h ? h.to : q);
+}
+
+/** Whether the spot of `p` opens a paragraph, a block or a page on screen. @param {Built} built @param {number} p */
+function opensBlock(built, p) {
+  const { a } = spotAround(built, p);
+  const { starts } = built;
+  let lo = 0;
+  let hi = starts.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (starts[mid] < a) lo = mid + 1;
+    else hi = mid;
+  }
+  return starts[lo] === a;
+}
+
+/**
+ * The source of a drawn line break around [from, to): the line break elements
+ * of the hidden run it stands in, each with the source indentation hidden
+ * with it alone, or null where the run has none, as between two blocks.
+ * @param {Built} built @param {TextViewConfig} config @param {EditorState["doc"]} doc @param {number} from @param {number} to
+ */
+function lineBreakAt(built, config, doc, from, to) {
+  const start = spotAround(built, from).a;
+  const end = spotAround(built, to).b;
+  const found = [];
+  for (let i = firstEndingAfter(built.tokens, start); i < built.tokens.length && built.tokens[i].from < end; i++) {
+    const t = built.tokens[i];
+    if (t.kind !== "empty" || t.name !== config.lineBreak || t.from < start || t.to > end) continue;
+    const h = built.hidden[firstEndingAfter(built.hidden, t.from)];
+    const alone = h && h.from <= t.from && t.to <= h.to && !/\S/.test(doc.sliceString(h.from, t.from) + doc.sliceString(t.to, h.to));
+    found.push(alone ? { from: h.from, to: h.to } : { from: t.from, to: t.to });
+  }
+  return found.length ? found : null;
+}
+
+/**
+ * The thing drawn beside the caret at `head` on the side Backspace (`back`)
+ * or Delete works on, past the hidden source of its spot, and the source a
+ * key removes for it: a character, a widget with its source, or for a drawn
+ * line break its line break elements, none where it has none.
+ * @param {Built} built @param {TextViewConfig} config @param {EditorState["doc"]} doc @param {number} head @param {boolean} back
+ * @returns {{ lineBreak: boolean, ranges: { from: number, to: number }[] | null }}
+ */
+function drawnBeside(built, config, doc, head, back) {
+  const { a, b } = spotAround(built, head);
+  const p = back ? a : b;
+  const h = back ? endingAt(built.hidden, p) : startingAt(built.hidden, p);
+  if (h) return h.shows === "\n" ? { lineBreak: true, ranges: lineBreakAt(built, config, doc, h.from, h.to) } : { lineBreak: false, ranges: [{ from: h.from, to: h.to }] };
+  if (back ? p <= 0 : p >= doc.length) return { lineBreak: false, ranges: null };
+  const at = back ? p - 1 : p;
+  if (doc.sliceString(at, at + 1) === "\n") return { lineBreak: true, ranges: lineBreakAt(built, config, doc, at, at + 1) };
+  return { lineBreak: false, ranges: [back ? { from: pairAt(doc, p - 1) ? p - 2 : p - 1, to: p } : { from: p, to: pairAt(doc, p + 1) ? p + 2 : p + 1 }] };
+}
+
+/** What a dragged passage [from, to) holds besides text, as a refusal names it. @param {Built} built @param {TextViewConfig} config @param {EditorState["doc"]} doc @param {number} from @param {number} to */
+function heldIn(built, config, doc, from, to) {
+  /** @type {{ at: number, item: string }[]} */
+  const found = [];
+  /** @type {string[]} */
+  const opened = [];
+  for (let i = firstEndingAfter(built.tokens, from); i < built.tokens.length && built.tokens[i].from < to; i++) {
+    const t = built.tokens[i];
+    if (t.kind === "end" && opened.includes(t.name)) continue;
+    if (t.kind === "start") opened.push(t.name);
+    const item =
+      t.kind === "comment" || t.kind === "cdata" || t.kind === "pi" ? QUIET[t.kind]
+      : t.name === config.lineBreak ? `einen Zeilenumbruch (${tagName(t)})`
+      : t.name === config.pageBreak ? `einen Seitenumbruch (${tagName(t)})`
+      : `Auszeichnung (${tagName(t)})`;
+    found.push({ at: t.from, item });
+  }
+  for (let i = firstEndingAfter(built.hidden, from); i < built.hidden.length && built.hidden[i].from < to; i++) {
+    const h = built.hidden[i];
+    if (h.kind === "reference") found.push({ at: h.from, item: `einen Zeichenverweis (${doc.sliceString(h.from, h.to)})` });
+  }
+  return [...new Set(found.sort((x, y) => x.at - y.at).map((f) => f.item))];
+}
+
+/** What a deletion of `ranges` takes from the source, as a refusal names it. @param {Built} built @param {{ from: number, to: number }[]} ranges */
+function removedSource(built, ranges) {
+  /** @type {string[]} */
+  const names = [];
+  for (const { from, to } of ranges) {
+    for (let i = firstEndingAfter(built.tokens, from); i < built.tokens.length && built.tokens[i].from < to; i++) {
+      const t = built.tokens[i];
+      if (t.kind !== "end" && t.from >= from && t.to <= to && !names.includes(tagName(t))) names.push(tagName(t));
+    }
+  }
+  if (!names.length) return "nur Leerraum des Quelltexts";
+  return names.length === 1 ? `das Element ${names[0]}` : `die Elemente ${listed(names)}`;
+}
+
 /**
  * Where the view writes an insertion asked for at `p`, or the reason it
  * writes none. Anywhere before the first visible text it goes to that text
@@ -621,9 +846,6 @@ function placeFor(built, doc, p) {
   }
   return Math.min(Math.max(at, first), last);
 }
-
-/** A tag as it is named in a refusal. @param {Token} t */
-const tagName = (t) => (t.kind === "end" ? `</${t.name}>` : t.kind === "empty" ? `<${t.name}/>` : `<${t.name}>`);
 
 /**
  * Why nothing may be written at `p`, or "": the place lies outside the shown
@@ -757,99 +979,85 @@ export function textView(config, hooks, layout) {
     return built.marks.filter((m) => m.openTo <= pos && pos <= m.closeFrom).sort((a, b) => b.openTo - a.openTo)[0] ?? null;
   };
 
-  /**
-   * Where a caret at `pos` stands for the person: at the first visible text
-   * anywhere before it and at the end of the last one anywhere behind it;
-   * behind hidden markup at a line start, and at the end of the line before
-   * when an arrow key moved it back to that start, so the key passes it.
-   * @param {Built} built @param {EditorState} state @param {number} pos @param {boolean} [backward]
-   */
-  const caretPlace = (built, state, pos, backward = false) => {
-    const { doc } = state;
-    if (built.root) {
-      const first = firstText(built, doc, built.root.from);
-      if (first >= 0) {
-        if (pos < first) return first;
-        const last = lastText(built, doc);
-        if (pos > last) return last;
+  // The arrow keys of the editor, run so that the guard knows a move comes
+  // from one and has to show: a move that stays on the same spot goes on.
+  let arrow = 0;
+  /** @param {((view: EditorView) => boolean) | undefined} run @param {number} dir */
+  const stepping = (run, dir) =>
+    run &&
+    ((/** @type {EditorView} */ view) => {
+      arrow = dir;
+      try {
+        return run(view);
+      } finally {
+        arrow = 0;
       }
-    }
-    if (doc.lineAt(pos).from !== pos) return pos;
-    const behind = behindMarkup(built, pos);
-    return backward && behind !== pos && doc.sliceString(pos - 1, pos) === "\n" ? pos - 1 : behind;
+    });
+  const DIRECTION = /** @type {Record<string, number>} */ ({ ArrowLeft: -1, ArrowRight: 1, "Mod-ArrowLeft": -1, "Mod-ArrowRight": 1 });
+  const arrows = defaultKeymap.filter((b) => b.key && Object.hasOwn(DIRECTION, b.key)).map((b) => ({ ...b, run: stepping(b.run, DIRECTION[/** @type {string} */ (b.key)]), shift: stepping(b.shift, DIRECTION[/** @type {string} */ (b.key)]) }));
+
+  /** A selection that moves without changing the text: its head goes to the place of its spot, and on past the spot an arrow key started from. @param {import("../vendor/codemirror/codemirror.js").Transaction} tr @param {Built} built */
+  const placed = (tr, built) => {
+    if (!tr.selection || tr.selection.ranges.length !== 1) return tr;
+    const sel = tr.selection.main;
+    const start = tr.startState.selection.main;
+    if (!sel.empty && !arrow) return tr;
+    const { doc } = tr.startState;
+    let head = restPlace(built, doc, sel.head);
+    if (arrow && (start.empty || !sel.empty) && sel.head !== start.head && head === restPlace(built, doc, start.head)) head = beyond(built, doc, start.head, arrow);
+    if (head === sel.head) return tr;
+    return [tr, { selection: sel.empty ? EditorSelection.cursor(head) : EditorSelection.range(sel.anchor, head), sequential: true }];
   };
 
-  // Only edits on an allow-list reach the document: the application's own
-  // edits (user event "app"), undo and redo pass unchanged; typing, pasting,
-  // dropping, replacing and deleting are checked, so they insert text, never
-  // markup, and cut no hidden markup. Every other command, such as commenting
-  // out or copying a source line, is refused, because it works on source lines
-  // whose markup the view hides.
-  const guard = EditorState.transactionFilter.of((tr) => {
-    const built = info(tr.startState);
-    if (!built) return tr;
+  /**
+   * Whether a list of changes may be written, and as what. Each place written
+   * to is checked against the scanner's tokens after the view has moved it;
+   * a deletion or replacement passes only where what the view draws changes.
+   * `back` is the side of the caret a keystroke removes on, null otherwise;
+   * `caret` is set where the list is the view's own reading of a keystroke.
+   * @param {import("../vendor/codemirror/codemirror.js").Transaction} tr @param {Built} built
+   * @param {{ from: number, to: number, raw: string }[]} list @param {boolean | null} back @param {number | null} caret
+   * @returns {{ refusal: string } | { out: any }}
+   */
+  const examine = (tr, built, list, back, caret) => {
     const { doc } = tr.startState;
-    if (!tr.docChanged) {
-      if (!tr.selection || tr.selection.ranges.length !== 1 || !tr.selection.main.empty) return tr;
-      const pos = tr.selection.main.head;
-      const backward = tr.isUserEvent("select") && !tr.isUserEvent("select.pointer") && pos < tr.startState.selection.main.head;
-      const target = caretPlace(built, tr.startState, pos, backward);
-      return target !== pos ? [tr, { selection: EditorSelection.cursor(target), sequential: true }] : tr;
-    }
-    if (tr.isUserEvent("app") || tr.isUserEvent("undo") || tr.isUserEvent("redo")) return tr;
-    if (!CHECKED_EDITS.some((e) => tr.isUserEvent(e))) {
-      queueMicrotask(() => hooks.onRefuse(REFUSED_COMMAND));
-      return [];
-    }
     const given = GIVEN.find(([event]) => tr.isUserEvent(event))?.[1] ?? "eingegebene";
-    let insertions = 0;
-    tr.changes.iterChanges((_fromA, _toA, _fromB, _toB, inserted) => {
-      if (inserted.length) insertions++;
-    });
+    const insertions = list.filter((c) => c.raw).length;
     /** Why a character at `index` of the `nth` insertion is refused. @param {string} raw @param {number} index @param {number} nth @param {string} code */
     const forbidden = (raw, index, nth, code) =>
       `Nichts geschrieben: Der ${given} Text enthält ${insertions > 1 ? `an der ${nth}. von ${insertions} Stellen ` : ""}als ${[...raw.slice(0, index)].length + 1}. Zeichen ${code}, und XML 1.0 erlaubt dieses Zeichen nicht.`;
-
     let refusal = "";
     /** @type {{ from: number, to: number, insert: string, raw: string, nth: number }[]} */
     const changes = [];
-    let rewritten = false;
+    let rewritten = caret !== null;
     let nth = 0;
-    tr.changes.iterChanges((fromA, toA, _fromB, _toB, inserted) => {
-      if (refusal) return;
-      const raw = inserted.toString();
+    for (const { from: fromA, to: toA, raw } of list) {
       if (raw) nth++;
       // A character XML forbids would leave a document no parser reads; the whole edit is refused.
       const bad = forbiddenBesideHalves(raw);
       if (bad >= 0) {
         refusal = forbidden(raw, bad, nth, forbiddenCharacter(raw.slice(bad)));
-        return;
+        break;
       }
       let at = fromA;
       if (fromA === toA) {
         const place = placeFor(built, doc, fromA);
         if (typeof place === "string") {
           refusal = place;
-          return;
+          break;
         }
         at = place;
       } else {
-        const keystroke = !raw && tr.startState.selection.main.empty && (tr.isUserEvent("delete.backward") || tr.isUserEvent("delete.forward"));
-        refusal = rangeProblem(built, config, doc, fromA, toA, raw ? "geschrieben" : "gelöscht", keystroke ? tr.isUserEvent("delete.backward") : null);
-        if (refusal) return;
+        refusal = rangeProblem(built, config, doc, fromA, toA, raw ? "geschrieben" : "gelöscht", back);
+        if (refusal) break;
       }
       // Every place written to is checked after it was moved, against the tokens of the scanner.
       if (raw) refusal = placeProblem(built, config, at);
-      if (refusal) return;
-      // Dragging a passage with its markup would turn the tags into text.
-      if (tr.isUserEvent("move.drop") && /[<>&]/.test(raw)) {
-        refusal = REFUSED;
-        return;
-      }
+      if (refusal) break;
       const safe = tr.isUserEvent("input.linebreak") ? raw : escapeText(raw);
       if (safe !== raw || at !== fromA) rewritten = true;
       changes.push({ from: at, to: at === fromA ? toA : at, insert: safe, raw, nth });
-    });
+    }
     if (!refusal) {
       // The text that results around each change holds no half of a character
       // and no "]]>", which character data may not hold; the inserted text is
@@ -878,16 +1086,109 @@ export function textView(config, hooks, layout) {
         if (refusal) break;
       }
     }
-    if (refusal) {
-      queueMicrotask(() => hooks.onRefuse(refusal));
-      return [];
+    if (refusal) return { refusal };
+    const specs = changes.map(({ from, to, insert }) => ({ from, to, insert }));
+    // A deletion or replacement passes only where what the view draws changes.
+    // The state the transaction leads to is the one the editor goes on with, so
+    // its build is not done twice.
+    if (changes.some((c) => c.to > c.from)) {
+      const next = rewritten ? tr.startState.update({ changes: specs, filter: false }).state : tr.state;
+      const after = info(next);
+      if (after && !next.doc.eq(doc) && drawnText(after, next.doc) === drawnText(built, doc)) {
+        return { refusal: unchanged(insertions ? "geschrieben" : "gelöscht", removedSource(built, changes)) };
+      }
     }
-    if (!rewritten) return tr;
+    if (!rewritten) return { out: tr };
+    const set = tr.startState.changes(specs);
+    if (caret !== null) return { out: { changes: set, selection: EditorSelection.cursor(set.mapPos(caret, -1)), userEvent: back ? "delete.backward" : "delete.forward", scrollIntoView: true } };
     // The caret goes after the last insertion, counted in the new document.
     let shift = 0;
     for (const c of changes.slice(0, -1)) shift += c.insert.length - (c.to - c.from);
     const last = /** @type {{ from: number, to: number, insert: string }} */ (changes.at(-1));
-    return { changes: changes.map(({ from, to, insert }) => ({ from, to, insert })), selection: EditorSelection.cursor(last.from + shift + last.insert.length), userEvent: "input.type", scrollIntoView: true };
+    return { out: { changes: specs, selection: EditorSelection.cursor(last.from + shift + last.insert.length), userEvent: "input.type", scrollIntoView: true } };
+  };
+
+  // Only edits on an allow-list reach the document: the application's own
+  // edits (user event "app") pass unchanged, and undo and redo never come
+  // here, since the editor applies them without filters; typing, pasting,
+  // dropping, replacing and deleting are checked, so they insert text, never
+  // markup, cut no hidden markup and remove nothing unseen. Every other
+  // command, such as commenting out or copying a source line, is refused,
+  // because it works on source lines whose markup the view hides.
+  const guard = EditorState.transactionFilter.of((tr) => {
+    const built = info(tr.startState);
+    if (!built) return tr;
+    if (!tr.docChanged) return placed(tr, built);
+    if (tr.isUserEvent("app")) return tr;
+    const { doc } = tr.startState;
+    const refuse = (/** @type {string} */ message) => {
+      queueMicrotask(() => hooks.onRefuse(message));
+      return [];
+    };
+    if (!CHECKED_EDITS.some((e) => tr.isUserEvent(e))) return refuse(REFUSED_COMMAND);
+    /** @type {{ from: number, to: number, raw: string }[]} */
+    const asked = [];
+    tr.changes.iterChanges((fromA, toA, _fromB, _toB, inserted) => asked.push({ from: fromA, to: toA, raw: inserted.toString() }));
+    const root = built.root;
+    // Replace all is one step: with hits outside the main text it writes none.
+    if (tr.isUserEvent("input.replace.all")) {
+      const outside = asked.filter((c) => !root || c.from < root.from || c.to > root.to).length;
+      if (outside) return refuse(hitsOutside(outside, asked.length));
+    }
+    // A drag inside the editor carries the passage as plain text, so a passage with markup or references stays.
+    if (tr.isUserEvent("move.drop")) {
+      const gone = asked.find((c) => c.to > c.from);
+      const held = gone ? heldIn(built, config, doc, gone.from, gone.to) : [];
+      if (held.length) return refuse(dragRefused(held));
+    }
+    const sel = tr.startState.selection;
+    const back = tr.isUserEvent("delete.backward");
+    const keyed = sel.ranges.length === 1 && sel.main.empty && (back || tr.isUserEvent("delete.forward"));
+    const head = sel.main.head;
+    // A key that removes from the caret on, as Backspace, Delete and their variants do.
+    const atCaret = keyed && asked.length === 1 && !asked[0].raw && (back ? asked[0].to === head : asked[0].from === head);
+    if (atCaret && root) {
+      // At the two ends of the main text the keys do nothing, as in any editor.
+      const first = firstText(built, doc, root.from);
+      if (first >= 0 && (back ? head <= first : head >= lastText(built, doc))) return [];
+    }
+    // A key works on what is drawn beside the caret. Beside a drawn line break
+    // it removes the break's line break elements, never the source break alone,
+    // which would only turn source indentation into text. Elsewhere it removes
+    // what the editor chose, and where that is hidden source that may not go,
+    // the thing drawn beside the caret instead.
+    const beside = atCaret ? drawnBeside(built, config, doc, head, back) : null;
+    const instead = beside?.ranges ? () => examine(tr, built, /** @type {{ from: number, to: number }[]} */ (beside.ranges).map((r) => ({ ...r, raw: "" })), back, head) : null;
+    const asAsked = () => examine(tr, built, asked, keyed ? back : null, null);
+    let result;
+    if (beside?.lineBreak && instead) {
+      // Where the break may not go, the refusal names what the editor met first, such as the end tag of a paragraph.
+      result = instead();
+      if ("refusal" in result) {
+        const plain = asAsked();
+        if ("refusal" in plain) result = plain;
+      }
+    } else {
+      result = asAsked();
+      if ("refusal" in result && instead) {
+        const second = instead();
+        if (!("refusal" in second)) result = second;
+      }
+    }
+    if ("refusal" in result) return atCaret && back && opensBlock(built, head) ? [] : refuse(result.refusal);
+    return result.out;
+  });
+
+  // Undo and redo stay possible in the view. One that changes only source the
+  // view does not show, such as an attribute added in the XML view, says so,
+  // so that nothing changes unnoticed.
+  const unseen = EditorView.updateListener.of((u) => {
+    if (!u.docChanged) return;
+    const undo = u.transactions.some((tr) => tr.isUserEvent("undo"));
+    if (!undo && !u.transactions.some((tr) => tr.isUserEvent("redo"))) return;
+    const before = info(u.startState);
+    const after = info(u.state);
+    if (before && after && drawnText(before, u.startState.doc) === drawnText(after, u.state.doc)) (hooks.onNote ?? hooks.onRefuse)(undo ? UNDONE : REDONE);
   });
 
   /** Enter on a marked passage opens its card; elsewhere it starts a new line of the transcription. */
@@ -910,9 +1211,11 @@ export function textView(config, hooks, layout) {
     extension: [
       field,
       guard,
+      unseen,
       Prec.high(keymap.of([
         { key: "Enter", run: enter },
         { key: "Shift-Enter", run: enter },
+        ...arrows,
       ])),
       EditorView.lineWrapping,
       // Copying gives the text as read, without tags and source indentation.
@@ -922,12 +1225,15 @@ export function textView(config, hooks, layout) {
     ],
     info,
     markAt,
-    /** The place a caret at `pos` stands for: behind a hidden range around it, and at the first visible text from the start of the shown part back. @param {EditorState} state @param {number} pos */
+    /** What the view draws of a state as one string, as the guard compares it before and after a deletion. @param {EditorState} state */
+    drawn(state) {
+      const built = info(state);
+      return built ? drawnText(built, state.doc) : state.doc.toString();
+    },
+    /** The place the caret rests on for `pos`: the one place of its spot, within the visible text. @param {EditorState} state @param {number} pos */
     visiblePos(state, pos) {
       const built = info(state);
-      if (!built) return pos;
-      const h = around(built.hidden, pos);
-      return caretPlace(built, state, h ? h.to : pos);
+      return built ? restPlace(built, state.doc, pos) : pos;
     },
   };
 }

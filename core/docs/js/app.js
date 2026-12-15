@@ -35,18 +35,15 @@ const xmlStatus = $("xml-status");
 /** Counts the reports the status area was given, so a save can tell whether its report is still the one shown. */
 let statusShown = 0;
 /**
- * Every write into the status area passes here. A new report replaces what
- * is shown and moves the mark. A continuation names the mark of the report it
- * continues and is written only while that report is shown, so a later report
- * is never extended or laid over by the continuation of an earlier one.
- * @param {() => void} write @param {number | null} [continues] the mark of the report a continuation extends
- * @returns {boolean} whether it was written
+ * Every write into the status area passes here, and each replaces what is
+ * shown and moves the mark. Nothing is appended to a report once it is
+ * written: what belongs to it, such as the note on Git conflict markers of a
+ * saved text, is part of its message.
+ * @param {() => void} write
  */
-function writeStatus(write, continues = null) {
-  if (continues !== null && continues !== statusShown) return false;
-  if (continues === null) statusShown++;
+function writeStatus(write) {
+  statusShown++;
   write();
-  return true;
 }
 /** Writes one report into the status area. @param {"ok" | "error" | ""} state @param {string} message */
 const report = (state, message) => writeStatus(() => setStatus(xmlStatus, state, message));
@@ -55,6 +52,39 @@ const iiifInput = /** @type {HTMLInputElement} */ ($("iiif-url"));
 const wfButton = $("wf-button");
 const validButton = $("valid-button");
 const workButton = $("work-button");
+
+/**
+ * A label of a check button shows at least its first three characters and
+ * the ellipsis, or none of it: a cut that leaves part of a glyph names
+ * nothing. CSS cannot ask how much room a button leaves its label, so the
+ * labels are measured whenever the toolbar or a label changes. While one is
+ * cut shorter, the labels give way in the order of the narrow toolbar, the
+ * validation first, then well-formedness, and the counter of open spots last.
+ * A label that gives way stays in the tooltip and for assistive technology.
+ */
+function fitCheckLabels() {
+  const buttons = [validButton, wfButton, workButton];
+  for (const b of buttons) delete b.dataset.short;
+  const ruler = document.body.appendChild(document.createElement("span"));
+  ruler.style.cssText = "position: absolute; visibility: hidden; white-space: nowrap;";
+  const cut = (/** @type {HTMLElement} */ b) => {
+    const label = /** @type {HTMLElement} */ (b.querySelector(".label"));
+    const style = getComputedStyle(label);
+    // Hidden by the toolbar's own width already, or not shown at all.
+    if (style.position === "absolute" || !label.checkVisibility()) return false;
+    ruler.style.font = style.font;
+    ruler.style.letterSpacing = style.letterSpacing;
+    ruler.textContent = `${[...(label.textContent ?? "")].slice(0, 3).join("")}…`;
+    return label.getBoundingClientRect().width < ruler.getBoundingClientRect().width - 0.5;
+  };
+  for (const b of buttons) {
+    if (!buttons.some(cut)) break;
+    b.dataset.short = "";
+  }
+  ruler.remove();
+}
+new ResizeObserver(fitCheckLabels).observe(/** @type {HTMLElement} */ (document.querySelector(".pane-text > .toolbar")));
+new MutationObserver(fitCheckLabels).observe(/** @type {HTMLElement} */ (document.querySelector(".pane-text > .toolbar")), { subtree: true, characterData: true, childList: true });
 
 // An error that no caller handles still reaches the person, with its cause.
 // The mark of unsaved work is kept up to date by every edit, so it tells
@@ -249,16 +279,6 @@ function applySpots(request, r) {
   }
   if (!r.ok || spotMessageShown) render();
   else updateDocState();
-}
-
-/**
- * How many open spots the document has: the count for this text, null when
- * the check ended without a result, "checking" while it runs.
- * @returns {number | null | "checking"}
- */
-function openCount() {
-  const state = spotState();
-  return state === "unchecked" ? null : state === "running" ? "checking" : currentSpots().length;
 }
 
 /** Open spots of the document, pending proposals among them, in document order. */
@@ -636,18 +656,14 @@ const files = createFiles({
     const facts = updateDocState();
     return `Stand: ${facts.label}${facts.detail ? `, ${facts.detail}` : ""}.`;
   },
-  onSaved: () => {
-    showMeta();
-    // The file holds another text now; what was answered for the one before no longer speaks of it.
-    rememberFileAnswer();
-  },
+  // A save writes a file of its own, never the one of a document of the list, so no entry of the list speaks of the saved text.
+  onSaved: showMeta,
   // A report about a text the editor no longer holds is never held, also not when an undo returns to that text.
-  // Called right after the report of a save, which is the report it continues.
   holdStatus: (text) => {
     heldFor = editor.text === text ? text : null;
-    // Git conflict markers hold for the saved text as well, so the report of its save names them.
+    // Git conflict markers hold for the saved text as well, so the report of its save names them, as part of its message.
     const conflicts = heldFor === null ? [] : conflictMarkers(text);
-    if (conflicts.length) writeStatus(() => xmlStatus.append(` ${conflictNote(conflicts[0].line)}`), statusShown);
+    return conflicts.length ? conflictNote(conflicts[0].line) : "";
   },
   statusMark: () => statusShown,
 });
@@ -719,7 +735,18 @@ const menu = createActionMenu({
 menu.setActions(offered(actions, mode));
 editorReady = true;
 
-/** Records the answers of the checks that hold for the text the open file holds; an answer for an edited text is none for the file. */
+/**
+ * The open spots a document of the list counts: those in its text, without
+ * the pending proposals, which no file holds. Null when the check ended
+ * without a result, "checking" while it runs.
+ * @returns {number | null | "checking"}
+ */
+function spotsInText() {
+  const state = spotState();
+  return state === "unchecked" ? null : state === "running" ? "checking" : openSpotsIn(editor.state).length;
+}
+
+/** Records the answers of the checks that hold for the text the file of a document of the list holds; an answer for an edited text is none for the file. */
 function rememberFileAnswer() {
   const path = files.path;
   if (!path) return;
@@ -727,7 +754,7 @@ function rememberFileAnswer() {
   let answer = fileAnswers.get(path);
   if (answer?.text !== text) fileAnswers.set(path, (answer = { text }));
   if (editor.text !== text) return;
-  const open = openCount();
+  const open = spotsInText();
   if (open !== "checking") answer.open = open;
   if (statusOf.text === text) answer.status = statusOf.status;
 }
@@ -735,7 +762,7 @@ function rememberFileAnswer() {
 createDocumentList({
   index: source.documents,
   collections: source.collections,
-  current: () => ({ path: files.path, open: openCount(), status: statusRead ? docStatus : null, ready: updateDocState().state === "ready" }),
+  current: () => ({ path: files.path, open: spotsInText(), status: statusRead ? docStatus : null, ready: updateDocState().state === "ready" }),
   answered: (path) => {
     const answer = fileAnswers.get(path);
     return answer ? { open: answer.open, status: answer.status } : null;

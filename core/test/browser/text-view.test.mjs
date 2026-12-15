@@ -4,8 +4,10 @@
 // document, and the place, organisation and date actions. Saved bytes are
 // compared with the original plus exactly the expected edits. Ported from the
 // text view run of the single script that held the browser checks before; each check keeps its name from there.
+// The complete sweep of both documents is skipped in the suite; by hand, from core/test: TEXTVIEW_LONG_SWEEP=1 node --test --test-name-pattern="complete sweep" browser/text-view.test.mjs
 
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { after, before, test } from "node:test";
 import { launch, openLetter, startServer, status } from "./harness.mjs";
 import { ORIGINAL, bareLf, caretAt, doubleClickWord, editorText, label, paste, pressed, scenario, selectText, selection, shownText, validate } from "./scenario.mjs";
@@ -141,7 +143,7 @@ test("the text view: annotating, undo across the switch, refused edits, the mark
     await page.waitForTimeout(300);
 
     // An edit that would cut hidden markup is refused and says why.
-    await caretAt(page, person, 5);
+    await selectText(page, person, 3, 8);
     await page.keyboard.press("Delete");
     await page.waitForTimeout(200);
     check(
@@ -474,26 +476,18 @@ test("TC-SEC-02 Shift+Tab, Ctrl+[ and Ctrl+] in a transcription line are refused
   }
 });
 
-test("TC-SEC-02 Backspace behind an element the view draws nothing for and beside a comment is refused with what stands there, and nothing changes", async () => {
-  for (const [body, message] of [
-    ['<p>abc<anchor xml:id="a1"/>def</p>', "Nichts gelöscht: Dabei ginge das Element <anchor> verloren, das die Textansicht nicht zeigt. Die XML-Ansicht zeigt es."],
-    ["<p>abc<!-- note -->def</p>", `Nichts gelöscht: Vor der Einfügemarke steht ein Kommentar, den die Textansicht nicht zeigt. Die Pfeiltaste nach links geht darüber hinweg.${SOURCE_NOTE}`],
-  ]) {
-    const app = await openText(probe(body));
+test("TC-SEC-02 Backspace and Delete beside an element the view draws nothing for or a comment take the characters drawn beside the caret and keep what stands between", async () => {
+  for (const piece of ['<anchor xml:id="a1"/>', "<!-- note -->"]) {
+    const app = await openText(probe(`<p>abc${piece}def</p>`));
     try {
       const { page } = app;
       const before = await app.text();
       await caretAt(page, "def");
       await page.keyboard.press("Backspace");
-      await statusIs(page, message);
-      assert.equal(await status(page), message);
-      assert.equal(await app.text(), before);
-      // The arrow key passes it, and Backspace then removes the visible c.
-      await page.keyboard.press("ArrowLeft");
-      await page.keyboard.press("Backspace");
-      const at = before.indexOf("abc") + 2;
-      await textIs(page, before.slice(0, at) + before.slice(at + 1));
-      assert.equal(await app.text(), before.slice(0, at) + before.slice(at + 1));
+      await page.keyboard.press("Delete");
+      const expected = before.replace(`abc${piece}def`, `ab${piece}ef`);
+      await textIs(page, expected);
+      assert.equal(await app.text(), expected);
       assert.deepEqual(app.errors, []);
     } finally {
       await app.close();
@@ -550,3 +544,251 @@ test("TC-SEC-02 Ctrl+Home and Ctrl+End place the caret at the start and the end 
     await app.close();
   }
 });
+
+// TC-SEC-02, fourth round.
+const UNDONE = "Rückgängig gemacht: eine Änderung am Quelltext, die die Textansicht nicht zeigt. Die XML-Ansicht zeigt sie.";
+const REDONE = "Wiederhergestellt: eine Änderung am Quelltext, die die Textansicht nicht zeigt. Die XML-Ansicht zeigt sie.";
+
+test("TC-SEC-02 Ctrl+Z in the text view takes back an attribute added in the XML view and says that a change the view does not show was undone, and Ctrl+Y says that it was restored", async () => {
+  const app = await openLetter(browser, server.origin);
+  try {
+    const { page } = app;
+    const before = await app.text();
+    const p = before.indexOf("<p>", before.indexOf("<body")) + 2;
+    const added = `${before.slice(0, p)} rend="x"${before.slice(p)}`;
+    await page.evaluate(async (at) => {
+      const { EditorView } = await import("./vendor/codemirror/codemirror.js");
+      EditorView.findFromDOM(/** @type {HTMLElement} */ (document.querySelector(".cm-editor"))).dispatch({ changes: { from: at, insert: ' rend="x"' }, userEvent: "input.type" });
+    }, p);
+    await textIs(page, added);
+    await page.click("#view-text");
+    await page.waitForSelector(".cm-textview");
+    const shown = await shownText(page);
+    await page.focus(".cm-content");
+    await page.keyboard.press("Control+z");
+    await statusIs(page, UNDONE);
+    assert.equal(await status(page), UNDONE);
+    assert.equal(await app.text(), before);
+    assert.equal(await shownText(page), shown);
+    await page.keyboard.press("Control+y");
+    await statusIs(page, REDONE);
+    assert.equal(await status(page), REDONE);
+    assert.equal(await app.text(), added);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+/**
+ * The sweep of a document in the text view, run in the page. The arrow keys
+ * walk from Ctrl+Home to the end and back, or over a passage from the text
+ * `span[0]` to the text `span[1]`; each press has to move the caret on
+ * screen. At every place they reach, every deleting key runs: Backspace,
+ * Delete and their word variants as keys, the line variants of the Mac keymap
+ * as its commands. The editor is one of its own in the page, made by the
+ * editor module with the text view of the edition's configuration, so that a
+ * key costs no round of the application's checks. The judge is the page, not
+ * the text view: what the view draws is the text of its content element, a
+ * refusal is what the view hands on. A key that changes the source has to change what is drawn and leave a
+ * document the browser's parser reads; a refusal has to be true where it is
+ * given; silence is allowed only at the ends of the main text and, for the
+ * backward keys, at the start of a paragraph.
+ * @param {import("playwright").Page} page @param {string} doc @param {"lines" | "flow"} layout @param {[string, string] | null} span
+ */
+const sweep = (page, doc, layout, span = null) =>
+  page.evaluate(async ([doc, layout, span]) => {
+    const { defaultKeymap } = await import("./vendor/codemirror/codemirror.js");
+    const { createEditor } = await import("./js/editor.js");
+    const { textView } = await import("./js/textview.js");
+    const { openWorkFor, source } = await import("./js/source.js");
+    const { openSpots } = await import("./js/state.js");
+    const { loadActions } = await import("./js/actions.js");
+    const detectors = openWorkFor(loadActions(await (await fetch("data/actions.json")).json()));
+    /** @type {string[]} */
+    const said = [];
+    const hooks = { openWork: (/** @type {string} */ t) => openSpots(t, detectors), onRefuse: (/** @type {string} */ m) => said.push(m), onPage() {}, onMarkKey() {} };
+    const host = document.createElement("div");
+    host.style.cssText = "position: fixed; inset: 0; z-index: 2147483647; background: white; overflow: visible";
+    document.body.append(host);
+    const nothing = () => {};
+    const editor = createEditor(host, { elements: [], keys: [], onChange: nothing, onCaret: nothing, onZoom: nothing, onScroll: nothing, onPointerSelect: nothing });
+    editor.setText(doc);
+    editor.present(textView(source.textView, hooks, /** @type {"lines" | "flow"} */ (layout)).extension);
+    const { view } = editor;
+    const content = view.contentDOM;
+    const statusLine = { get innerText() { return said.join(" / "); }, set innerText(_v) { said.length = 0; } };
+    const orig = view.state.doc.toString();
+    const drawn = () => content.innerText;
+    const drawn0 = drawn();
+    const head = () => view.state.selection.main.head;
+    /** Where the caret stands on screen. */
+    const spot = () => {
+      const c = view.coordsAtPos(head());
+      return c ? `${Math.round(c.left)},${Math.round(c.top)}` : "none";
+    };
+    const press = (/** @type {string} */ key, mods = {}) => content.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...mods }));
+    // The view reports a refusal through a microtask.
+    const settle = () => new Promise((resolve) => queueMicrotask(() => resolve(undefined)));
+    const ctx = (/** @type {number} */ h) => JSON.stringify(`${orig.slice(Math.max(0, h - 15), h)}|${orig.slice(h, h + 15)}`);
+    /** @type {string[]} */
+    const problems = [];
+    view.focus();
+    press("End", { ctrlKey: true });
+    const last = head();
+    press("Home", { ctrlKey: true });
+    const first = head();
+    const [from, to] = span ? [orig.indexOf(span[0]), orig.indexOf(span[1]) + span[1].length] : [0, orig.length];
+    if (span) view.dispatch({ selection: { anchor: from } });
+    const places = new Set([head()]);
+    let presses = 0;
+    for (const key of ["ArrowRight", "ArrowLeft"]) {
+      for (let i = 0; i <= orig.length; i++) {
+        const h = head();
+        if (key === "ArrowRight" ? h > to : h < from) break;
+        const s = spot();
+        press(key);
+        presses++;
+        if (head() === h) {
+          if (key === "ArrowRight" ? h !== last && h <= to : h !== first && h >= from) problems.push(`${key} at ${ctx(h)} does not move, and the caret stands at no end of the text`);
+          break;
+        }
+        places.add(head());
+        if (spot() === s) problems.push(`${key} from ${ctx(h)} to ${ctx(head())} moves nothing on screen`);
+        if ((key === "ArrowRight") !== head() > h) problems.push(`${key} from ${ctx(h)} goes the other way`);
+      }
+    }
+    if (!span && head() !== first) problems.push(`ArrowLeft stops at ${ctx(head())}, not at the start`);
+    const sorted = [...places].sort((a, b) => a - b);
+    if (!span && sorted.at(-1) !== last) problems.push(`ArrowRight stops at ${ctx(sorted.at(-1) ?? 0)}, not at the end`);
+    const mac = (/** @type {string} */ k) => /** @type {(v: EditorView) => boolean} */ (defaultKeymap.find((b) => b.mac === k && !b.key)?.run);
+    /** @type {[string, () => void][]} */
+    const keys = [
+      ["Backspace", () => press("Backspace")],
+      ["Delete", () => press("Delete")],
+      ["Ctrl+Backspace", () => press("Backspace", { ctrlKey: true })],
+      ["Ctrl+Delete", () => press("Delete", { ctrlKey: true })],
+      ["Cmd+Backspace (Mac)", () => mac("Mod-Backspace")(view)],
+      ["Cmd+Delete (Mac)", () => mac("Mod-Delete")(view)],
+    ];
+    // The state the keys start from. A key that changed the source is taken
+    // back by putting this state back: an undo or a replacing edit leaves
+    // entries in the history that every later transaction pays for, and over
+    // the thousands of keys of a sweep that cost grows past any time limit.
+    const base = view.state;
+    const MARK = /<\/?(persName|placeName|orgName|date|del|add|unclear)[\s/>]/;
+    let removals = 0;
+    let refusals = 0;
+    let silent = 0;
+    for (const h of sorted) {
+      for (const [name, act] of keys) {
+        view.dispatch({ selection: { anchor: h } });
+        if (head() !== h) {
+          problems.push(`the caret put at ${ctx(h)} moves to ${ctx(head())}`);
+          break;
+        }
+        statusLine.innerText = "";
+        act();
+        await settle();
+        const text = view.state.doc.toString();
+        const said = statusLine.innerText;
+        const back = name.includes("Backspace");
+        const where = `${name} at ${ctx(h)}`;
+        if (text !== orig) {
+          removals++;
+          if (drawn() === drawn0) problems.push(`${where} changes the source and nothing drawn`);
+          if (new DOMParser().parseFromString(text, "application/xml").querySelector("parsererror")) problems.push(`${where} leaves a document the parser refuses`);
+          view.setState(base);
+          continue;
+        }
+        if (!said) {
+          silent++;
+          let quiet = !back && h === last;
+          if (back && h === first) quiet = true;
+          else if (back) {
+            const { node, offset } = view.domAtPos(h);
+            const line = (node.nodeType === 1 ? /** @type {Element} */ (node) : node.parentElement)?.closest(".cm-line");
+            if (line && /\btv-(block-start|page-line)\b/.test(line.className)) {
+              const before = document.createRange();
+              before.setStart(line, 0);
+              before.setEnd(node, offset);
+              quiet = before.toString() === "";
+            }
+          }
+          if (!quiet) problems.push(`${where} does nothing and says nothing`);
+          continue;
+        }
+        refusals++;
+        if (said.startsWith("Außerhalb") || said.includes("Die Auswahl")) problems.push(`${where} says ${said}`);
+        if (said.includes("Vor der Einfügemarke") && !back) problems.push(`${where} speaks of before the caret: ${said}`);
+        if (said.includes("Hinter der Einfügemarke") && back) problems.push(`${where} speaks of behind the caret: ${said}`);
+        if (said.startsWith("Hier liegt eine Auszeichnung")) {
+          const run = back ? /(?:<[^<>]*>|\s)*$/.exec(orig.slice(0, h))?.[0] : /^(?:<[^<>]*>|\s)*/.exec(orig.slice(h))?.[0];
+          if (!MARK.test(run ?? "")) problems.push(`${where} speaks of a mark where none stands: ${JSON.stringify(run)}`);
+        }
+        const arrow = /Pfeiltaste nach (links|rechts)/.exec(said)?.[1];
+        if (arrow) {
+          view.dispatch({ selection: { anchor: h } });
+          const s = spot();
+          press(arrow === "links" ? "ArrowLeft" : "ArrowRight");
+          if (spot() === s || (arrow === "links" ? head() >= h : head() <= h)) problems.push(`${where} says the arrow key ${arrow} passes, and it does not move on screen`);
+        }
+      }
+    }
+    editor.view.destroy();
+    host.remove();
+    return { problems, places: sorted.length, presses, removals, refusals, silent };
+  }, /** @type {const} */ ([doc, layout, span]));
+
+/**
+ * A passage of the letter that holds, in this order, hidden white space at a
+ * line end ("gleichwertig[?] "), the start of a paragraph, a mark (the test
+ * links Herr Reichner), a hyphen at a line end ("an-"), an element the view
+ * draws nothing for (an anchor the test adds) and a page break.
+ */
+const PASSAGE = /** @type {[string, string]} */ (["nur gleichwertig", "die Bedingungen"]);
+const SHORT = (await readFile(new URL("../../docs/data/o_szd.1222.tei.xml", import.meta.url), "utf8"))
+  .replace("Herr Reichner", 'Herr <persName ref="#reichner">Reichner</persName>')
+  .replace("Fuchs, der", 'Fuchs,<anchor xml:id="sweep-a1"/> der');
+for (const layout of /** @type {const} */ (["lines", "flow"])) {
+  test(`TC-SEC-02 short sweep of a passage of the letter in the ${layout} layout by real keys: every arrow press moves the caret on screen, and every deleting key at every place it reaches changes what is drawn or the source stays byte-equal, with true refusals and silence only at the start of a paragraph`, { timeout: 120000 }, async () => {
+    const app = await openLetter(browser, server.origin);
+    try {
+      const { page } = app;
+      // Tall enough that the editor draws every line of the document.
+      await page.setViewportSize({ width: 1400, height: 12000 });
+      const r = await sweep(page, SHORT, layout, PASSAGE);
+      assert.deepEqual(r.problems.slice(0, 15), [], `${r.problems.length} problems; ${JSON.stringify({ ...r, problems: undefined })}`);
+      assert.ok(r.places > 300 && r.removals > 1000, JSON.stringify({ ...r, problems: r.problems.length }));
+      assert.deepEqual(app.errors, []);
+    } finally {
+      await app.close();
+    }
+  });
+}
+
+const DOCUMENTS = /** @type {const} */ ([
+  ["the letter", "../../docs/data/o_szd.1222.tei.xml"],
+  ["its reviewed evidence file", "../../evidence/review/o_szd.1222/o_szd.1222.geprueft.tei.xml"],
+]);
+// The complete sweep takes about a minute and a half per document and layout, too long for the suite; see the header.
+const LONG = !process.env.TEXTVIEW_LONG_SWEEP && "run by hand, see the header of this file";
+for (const [label, path] of DOCUMENTS) {
+  for (const layout of /** @type {const} */ (["lines", "flow"])) {
+    test(`TC-SEC-02 complete sweep of ${label} in the ${layout} layout: every arrow press moves the caret on screen, and every deleting key at every place it reaches changes what is drawn or the source stays byte-equal, with true refusals and silence only at the ends and the start of a paragraph`, { timeout: 900000, skip: LONG }, async () => {
+      const doc = await readFile(new URL(path, import.meta.url), "utf8");
+      const app = await openLetter(browser, server.origin);
+      try {
+        const { page } = app;
+        // Tall enough that the editor draws every line of the document.
+        await page.setViewportSize({ width: 1400, height: 12000 });
+        const r = await sweep(page, doc, layout);
+        assert.deepEqual(r.problems.slice(0, 15), [], `${r.problems.length} problems; ${JSON.stringify({ ...r, problems: undefined })}`);
+        assert.ok(r.places > 1000 && r.removals > 1000 && r.refusals > 10, JSON.stringify({ ...r, problems: r.problems.length }));
+        assert.deepEqual(app.errors, []);
+      } finally {
+        await app.close();
+      }
+    });
+  }
+}

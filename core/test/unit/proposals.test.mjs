@@ -151,6 +151,9 @@ test("TC-PRO-01 an edit at an edge is judged by what then stands against the pas
   // The first character of a tag typed by hand, and a reference against the passage, cannot be classified.
   assert.deepEqual(after({ from: nizza.from, insert: "<" }), []);
   assert.deepEqual(after({ from: nizza.to, insert: "&amp;" }), []);
+  assert.deepEqual(after({ from: nizza.from, insert: "&amp;" }), []);
+  // The same behind a hyphen: what follows the hyphen cannot be classified either.
+  assert.deepEqual(after({ from: nizza.to, insert: "-&amp;" }), []);
   // An empty line-break element is neither a start nor an end tag.
   assert.deepEqual(after({ from: nizza.from, insert: "<lb/>" }), []);
   // Quotes written around the passage that make it the value of an attribute: its edges then lie inside a tag.
@@ -183,6 +186,53 @@ test("TC-PRO-01 a passage that becomes part of a word through a tag, a hyphen or
   assert.deepEqual(after({ from: nizza.from - 1, to: nizza.from, insert: " Groß-" }), []);
   // A hyphen before a digit or a space is no compound: „Nizza-1935“ is not a word that ends the name.
   assert.deepEqual(after({ from: nizza.to, insert: "- " }), ["n:Nizza"]);
+});
+
+test("TC-PRO-01 the look through tags walks the tokens of the scanner, so a comment or an attribute value holding „>“ and a tag of any length between the passage and the joining letter withdraw it", () => {
+  const constructs = {
+    "a comment holding >": "<!-- a>b -->",
+    "an attribute value holding >": '<hi rend="a>b">',
+    "a start tag of 440 characters": `<hi rend="${"x".repeat(425)}">`,
+    "a comment of 2000 characters": `<!-- ${"y".repeat(1990)} -->`,
+  };
+  for (const [name, construct] of Object.entries(constructs)) {
+    // After the passage: „Nizza<construct> den“, then the space deleted, which joins „Nizza“ and „den“.
+    const after = LETTER.replace("Nizza, den", `Nizza${construct} den${construct.startsWith("<hi") ? "</hi>" : ""}`);
+    const n = { ...onBody("n", "Nizza"), from: after.indexOf("Nizza", after.indexOf("<body")) };
+    n.to = n.from + 5;
+    const kept = EditorState.create({ doc: after, extensions: [proposalField] }).update({ effects: setProposals.of([n]) }).state;
+    assert.deepEqual(pendingIn(kept), ["n:Nizza"], name);
+    const space = n.to + construct.length;
+    assert.equal(after[space], " ", name);
+    assert.deepEqual(pendingIn(kept.update({ changes: { from: space, to: space + 1 } }).state), [], `${name}, after the passage`);
+    // A letter typed in place of the space joins them as well, and a space typed there leaves it.
+    assert.deepEqual(pendingIn(kept.update({ changes: { from: space, to: space + 1, insert: "s" } }).state), [], `${name}, a letter typed after the passage`);
+    assert.deepEqual(pendingIn(kept.update({ changes: { from: space, insert: " " } }).state), ["n:Nizza"], `${name}, a space typed after the passage`);
+    // Before the passage mirrored: an empty sibling element or the comment between the space and the passage, and a letter typed in place of the space.
+    const close = construct.startsWith("<hi") ? "</hi>" : construct;
+    const open = construct.startsWith("<hi") ? construct : "";
+    const before = LETTER.replace(" Nizza, den", ` ${open}${close}Nizza, den`);
+    const b = { ...onBody("n", "Nizza"), from: before.indexOf("Nizza", before.indexOf("<body")) };
+    b.to = b.from + 5;
+    const left = EditorState.create({ doc: before, extensions: [proposalField] }).update({ effects: setProposals.of([b]) }).state;
+    assert.deepEqual(pendingIn(left), ["n:Nizza"], name);
+    const gap = b.from - close.length - open.length - 1;
+    assert.equal(before[gap], " ", name);
+    assert.deepEqual(pendingIn(left.update({ changes: { from: gap, to: gap + 1, insert: "s" } }).state), [], `${name}, a letter typed before the passage`);
+  }
+});
+
+test("TC-PRO-01 an empty element directly at an edge withdraws the proposal: it is neither the start tag nor the end tag the tag rule allows, and whether a line break divides a word depends on its @break, which the rule does not read", () => {
+  const conte = onBody("c", "Conte");
+  const line = LETTER.slice(conte.to, LETTER.indexOf("<lb/>", conte.to) + 5);
+  assert.match(line, /^\n\s*<lb\/>$/);
+  const start = startWith([conte]);
+  // The newline and the indentation deleted: „Conte<lb/>di“.
+  assert.deepEqual(pendingIn(start.update({ changes: { from: conte.to, to: conte.to + line.length - 5 } }).state), []);
+  // Newline, indentation and the element deleted: „Contedi“, a word.
+  assert.deepEqual(pendingIn(start.update({ changes: { from: conte.to, to: conte.to + line.length } }).state), []);
+  // A space typed after the element changes nothing the rule reads.
+  assert.deepEqual(pendingIn(start.update({ changes: { from: conte.to + line.length, insert: " " } }).state), ["c:Conte"]);
 });
 
 test("TC-PRO-01 an edit after which the characters at an edge are what they were withdraws nothing: undoing an acceptance leaves the adjacent proposal", () => {

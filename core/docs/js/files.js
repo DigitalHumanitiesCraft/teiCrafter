@@ -271,7 +271,7 @@ export function encodeXml(text, bom) {
  *   planSave: (edited: boolean) => { text: string, note: string, complete: boolean, notice: boolean, commit: () => string },
  *   stateNote: (saved: string) => Promise<string>,
  *   onSaved: () => void,
- *   holdStatus: (text: string) => void,
+ *   holdStatus: (text: string) => string,
  *   statusMark: () => number,
  * }} options `planSave` gives the text to write, the editor's text with the
  *   programmatic edits a save adds when it was `edited`, a note for the
@@ -283,7 +283,8 @@ export function encodeXml(text, bom) {
  *   editor holds another text by now.
  *   `holdStatus` keeps what a save reports in the status area while the
  *   editor holds the given text and until it changes, so a check of that
- *   text answering later does not replace it.
+ *   text answering later does not replace it, and returns what the report
+ *   must say besides about that text, or "".
  *   `statusMark` counts what the status area was given to show, so a report
  *   can tell whether it is still the one shown.
  */
@@ -296,13 +297,13 @@ export function createFiles({ editor, fallbackName, report, onOpened, planSave, 
    * @param {"ok" | "error" | ""} state @param {string} message @param {string} [about] the text the report is about
    */
   const reportSave = (state, message, about = editor.text) => {
-    report(state, message);
-    holdStatus(about);
+    const note = holdStatus(about);
+    report(state, note ? `${message} ${note}` : message);
     return statusMark();
   };
   /** The notes of the last confirmed save, with the text and the document they hold for, so saving the same text again repeats them. */
   let lastSave = { generation: -1, text: "", level: /** @type {"ok" | "error" | ""} */ ("ok"), notes: "" };
-  /** Repository path of a document loaded from the server, "" for a file from disk. */
+  /** Repository path of a document loaded from the server, "" for a file from disk and once the document is saved into one. */
   let path = "";
   /** File handle when the document was opened through the File System Access API. */
   let handle = /** @type {any} */ (null);
@@ -563,6 +564,10 @@ export function createFiles({ editor, fallbackName, report, onOpened, planSave, 
     // Opening is refused while a save runs, so the document is still the one saved; should it not be, nothing is said about it.
     if (opened !== generation) return;
     const late = plan.commit();
+    // A document of the list is never written in place: its file is the one
+    // the picker returned, and the repository file holds the text it held, so
+    // the editor no longer works on the document of the list.
+    if (handle === null) path = "";
     handle = written.handle;
     name = written.handle.name;
     diskModified = written.modified;

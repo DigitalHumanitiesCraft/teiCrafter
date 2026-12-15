@@ -995,6 +995,91 @@ for (const listOpened of [false, true]) {
   });
 }
 
+for (const answeredFirst of [true, false]) {
+  test(`TC-VAL-04 a document of the list saved into another file is no longer the document of the list: its entry keeps the answer for the text its file holds, never the one for the saved copy, ${answeredFirst ? "after" : "before"} the check of the saved text answered`, { timeout: 120000 }, async () => {
+    // The index says o_szd.1207 holds no open spot, its file holds 3, the saved copy 4.
+    const index = structuredClone(INDEX);
+    index.collections.flatMap((/** @type {any} */ c) => c.documents).find((/** @type {any} */ d) => d.objectId === "o_szd.1207").open = 0;
+    const app = await openEditor(browser, server.origin, {
+      path: "/?doc=data/korrespondenzen/o_szd.1207.tei.xml",
+      // The file the save picker returns.
+      name: "o_szd.1207-kopie.xml",
+      expected: ["https://gams.uni-graz.at/o:szd.1207/sdef:IIIF/getManifest", "https://gams.uni-graz.at/o:szd.1437/sdef:IIIF/getManifest"],
+      prepare: async (context) => {
+        await answered("data/index.json", JSON.stringify(index), "application/json")(context);
+        await heldCheck("spots")(context);
+      },
+    });
+    try {
+      const { page } = app;
+      await heldReach(page, 1);
+      await release(page);
+      await reads(page, "work-label", "3 offene Stellen", 10000);
+      assert.equal(await labelOf(page, "work-label"), "3 offene Stellen");
+      await page.evaluate(async () => {
+        const { EditorView } = await import("./vendor/codemirror/codemirror.js");
+        const view = /** @type {any} */ (EditorView.findFromDOM(/** @type {HTMLElement} */ (document.querySelector(".cm-editor"))));
+        const text = view.state.doc.toString();
+        view.dispatch({ changes: { from: text.indexOf("</p>", text.indexOf("<body")), insert: " ~~x~~" }, userEvent: "input.type" });
+      });
+      await heldReach(page, 2);
+      if (answeredFirst) {
+        await release(page);
+        await reads(page, "work-label", "4 offene Stellen", 10000);
+        assert.equal(await labelOf(page, "work-label"), "4 offene Stellen");
+      }
+      await page.click("#tei-save");
+      await page.waitForFunction(() => /^Gespeichert in/.test(document.getElementById("xml-status")?.innerText ?? ""), null, { timeout: 10000 });
+      // The header and the confirmation name the file the editor now works on, and no entry of the list is the open document.
+      assert.match((await status(page)).trim(), /^Gespeichert in o_szd\.1207-kopie\.xml\./);
+      assert.equal(await labelOf(page, "doc-meta"), "o_szd.1207-kopie.xml | Stefan Zweig Digital");
+      await page.click("#docs-button");
+      assert.equal(await page.locator(".doc-item[aria-current='true']").count(), 0);
+      await page.keyboard.press("Escape");
+      await chooseFromList(page, "o_szd.1437");
+      for (let held = await heldCount(page); ; held = await heldCount(page)) {
+        await release(page);
+        if (await page.evaluate(() => document.getElementById("work-label")?.textContent === "Keine offenen Stellen")) break;
+        await heldReach(page, held + 1, 1000);
+      }
+      await page.click("#docs-button");
+      const count = await page.locator(".doc-item").filter({ has: page.locator("span", { hasText: /^o_szd\.1207 \|/ }) }).locator(".doc-open-count").allTextContents();
+      const seen = await entryUnderFilters(page, "o_szd.1207");
+      assert.deepEqual({ all: seen.all, open: seen.open, count }, { all: "open", open: "open", count: ["3"] });
+      assert.deepEqual(app.errors, []);
+    } finally {
+      await app.close();
+    }
+  });
+}
+
+test("TC-VAL-04 an entry of the document list counts the open spots in the text, never the pending proposals, which no file holds", { timeout: 90000 }, async () => {
+  const app = await openEditor(browser, server.origin, {
+    path: "/?doc=data/o_szd.1222.tei.xml",
+    expected: [LETTER_MANIFEST, "https://gams.uni-graz.at/o:szd.1481/sdef:IIIF/getManifest"],
+  });
+  try {
+    const { page } = app;
+    await reads(page, "work-label", "7 offene Stellen", 10000);
+    const proposals = { format: "teicrafter-proposals/0.2", document: "o_szd.1222", producer: { kind: "llm-agent", model: "test" }, proposals: [{ id: "n", text: "Nizza", element: "placeName" }] };
+    await page.setInputFiles("#proposals-file", { name: "o_szd.1222.vorschlaege.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(proposals)) });
+    // The button counts the proposal as work still to do.
+    await reads(page, "work-label", "8 offene Stellen", 5000);
+    assert.equal(await labelOf(page, "work-label"), "8 offene Stellen");
+    const countOf = () => page.locator(".doc-item").filter({ has: page.locator("span", { hasText: /^o_szd\.1222 \|/ }) }).locator(".doc-open-count").allTextContents();
+    await page.click("#docs-button");
+    assert.deepEqual(await countOf(), ["7"], "the entry of the open document");
+    await page.keyboard.press("Escape");
+    await chooseFromList(page, "o_szd.1481");
+    await reads(page, "work-label", "Keine offenen Stellen", 10000);
+    await page.click("#docs-button");
+    assert.deepEqual(await countOf(), ["7"], "the entry of the document left");
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
 test("TC-VAL-04 while the open spots of the open document are checked it stays visible under every filter of the document list and is counted in neither total", { timeout: 60000 }, async () => {
   const app = await openEditor(browser, server.origin, {
     path: "/?doc=data/korrespondenzen/o_szd.1481.tei.xml",
@@ -1336,21 +1421,32 @@ test("TC-VAL-01 the verdict shown comes from libxml2 in the worker: a save insid
     await page.keyboard.type("a");
     await page.keyboard.press("Control+s");
   };
-  // XML 1.1 with a reference to U+0001: 1.1 [2] Char allows it and libxml2, reading by the rules of 1.0, refuses it, a limit of the check and no fault of the text.
-  const version11 = ORIGINAL.replace('<?xml version="1.0"', '<?xml version="1.1"').replace("Liebe Frau Meingast!", "Liebe Frau Meingast!&#x1;");
-  assert.notEqual(version11, ORIGINAL);
+  // XML 1.1 with an entity whose value refers to U+0001 inside a tag: 1.1 [2] Char allows the reference, and whether the
+  // character breaks the tag cannot be read by the rules of 1.0, a limit of the check and no finding about the text.
+  const version11 = ORIGINAL.replace('<?xml version="1.0"', '<?xml version="1.1"').replace("<TEI ", '<!DOCTYPE TEI [<!ENTITY e "<x&#x1;/>">]>\n<TEI ').replace("Liebe Frau Meingast!", "Liebe Frau Meingast!&e;");
+  assert.equal(version11.slice(0, version11.indexOf("&e;")).split("\n").length, 40);
   let app = await openLetter(browser, server.origin, { bytes: Buffer.from(version11, "utf8") });
   try {
     const { page } = app;
     await reads(page, "wf-label", "Nicht geprüft");
     assert.equal(await labelOf(page, "wf-label"), "Nicht geprüft");
-    const reason = "Wohlgeformtheit nicht geprüft: Die Prüfung liest XML nur nach den Regeln der Version 1.0. Das Dokument erklärt die Version 1.1, und in Zeile 39 steht ein Zeichenverweis auf U+0001, den XML 1.1 erlaubt und XML 1.0 nicht. Weil sie ihn nach 1.0 als Fehler liest, kann sie nicht bestätigen, dass das Dokument nach 1.1 wohlgeformt ist. Der Text gilt weder als wohlgeformt noch als fehlerhaft.";
+    const reason = "Wohlgeformtheit nicht geprüft: Die Prüfung liest XML nur nach den Regeln der Version 1.0. Das Dokument erklärt die Version 1.1 und verweist auf Zeichen, die XML 1.1 erlaubt und XML 1.0 nicht. Die Prüfung setzt dafür Zeichen ein, die beide Versionen erlauben, und in Zeile 40 hängt ihr Ergebnis davon ab, welches sie einsetzt. Deshalb kann sie nicht bestätigen, dass das Dokument nach 1.1 wohlgeformt ist. Der Text gilt weder als wohlgeformt noch als fehlerhaft.";
     assert.equal((await status(page)).trim(), reason);
     const labels = await wellFormedLabels(page, () => quickSave(page), 2500);
     assert.deepEqual(labels.filter((l) => l !== "Nicht geprüft" && l !== "Prüfe …"), [], "another verdict was shown");
     assert.equal(await page.getAttribute("#view-text", "aria-disabled"), "true");
     assert.equal((await status(page)).trim(), "Gespeichert in o_szd.1222.tei.xml. Stand: In Bearbeitung, Wohlgeformtheit nicht geprüft.");
     assert.equal((await app.writes()).length, 1);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+  // XML 1.1 with references to U+0001 in an entity value and in the text: 1.1 [2] Char and §4.1 allow both, so the text is well-formed.
+  const allowed11 = ORIGINAL.replace('<?xml version="1.0"', '<?xml version="1.1"').replace("<TEI ", '<!DOCTYPE TEI [<!ENTITY e "&#x1;">]>\n<TEI ').replace("Liebe Frau Meingast!", "Liebe Frau Meingast!&#x1;");
+  app = await openLetter(browser, server.origin, { bytes: Buffer.from(allowed11, "utf8") });
+  try {
+    await reads(app.page, "wf-label", "Wohlgeformt", 10000);
+    assert.equal(await labelOf(app.page, "wf-label"), "Wohlgeformt");
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();

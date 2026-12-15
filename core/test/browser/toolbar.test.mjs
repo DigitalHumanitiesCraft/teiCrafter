@@ -3,8 +3,10 @@
 // the check buttons show while a check runs or has no result. At every pane
 // width, down to a phone and to a pane the splitter narrows, every control
 // lies inside the pane, overlaps no other, keeps at least the size of its
-// target and its content, and the tooltip of a check button carries the full
-// words of a label the bar may cut. The cases run with the font of this
+// target and its content, the tooltip of a check button carries the full
+// words of a label the bar may cut, and a label shows at least its first three
+// characters and the ellipsis or none of it. Beside the chosen sizes the cases
+// step through every window width from 320 to 1800 px. They run with the font of this
 // machine and with a wider font and letter spacing, as a system whose
 // interface font is wider than the one here sets the labels.
 
@@ -81,6 +83,20 @@ const faults = (page, row) =>
       for (const c of bar.querySelectorAll(".check")) {
         if (!(/** @type {HTMLElement} */ (c).dataset.tip ?? "").includes(c.querySelector(".label")?.textContent ?? "")) found.push(`${c.id} tooltip without its label`);
       }
+      // A label shows at least its first three characters and the ellipsis, or nothing: hidden, or a box of a pixel for assistive technology.
+      const ruler = document.body.appendChild(document.createElement("span"));
+      ruler.style.cssText = "position: absolute; visibility: hidden; white-space: nowrap;";
+      for (const label of /** @type {NodeListOf<HTMLElement>} */ (bar.querySelectorAll(".check .label"))) {
+        const box = label.getBoundingClientRect();
+        if (!label.checkVisibility() || box.width <= 1.5) continue;
+        const style = getComputedStyle(label);
+        ruler.style.font = style.font;
+        ruler.style.letterSpacing = style.letterSpacing;
+        ruler.textContent = `${[...(label.textContent ?? "")].slice(0, 3).join("")}…`;
+        const least = ruler.getBoundingClientRect().width;
+        if (box.width < least - 0.5) found.push(`${label.id} cut to ${Math.round(box.width)} px, less than its first three characters and the ellipsis (${Math.round(least)} px)`);
+      }
+      ruler.remove();
       return found;
     },
     { row, target: TARGET },
@@ -121,6 +137,12 @@ for (const wide of [false, true]) {
           for (const f of await faults(page, size.row)) failures.push(`${what}, ${size.name}: ${f}`);
         }
         await splitTo(0);
+        // Every pane width the window gives between a phone and a wide screen, in steps of 10 px of the window.
+        for (let width = 320; width <= 1800; width += 10) {
+          await page.setViewportSize({ width, height: 900 });
+          await page.waitForTimeout(30);
+          for (const f of await faults(page, false)) failures.push(`${what}, ${width} px: ${f}`);
+        }
       };
       await check("XML view");
       await page.click("#view-text");

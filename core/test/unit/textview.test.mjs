@@ -11,9 +11,10 @@ import { openSpots } from "../../docs/js/state.js";
 import { hasLineBreaks, plainText, REFUSED, textView } from "../../docs/js/textview.js";
 import { TEI_NS, wellFormed, withDocument } from "./parsers.mjs";
 import { referenceEnd } from "../../docs/js/lib/xmlscan.js";
-import { EditorSelection, EditorState, history } from "../../docs/vendor/codemirror/codemirror.js";
+import { defaultKeymap, EditorSelection, EditorState, EditorView, history, historyKeymap } from "../../docs/vendor/codemirror/codemirror.js";
 
 const LETTER = readFileSync(new URL("../../docs/data/o_szd.1222.tei.xml", import.meta.url), "utf8");
+const EVIDENCE = readFileSync(new URL("../../evidence/review/o_szd.1222/o_szd.1222.geprueft.tei.xml", import.meta.url), "utf8");
 const openWork = openWorkFor(loadActions(JSON.parse(readFileSync(new URL("../../docs/data/actions.json", import.meta.url), "utf8"))));
 const refusals = [];
 const hooks = { openWork: (/** @type {string} */ t) => openSpots(t, openWork), onRefuse: (/** @type {string} */ m) => refusals.push(m), onPage: () => {}, onMarkKey: () => {} };
@@ -623,21 +624,102 @@ test("TC-SEC-02 a deletion or replacement whose end lies in hidden source indent
   assert.equal((await reported()).length, 1);
 });
 
-test("TC-SEC-02 a keystroke or a selection never removes an element the view draws nothing for, and the refusal names it", async () => {
+/**
+ * Backspace and Delete as CodeMirror computes them in a view: one character,
+ * or in leading spaces back to the indentation column, widened over every
+ * atomic range the target ends inside. Its commands skip atomic ranges only
+ * on a real view, so a state alone needs this; the browser checks press the
+ * keys themselves, their word and line variants included.
+ * @param {boolean} forward
+ */
+const deleting = (forward) => (/** @type {{ state: EditorState, dispatch: (tr: any) => void }} */ view) => {
+  const { state } = view;
+  const head = state.selection.main.head;
+  const line = state.doc.lineAt(head);
+  const before = line.text.slice(0, head - line.from);
+  let target = forward ? head + 1 : head - 1;
+  if (!forward && head > line.from && !/[^ ]/.test(before)) target = head - (before.length % 2 || 2);
+  const sets = state.facet(EditorView.atomicRanges).map((f) => f(/** @type {any} */ ({ state })));
+  for (let moved = true; moved; ) {
+    moved = false;
+    for (const set of sets) {
+      set.between(target - 1, target + 1, (from, to) => {
+        if (target > from && target < to) {
+          target = forward ? to : from;
+          moved = true;
+        }
+      });
+    }
+  }
+  if (target < 0 || target > state.doc.length) return false;
+  view.dispatch(state.update({ changes: { from: Math.min(head, target), to: Math.max(head, target) }, userEvent: forward ? "delete.forward" : "delete.backward" }));
+  return true;
+};
+const KEYS = { Backspace: deleting(false), Delete: deleting(true) };
+const UNDO = /** @type {(view: any) => boolean} */ (historyKeymap.find((b) => b.key === "Mod-z")?.run);
+const REDO = /** @type {(view: any) => boolean} */ (historyKeymap.find((b) => b.key === "Mod-y")?.run);
+/** The state after a command. @param {EditorState} state @param {(view: any) => boolean} run */
+function pressKey(state, run) {
+  let next = state;
+  run({ state, dispatch: (/** @type {any} */ tr) => { next = tr.state; } });
+  return next;
+}
+/** The state with the caret put at `p`, where the view lets it stand. @param {EditorState} state @param {number} p */
+const caretTo = (state, p) => state.update({ selection: EditorSelection.cursor(p) }).state;
+/** The text of a widget as it stands on screen. @param {any} w */
+const widgetText = (w) => (w.cls === "tv-space" || w.cls === "tv-entity" || w.cls === "tv-cdata" ? w.text : w.cls.startsWith("tv-break") ? "\n" : `[${w.text}]`);
+/**
+ * What the view draws, read from the decorations CodeMirror renders: the
+ * characters outside replaced ranges and the text of each widget, up to `to`.
+ * With `lines`, the class of each line decoration stands as {class}.
+ * @param {EditorState} state @param {ReturnType<typeof textView>} tv
+ */
+function drawnOf(state, tv, to = state.doc.length, lines = false) {
+  const built = /** @type {any} */ (tv.info(state));
+  let out = "";
+  let at = 0;
+  for (const c = built.deco.iter(); c.value && c.from < to; c.next()) {
+    const { spec } = c.value;
+    if (spec.class) {
+      if (lines && c.from === c.to) {
+        out += state.doc.sliceString(at, c.from) + `{${spec.class}}`;
+        at = c.from;
+      }
+      continue;
+    }
+    out += state.doc.sliceString(at, c.from);
+    at = Math.min(c.to, to);
+    if (spec.widget && c.to <= to) out += widgetText(spec.widget);
+  }
+  return out + state.doc.sliceString(at, to);
+}
+const unchanged = (/** @type {string} */ verb, /** @type {string} */ what) => `Nichts ${verb}: Dabei ginge ${what} verloren, und die Textansicht sähe danach genauso aus.${SOURCE_NOTE}`;
+const dragged = (/** @type {string} */ what) => `Nichts verschoben: Die gezogene Passage enthält ${what}. Ziehen verschiebt in der Textansicht nur Text ohne Auszeichnung und ohne Zeichenverweise.${SOURCE_NOTE}`;
+
+test("TC-SEC-02 the keys pass an element the view draws nothing for, and a selection over it is refused with its name", async () => {
   const anchor = teiDoc('<p>abc<anchor xml:id="a1"/>def</p>');
   const a = stateWith(anchor);
   const from = anchor.indexOf("<anchor");
   const to = anchor.indexOf("def");
-  assert.deepEqual(hiddenEnding(a.tv.info(a.state), to), { from, to, kind: "markup" });
+  assert.deepEqual(hiddenEnding(a.tv.info(a.state), to), { from, to, kind: "markup", shows: "" });
+  // The caret stands in front of the anchor, where it is drawn; Backspace takes the c, Delete the d.
+  const caret = caretTo(a.state, to);
+  assert.equal(caret.selection.main.head, from);
+  const back = pressKey(caret, KEYS.Backspace).sliceDoc();
+  assert.equal(back, anchor.slice(0, from - 1) + anchor.slice(from));
+  const forward = pressKey(caret, KEYS.Delete).sliceDoc();
+  assert.equal(forward, anchor.slice(0, to) + anchor.slice(to + 1));
+  for (const [out, text] of [[back, "abdef"], [forward, "abcef"]]) {
+    assert.equal(string(out, "//t:p"), text);
+    assert.equal(string(out, "count(//t:anchor)"), "1");
+  }
   refusals.length = 0;
-  assert.equal(keyed(a.state, to, from, to, "delete.backward"), anchor, "Backspace behind the anchor");
-  assert.equal(keyed(a.state, from, from, to, "delete.forward"), anchor, "Delete before the anchor");
   assert.equal(edited(a.state, anchor.indexOf("c<anchor"), to + 1, "Q"), anchor, "a selection over it overwritten");
   assert.equal(edited(a.state, anchor.indexOf("c<anchor"), to + 1, "", "delete.selection"), anchor, "a selection over it deleted");
-  assert.deepEqual(await reported(), [lost("gelöscht", "anchor"), lost("gelöscht", "anchor"), lost("geschrieben", "anchor"), lost("gelöscht", "anchor")]);
+  assert.deepEqual(await reported(), [lost("geschrieben", "anchor"), lost("gelöscht", "anchor")]);
   const sup = teiDoc('<p>abc<hi rend="sup"></hi>def</p>');
   const s = stateWith(sup);
-  assert.equal(keyed(s.state, sup.indexOf("<hi"), sup.indexOf("<hi"), sup.indexOf("def"), "delete.forward"), sup, "Delete before an empty element");
+  assert.equal(edited(s.state, sup.indexOf("c<hi"), sup.indexOf("def") + 1, "", "delete.selection"), sup, "a selection over an empty element");
   assert.deepEqual(await reported(), [lost("gelöscht", "hi")]);
 });
 
@@ -648,84 +730,352 @@ test("TC-SEC-02 a deletion removes an element where the view draws it: a marked 
   assert.equal(edited(state, mark[0], mark[1], "", "delete.selection"), doc.slice(0, mark[0]) + doc.slice(mark[1]));
   const hi = [doc.indexOf('<hi rend="i">'), doc.indexOf("</hi>") + 5];
   assert.equal(edited(state, hi[0], hi[1], "", "delete.selection"), doc.slice(0, hi[0]) + doc.slice(hi[1]));
-  // Backspace at the start of a transcription line removes its line break element with the indentation before it.
+  // Backspace at the start of a transcription line inside a paragraph removes its line break element with the indentation before it.
   const lb = doc.indexOf("<lb/>di Savoia");
   const lineStart = doc.lastIndexOf("\n", lb) + 1;
-  assert.equal(keyed(state, lb + 5, lineStart, lb + 5, "delete.backward"), doc.slice(0, lineStart) + doc.slice(lb + 5));
+  assert.equal(pressKey(caretTo(state, lb + 5), KEYS.Backspace).sliceDoc(), doc.slice(0, lineStart) + doc.slice(lb + 5));
   // Backspace behind a page break removes it; the page divider goes with it.
   const paged = teiDoc('<p>eins <pb n="2" facs="#f2"/>zwei</p>');
   const p = stateWith(paged);
   const pb = [paged.indexOf("<pb"), paged.indexOf("zwei")];
-  assert.equal(keyed(p.state, pb[1], pb[0], pb[1], "delete.backward"), paged.slice(0, pb[0]) + paged.slice(pb[1]));
+  assert.equal(pressKey(caretTo(p.state, pb[1]), KEYS.Backspace).sliceDoc(), paged.slice(0, pb[0]) + paged.slice(pb[1]));
 });
 
-test("TC-SEC-02 Backspace or Delete beside a comment, a processing instruction or a CDATA section names it and says that the arrow key passes it", async () => {
-  for (const [body, piece, what] of [
-    ["<p>abc<!-- note -->def</p>", "<!-- note -->", "ein Kommentar, den die Textansicht nicht zeigt"],
-    ["<p>abc<?pi x?>def</p>", "<?pi x?>", "eine Verarbeitungsanweisung, die die Textansicht nicht zeigt"],
-    ["<p>abc<![CDATA[a&b]]>def</p>", "<![CDATA[a&b]]>", "ein CDATA-Abschnitt, den die Textansicht zeigt, aber nicht bearbeitet"],
-  ]) {
+test("TC-SEC-02 Backspace and Delete beside a comment or a processing instruction take the character drawn beside the caret; beside a CDATA section they name it and say that the arrow key passes it; at the ends of the main text they say nothing", async () => {
+  for (const [body, piece] of [["<p>abc<!-- note -->def</p>", "<!-- note -->"], ["<p>abc<?pi x?>def</p>", "<?pi x?>"]]) {
     const doc = teiDoc(body);
     const { state } = stateWith(doc);
     const from = doc.indexOf(piece);
     const to = from + piece.length;
-    refusals.length = 0;
-    assert.equal(keyed(state, to, from, to, "delete.backward"), doc);
-    assert.equal(keyed(state, from, from, to, "delete.forward"), doc);
-    assert.deepEqual(await reported(), [besideCaret("Vor", what), besideCaret("Hinter", what)], piece);
+    const caret = caretTo(state, to);
+    assert.equal(caret.selection.main.head, from, piece);
+    assert.equal(pressKey(caret, KEYS.Backspace).sliceDoc(), doc.slice(0, from - 1) + doc.slice(from), piece);
+    assert.equal(pressKey(caret, KEYS.Delete).sliceDoc(), doc.slice(0, to) + doc.slice(to + 1), piece);
   }
-  // At the start of the text the arrow key does not pass it, and the message does not say so.
-  const doc = teiDoc("<p><!--x-->Hallo</p>");
-  const { state, tv } = stateWith(doc);
-  const at = doc.indexOf("Hallo");
-  const h = hiddenEnding(tv.info(state), at);
+  const doc = teiDoc("<p>abc<![CDATA[a&b]]>def</p>");
+  const { state } = stateWith(doc);
+  const from = doc.indexOf("<![CDATA[");
+  const to = doc.indexOf("def");
   refusals.length = 0;
-  assert.equal(keyed(state, at, h.from, at, "delete.backward"), doc);
-  assert.deepEqual(await reported(), [besideCaret("Vor", "ein Kommentar, den die Textansicht nicht zeigt", false)]);
+  assert.equal(pressKey(caretTo(state, to), KEYS.Backspace).sliceDoc(), doc);
+  assert.equal(pressKey(caretTo(state, from), KEYS.Delete).sliceDoc(), doc);
+  const what = "ein CDATA-Abschnitt, den die Textansicht zeigt, aber nicht bearbeitet";
+  assert.deepEqual(await reported(), [besideCaret("Vor", what), besideCaret("Hinter", what)]);
+  const edge = teiDoc("<p><!--x-->Hallo<!--y--></p>");
+  const e = stateWith(edge);
+  const hallo = edge.indexOf("Hallo");
+  assert.equal(pressKey(caretTo(e.state, hallo), KEYS.Backspace).sliceDoc(), edge);
+  assert.equal(pressKey(caretTo(e.state, hallo + 5), KEYS.Delete).sliceDoc(), edge);
+  assert.deepEqual(await reported(), []);
 });
 
 test("TC-SEC-02 the card wording stands only where a card can be opened; elsewhere the refusal says that markup the view does not show stands here", async () => {
-  // Backspace at the very start of the first text would remove the start tag of the paragraph.
-  const first = teiDoc("<p>Hallo</p>");
-  const f = stateWith(first);
-  const hallo = first.indexOf("Hallo");
-  const before = hiddenEnding(f.tv.info(f.state), hallo);
-  refusals.length = 0;
-  assert.equal(keyed(f.state, hallo, before.from, hallo, "delete.backward"), first);
-  // Backspace behind </hi>, whose element has no card.
   const hi = teiDoc('<p><hi rend="i">abc</hi>def</p>');
   const h = stateWith(hi);
-  const def = hi.indexOf("def");
-  assert.equal(keyed(h.state, def, hi.indexOf("</hi>"), def, "delete.backward"), hi);
-  // Backspace behind </persName>, whose card opens with Enter.
   const pers = teiDoc('<p><persName ref="#x">Reichner</persName> schreibt</p>');
   const p = stateWith(pers);
-  const after = pers.indexOf(" schreibt");
-  assert.equal(keyed(p.state, after, pers.indexOf("</persName>"), after, "delete.backward"), pers);
-  assert.deepEqual(await reported(), [
-    besideCaret("Vor", "Auszeichnung, die die Textansicht nicht zeigt (<p>)", false),
-    besideCaret("Vor", "Auszeichnung, die die Textansicht nicht zeigt (</hi>)"),
-    REFUSED,
-  ]);
-  // Backspace at the start of a transcription line removes only hidden indentation, and says so.
-  const lines = teiDoc("<p>eins<lb/>\n      zwei</p>");
-  const l = stateWith(lines);
-  const zwei = lines.indexOf("zwei");
-  const indent = hiddenEnding(l.tv.info(l.state), zwei);
-  assert.equal(indent.from, lines.indexOf("\n", lines.indexOf("eins")) + 1);
-  assert.equal(keyed(l.state, zwei, indent.from, zwei, "delete.backward"), lines);
-  assert.deepEqual(await reported(), [besideCaret("Vor", "nur Leerraum des Quelltexts, den die Textansicht nicht zeigt")]);
+  refusals.length = 0;
+  assert.equal(edited(h.state, hi.indexOf("bc</hi>"), hi.indexOf("ef</p>"), "", "delete.selection"), hi, "a selection that cuts </hi>, whose element has no card");
+  assert.equal(edited(p.state, pers.indexOf("ner</"), pers.indexOf("chreibt"), "", "delete.selection"), pers, "a selection that cuts </persName>, whose card opens with Enter");
+  // Delete at the end of a paragraph would remove its end tag; the arrow key passes it.
+  const two = teiDoc("<p>eins</p>\n    <p>zwei</p>");
+  const t = stateWith(two);
+  const eins = two.indexOf("eins") + 4;
+  assert.equal(pressKey(caretTo(t.state, eins), KEYS.Delete).sliceDoc(), two);
+  assert.deepEqual(await reported(), [markupHere("gelöscht", "</hi>"), REFUSED, besideCaret("Hinter", "Auszeichnung, die die Textansicht nicht zeigt (</p>)")]);
 });
 
-test("TC-SEC-02 the arrow key moving back to the start of a transcription line goes on to the end of the line before", () => {
-  const doc = teiDoc("<p>eins<lb/>\n      zwei</p>");
-  const { state } = stateWith(doc);
-  const zwei = doc.indexOf("zwei");
-  const nl = doc.indexOf("\n", doc.indexOf("eins"));
-  const at = state.update({ selection: EditorSelection.cursor(zwei) }).state;
-  assert.equal(at.update({ selection: EditorSelection.cursor(nl + 1), userEvent: "select" }).state.selection.main.head, nl, "the arrow key");
-  assert.equal(at.update({ selection: EditorSelection.cursor(nl + 1), userEvent: "select.pointer" }).state.selection.main.head, zwei, "a click");
+test("TC-SEC-02 source places drawn at the same spot are one caret place: behind hidden markup at the start of a line, in front of it elsewhere", () => {
+  const doc = teiDoc('<p>abc<!-- note -->def\n      <lb/>Herr <persName ref="#x">Reichner</persName> schreibt.</p>\n    <p>\n      <lb/>Neu</p>');
+  const { state, tv } = stateWith(doc);
+  const head = (/** @type {number} */ p) => caretTo(state, p).selection.main.head;
+  const comment = doc.indexOf("<!--");
+  for (let p = comment; p <= doc.indexOf("def"); p++) assert.equal(head(p), comment, `in the comment at ${p}`);
+  const herr = doc.indexOf("Herr");
+  const nl = doc.indexOf("\n", comment);
+  assert.equal(head(nl), nl, "the end of the line before");
+  for (let p = nl + 1; p <= herr; p++) assert.equal(head(p), herr, `before Herr at ${p}`);
+  assert.equal(head(doc.indexOf("Reichner")), doc.indexOf("<persName"));
+  assert.equal(head(doc.indexOf(" schreibt")), doc.indexOf("</persName>"));
+  const end = doc.indexOf("schreibt.") + 9;
+  const kept = doc.lastIndexOf("\n", doc.indexOf("<lb/>Neu"));
+  for (let p = end; p <= kept; p++) assert.equal(head(p), end, `behind schreibt. at ${p}`);
+  const neu = doc.indexOf("Neu");
+  for (let p = kept + 1; p <= neu; p++) assert.equal(head(p), neu, `before Neu at ${p}`);
+  assert.equal(tv.visiblePos(state, doc.indexOf("<lb/>Herr") + 2), herr);
 });
+
+test("TC-SEC-02 a deletion passes only where what the view draws changes: at the start of a paragraph Backspace does nothing and say nothing, and a selection of a hidden line break alone is refused with its name", async () => {
+  const { state } = stateWith(LETTER);
+  const starts = [...LETTER.matchAll(/<p>\n\s*<lb\/>/g)].map((m) => (m.index ?? 0) + m[0].length);
+  assert.ok(starts.length > 5);
+  refusals.length = 0;
+  for (const s of starts) assert.equal(pressKey(caretTo(state, s), KEYS.Backspace).sliceDoc(), LETTER, `Backspace before ${LETTER.slice(s, s + 20)}`);
+  assert.deepEqual(await reported(), []);
+  const s = starts[1];
+  assert.equal(edited(state, LETTER.lastIndexOf("\n", s) + 1, s, "", "delete.selection"), LETTER, "the indentation and <lb/> selected");
+  assert.deepEqual(await reported(), [unchanged("gelöscht", "das Element <lb/>")]);
+  // In the flowing layout the line break behind a hyphen is drawn as nothing:
+  // the keys beside it take the hyphen and the v, never the <lb/> alone.
+  const f = stateWith(LETTER, "flow");
+  const hy = LETTER.indexOf("selbst-") + 7;
+  const lb = LETTER.indexOf("<lb/>verständlich") + 5;
+  const caret = caretTo(f.state, lb);
+  assert.equal(caret.selection.main.head, hy);
+  assert.equal(pressKey(caret, KEYS.Backspace).sliceDoc(), LETTER.slice(0, hy - 1) + LETTER.slice(hy));
+  assert.equal(pressKey(caret, KEYS.Delete).sliceDoc(), LETTER.slice(0, lb) + LETTER.slice(lb + 1));
+  assert.equal(edited(f.state, hy, lb, "", "delete.selection"), LETTER, "the hidden break selected");
+  assert.deepEqual(await reported(), [unchanged("gelöscht", "das Element <lb/>")]);
+});
+
+test("TC-SEC-02 Backspace at the start of a transcription line and Delete at its end join the lines by removing the <lb/>, wherever it stands in the source", () => {
+  for (const [body, source] of [["<p>eins<lb/>\n      zwei</p>", "<lb/>"], ["<p>eins\n      <lb/>zwei</p>", "      <lb/>"]]) {
+    const doc = teiDoc(body);
+    const { state } = stateWith(doc);
+    const joined = doc.replace(source, "");
+    const back = pressKey(caretTo(state, doc.indexOf("zwei")), KEYS.Backspace).sliceDoc();
+    const forward = pressKey(caretTo(state, doc.indexOf("eins") + 4), KEYS.Delete).sliceDoc();
+    for (const out of [back, forward]) {
+      assert.equal(string(out, "count(//t:lb)"), "0", body);
+      assert.match(string(out, "//t:p"), /^eins\s+zwei$/, body);
+    }
+    assert.equal(back, joined, body);
+    assert.equal(forward, joined, body);
+  }
+});
+
+test("TC-SEC-02 at the two ends of the main text Backspace and Delete do nothing and say nothing", async () => {
+  const { state } = stateWith(LETTER);
+  const first = LETTER.indexOf("Hotel Westminster");
+  const last = LETTER.indexOf("Lesung durch den Geist erteilt") + "Lesung durch den Geist erteilt".length;
+  refusals.length = 0;
+  assert.equal(pressKey(caretTo(state, first), KEYS.Backspace).sliceDoc(), LETTER, "Backspace at the start");
+  assert.equal(pressKey(caretTo(state, last), KEYS.Delete).sliceDoc(), LETTER, "Delete at the end");
+  assert.deepEqual(await reported(), []);
+  assert.equal(pressKey(caretTo(state, last), KEYS.Backspace).sliceDoc(), LETTER.slice(0, last - 1) + LETTER.slice(last), "one place in, the keys work");
+});
+
+test("TC-SEC-02 a passage dragged inside the editor that holds markup or a reference is refused with what it holds, and plain text moves", async () => {
+  const doc = teiDoc('<p>Brief an Herrn &amp; Co. heute\n      <lb/>und <persName ref="#x">Reichner</persName> morgen</p>');
+  const { state } = stateWith(doc);
+  // As the editor dispatches a move: the passage goes, its plain text arrives at the drop place.
+  const drag = (/** @type {number} */ from, /** @type {number} */ to, /** @type {number} */ at) =>
+    state.update({ changes: [{ from, to }, { from: at, insert: plainText(doc.slice(from, to)) }], userEvent: "move.drop" }).state.sliceDoc();
+  refusals.length = 0;
+  const brief = doc.indexOf("Brief an");
+  assert.equal(drag(doc.indexOf("Herrn"), doc.indexOf(" heute"), doc.indexOf("morgen")), doc, "a reference");
+  assert.equal(drag(doc.indexOf("heute"), doc.indexOf(" <persName"), brief), doc, "a line break");
+  assert.equal(drag(doc.indexOf("und <pers"), doc.indexOf(" morgen"), brief), doc, "a marked passage");
+  assert.deepEqual(await reported(), [dragged("einen Zeichenverweis (&amp;)"), dragged("einen Zeilenumbruch (<lb/>)"), dragged("Auszeichnung (<persName>)")]);
+  const word = doc.indexOf("heute");
+  const moved = drag(word, word + 5, brief);
+  assert.equal(moved, doc.slice(0, brief) + "heute" + doc.slice(brief, word) + doc.slice(word + 5));
+  assert.equal(string(moved, "//t:p").slice(0, 10), "heuteBrief");
+});
+
+// The note on an undo or redo the view does not show comes from the view, so the browser case checks it.
+test("TC-SEC-02 undo and redo stay possible in the text view, also of a change the view does not show", async () => {
+  const { state } = stateWith(LETTER);
+  const p = LETTER.indexOf("<p>", LETTER.indexOf("<body")) + 2;
+  const withAttr = state.update({ changes: { from: p, insert: ' rend="x"' }, userEvent: "app.edit" }).state;
+  refusals.length = 0;
+  const undone = pressKey(withAttr, UNDO);
+  assert.equal(undone.sliceDoc(), LETTER);
+  const redone = pressKey(undone, REDO);
+  assert.equal(redone.sliceDoc(), withAttr.sliceDoc());
+  assert.deepEqual(await reported(), []);
+  const first = LETTER.indexOf("Hotel Westminster");
+  const typed = caretTo(state, first).update({ changes: { from: first, insert: "X" }, userEvent: "input.type" }).state;
+  assert.equal(pressKey(typed, UNDO).sliceDoc(), LETTER);
+  assert.deepEqual(await reported(), []);
+});
+
+test("TC-SEC-02 replace all with hits outside the main text says how many lie there and that the XML view replaces there", async () => {
+  const doc = teiDoc("<p>Anna schreibt an Anna</p>", { header: "<title>Brief an Anna</title>" });
+  const { state } = stateWith(doc);
+  const hits = [...doc.matchAll(/Anna/g)].map((m) => ({ from: m.index ?? 0, to: (m.index ?? 0) + 4, insert: "Berta" }));
+  assert.equal(hits.length, 3);
+  refusals.length = 0;
+  assert.equal(state.update({ changes: hits, userEvent: "input.replace.all" }).state.sliceDoc(), doc);
+  assert.equal(state.update({ changes: hits.slice(0, 1), userEvent: "input.replace.all" }).state.sliceDoc(), doc);
+  const body = hits.slice(1);
+  const replaced = state.update({ changes: body, userEvent: "input.replace.all" }).state.sliceDoc();
+  assert.equal(string(replaced, "//t:p"), "Berta schreibt an Berta");
+  assert.deepEqual(await reported(), [
+    "Nichts ersetzt: 1 von 3 Treffern liegt außerhalb des Haupttexts, wo die Textansicht nichts ändert. Dort ersetzt die XML-Ansicht.",
+    "Nichts ersetzt: Der Treffer liegt außerhalb des Haupttexts, wo die Textansicht nichts ändert. Dort ersetzt die XML-Ansicht.",
+  ]);
+});
+
+/**
+ * A view as CodeMirror's commands see it, for a state without a page. It is
+ * made from the editor's own prototype, so the commands skip atomic ranges as
+ * they do in the editor; the line boundary of the Mac line commands is the
+ * nearest line the view draws, as its kept line breaks, break widgets and page
+ * widgets bound it. Wrapped lines do not exist here; the browser sweep presses
+ * the keys on a page.
+ * @param {EditorState} state @param {ReturnType<typeof textView>} tv @param {(tr: any) => void} dispatch
+ */
+function commandView(state, tv, dispatch) {
+  const built = /** @type {any} */ (tv.info(state));
+  /** @type {number[]} */
+  const starts = [0];
+  /** @type {number[]} */
+  const ends = [];
+  /** @type {{ from: number, to: number }[]} */
+  const replaced = [];
+  for (const c = built.deco.iter(); c.value; c.next()) {
+    const { spec } = c.value;
+    if (spec.class) continue;
+    replaced.push({ from: c.from, to: c.to });
+    if (spec.widget && /^tv-(break|page)/.test(spec.widget.cls)) {
+      ends.push(c.from);
+      starts.push(c.to);
+    }
+  }
+  const doc = state.doc.toString();
+  for (let i = doc.indexOf("\n"); i >= 0; i = doc.indexOf("\n", i + 1)) {
+    if (replaced.some((r) => r.from <= i && i < r.to)) continue;
+    ends.push(i);
+    starts.push(i + 1);
+  }
+  ends.push(doc.length);
+  const view = Object.create(EditorView.prototype);
+  Object.defineProperties(view, {
+    state: { value: state },
+    dispatch: { value: dispatch },
+    moveToLineBoundary: {
+      value: (/** @type {any} */ range, /** @type {boolean} */ forward) =>
+        EditorSelection.cursor(forward ? Math.min(...ends.filter((e) => e >= range.head)) : Math.max(...starts.filter((s) => s <= range.head))),
+    },
+  });
+  return view;
+}
+/** The deleting keys of the editor with the commands they run, the Mac line commands included. */
+const DELETING = /** @type {[string, (view: any) => boolean][]} */ ([
+  ["Backspace", defaultKeymap.find((b) => b.key === "Backspace")?.run],
+  ["Delete", defaultKeymap.find((b) => b.key === "Delete")?.run],
+  ["Ctrl+Backspace", defaultKeymap.find((b) => b.key === "Mod-Backspace")?.run],
+  ["Ctrl+Delete", defaultKeymap.find((b) => b.key === "Mod-Delete")?.run],
+  ["Cmd+Backspace (Mac)", defaultKeymap.find((b) => b.mac === "Mod-Backspace" && !b.key)?.run],
+  ["Cmd+Delete (Mac)", defaultKeymap.find((b) => b.mac === "Mod-Delete" && !b.key)?.run],
+]);
+const MARKS = new RegExp(`</?(${Object.keys(source.textView.marks).join("|")})[\\s/>]`);
+
+/**
+ * The text of the main text as libxml2 reads it, which shares no code with
+ * the view: text with its white space as spaces and CDATA, a line end at every element that breaks a line in
+ * the layout, and each badge pattern of the edition as its badge. Its lines
+ * without white space are what the view draws, labels of its own aside.
+ * @param {string} text @param {"lines" | "flow"} layout
+ */
+function readByLibxml2(text, layout) {
+  const cfg = source.textView;
+  const breaks = new Set([cfg.pageBreak, ...cfg.blocks, ...(layout === "lines" ? [cfg.lineBreak] : [])]);
+  const read = withDocument(text, (doc) => {
+    let out = "";
+    const walk = (/** @type {any} */ node) => {
+      for (let c = node.firstChild; c; c = c.next) {
+        const kind = c.constructor.name;
+        // White space of the source, line ends included, is layout; lines come from the elements alone.
+        if (kind === "XmlText") out += c.content.replace(/\s+/g, " ");
+        else if (kind === "XmlCData") out += c.content;
+        else if (kind === "XmlElement") {
+          if (breaks.has(c.name)) out += "\n";
+          walk(c);
+        }
+      }
+    };
+    walk(doc.find("//t:text/t:body", NS)[0]);
+    return out;
+  });
+  return cfg.badges.reduce((s, b) => s.replace(new RegExp(b.pattern, "g"), b.text), read);
+}
+/** Lines without white space and without empty lines. @param {string} s */
+const inkLines = (s) => s.split("\n").map((l) => l.replace(/\s+/g, "")).filter(Boolean);
+
+/**
+ * Where the reviewed evidence file differs from the letter: its marks, which
+ * carry a resp, its page breaks, its badges and its {...} remarks. The letter
+ * is swept at every place; the evidence file at the places within 40
+ * characters of one of these, which leaves out the plain text between them,
+ * the same text the letter sweep covers. The whole run of both took about
+ * 35 s, too long for the unit suite.
+ * @param {string} doc
+ */
+const nearEvidence = (doc) => {
+  const at = [...doc.matchAll(new RegExp(`</?(${Object.keys(source.textView.marks).join("|")})[\\s>]|<pb\\b|\\[\\?\\]|[{}]`, "g"))].map((m) => m.index ?? 0);
+  return (/** @type {number} */ h) => at.some((p) => Math.abs(p - h) <= 40);
+};
+const SWEPT = /** @type {[string, string, ((h: number) => boolean) | null][]} */ ([
+  ["the letter at every place", LETTER, null],
+  ["its reviewed evidence file near its marks, page breaks, badges and remarks", EVIDENCE, nearEvidence(EVIDENCE)],
+]);
+for (const [label, doc, chosen] of SWEPT) {
+  for (const layout of /** @type {const} */ (["lines", "flow"])) {
+    test(`TC-SEC-02 sweep of ${label} in the ${layout} layout: every deleting key at every caret place changes what the view draws or leaves the source as it was, with true refusals and silence only at the ends of the main text and the start of a paragraph`, { timeout: 300000 }, async () => {
+      const { state, tv } = stateWith(doc, layout);
+      const before = tv.drawn(state);
+      // The drawn text the guard compares is first checked against libxml2.
+      const badges = new Set(source.textView.badges.map((b) => b.text));
+      const own = before.replace(/([^]*)/g, (_m, l) => (badges.has(l) ? l : ""));
+      assert.deepEqual(inkLines(own), inkLines(readByLibxml2(doc, layout)));
+      const root = /** @type {any} */ (tv.info(state)).root;
+      // Every place the caret can rest on: what the arrow keys reach, which the browser sweep walks.
+      const places = new Set();
+      for (let p = root.from; p <= root.to; p++) places.add(caretTo(state, p).selection.main.head);
+      const all = [...places].sort((x, y) => x - y);
+      const [first, last] = [all[0], all.at(-1)];
+      const sorted = chosen ? all.filter(chosen) : all;
+      /** @type {string[]} */
+      const problems = [];
+      let removals = 0;
+      let refused = 0;
+      refusals.length = 0;
+      for (const h of sorted) {
+        const at = caretTo(state, h);
+        const where = JSON.stringify(`${doc.slice(h - 15, h)}|${doc.slice(h, h + 15)}`);
+        const startOfLine = /\{tv-(block-start|page-line)\}$/.test(drawnOf(state, tv, h, true));
+        for (const [key, run] of DELETING) {
+          let next = at;
+          try {
+            run(commandView(at, tv, (/** @type {any} */ tr) => { next = tr.state; }));
+          } catch (e) {
+            problems.push(`${key} at ${where} threw ${/** @type {Error} */ (e).message}`);
+            await reported();
+            continue;
+          }
+          const said = await reported();
+          const out = next.sliceDoc();
+          const back = key.includes("Backspace");
+          if (out !== doc) {
+            removals++;
+            if (tv.drawn(next) === before) problems.push(`${key} at ${where} changed the source and nothing drawn`);
+            if (!wellFormed(out)) problems.push(`${key} at ${where} left a document libxml2 does not read`);
+            continue;
+          }
+          if (!said.length) {
+            const quiet = back ? h === first || startOfLine : h === last;
+            if (!quiet) problems.push(`${key} at ${where} did nothing and said nothing`);
+            continue;
+          }
+          refused++;
+          for (const m of said) {
+            if (m.startsWith("Außerhalb") || m.includes("Die Auswahl")) problems.push(`${key} at ${where} said ${m}`);
+            if (m.includes("Vor der Einfügemarke") && !back) problems.push(`${key} at ${where} speaks of before the caret: ${m}`);
+            if (m.includes("Hinter der Einfügemarke") && back) problems.push(`${key} at ${where} speaks of behind the caret: ${m}`);
+            if (m === REFUSED) {
+              const run = back ? /(?:<[^<>]*>|\s)*$/.exec(doc.slice(0, h))?.[0] : /^(?:<[^<>]*>|\s)*/.exec(doc.slice(h))?.[0];
+              if (!MARKS.test(run ?? "")) problems.push(`${key} at ${where} speaks of a mark where none stands: ${JSON.stringify(run)}`);
+            }
+          }
+        }
+      }
+      assert.ok(sorted.length > (chosen ? 500 : 2000) && removals > 3 * sorted.length, JSON.stringify({ places: sorted.length, removals, refused }));
+      assert.deepEqual(problems.slice(0, 12), [], `${problems.length} problems at ${sorted.length} places, ${removals} removals, ${refused} refusals`);
+    });
+  }
+}
 
 test("TC-SEC-02 a caret or an insertion behind the last visible text stands at its end, also in a corpus", () => {
   const doc = teiDoc("<p>Text</p>");

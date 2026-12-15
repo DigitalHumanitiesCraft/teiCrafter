@@ -247,6 +247,15 @@
   .pane-text > .toolbar > #work-button { --check-min: 4.5rem; }
   .check > .icon, .check > .key { flex-shrink: 0; }
   .check .label { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* A label the button would cut shorter than three characters and the ellipsis gives way whole (fitCheckLabels in app.js). */
+  .check[data-short] .label {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
   .source-form:not([hidden]) + .toolbar-gap { display: none; }
 
   .icon-button {
