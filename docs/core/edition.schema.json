@@ -112,6 +112,11 @@
         "lineBreak": { "type": "string", "minLength": 1 },
         "pageBreak": { "type": "string", "minLength": 1 },
         "blocks": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "cells": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "description": "The cells of a table row: the cells of a row stay on its line, apart by a drawn border that typing and deleting do not cross, and an empty cell is drawn as a box. The row and the table are blocks. Absent, the TEI element cell."
+        },
         "marks": {
           "type": "object",
           "additionalProperties": { "type": "string" },

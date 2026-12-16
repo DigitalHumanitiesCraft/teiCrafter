@@ -146,6 +146,27 @@ const chrome = EditorView.theme({
   ".tv-empty.tv-el-del, .tv-empty.tv-el-add, .tv-empty.tv-el-unclear": { borderColor: "var(--text)" },
   ".tv-empty.tv-unlinked": { borderColor: "var(--muted)", borderStyle: "dashed" },
   ".tv-empty.tv-open": { borderColor: "var(--orange)", backgroundColor: "color-mix(in oklch, var(--orange) 10%, transparent)" },
+  // The border between two cells of a table row, and an empty cell as a dotted
+  // box of a cell's width, so that the columns of a row can be counted.
+  ".tv-cell": { color: "var(--muted)", paddingInline: "0.45em", fontWeight: "400" },
+  ".tv-cell-empty": {
+    display: "inline-block",
+    width: "1.6em",
+    height: "1.05em",
+    verticalAlign: "-0.2em",
+    border: "1px dotted var(--muted)",
+    borderRadius: "2px",
+  },
+  ".tv-cell-closed::after": {
+    content: '""',
+    display: "inline-block",
+    width: "1.6em",
+    height: "1.05em",
+    verticalAlign: "-0.2em",
+    marginInlineStart: "0.45em",
+    border: "1px dotted var(--muted)",
+    borderRadius: "2px",
+  },
   // A proposal of an outside producer, not yet decided (js/proposals.js):
   // violet and dashed with a framed outline, in both views, so it reads as
   // proposed without relying on colour.

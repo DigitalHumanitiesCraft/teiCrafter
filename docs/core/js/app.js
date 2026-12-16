@@ -25,12 +25,13 @@ import { attachSplit } from "./split.js";
 import { openSpotsField, openSpotsIn, setOpenSpots } from "./spots.js";
 import { acceptanceEdits, scannedFacts, withdrawalEdits, workChangeEdits, workingState, writeProblem } from "./state.js";
 import { documentFacts, labelReferenceProblems, pageAtOffset, parseXml, referenceProblems } from "./tei.js";
-import { hasLineBreaks, markName, textView } from "./textview.js";
+import { CELL_SELECTION, crossesCell, hasLineBreaks, markName, textView } from "./textview.js";
 import { attachTooltips } from "./tooltip.js";
 import { $, icon, setStatus } from "./ui.js";
 import { identify, valuesProblem } from "./valueeditors.js";
 import { chooseSchema, createValidator } from "./validate.js";
 import { createViewer } from "./viewer.js";
+import { createTeiFacsimile } from "./facsimile.js";
 import { EditorState, EditorView } from "../vendor/codemirror/codemirror.js";
 
 /**
@@ -514,10 +515,25 @@ const viewer = createViewer($("viewer"), (index, count) => {
   $("page-label").replaceChildren(Object.assign(document.createElement("span"), { className: "page-long", textContent: `Seite ${label} von ${count}` }), short);
   $("page-prev").disabled = index === 0;
   $("page-next").disabled = index === count - 1;
+  teiFacsimile.onPage(index, count);
+});
+// The page images the document names in its own facsimile, after IIIF (showFacsimile).
+const teiFacsimile = createTeiFacsimile({
+  viewer,
+  element: $("viewer"),
+  status: (state, message) => setStatus(iiifStatus, state, message),
+  folderButton: $("image-folder-open"),
+  folderInput: $("image-folder"),
+  onLoaded: (labels) => {
+    pageLabels = labels;
+    $("view-tools").hidden = false;
+    toggleSource(false);
+  },
 });
 viewer.onError((message) => {
-  setStatus(iiifStatus, "error", message);
-  toggleSource(true);
+  // An image the document names that does not load is said for its page; the text stays usable.
+  setStatus(iiifStatus, teiFacsimile.active ? "" : "error", teiFacsimile.failed() || message);
+  if (!teiFacsimile.active) toggleSource(true);
 });
 
 attachSplit({ workspace: $("workspace"), splitter: $("splitter"), hide: $("facs-hide"), show: $("facs-show"), storageKey: `${edition.storageKey}:split` });
@@ -873,7 +889,9 @@ const menu = createActionMenu({
   // A selection that cannot be annotated endangers nothing, so the tone is neutral.
   report: (message) => report("", message),
   markupNote: () =>
-    mode === "text"
+    mode === "text" && crossesCell(editor.docText(), editor.selection().from, editor.selection().to, textViewConfig)
+      ? CELL_SELECTION
+      : mode === "text"
       ? "Die Auswahl reicht über einen Absatz oder eine Auszeichnung hinaus. Bitte innerhalb eines Absatzes und außerhalb bestehender Auszeichnungen markieren."
       : "Die Markierung enthält Markup. Nur Text und Zeilenumbrüche markieren.",
 });
@@ -1143,6 +1161,7 @@ function render() {
   statusRead = true;
   statusOf = { text, status: known.facts.status };
   showFacsimile(known.facts);
+  teiFacsimile.refresh(text);
   updateDocState();
   updateViewSwitch();
 }
@@ -1744,7 +1763,9 @@ function documentOpened(notice) {
  * Loads the facsimile the header facts of the open document name, once per
  * document and only while nobody has entered a manifest by hand: with the
  * first answer of the check that has the facts, also when the opening check
- * ended without them.
+ * ended without them. An address typed by hand comes first, then the IIIF
+ * manifest of the edition, then the images the document names in its own
+ * facsimile, resolved against the address of a document of the list.
  * @param {HeaderFacts} facts
  */
 function showFacsimile(facts) {
@@ -1754,10 +1775,11 @@ function showFacsimile(facts) {
   if (manifest) {
     iiifInput.value = manifest;
     loadImages(manifest);
-  } else toggleSource(true);
+  } else if (!teiFacsimile.show(editor.text, files.path ? new URL(files.path, location.href).href : null)) toggleSource(true);
 }
 
 function clearFacsimile() {
+  teiFacsimile.clear();
   pageLabels = [];
   viewer.clear();
   $("view-tools").hidden = true;
@@ -1777,6 +1799,7 @@ async function loadImages(url) {
     const resolved = await resolveIiif(url);
     if (openedAt !== opened) return;
     if (!resolved.pages.length) throw new Error("Das Manifest enthält keine Bilder.");
+    teiFacsimile.clear();
     pageLabels = resolved.pages.map((p) => p.label);
     viewer.load(resolved.pages);
     $("view-tools").hidden = false;

@@ -28,13 +28,27 @@ import { readAttribute, readTag, referenceEnd, scan } from "./lib/xmlscan.js";
 
 /** Whether an element is drawn as a mark. @param {TextViewConfig} config @param {string} name */
 export const isMark = (config, name) =>
-  config.marks ? Object.hasOwn(config.marks, name) : name !== config.lineBreak && name !== config.pageBreak && !config.blocks.includes(name) && name !== config.root;
+  config.marks ? Object.hasOwn(config.marks, name) : name !== config.lineBreak && name !== config.pageBreak && !config.blocks.includes(name) && !isCell(config, name) && name !== config.root;
+/** Whether an element is a cell of a table row. @param {TextViewConfig} config @param {string} name */
+const isCell = (config, name) => !!config.cells?.includes(name);
+/** Whether a token is a tag of a cell. @param {TextViewConfig} config @param {Token} t */
+const cellTag = (config, t) => (t.kind === "start" || t.kind === "end" || t.kind === "empty") && isCell(config, t.name);
+
+/**
+ * Whether [from, to) of a text holds a tag of a cell, so that wrapping it
+ * would reach across the border of a cell.
+ * @param {string} text @param {number} from @param {number} to @param {TextViewConfig} config
+ */
+export function crossesCell(text, from, to, config) {
+  if (!config.cells?.length) return false;
+  return scan(text).tokens.some((t) => t.from < to && t.to > from && cellTag(config, t));
+}
 /** The name of a mark as the view says it. @param {TextViewConfig} config @param {string} name */
 export const markName = (config, name) => config.marks?.[name] ?? name;
 
 /**
  * @typedef {{
- *   root: string, lineBreak: string, pageBreak: string, blocks: string[],
+ *   root: string, lineBreak: string, pageBreak: string, blocks: string[], cells?: string[],
  *   marks?: Record<string, string> | null, missing?: (name: string, attrs: string) => boolean,
  *   badges: { pattern: string, text: string, tip: string }[],
  *   delimiters?: { key: string, open: string, close: string }[],
@@ -46,6 +60,8 @@ export const markName = (config, name) => config.marks?.[name] ?? name;
  * marks with their names; without it every element that is no block, line
  * break or page break is one, named by its element name. `missing` says
  * whether a mark lacks a value its registry entry requires, which is drawn.
+ * `cells` names the cells of a table row: the cells of a row stay on its
+ * line, apart by a drawn border that typing and deleting do not cross.
  * @typedef {{
  *   openWork: (text: string, state: EditorState) => { from: number, to: number, key: string }[],
  *   refresh?: (tr: import("../vendor/codemirror/codemirror.js").Transaction) => boolean,
@@ -74,9 +90,10 @@ export const markName = (config, name) => config.marks?.[name] ?? name;
  * @typedef {{ from: number, to: number, closed: boolean }} Blocked an "&" that starts no
  * complete reference, up to the next ";" (closed) or white space or "<"
  * @typedef {import("./lib/xmlscan.js").Token} Token
- * @typedef {{ deco: import("../vendor/codemirror/codemirror.js").DecorationSet, atomic: RangeSet<any>, hidden: Hidden[], marks: Mark[], root: { from: number, to: number } | null, tokens: Token[], blocked: Blocked[], starts: number[], gaps: Gap[], emptyLines: EmptyLine[] }} Built
+ * @typedef {{ deco: import("../vendor/codemirror/codemirror.js").DecorationSet, atomic: RangeSet<any>, hidden: Hidden[], marks: Mark[], root: { from: number, to: number } | null, tokens: Token[], blocked: Blocked[], starts: number[], gaps: Gap[], emptyLines: EmptyLine[], cells: { from: number, to: number }[] }} Built
  * tokens is the markup inside the shown part as the scanner reads it; starts
- * are the places where a drawn line opens a block or a page, ascending
+ * are the places where a drawn line opens a block or a page, ascending; cells
+ * are the contents of the cells, between their tags
  */
 
 export const REFUSED = "Hier liegt eine Auszeichnung; zum Entfernen die Markierung öffnen.";
@@ -139,6 +156,14 @@ const hitsOutside = (outside, all) => {
 const INDENTATION = "Nichts geschrieben: Hier beginnt eine Zeile des Quelltexts, und Leerraum an ihrem Anfang wäre Einrückung, die die Textansicht nicht zeigt. Die XML-Ansicht zeigt den Quelltext.";
 const BETWEEN = "Nichts geschrieben: Die Auswahl beginnt zwischen Absätzen oder Seiten, vor dem ersten oder hinter dem letzten Text, wo kein Text stehen kann. Einen markierten Seitenumbruch entfernen Rücktaste und Entf.";
 const FLOW_BREAK ="Zeilenumbruch geschrieben. Im Fließtext ist er nicht zu sehen; die Ansicht „Zeilen“ zeigt ihn als neue Zeile.";
+/** Why nothing is written or removed at the border of two cells. @param {string} verb */
+const cellBorder = (verb) => `Nichts ${verb}: Hier grenzen zwei Zellen einer Tabellenzeile aneinander. Text steht in einer Zelle, und über die Grenze zwischen Zellen wird nichts geschrieben oder gelöscht. Zellen fügt die XML-Ansicht hinzu oder entfernt sie.`;
+/** Why a selection across the border of a cell is not wrapped, as the action menu says it. */
+export const CELL_SELECTION = "Die Auswahl reicht über die Grenze einer Tabellenzelle hinaus. Bitte innerhalb einer Zelle markieren.";
+const CELL_LINE = "Kein Zeilenumbruch geschrieben: Eine Tabellenzeile bleibt in der Textansicht eine Zeile. Einen Umbruch in einer Zelle schreibt die XML-Ansicht.";
+const CELL_TIP = "Grenze zwischen zwei Zellen. Tippen und Löschen gehen nicht über sie hinweg.";
+const EMPTY_CELL_TIP = "Leere Zelle. Getippter Text kommt hinein.";
+const CLOSED_CELL_TIP = "Leere Zelle, als leeres Element geschrieben. Text in diese Zelle schreibt die XML-Ansicht.";
 const UNDONE = "Rückgängig gemacht: eine Änderung am Quelltext, die die Textansicht nicht zeigt. Die XML-Ansicht zeigt sie.";
 const REDONE = "Wiederhergestellt: eine Änderung am Quelltext, die die Textansicht nicht zeigt. Die XML-Ansicht zeigt sie.";
 
@@ -374,6 +399,10 @@ function build(state, config, hooks, layout) {
   const gaps = [];
   /** @type {EmptyLine[]} */
   const emptyLines = [];
+  /** @type {{ from: number, to: number }[]} */
+  const cells = [];
+  /** The open cells, by the end of their start tags. @type {number[]} */
+  const openCells = [];
   const hide = (/** @type {number} */ from, /** @type {number} */ to, /** @type {Label | null} */ widget = null, /** @type {Hidden["kind"]} */ kind = "markup", /** @type {Hidden["element"]} */ element = undefined) => {
     if (to <= from && !widget) return;
     decos.push(Decoration.replace(widget ? { widget } : {}).range(from, to));
@@ -386,7 +415,7 @@ function build(state, config, hooks, layout) {
   if (!("from" in part)) {
     // Without bounds the scanner confirms, nothing is shown and every edit is refused.
     hide(0, text.length, new Label(part.why, "tv-head"));
-    return finish(decos, hidden, marks, null, [], blocked, starts, gaps, emptyLines);
+    return finish(decos, hidden, marks, null, [], blocked, starts, gaps, emptyLines, cells);
   }
   const { from: start, to: end } = part;
   const tokens = s.tokens.slice(part.first, part.last);
@@ -411,6 +440,9 @@ function build(state, config, hooks, layout) {
     const g = gap;
     gap = null;
     const { newlines } = g;
+    // Inside a cell and at its edges a line break is drawn as in the flowing text, so that the row stays one line.
+    const border = g.tags.some((t) => cellTag(config, t));
+    const lay = openCells.length || border ? "flow" : layout;
     const pages = g.tags.filter((t) => t.name === config.pageBreak && t.kind !== "end");
     const block = !atEnd && (atStart || g.tags.some((t) => config.blocks.includes(t.name)));
     const lb = g.tags.some((t) => t.name === config.lineBreak && t.kind !== "end");
@@ -421,7 +453,7 @@ function build(state, config, hooks, layout) {
     // In the lines layout every line break element is a line of its own, so
     // two in a row draw an empty line; one at the start of a paragraph or page
     // shares the line that starts it, one before its end does not.
-    const breaks = layout === "lines" ? g.tags.filter((t) => t.name === config.lineBreak && t.kind !== "end") : [];
+    const breaks = lay === "lines" ? g.tags.filter((t) => t.name === config.lineBreak && t.kind !== "end") : [];
     let cursor = g.from;
     /** One line for each anchor: the last source line end before it is kept, or a line widget stands on the anchor. @param {{ t: Token, line: string }[]} anchors */
     const lines = (anchors) => {
@@ -454,6 +486,9 @@ function build(state, config, hooks, layout) {
       }
     } else if (atEnd) {
       lines(breaks.map((t) => ({ t, line: "" })));
+    } else if (!block && border) {
+      // The border between two cells of a row; an empty cell written as one tag stands as its own box.
+      widgets.push({ from: g.from, to: g.to, widget: new Label("│", "tv-cell", CELL_TIP) });
     } else if (beforeBlock.length || breaks.length > 1) {
       const after = breaks.filter((t) => !beforeBlock.includes(t));
       const anchor = after[0] ?? lastBlock;
@@ -462,7 +497,7 @@ function build(state, config, hooks, layout) {
         ...(block && anchor ? [{ t: anchor, line: "tv-block-start" }] : []),
         ...(block ? after.slice(1) : after).map((t) => ({ t, line: "" })),
       ]);
-    } else if (block || (lb && layout === "lines")) {
+    } else if (block || (lb && lay === "lines")) {
       const last = newlines.at(-1);
       if (last !== undefined) keep.push({ at: last, line: block ? "tv-block-start" : "" });
       else {
@@ -489,7 +524,7 @@ function build(state, config, hooks, layout) {
     const wall = pages.length > 0 || g.tags.some((t) => config.blocks.includes(t.name));
     /** @type {Token[]} */
     const editable = [];
-    if (layout === "lines" && (atStart || atEnd || wall)) {
+    if (lay === "lines" && (atStart || atEnd || wall)) {
       let inBlock = !atStart;
       for (const t of g.tags) {
         if (config.blocks.includes(t.name)) inBlock = t.kind === "start";
@@ -568,14 +603,49 @@ function build(state, config, hooks, layout) {
     if (to > at) visible(at, to);
   };
 
+  /** Whether the character data before token `i` lies beside a cell border, comments and processing instructions passed. @param {number} i */
+  const betweenCells = (i) => {
+    let k = i - 1;
+    while (tokens[k]?.kind === "comment" || tokens[k]?.kind === "pi") k--;
+    let j = i;
+    while (tokens[j]?.kind === "comment" || tokens[j]?.kind === "pi") j++;
+    const before = tokens[k];
+    const after = tokens[j];
+    return (!!before && cellTag(config, before) && before.kind !== "start") || (!!after && cellTag(config, after) && after.kind !== "end");
+  };
   const spots = hooks.openWork(text, state);
   let at = start;
   for (const [i, t] of tokens.entries()) {
     // The end tag of an empty mark was drawn with its start tag.
     if (t.from < at) continue;
-    if (t.from > at) characters(at, t.from);
+    // White space between two cells, or before the first and behind the last of a row, is layout like a source line end.
+    if (t.from > at && !text.slice(at, t.from).trim() && betweenCells(i)) hidePiece(at, t.from, null, true);
+    else if (t.from > at) characters(at, t.from);
     at = t.to;
     const next = tokens[i + 1];
+    if (t.kind === "start" && isCell(config, t.name) && next?.kind === "end" && next.name === t.name && next.from === t.to) {
+      // An empty cell is a box the caret stands in, so that typed text fills it.
+      hidePiece(t.from, t.to, t);
+      flush(first);
+      first = false;
+      hide(next.from, next.to, new Label("", "tv-cell-empty", EMPTY_CELL_TIP), "markup", { from: t.from, to: next.to });
+      cells.push({ from: t.to, to: next.from });
+      lastVisible = "";
+      at = next.to;
+      continue;
+    }
+    if (t.kind === "empty" && isCell(config, t.name)) {
+      // A cell written as an empty element holds no place for text; it is seen and left to the XML view.
+      // It counts in the gap before it, so that a border stands there; right behind another empty cell
+      // no gap stands open, and the box carries the border itself.
+      const joined = !gap;
+      gap?.tags.push(t);
+      flush(first);
+      first = false;
+      hide(t.from, t.to, new Label(joined ? "│" : "", joined ? "tv-cell tv-cell-closed" : "tv-cell-empty", CLOSED_CELL_TIP));
+      lastVisible = "";
+      continue;
+    }
     if (t.kind === "start" && isMark(config, t.name) && next?.kind === "end" && next.name === t.name && next.from === t.to) {
       // An empty mark is drawn as a narrow box in its colour in place of its
       // end tag, so that it is seen and the caret before the box stands in it.
@@ -605,6 +675,10 @@ function build(state, config, hooks, layout) {
     const tag = t.kind === "start" || t.kind === "end" || t.kind === "empty";
     // Comments and processing instructions are hidden like tags but carry no layout.
     hidePiece(t.from, t.to, tag ? t : null);
+    if (tag && isCell(config, t.name)) {
+      if (t.kind === "start") openCells.push(t.to);
+      else if (t.kind === "end" && openCells.length) cells.push({ from: /** @type {number} */ (openCells.pop()), to: t.from });
+    }
     if (!tag || !isMark(config, t.name)) continue;
     if (t.kind === "start") stack.push({ name: t.name, attrs: text.slice(t.from + 1 + t.name.length, t.to - 1), openFrom: t.from, openTo: t.to });
     else if (t.kind === "end") {
@@ -660,11 +734,11 @@ function build(state, config, hooks, layout) {
     }
     for (const { b, from, to } of marked) if (!isHidden(from, to)) hide(from, to, new Label(b.text, "tv-badge", b.tip), "badge");
   }
-  return finish(decos, hidden, marks, { from: start, to: end }, tokens, blocked, starts, gaps, emptyLines);
+  return finish(decos, hidden, marks, { from: start, to: end }, tokens, blocked, starts, gaps, emptyLines, cells);
 }
 
-/** @param {any[]} decos @param {Hidden[]} hidden @param {Mark[]} marks @param {{ from: number, to: number } | null} root @param {Token[]} tokens @param {Blocked[]} blocked @param {number[]} starts @param {Gap[]} gaps @param {EmptyLine[]} emptyLines */
-function finish(decos, hidden, marks, root, tokens, blocked, starts, gaps, emptyLines) {
+/** @param {any[]} decos @param {Hidden[]} hidden @param {Mark[]} marks @param {{ from: number, to: number } | null} root @param {Token[]} tokens @param {Blocked[]} blocked @param {number[]} starts @param {Gap[]} gaps @param {EmptyLine[]} emptyLines @param {{ from: number, to: number }[]} cells */
+function finish(decos, hidden, marks, root, tokens, blocked, starts, gaps, emptyLines, cells) {
   const replaced = hidden.filter((h) => h.to > h.from).sort((a, b) => a.from - b.from);
   return {
     deco: Decoration.set(decos, true),
@@ -677,6 +751,7 @@ function finish(decos, hidden, marks, root, tokens, blocked, starts, gaps, empty
     starts,
     gaps,
     emptyLines,
+    cells: cells.sort((a, b) => a.from - b.from),
   };
 }
 
@@ -841,6 +916,9 @@ function opensLine(built, doc, a) {
   const h = endingAt(built.hidden, a);
   return h ? h.shows === "\n" : doc.sliceString(a - 1, a) === "\n";
 }
+
+/** Whether `p` lies in the content of a cell, its tags excluded. @param {Built} built @param {number} p */
+const inCell = (built, p) => built.cells.some((c) => p >= c.from && p <= c.to);
 
 /** The drawn empty line that contains `p`, or null. @param {Built} built @param {number} p */
 const emptyLineAt = (built, p) => built.emptyLines.find((e) => p >= e.from && p <= e.to) ?? null;
@@ -1129,6 +1207,16 @@ function placeProblem(built, config, p) {
     if (t.kind === "comment" || t.kind === "pi" || t.kind === "cdata") return INSIDE[t.kind];
     return isMark(config, t.name) ? REFUSED : markupHere("geschrieben", tagName(t));
   }
+  // Between two cells, before the first or behind the last of a row, text would stand in the row and in no cell.
+  // Comments and processing instructions between the place and a tag do not count.
+  const quiet = (/** @type {Token | undefined} */ t) => t?.kind === "comment" || t?.kind === "pi";
+  let i = firstEndingAfter(built.tokens, p);
+  let k = i - 1;
+  while (quiet(built.tokens[k])) k--;
+  while (quiet(built.tokens[i])) i++;
+  const prev = built.tokens[k];
+  const next = built.tokens[i];
+  if ((prev && cellTag(config, prev) && prev.kind !== "start") || (next && cellTag(config, next) && next.kind !== "end")) return cellBorder("geschrieben");
   const h = around(built.hidden, p);
   if (h) return h.kind === "markup" ? sourceHere("geschrieben") : INSIDE[h.kind];
   if (built.blocked.some((b) => b.from < p && (p < b.to || (p === b.to && !b.closed)))) return UNWRITABLE;
@@ -1177,6 +1265,10 @@ function rangeProblem(built, config, doc, from, to, verb, back, own = false) {
   unmatched.push(...stack);
   // The one nearest the caret is named.
   const nearest = (/** @type {Token[]} */ list) => [...list].sort((a, b) => (back ? b.from - a.from : a.from - b.from))[0];
+  // A cell is neither cut nor removed here, so a row keeps its cells.
+  for (let i = firstEndingAfter(built.tokens, from); i < built.tokens.length && built.tokens[i].from < to; i++) {
+    if (cellTag(config, built.tokens[i])) return cellBorder(verb);
+  }
   if (quiet.length) {
     if (back === null) {
       const names = [...new Set(quiet.map((t) => QUIET[/** @type {keyof typeof QUIET} */ (t.kind)]))];
@@ -1364,7 +1456,7 @@ export function textView(config, hooks, layout) {
       let safe = tr.isUserEvent("input.linebreak") ? raw : escapeText(raw);
       // A line break in pasted or dropped text is in the lines layout what Enter
       // writes; in the flowing text it stays a line end of the source, a space.
-      if (layout === "lines" && (tr.isUserEvent("input.paste") || tr.isUserEvent("input.drop")) && safe.includes("\n")) {
+      if (layout === "lines" && (tr.isUserEvent("input.paste") || tr.isUserEvent("input.drop")) && safe.includes("\n") && !inCell(built, at)) {
         const indent = /^[ \t]*/.exec(doc.lineAt(at).text)?.[0] ?? "";
         safe = safe.replace(/\r?\n/g, `${tr.startState.lineBreak}${indent}<${config.lineBreak}/>`);
       }
@@ -1520,10 +1612,14 @@ export function textView(config, hooks, layout) {
       hooks.onMarkKey(mark);
       return true;
     }
+    const built = info(state);
+    if (built && inCell(built, sel.from)) {
+      hooks.onRefuse(CELL_LINE);
+      return true;
+    }
     const line = state.doc.lineAt(sel.from);
     const indent = /^[ \t]*/.exec(line.text)?.[0] ?? "";
     const one = `${state.lineBreak}${indent}<${config.lineBreak}/>`;
-    const built = info(state);
     let double = false;
     if (layout === "lines" && sel.empty && built && opensBlock(built, sel.from)) {
       const prevWall = built.tokens.findLast((t) => (t.name === config.pageBreak || config.blocks.includes(t.name)) && t.to <= sel.from);

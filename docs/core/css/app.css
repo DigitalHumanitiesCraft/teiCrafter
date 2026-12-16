@@ -191,6 +191,8 @@
   /* The facsimile bar is one row. Another facsimile, rarely needed, is loaded
      below the image, where its link names what it does. */
   .facs-bar, .facs-bar > .toolbar { flex-wrap: nowrap; }
+  /* A page without an image hides the last frame the viewer would keep (js/viewer.js). */
+  .viewer[data-blank] > * { visibility: hidden; }
   .facs-foot {
     display: flex;
     flex-wrap: wrap;
