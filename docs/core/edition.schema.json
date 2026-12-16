@@ -35,7 +35,7 @@
     },
     "titleParts": {
       "x-function": "(title: string) => { title: string, shelfmark: string }",
-      "description": "Splits the title of a document into the title the header shows and a shelfmark. Absent, the title is shown whole."
+      "description": "Splits the title of a document into the title the header shows and a shelfmark, which the tooltip and the accessible description of the title name. Absent, the title is shown whole."
     },
     "manifestFor": {
       "x-function": "(idnos: Record<string, string>) => string | null",

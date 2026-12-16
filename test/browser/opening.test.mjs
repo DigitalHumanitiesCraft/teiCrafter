@@ -250,7 +250,7 @@ test("TC-FID-05 a file dropped on the open document is opened through the openin
     await dropFiles(app.page, ".cm-content", [{ name: OTHER_NAME, bytes: OTHER }]);
     await shown(app.page, OTHER_NAME);
     assert.equal(await app.text(), OTHER.toString("utf8"), "the editor does not hold the dropped file as it is");
-    assert.equal(await app.page.locator("#doc-meta").textContent(), `${OTHER_NAME} | Stefan Zweig Digital`);
+    assert.equal(await app.page.locator("#doc-meta").textContent(), `${OTHER_NAME} | Signatur SZ-AAP/B3.0 | Stefan Zweig Digital`);
     assert.equal(await saveState(app.page), "", "a dropped file counts as unsaved work");
     await save(app.page, /Nichts gespeichert/);
     assert.match(await status(app.page), /^Nichts gespeichert: o_szd\.1481\.tei\.xml ist seit dem Öffnen unverändert\./);
@@ -322,7 +322,7 @@ test("TC-FID-03 TC-FID-05 a dropped UTF-16 file without a byte order mark is ref
       "Nicht geöffnet: o_szd.1481.tei.xml ist in UTF-16LE ohne Byte-Order-Mark kodiert, erkennbar an den Nullbytes zwischen den ersten Zeichen. Der Editor öffnet nur UTF-8, damit beim Speichern kein Zeichen verändert wird.",
     );
     assert.equal(await app.text(), ORIGINAL);
-    assert.equal(await app.page.locator("#doc-meta").textContent(), "o_szd.1222.tei.xml | Stefan Zweig Digital");
+    assert.equal(await app.page.locator("#doc-meta").textContent(), "o_szd.1222.tei.xml | Signatur SZ-SAM/B7.52 | Stefan Zweig Digital");
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();

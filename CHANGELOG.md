@@ -16,6 +16,7 @@ The first working state from which a project builds the editor of its edition wi
 
 - The slot `textView` takes `cells`, the elements drawn as cells of a table row, by default `cell`. Rows and tables are blocks by default, so an edition needs no setting for tables. An edition that lists `cell` among its `blocks` or `marks` keeps its own drawing.
 - An edition whose `manifestFor` returns no address shows the page images the document names in its own `facsimile`, where it names any.
+- The shelfmark that `titleParts` takes out of a title stands in the tooltip and the accessible description of the title in the header.
 
 <!-- To be completed after step 2: the registry form of actions.json (element, fixed attribute values, attributes with kind, registers, values, required, ask, requireOne), value kinds taken from the RELAX NG of the edition, and the general value editors that replace the person, place, organisation and date dialogs together with the slots person, organisation and place. -->
 <!-- To be completed after step 3: the slot that names the language of the interface, and optional labels of the edition. -->
@@ -35,6 +36,8 @@ The first working state from which a project builds the editor of its edition wi
 - The actions dialog says when only the fallback schema checks the actions, and its button names the download of the registry file while no folder is chosen. A save whose bytes are confirmed stays saved when the digest of the file fails afterwards, and the next save of that file asks before it overwrites.
 - The facsimile shows the images a document names in `facsimile/surface/graphic`, tied to its page breaks by `pb/@facs` or `surface/@start`. A relative address is resolved against the address of a document of the document list. For a file of the computer the person opens the image folder, and each image is found by the longest ending of its path in that folder. Only http and https addresses are loaded, a page without an image says why, and page turning and following the caret work as with IIIF.
 - In the text view the cells of a table row stay on its line, apart by a drawn border, and an empty cell is drawn as a box. Typing, deleting and wrapping across the border of a cell, and Enter inside a cell, are refused with a message, and text in a cell is edited and marked as elsewhere.
+- The header is the blue bar of the start page with the wordmark `<teiCrafter>`, which leads to the start page, before the title of the document, and its controls lie in the blue with white text. Contrast of text, edges, the unsaved dot and the focus ring is measured in both schemes by a browser case.
+- `?doc=` opens any XML file under `data/`, and a refused address is named on the start page. After the action of a marker wraps another marker, F8 goes to the inner one next. Ctrl+. on a selection whose start is scrolled out brings that start into view and opens the menu there. The border between table cells in the text view is a drawn line, which shows no coloured fringes at a pixel ratio of 1.
 - The frozen application, the paused library and their tooling left the repository. They stay in Git history, last whole at commit `0c0922a`, and their documents under `knowledge/frozen/`.
 
 ### Checked

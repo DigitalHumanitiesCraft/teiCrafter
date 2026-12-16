@@ -1037,7 +1037,7 @@ for (const [answeredFirst, picked] of /** @type {const} */ ([[true, "o_szd.1207-
       await page.waitForFunction(() => /^Gespeichert in/.test(document.getElementById("xml-status")?.innerText ?? ""), null, { timeout: 10000 });
       // The header and the confirmation name the file the editor now works on, and no entry of the list is the open document.
       assert.ok((await status(page)).trim().startsWith(`Gespeichert in ${picked}.`));
-      assert.equal(await labelOf(page, "doc-meta"), `${picked} | Stefan Zweig Digital`);
+      assert.equal(await labelOf(page, "doc-meta"), `${picked} | Signatur SZ-SAM/B7.37 | Stefan Zweig Digital`);
       await page.click("#docs-button");
       assert.equal(await page.locator(".doc-item[aria-current='true']").count(), 0);
       await page.keyboard.press("Escape");
