@@ -67,7 +67,7 @@ for (const path of process.argv.slice(2)) {
     await page.goto(START_URL);
     await page.waitForFunction(() => document.getElementById("doc-meta").textContent.length > 0 && document.getElementById("wf-label").textContent !== "", null, { timeout: 60000 });
     row.wellFormed = await page.textContent("#wf-label");
-    await page.click("#valid-button");
+    await page.click("#check-button");
     await page.waitForFunction(() => document.getElementById("valid-label").textContent !== "Prüfe …", null, { timeout: 120000 });
     row.valid = await page.textContent("#valid-label");
     row.state = `${await page.textContent("#doc-state-label")} | ${(await page.textContent("#doc-state-detail")).trim()}`;

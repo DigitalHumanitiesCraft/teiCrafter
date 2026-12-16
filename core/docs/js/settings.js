@@ -7,7 +7,16 @@
 
 import { serializeRegistry } from "./actions.js";
 import { encodeXml, guardedWrite, mayWrite } from "./files.js";
-import { $, ask, setStatus } from "./ui.js";
+import { $, ask, icon, setStatus } from "./ui.js";
+
+/**
+ * A marker pattern as a person writes it, „~~…~~“ for a struck passage: the
+ * first group, which is the kept content, becomes an ellipsis.
+ * @param {string} pattern
+ */
+export function readable(pattern) {
+  return pattern.replace(/\((?:\\.|\[(?:\\.|[^\]\\])*\]|[^()\\[])*\)/, "…").replace(/\\(.)/g, "$1");
+}
 
 /**
  * @param {{
@@ -78,13 +87,12 @@ export function createSettings({ path, load, onChange }) {
         changed();
       });
       const facts = [
-        a.dialog === "none" ? "ohne Dialog" : `Dialog ${a.dialog}`,
-        a.views.map((v) => (v === "xml" ? "XML" : "Text")).join(" und "),
-        a.resolves ? `löst ${a.resolves.marker.length > 24 ? a.resolves.label : a.resolves.marker}` : "",
+        a.views.length === 1 ? `nur in der Ansicht ${a.views[0] === "xml" ? "XML" : "Text"}` : "",
+        a.resolves ? `für ${readable(a.resolves.marker)}` : "",
       ].filter(Boolean);
       const what = Object.assign(document.createElement("span"), { className: "action-facts" });
-      what.append(Object.assign(document.createElement("code"), { textContent: `<${a.element}>` }), ` ${facts.join(" | ")}`);
-      li.append(on, label, key, what);
+      what.append(Object.assign(document.createElement("code"), { textContent: `<${a.element}>` }), ` ${facts.join(", ")}`);
+      li.append(on, a.icon ? icon(a.icon) : document.createElement("span"), label, key, what);
       if (a.refused) li.append(Object.assign(document.createElement("p"), { className: "action-refused", textContent: `Nicht geladen: ${a.refused}` }));
       list.append(li);
     }

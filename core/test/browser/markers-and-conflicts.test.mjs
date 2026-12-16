@@ -4,7 +4,7 @@
 
 import { after, before, test } from "node:test";
 import { readFileSync } from "node:fs";
-import { launch, startServer } from "./harness.mjs";
+import { launch, startServer, openFromDisk } from "./harness.mjs";
 import { ACTIONS, ORIGINAL, label, scenario } from "./scenario.mjs";
 
 /** @type {Awaited<ReturnType<typeof startServer>>} */
@@ -68,7 +68,7 @@ test("every HTR marker is resolved with F8 and Enter and the saved file equals t
     await page.waitForTimeout(200);
     check("F8 without open spots says so", (await label(page, "#xml-status")) === "Keine offenen Stellen mehr.");
     check("still well-formed after marker edits", (await label(page, "#wf-label")) === "Wohlgeformt");
-    await page.click("#valid-button");
+    await page.click("#check-button");
     await page.waitForFunction(() => document.getElementById("valid-label").textContent !== "Prüfe …", null, { timeout: 60000 });
     check("valid against TEI All after marker edits", (await label(page, "#valid-label")) === "TEI-konform", await label(page, "#xml-status"));
     const [download] = await Promise.all([page.waitForEvent("download"), page.click("#tei-save")]);
@@ -102,7 +102,7 @@ test("a file with Git conflict markers is explained and can be resolved", async 
       },
       conflicted,
     );
-    await page.click("#tei-open");
+    await openFromDisk(page);
     await page.waitForTimeout(800);
     const first = at + 1;
     check("conflict named on the check button", (await label(page, "#wf-label")) === `Git-Konflikt Zeile ${first}`, await label(page, "#wf-label"));

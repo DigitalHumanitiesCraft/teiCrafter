@@ -2,6 +2,24 @@
 
 export const $ = (/** @type {string} */ id) => /** @type {any} */ (document.getElementById(id));
 
+/**
+ * An icon of the sprite in index.html. With a name it stands for that name,
+ * without one it is decoration beside words.
+ * @param {string} id @param {string} [name]
+ */
+export function icon(id, name) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("class", "icon");
+  if (name) {
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", name);
+  } else svg.setAttribute("aria-hidden", "true");
+  const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+  use.setAttribute("href", `#i-${id}`);
+  svg.append(use);
+  return svg;
+}
+
 /** @param {HTMLElement} el @param {"ok" | "error" | ""} state @param {string} message */
 export function setStatus(el, state, message) {
   el.dataset.state = state;

@@ -4,7 +4,7 @@
 
 import { after, before, test } from "node:test";
 import { readFileSync } from "node:fs";
-import { launch, startServer } from "./harness.mjs";
+import { launch, startServer, openFromDisk } from "./harness.mjs";
 import { ALL_DOCS, INDEX, REICHNER, REICHNER_TEXT, chooseDocument, docState, editorText, label, lf, scenario, validate } from "./scenario.mjs";
 
 /** @type {Awaited<ReturnType<typeof startServer>>} */
@@ -60,7 +60,7 @@ test("the document list, the hanging indent, and the working state from validati
 
     await page.click("#docs-button");
     check("document list opens with every document", (await page.isVisible("#docs-dialog")) && (await label(page, "#docs-count")) === `${ALL_DOCS.length} Dokumente`, await label(page, "#docs-count"));
-    check("the open document is marked in the list", (await page.locator(".doc-item[aria-current='true']", { hasText: "o_szd.1222" }).count()) === 1);
+    check("the open document is marked in the list", (await page.locator(".doc-item[aria-current='true']", { hasText: "Anna Meingast" }).count()) === 1);
     await page.fill("#docs-query", "Reichner");
     check("search filters the list", (await page.locator(".doc-item").count()) === 1 && (await label(page, "#docs-count")) === `1 von ${ALL_DOCS.length} Dokumenten`, await label(page, "#docs-count"));
     await page.fill("#docs-query", "");
@@ -75,7 +75,7 @@ test("the document list, the hanging indent, and the working state from validati
     await page.selectOption("#docs-state", "approved");
     check("the state filter for accepted documents", (await page.locator(".doc-item").count()) === ALL_DOCS.filter((d) => d.status === "approved").length);
     await page.selectOption("#docs-state", "");
-    await page.click("#docs-dialog .dialog-actions button");
+    await page.click("#docs-close");
 
     // Unsaved work is not replaced without a question.
     await page.locator(".cm-content").click();
@@ -97,7 +97,7 @@ test("the document list, the hanging indent, and the working state from validati
       .catch(() => {});
     check(
       "choosing an entry loads that document",
-      (await label(page, "#doc-title")) === REICHNER.title && (await label(page, "#doc-meta")).startsWith("o_szd.1750.tei.xml") && (await label(page, "#save-state")) === "",
+      (await label(page, "#doc-title")) === REICHNER.title.replace(/, SZ-\S+$/, "") && (await label(page, "#doc-meta")).startsWith("o_szd.1750.tei.xml") && (await label(page, "#save-state")) === "",
       await label(page, "#doc-title"),
     );
     check("the facsimile follows the chosen document", !!(await manifest) && (await label(page, "#page-label .page-long")) === `Seite 1 von ${REICHNER.pages}`, await label(page, "#page-label .page-long"));
@@ -139,7 +139,7 @@ test("the document list, the hanging indent, and the working state from validati
     // result. A space after the root element keeps the document valid.
     await page.keyboard.press("Control+End");
     await page.keyboard.type(" ");
-    await page.click("#valid-button");
+    await page.click("#check-button");
     await page.waitForFunction(() => document.getElementById("valid-label").textContent !== "Prüfe …", null, { timeout: 60000 });
     await page.waitForTimeout(1000);
     check("a validation right after typing stays shown", (await label(page, "#valid-label")) === "TEI-konform", await label(page, "#valid-label"));
@@ -166,7 +166,7 @@ test("the document list, the hanging indent, and the working state from validati
     check("validation keeps the accepted state", (await docState(page)) === "Abgenommen", await docState(page));
     await page.click("#docs-button");
     check("the list shows the accepted state", (await page.getAttribute(".doc-item[aria-current='true'] .doc-state-icon svg", "aria-label")) === "Abgenommen");
-    await page.click("#docs-dialog .dialog-actions button");
+    await page.click("#docs-close");
     await page.locator(".cm-content").click();
     await page.keyboard.press("Control+End");
     await page.keyboard.type(" ");
@@ -203,7 +203,7 @@ test("a document that already has a revisionDesc gets its status set and opens a
       },
       fixture,
     );
-    await page.click("#tei-open");
+    await openFromDisk(page);
     await page.waitForTimeout(800);
     check("a draft revisionDesc is in progress", (await docState(page)).startsWith("In Bearbeitung"), await docState(page));
     check("the fixture with revisionDesc is valid against TEI All", (await validate(page)) === "TEI-konform", await label(page, "#xml-status"));
@@ -220,7 +220,7 @@ test("a document that already has a revisionDesc gets its status set and opens a
       /<change when="\d{4}-\d{2}-\d{2}" status="approved">[^<]+<\/change>\n[ \t]*<\/listChange>/.test(desc);
     check("acceptance sets the status of the existing revisionDesc", kept, kept ? "" : JSON.stringify(desc));
     check("the accepted fixture stays valid against TEI All", (await validate(page)) === "TEI-konform", await label(page, "#xml-status"));
-    await page.click("#tei-open");
+    await openFromDisk(page);
     await page.waitForTimeout(800);
     check("an accepted file opens as accepted", (await docState(page)) === "Abgenommen" && (await page.isHidden("#accept")), await docState(page));
     check("no console errors (revisionDesc run)", errors.length === 0, errors.slice(0, 3).join(" | "));

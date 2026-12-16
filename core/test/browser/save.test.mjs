@@ -108,7 +108,7 @@ test("TC-SAV-04 an accepted text edited afterwards is saved with the acceptance 
   const ready = withoutMarkers(ORIGINAL);
   const app = await openLetter(browser, server.origin, { bytes: utf8(ready), code: "E02" });
   try {
-    await app.page.click("#valid-button");
+    await app.page.click("#check-button");
     await app.page.waitForSelector("#accept:not([hidden])", { timeout: 50000 });
     await app.page.click("#accept");
     await app.page.waitForFunction(() => /^Abgenommen/.test(document.getElementById("xml-status")?.innerText ?? ""), null, { timeout: 50000 });
@@ -137,7 +137,7 @@ test("TC-SAV-04 an acceptance whose record does not pass the check is not given"
   const ready = withoutMarkers(AMBIGUOUS);
   const app = await openLetter(browser, server.origin, { bytes: utf8(ready), code: "E01" });
   try {
-    await app.page.click("#valid-button");
+    await app.page.click("#check-button");
     await app.page.waitForSelector("#accept:not([hidden])", { timeout: 50000 });
     await app.page.click("#accept");
     await app.page.waitForFunction(() => /Abgenommen|Nicht abgenommen/.test(document.getElementById("xml-status")?.innerText ?? ""));

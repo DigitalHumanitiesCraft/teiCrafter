@@ -68,10 +68,10 @@ const faults = (page, row) =>
       for (const { c, r } of boxes) {
         if (r.left < pane.left - 0.5 || r.right > pane.right + 0.5 || r.top < pane.top - 0.5) found.push(`${name(c)} outside the pane`);
         if (r.width < target - 0.5 || r.height < target - 0.5) found.push(`${name(c)} ${Math.round(r.width)}x${Math.round(r.height)} px`);
-        // Icon and key must lie inside their button; a cut label is the ellipsis it is meant to be. The tooltip is no content.
-        for (const part of c.querySelectorAll(".icon, .key")) {
+        // The icon must lie inside their button; a cut label is the ellipsis it is meant to be. The tooltip is no content.
+        for (const part of c.querySelectorAll(".icon")) {
           const p = part.getBoundingClientRect();
-          if (part.checkVisibility() && (p.left < r.left - 0.5 || p.right > r.right + 0.5)) found.push(`${name(c)} narrower than its ${part.classList.contains("key") ? "key" : "icon"}`);
+          if (part.checkVisibility() && (p.left < r.left - 0.5 || p.right > r.right + 0.5)) found.push(`${name(c)} narrower than its icon`);
         }
       }
       for (let i = 0; i < boxes.length; i++) {
@@ -179,9 +179,7 @@ for (const wide of [false, true]) {
       // change to words whose first three characters are wider can leave a box too narrow: per button, the
       // narrowest of them is fitted by the window width, then the widest put in while the width stays.
       const words = {
-        "wf-button": ["Prüfe …", "Nicht geprüft", "Fehler Zeile 39", "Nicht wohlgeformt", "Wohlgeformt", "Git-Konflikt Zeile 1"],
-        "valid-button": ["12 Schemafehler", "TEI-konform", "Neu validieren", "Validieren", "Prüfe …", "Nicht prüfbar", "Nicht geprüft", "Prüfung fehlgeschlagen"],
-        "work-button": ["Offene Stellen nicht geprüft", "Offene Stellen werden geprüft", "1 offene Stelle", "7 offene Stellen", "Keine offenen Stellen"],
+        "check-button": ["Prüfen", "Neu prüfen", "Prüfe …", "Nicht geprüft", "Fehler Zeile 39", "Nicht wohlgeformt", "Git-Konflikt Zeile 1", "Gültig", "12 Schemafehler", "Nicht prüfbar", "Prüfung fehlgeschlagen"],
       };
       // The words are written as setCheck writes them, label and tooltip, which is all a change of a check does to the bar.
       const pairs = await page.evaluate((words) => {

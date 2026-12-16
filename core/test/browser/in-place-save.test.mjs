@@ -3,7 +3,7 @@
 // runs of the single script that held the browser checks before; each check keeps its name from there.
 
 import { after, before, test } from "node:test";
-import { launch, startServer } from "./harness.mjs";
+import { launch, startServer, openFromDisk } from "./harness.mjs";
 import { ORIGINAL, checkSelection, doubleClickWord, label, lf, scenario, validate, editorText } from "./scenario.mjs";
 
 /** @type {Awaited<ReturnType<typeof startServer>>} */
@@ -36,7 +36,7 @@ test("in-place save through a file handle: annotating a person, the changes view
       window.showOpenFilePicker = async () => [handle];
       window.showSaveFilePicker = async () => handle;
     });
-    await page.click("#tei-open");
+    await openFromDisk(page);
     await page.waitForTimeout(800);
     await checkSelection(check, page, "light");
     await doubleClickWord(page, "Herrn Fuchs", "Fuchs");
@@ -79,7 +79,7 @@ test("in-place save through a file handle: annotating a person, the changes view
     await page.locator(".cm-content").click();
     await page.keyboard.press("Control+End");
     await page.keyboard.type(" ");
-    await page.click("#tei-open");
+    await openFromDisk(page);
     await page.waitForTimeout(200);
     check("opening with unsaved work asks first", (await page.isVisible("#ask-dialog")) && (await label(page, "#ask-title")) === "Ungespeicherte Änderungen");
     await page.keyboard.press("Enter");
@@ -135,7 +135,7 @@ test("a file with CRLF line endings keeps them when saved", async (t) => {
       window.showOpenFilePicker = async () => [handle];
       window.showSaveFilePicker = async () => handle;
     });
-    await page.click("#tei-open");
+    await openFromDisk(page);
     await page.waitForTimeout(800);
     // Saving an unedited file writes nothing (TC-SAV-02), so the file is saved with one typed space.
     await page.locator(".cm-content").click();
@@ -169,7 +169,7 @@ test("a pseudonymous editor code is declared and the day's work recorded once, e
     await page.fill("#editor-code", "E01");
     await page.click("#editor-dialog button[value='set']");
     check("the code is shown in the header", (await label(page, "#editor-label")) === "Kürzel E01");
-    await page.click("#tei-open");
+    await openFromDisk(page);
     await page.waitForTimeout(800);
     // Saving an unedited file writes nothing and records no work (TC-SAV-02), so the day's work is one typed space.
     await page.locator(".cm-content").click();

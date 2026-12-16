@@ -349,11 +349,10 @@ export function createFiles({ editor, fallbackName, report, onOpened, planSave, 
           ? "Speichern nicht bestätigt"
           : "";
     $("tei-save").toggleAttribute("data-unsaved", dirty);
+    // The file is named where its bytes go.
     $("tei-save").dataset.tip = downloaded
-      ? "Als Download übergeben, ob er ankam, ist nicht bestätigt. Erneut herunterladen (Strg+S)"
-      : dirty
-        ? "Ungespeicherte Änderungen speichern (Strg+S)"
-        : "TEI speichern (Strg+S)";
+      ? "Erneut herunterladen\nOb der Download ankam, ist nicht bestätigt"
+      : `Speichern\n${name}, ${dirty ? "geändert" : "unverändert"}`;
   }
 
   /** While a save runs, another document must not replace the one being saved. */

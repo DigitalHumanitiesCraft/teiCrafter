@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { checkAgainstSchema, loadActions, markerDetectors, serializeRegistry, stripMarker, withAttributes, wrap } from "../../docs/js/actions.js";
 import { dateContext, isIsoDate, parseDate } from "../../docs/js/dates.js";
 import { schemaChecker } from "../../docs/js/schema.js";
+import { readable } from "../../docs/js/settings.js";
 import { source } from "../../docs/js/source.js";
 
 const FILE = new URL("../../docs/data/actions.json", import.meta.url);
@@ -147,4 +148,9 @@ test("the document date comes from the title, and „o. D.“ names none", () =>
   assert.equal(source.documentDate(doc("Brief an Anna Meingast vom 4. Januar 1935, SZ-SAM/B7.52")), "1935-01-04");
   assert.equal(source.documentDate(doc("Postkarte, 1906-11-23, Palermo")), "1906-11-23");
   assert.equal(source.documentDate(doc('Deckblatt "Copyr. Bureau Korresp. 1939", o. D.')), null);
+});
+
+test("the settings view shows a marker pattern as a person writes the marker", () => {
+  const markers = JSON.parse(readFileSync(new URL("../../docs/data/actions.json", import.meta.url), "utf8")).actions.flatMap((a) => (a.resolves ? [readable(a.resolves.marker)] : []));
+  assert.deepEqual(markers, ["~~…~~", "…[?]", "{…}"]);
 });

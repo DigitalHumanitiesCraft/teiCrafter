@@ -136,7 +136,7 @@ export const unsavedDot = (page) =>
 
 /** @param {Page} page */
 export async function validate(page) {
-  await page.click("#valid-button");
+  await page.click("#check-button");
   await page.waitForFunction(() => document.getElementById("valid-label")?.textContent !== "Prüfe …", null, { timeout: 60000 });
   return label(page, "#valid-label");
 }
@@ -219,8 +219,7 @@ export async function checkSelection(check, page, scheme) {
 export async function chooseDocument(page, objectId) {
   await page.click("#docs-button");
   await page.fill("#docs-query", objectId);
-  const meta = new RegExp(`^${objectId.replace(".", "\\.")} \\|`);
-  await page.locator(".doc-item").filter({ has: page.locator("span", { hasText: meta }) }).click();
+  await page.locator(`.doc-item[data-object="${objectId}"]`).click();
 }
 
 /** Selects a passage of the document by its text, as a pointer selection would. @param {Page} page @param {string} needle */

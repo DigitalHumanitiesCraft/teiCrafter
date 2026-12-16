@@ -9,7 +9,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { after, before, test } from "node:test";
-import { caretAfter, docState, LETTER, LETTER_MANIFEST, launch, openEditor, openLetter, sameWrites, save, saveState, startServer, status } from "./harness.mjs";
+import { caretAfter, docState, LETTER, LETTER_MANIFEST, launch, openEditor, openLetter, sameWrites, save, saveState, startServer, status, openFromDisk } from "./harness.mjs";
 
 /** @type {Awaited<ReturnType<typeof startServer>>} */
 let server;
@@ -287,9 +287,9 @@ test("TC-VAL-01 TC-VAL-04 a well-formedness check that does not answer is shown 
     await reads(page, "wf-label", "Nicht geprüft");
     assert.equal(await labelOf(page, "wf-label"), "Nicht geprüft");
     // In the toolbar that shows icons only, not checked has a mark of its own, of another shape than the one of an error.
-    assert.equal(await page.getAttribute("#wf-button use", "href"), "#i-unchecked");
+    assert.equal(await page.getAttribute("#check-button use", "href"), "#i-unchecked");
     assert.notEqual(await page.locator("#i-unchecked").innerHTML(), await page.locator("#i-error").innerHTML());
-    assert.equal(await page.getAttribute("#wf-button", "data-tip"), "Nicht geprüft");
+    assert.equal(await page.getAttribute("#check-button", "data-tip"), "Nicht geprüft\nErneut versuchen");
     assert.equal(
       (await status(page)).trim(),
       "Wohlgeformtheit nicht geprüft: Die Prüfung hat nicht innerhalb von 2,5 s geantwortet und wurde beendet. Der Text gilt weder als wohlgeformt noch als fehlerhaft. Die nächste Änderung oder ein Klick auf „Nicht geprüft“ prüft erneut.",
@@ -481,7 +481,7 @@ test("TC-SAV-03 a note of a save says what was the case when the text was saved,
     assert.equal(level, "");
     // The same file opened again is another document: saving it unchanged repeats nothing of the save before.
     const held = await heldCount(page);
-    await page.click("#tei-open");
+    await openFromDisk(page);
     // The opened text may already be answered for, so the check is not always asked again.
     await heldReach(page, held + 1, 1500);
     await release(page);
@@ -540,7 +540,7 @@ test("TC-SAV-03 a validation after a save ends what the save reported, and its r
     await caretAfter(page, "Liebe Frau Meingast!");
     await page.keyboard.type("a");
     await save(page, /Gespeichert in/);
-    await page.click("#valid-button");
+    await page.click("#check-button");
     await page.waitForFunction(() => document.getElementById("valid-label")?.textContent === "TEI-konform", null, { timeout: 90000 });
     await page.waitForTimeout(200);
     const shown = await status(page);
@@ -559,7 +559,7 @@ test("TC-SAV-07 a validation that does not answer ends in a message with its lim
   try {
     const { page } = app;
     await reads(page, "wf-label", "Wohlgeformt");
-    await page.click("#valid-button");
+    await page.click("#check-button");
     assert.equal(await labelOf(page, "valid-label"), "Prüfe …");
     await reads(page, "valid-label", "Nicht geprüft");
     assert.equal(await labelOf(page, "valid-label"), "Nicht geprüft");
@@ -567,7 +567,7 @@ test("TC-SAV-07 a validation that does not answer ends in a message with its lim
       (await status(page)).trim(),
       /^Nicht validiert: Die Prüfung gegen .+ hat nach \d+(,\d)? s nicht geantwortet und wurde beendet\. Das Dokument gilt als nicht validiert\.$/,
     );
-    assert.equal(await page.locator("#valid-button").isDisabled(), false);
+    assert.equal(await page.locator("#check-button").isDisabled(), false);
     assert.equal(await page.locator("#accept").isHidden(), true);
     assert.deepEqual(app.errors, []);
   } finally {
@@ -860,7 +860,7 @@ const entryUnderFilters = (page, objectId) =>
     for (const value of ["", "open", "draft", "approved"]) {
       select.value = value;
       select.dispatchEvent(new Event("change"));
-      const item = [...document.querySelectorAll(".doc-item")].find((b) => b.textContent?.includes(id));
+      const item = [...document.querySelectorAll(".doc-item")].find((b) => /** @type {HTMLElement} */ (b).dataset.object === id);
       seen[value || "all"] = item ? /** @type {HTMLElement} */ (item.querySelector(".doc-state-icon")).dataset.state ?? "" : "hidden";
       if (!value) seen.line = item?.closest("section")?.querySelector(".docs-progress")?.textContent ?? "";
     }
@@ -872,7 +872,7 @@ const entryUnderFilters = (page, objectId) =>
 /** Chooses a document from the list, discarding unsaved work when asked. @param {import("playwright").Page} page @param {string} objectId */
 async function chooseFromList(page, objectId) {
   if (!(await page.isVisible("#docs-dialog"))) await page.click("#docs-button");
-  await page.locator(".doc-item", { hasText: objectId }).first().click();
+  await page.locator(`.doc-item[data-object="${objectId}"]`).click();
   const discard = page.locator("dialog[open] button", { hasText: "Verwerfen" });
   await discard.waitFor({ timeout: 1500 }).catch(() => {});
   if (await discard.count()) await discard.click();
@@ -982,7 +982,7 @@ for (const listOpened of [false, true]) {
         await label("Keine offenen Stellen");
         await page.click("#docs-button");
         const seen = await entryUnderFilters(page, objectId);
-        const count = await page.locator(".doc-item", { hasText: objectId }).first().locator(".doc-open-count").allTextContents();
+        const count = await page.locator(`.doc-item[data-object="${objectId}"]`).locator(".doc-open-count").allTextContents();
         const withOpen = collection.documents.filter((/** @type {any} */ d) => (d.objectId === objectId ? objectId === "o_szd.1207" : d.open > 0)).length;
         const line = `${collection.documents.length} Dokumente | 0 abgenommen | ${withOpen} mit offenen Stellen`;
         if (objectId === "o_szd.1481") assert.deepEqual({ ...seen, count }, { all: "draft", line, open: "hidden", draft: "draft", approved: "hidden", count: [] });
@@ -1044,7 +1044,7 @@ for (const [answeredFirst, picked] of /** @type {const} */ ([[true, "o_szd.1207-
         await heldReach(page, held + 1, 1000);
       }
       await page.click("#docs-button");
-      const count = await page.locator(".doc-item").filter({ has: page.locator("span", { hasText: /^o_szd\.1207 \|/ }) }).locator(".doc-open-count").allTextContents();
+      const count = await page.locator(".doc-item[data-object='o_szd.1207']").locator(".doc-open-count").allTextContents();
       const seen = await entryUnderFilters(page, "o_szd.1207");
       // A file of the same name may be the file of the entry with the saved text in it, or a file elsewhere: only the index is known then.
       assert.deepEqual({ open: seen.open, count }, own ? { open: "hidden", count: [] } : { open: "open", count: ["3"] });
@@ -1069,7 +1069,7 @@ test("TC-VAL-04 an entry of the document list counts the open spots in the text,
     // The button counts the proposal as work still to do.
     await reads(page, "work-label", "8 offene Stellen", 5000);
     assert.equal(await labelOf(page, "work-label"), "8 offene Stellen");
-    const countOf = () => page.locator(".doc-item").filter({ has: page.locator("span", { hasText: /^o_szd\.1222 \|/ }) }).locator(".doc-open-count").allTextContents();
+    const countOf = () => page.locator(".doc-item[data-object='o_szd.1222']").locator(".doc-open-count").allTextContents();
     await page.click("#docs-button");
     assert.deepEqual(await countOf(), ["7"], "the entry of the open document");
     await page.keyboard.press("Escape");
@@ -1144,7 +1144,7 @@ test("TC-SAV-05 a document is identified as soon as it is opened, while the chec
     assert.equal(await labelOf(page, "doc-title"), "o_szd.1222.tei.xml");
     await release(page);
     await reads(page, "wf-label", "Wohlgeformt");
-    assert.equal(await labelOf(page, "doc-title"), "Brief an Anna Meingast vom 4. Januar 1935, SZ-SAM/B7.52");
+    assert.equal(await labelOf(page, "doc-title"), "Brief an Anna Meingast vom 4. Januar 1935");
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();
@@ -1175,7 +1175,7 @@ test("TC-SAV-05 when the check of the opened text ends without a result, the fir
       view.dispatch({ changes: { from: at, to: at + "<!-- §§ -->\n  ".length }, userEvent: "delete" });
     });
     await reads(page, "wf-label", "Wohlgeformt", 10000);
-    assert.equal(await labelOf(page, "doc-title"), "Brief an Anna Meingast vom 4. Januar 1935, SZ-SAM/B7.52");
+    assert.equal(await labelOf(page, "doc-title"), "Brief an Anna Meingast vom 4. Januar 1935");
     assert.equal(await page.inputValue("#iiif-url"), LETTER_MANIFEST);
     assert.deepEqual(app.errors, []);
   } finally {
@@ -1356,7 +1356,7 @@ test("TC-SAV-03 the confirmation is shown once the bytes are confirmed, and a se
     assert.match((await status(page)).trim(), /^Nichts gespeichert: .* Die Bearbeitung als E01 wurde nicht vermerkt, weil /);
     assert.equal((await app.writes()).length, 1);
     // Asking the check again ends what the saves held, and the fault of the text is listed.
-    await page.click("#wf-button");
+    await page.click("#check-button");
     await page.waitForFunction(() => /Nicht wohlgeformt/.test(document.getElementById("xml-status")?.innerText ?? ""), null, { timeout: 5000 }).catch(() => {});
     assert.match(await status(page), /Nicht wohlgeformt/);
     assert.deepEqual(app.errors, []);
@@ -1393,7 +1393,7 @@ test("TC-SAV-03 once another document is open, nothing more is shown for a save 
     await page.waitForTimeout(300);
     assert.equal((await status(page)).trim(), shown, "a report of the first document's save reached the status area of the second");
     // A check asked again for the opened text is shown, so nothing holds its status area.
-    await page.click("#wf-button");
+    await page.click("#check-button");
     await page.waitForTimeout(500);
     assert.match(await status(page), /Nicht wohlgeformt/);
     assert.deepEqual(app.errors, []);
@@ -1576,7 +1576,7 @@ test("TC-SAV-07 a validation that waited behind the preparation of the schema na
     const { page } = app;
     await reads(page, "wf-label", "Wohlgeformt");
     const started = Date.now();
-    await page.click("#valid-button");
+    await page.click("#check-button");
     await reads(page, "valid-label", "Nicht geprüft", 30000);
     const waited = (Date.now() - started) / 1000;
     const shown = (await status(page)).trim();

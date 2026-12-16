@@ -51,7 +51,7 @@ for (const mb of sizes) {
     const validate = async () => {
       const t = Date.now();
       await page.evaluate(() => (window.__maxStall = 0));
-      await page.click("#valid-button");
+      await page.click("#check-button");
       await page.waitForFunction(() => document.getElementById("valid-label").textContent !== "Prüfe …", null, { timeout: 300000 });
       return { s: ((Date.now() - t) / 1000).toFixed(1), stall: Math.round(await page.evaluate(() => window.__maxStall)) };
     };

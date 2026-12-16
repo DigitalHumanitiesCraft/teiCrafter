@@ -35,6 +35,17 @@ export const source = {
   ],
 
   /**
+   * The converter appends the shelfmark to the title of some documents. The
+   * interface shows the two apart, the title alone in the header.
+   * @param {string} title
+   * @returns {{ title: string, shelfmark: string }}
+   */
+  titleParts(title) {
+    const m = /^(.+?),\s+(SZ-[A-Z0-9]+\/\S+)$/.exec(title);
+    return m ? { title: m[1], shelfmark: m[2] } : { title, shelfmark: "" };
+  },
+
+  /**
    * GAMS serves a IIIF Presentation manifest per SZD object. The TEI carries
    * the object id as idno[@type="objectId"] in the form o_szd.NNNN.
    * @param {Record<string, string>} idnos

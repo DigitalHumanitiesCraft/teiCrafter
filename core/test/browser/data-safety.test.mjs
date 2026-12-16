@@ -6,7 +6,7 @@
 
 import { after, before, test } from "node:test";
 import { readFileSync } from "node:fs";
-import { launch, startServer } from "./harness.mjs";
+import { launch, startServer, openFromDisk } from "./harness.mjs";
 import { ALL_DOCS, ORIGINAL, REICHNER, REICHNER_TEXT, bareLf, chooseDocument, docState, editorText, label, paste, scenario, validate } from "./scenario.mjs";
 
 /** @type {Awaited<ReturnType<typeof startServer>>} */
@@ -85,7 +85,7 @@ test("saving while another document is chosen, undo across a switch, permission 
     );
     const openFile = async (key) => {
       await page.evaluate((k) => (window.__next = k), key);
-      await page.click("#tei-open");
+      await openFromDisk(page);
       await page.waitForTimeout(600);
     };
     const writes = () => page.evaluate(() => window.__writes);
@@ -125,7 +125,7 @@ test("saving while another document is chosen, undo across a switch, permission 
     await page.locator(".cm-content").click();
     await page.keyboard.press("Control+z");
     await page.waitForTimeout(400);
-    check("undo after a switch keeps the new document", (await editorText(page)) === raw && (await label(page, "#save-state")) === "" && (await label(page, "#doc-title")) === REICHNER.title);
+    check("undo after a switch keeps the new document", (await editorText(page)) === raw && (await label(page, "#save-state")) === "" && (await label(page, "#doc-title")) === REICHNER.title.replace(/, SZ-\S+$/, ""));
     await page.keyboard.type("x");
     await page.keyboard.press("Control+z");
     await page.waitForTimeout(400);
@@ -228,7 +228,7 @@ test("saving while another document is chosen, undo across a switch, permission 
     await openFile("mixed");
     check("mixed line endings are named on opening", (await label(page, "#xml-status")).startsWith("mixed.tei.xml mischt Zeilenenden: "), await label(page, "#xml-status"));
     check("the error line is the parser's line", (await label(page, "#wf-label")) === `Fehler Zeile ${badLine + 1}`, await label(page, "#wf-label"));
-    await page.click("#wf-button");
+    await page.click("#check-button");
     await page.waitForTimeout(200);
     check("the error jump lands on that line", (await page.locator(".cm-activeLine").textContent()).includes("Herr & Reichner"), await page.locator(".cm-activeLine").textContent());
     // Saving an unedited file writes nothing (TC-SAV-02), so the file is saved with one typed space.
@@ -244,7 +244,7 @@ test("saving while another document is chosen, undo across a switch, permission 
     await chooseDocument(page, gaps.objectId);
     await page.waitForFunction(() => document.getElementById("doc-meta").textContent.startsWith("o_szd.1267"), null, { timeout: 10000 });
     check("gaps count as open work", (await label(page, "#work-label")) === `${gaps.open} offene Stellen` && gaps.open > 0, await label(page, "#work-label"));
-    check("the counter names every kind of open work", (await page.getAttribute("#work-button", "data-tip")).includes("Lücke, HTR-Kommentar"), await page.getAttribute("#work-button", "data-tip"));
+    check("the counter names the kinds of open work this document has", /Lücke \d+/.test(await page.getAttribute("#work-button", "data-tip")), await page.getAttribute("#work-button", "data-tip"));
     await page.locator(".cm-content").click();
     await page.keyboard.press("Control+Home");
     await page.keyboard.press("F8");

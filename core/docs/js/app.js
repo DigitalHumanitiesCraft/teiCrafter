@@ -4,7 +4,6 @@
 
 import { checkAgainstSchema, elementSuggestions, loadActions, offered, tags, withAttributes, wrapChanges } from "./actions.js";
 import { showChanges } from "./changes.js";
-import { concepts } from "./concepts.js";
 import { createDateDialog } from "./datedialog.js";
 import { conflictMarkers } from "./diff.js";
 import { createDocumentList } from "./docs.js";
@@ -27,6 +26,7 @@ import { openSpotsField, openSpotsIn, setOpenSpots } from "./spots.js";
 import { acceptanceEdits, scannedFacts, withdrawalEdits, workChangeEdits, workingState, writeProblem } from "./state.js";
 import { documentFacts, labelReferenceProblems, pageAtOffset, parseXml, referenceProblems } from "./tei.js";
 import { attributeOf, hasLineBreaks, textView } from "./textview.js";
+import { attachTooltips } from "./tooltip.js";
 import { $, setStatus } from "./ui.js";
 import { chooseSchema, createValidator } from "./validate.js";
 import { createViewer } from "./viewer.js";
@@ -49,21 +49,18 @@ function writeStatus(write) {
 const report = (state, message) => writeStatus(() => setStatus(xmlStatus, state, message));
 const iiifStatus = $("iiif-status");
 const iiifInput = /** @type {HTMLInputElement} */ ($("iiif-url"));
-const wfButton = $("wf-button");
-const validButton = $("valid-button");
+const checkButton = $("check-button");
 const workButton = $("work-button");
 
 /**
- * A label of a check button shows at least its first three characters and
+ * The label of the check button shows at least its first three characters and
  * the ellipsis, or none of it: a cut that leaves part of a glyph names
  * nothing. CSS cannot ask how much room a button leaves its label, so the
- * labels are measured whenever the toolbar or a label changes. While one is
- * cut shorter, the labels give way in the order of the narrow toolbar, the
- * validation first, then well-formedness, and the counter of open spots last.
- * A label that gives way stays in the tooltip and for assistive technology.
+ * label is measured whenever the toolbar or the label changes. A label that
+ * gives way stays in the tooltip and for assistive technology.
  */
 function fitCheckLabels() {
-  const buttons = [validButton, wfButton, workButton];
+  const buttons = [checkButton];
   for (const b of buttons) delete b.dataset.short;
   const ruler = document.body.appendChild(document.createElement("span"));
   ruler.style.cssText = "position: absolute; visibility: hidden; white-space: nowrap;";
@@ -75,7 +72,9 @@ function fitCheckLabels() {
     ruler.style.font = style.font;
     ruler.style.letterSpacing = style.letterSpacing;
     ruler.textContent = `${[...(label.textContent ?? "")].slice(0, 3).join("")}…`;
-    return label.getBoundingClientRect().width < ruler.getBoundingClientRect().width - 0.5;
+    // A single word stands whole or gives way: „Prüf…“ names no action.
+    const word = !/\s/.test(label.textContent ?? "") && label.scrollWidth > label.clientWidth;
+    return word || label.getBoundingClientRect().width < ruler.getBoundingClientRect().width - 0.5;
   };
   for (const b of buttons) {
     if (!buttons.some(cut)) break;
@@ -84,7 +83,13 @@ function fitCheckLabels() {
   ruler.remove();
 }
 new ResizeObserver(fitCheckLabels).observe(/** @type {HTMLElement} */ (document.querySelector(".pane-text > .toolbar")));
-new MutationObserver(fitCheckLabels).observe(/** @type {HTMLElement} */ (document.querySelector(".pane-text > .toolbar")), { subtree: true, characterData: true, childList: true });
+new MutationObserver(fitCheckLabels).observe(/** @type {HTMLElement} */ (document.querySelector(".pane-text > .toolbar")), {
+  subtree: true,
+  characterData: true,
+  childList: true,
+  // A control that appears or goes takes or gives room while the toolbar keeps its width.
+  attributeFilter: ["hidden"],
+});
 
 // An error that no caller handles still reaches the person, with its cause.
 // The mark of unsaved work is kept up to date by every edit, so it tells
@@ -289,19 +294,15 @@ function currentSpots() {
   return [...spots, ...pending.map((p) => ({ from: p.from, to: p.to, key: "proposal" }))].sort((a, b) => a.from - b.from || b.to - a.to);
 }
 
-/** What the counter of open spots explains; its tooltip adds the count, since a narrow toolbar may cut the label. */
-let workTip = "";
 /** Hands an edited or loaded registry to menu, counter and tooltips. @param {import("./actions.js").LoadedAction[]} list */
 function applyActions(list) {
   actions = list;
   actionsData = JSON.parse(JSON.stringify(list));
   openWork = openWorkFor(list);
-  // The counter names what this edition counts as open work.
-  workTip = `F8 springt zur nächsten offenen Stelle. Offen zählen hier: ${openWork.map((d) => d.label).join(", ")}.`;
-  workButton.dataset.tip = `${workTip} ${$("work-label").textContent}.`;
-  const refused = list.filter((a) => a.refused);
-  $("actions-button").dataset.tip = refused.length ? `${concepts.action} ${refused.length === 1 ? "Eine Aktion ist" : `${refused.length} Aktionen sind`} nicht geladen.` : concepts.action;
-  $("actions-button").toggleAttribute("data-refused", refused.length > 0);
+  const refused = list.filter((a) => a.refused).length;
+  const on = list.filter((a) => a.enabled && !a.refused).length;
+  $("actions-button").dataset.tip = `Annotationsaktionen einrichten\n${on} eingeschaltet${refused ? `, ${refused} nicht geladen` : ""}`;
+  $("actions-button").toggleAttribute("data-refused", refused > 0);
   if (editorReady) {
     menu.setActions(offered(actions, mode));
     if (opened) check();
@@ -311,7 +312,7 @@ function applyActions(list) {
 let editorReady = false;
 const settings = createSettings({ path: source.actions, load: loadRegistry, onChange: applyActions });
 const actionsIntro = (/** @type {string} */ label) =>
-  ($("actions-intro").textContent = `${concepts.action} Ausgeschaltete Aktionen fehlen im Menü, ihre HTR-Marker zählen weiter als offene Stellen. Geprüft gegen ${label}.`);
+  ($("actions-intro").textContent = `Was das Menü an einer Markierung anbietet. Was ausgeschaltet ist, fehlt im Menü, seine Stellen zählen weiter als offen. Geprüft gegen ${label}.`);
 actionsIntro(schemaNames);
 schemaReady.then((schema) => actionsIntro(schema.label)).catch(() => {});
 try {
@@ -464,7 +465,8 @@ const PSEUDONYM = /^[A-Za-z][A-Za-z0-9_-]{0,15}$/;
 let pseudonym = PSEUDONYM.test(remembered("pseudonym") ?? "") ? /** @type {string} */ (remembered("pseudonym")) : "";
 
 function showPseudonym() {
-  $("editor-label").textContent = pseudonym ? `Kürzel ${pseudonym}` : "Kürzel setzen";
+  $("editor-label").textContent = pseudonym || "Kürzel setzen";
+  $("editor-button").dataset.tip = pseudonym ? `Kürzel ändern\n${pseudonym} steht in jeder gespeicherten Datei` : "Kürzel setzen\nSteht in jeder gespeicherten Datei";
   $("editor-button").toggleAttribute("data-missing", !pseudonym);
 }
 showPseudonym();
@@ -769,6 +771,7 @@ function rememberFileAnswer() {
 createDocumentList({
   index: source.documents,
   collections: source.collections,
+  titleParts: source.titleParts,
   current: () => ({ path: files.path, open: spotsInText(), status: statusRead ? docStatus : null, ready: updateDocState().state === "ready" }),
   answered: (path) => {
     const answer = fileAnswers.get(path);
@@ -780,25 +783,66 @@ createDocumentList({
 });
 
 /**
- * Sets a check button's state, icon and short label; the full message stays
- * in the status area below the editor. The label is also the tooltip, so the
- * buttons stay distinguishable when a narrow pane shows only their icons.
- * @param {HTMLElement} button @param {"ok" | "error" | "unchecked" | "stale" | "busy"} state @param {string} label
- * @param {string} [idleIcon]
+ * What the two checks of the text say. They answer apart, and one button shows
+ * them: what stands in the way first, since a text that is not well-formed
+ * cannot be validated.
+ * @typedef {{ state: "ok" | "error" | "unchecked" | "stale" | "busy", label: string }} Facet
+ * @type {{ wf: Facet, valid: Facet }}
  */
-function setCheck(button, state, label, idleIcon = "#i-ok") {
-  button.dataset.state = state;
-  button.querySelector(".label").textContent = label;
-  // The label may be cut where the toolbar is narrow, so the tooltip always carries its full words.
-  button.dataset.tip = button === workButton ? `${workTip} ${label}.` : label;
-  // Not checked has a mark of its own shape, so a toolbar of icons alone does not show it as an error.
-  const icon = state === "ok" ? "#i-ok" : state === "error" ? "#i-error" : state === "unchecked" ? "#i-unchecked" : idleIcon;
-  button.querySelector("use").setAttribute("href", icon);
+const facets = { wf: { state: "busy", label: "" }, valid: { state: "stale", label: "" } };
+
+/** @param {"wf" | "valid"} check @param {Facet["state"]} state @param {string} label */
+function setCheck(check, state, label) {
+  facets[check] = { state, label };
+  $(`${check}-label`).textContent = label;
+  const { wf, valid } = facets;
+  const shown = wf.state === "ok" ? valid : wf;
+  const { words, tip } = checkWords(wf, valid);
+  checkButton.dataset.state = shown.state;
+  checkButton.toggleAttribute("data-was-checked", wf.state === "ok" && valid.state === "stale" && !!validation);
+  // A running validation keeps its button, unless an edit meanwhile left an error to go to.
+  checkButton.disabled = validating > 0 && wf.state === "ok";
+  if ($("check-label").textContent !== words) $("check-label").textContent = words;
+  checkButton.dataset.tip = tip;
+  // Not checked has a mark of its own shape, so an icon alone does not show it as an error.
+  const icon = shown.state === "ok" ? "#i-ok" : shown.state === "error" ? "#i-error" : shown.state === "unchecked" ? "#i-unchecked" : "#i-validate";
+  checkButton.querySelector("use").setAttribute("href", icon);
+}
+
+/**
+ * The label of the check button and its tooltip, which begins with the label
+ * because a narrow toolbar may cut it.
+ * @param {Facet} wf @param {Facet} valid
+ */
+function checkWords(wf, valid) {
+  if (wf.state === "busy") return { words: wf.label, tip: `${wf.label}\nWohlgeformtheit` };
+  if (wf.state === "unchecked") return { words: wf.label, tip: `${wf.label}\nErneut versuchen` };
+  if (wf.state !== "ok") return { words: wf.label, tip: `${wf.label}\nZur Stelle springen` };
+  if (valid.state === "ok") return { words: "Gültig", tip: "Gültig nach dem Schema\nErneut prüfen" };
+  if (valid.state === "busy") return { words: valid.label, tip: `${valid.label}\nSchema` };
+  if (valid.state === "stale") {
+    return validation
+      ? { words: "Neu prüfen", tip: "Neu prüfen gegen das Schema\nSeit der letzten Prüfung geändert" }
+      : { words: "Prüfen", tip: "Prüfen gegen das Schema\nWohlgeformt, noch nicht geprüft" };
+  }
+  return { words: valid.label, tip: `${valid.label}\nErneut prüfen` };
+}
+
+/**
+ * Shows the open spots beside the title: how many, and in the tooltip of which kinds.
+ * @param {Facet["state"]} state @param {string} label @param {string} [count] @param {string} [kinds]
+ */
+function setOpenWork(state, label, count = "", kinds = "") {
+  workButton.dataset.state = state;
+  $("work-label").textContent = label;
+  $("work-count").textContent = count;
+  workButton.dataset.tip = `Nächste offene Stelle\n${kinds || label}`;
+  workButton.querySelector("use").setAttribute("href", state === "ok" ? "#i-ok" : state === "unchecked" ? "#i-unchecked" : "#i-task");
 }
 
 // Checks
 
-/** The file name is known even when the document cannot be parsed. */
+/** The file name is known even when the document cannot be parsed. It is the description of the title for assistive technology, and the tooltip of saving shows it. */
 function showMeta() {
   $("doc-meta").textContent = [files.name, source.name].filter(Boolean).join(" | ");
 }
@@ -847,7 +891,7 @@ async function checkWellFormed(text, spots) {
   }
   const busy = setTimeout(() => {
     if (editor.text !== text || parsed?.text === text) return;
-    setCheck(wfButton, "busy", "Prüfe …");
+    setCheck("wf", "busy", "Prüfe …");
     updateDocState();
   }, BUSY_AFTER);
   const answer = await askParser(text);
@@ -907,11 +951,10 @@ function render() {
   if (!validating) {
     if (validation && validated()) {
       const count = validation.problems.length;
-      setCheck(validButton, count ? "error" : "ok", count ? `${count} Schemafehler` : "TEI-konform");
+      setCheck("valid", count ? "error" : "ok", count ? `${count} Schemafehler` : "TEI-konform");
     } else {
-      setCheck(validButton, "stale", validation ? "Neu validieren" : "Validieren", "#i-validate");
+      setCheck("valid", "stale", validation ? "Neu validieren" : "Validieren");
     }
-    validButton.toggleAttribute("data-was-checked", !!validation && !validated());
   }
   updateOpenWork();
   showMeta();
@@ -927,7 +970,7 @@ function render() {
     // Not checked is neither well-formed nor malformed: no error is marked in the text.
     checked = { text, wellFormed: null };
     xmlError = null;
-    setCheck(wfButton, "unchecked", "Nicht geprüft");
+    setCheck("wf", "unchecked", "Nicht geprüft");
     const again = known.again ? " Die nächste Änderung oder ein Klick auf „Nicht geprüft“ prüft erneut." : "";
     showStatus([
       ...noticeMessages(text),
@@ -943,7 +986,7 @@ function render() {
     const { error } = known;
     checked = { text, wellFormed: false };
     xmlError = error;
-    setCheck(wfButton, "error", error.line ? `Fehler Zeile ${error.line}` : "Nicht wohlgeformt");
+    setCheck("wf", "error", error.line ? `Fehler Zeile ${error.line}` : "Nicht wohlgeformt");
     const problem = { message: `Nicht wohlgeformt: ${error.message}`, line: error.line, column: error.column };
     showStatus([...noticeMessages(text), problem, ...spotMessages()]);
     editor.setProblems([problem]);
@@ -953,13 +996,13 @@ function render() {
   }
   checked = { text, wellFormed: true };
   xmlError = null;
-  setCheck(wfButton, "ok", "Wohlgeformt");
+  setCheck("wf", "ok", "Wohlgeformt");
   const schemaProblems = validated() ? validation?.problems ?? [] : [];
   const references = labelReferenceProblems(referenceCheck.problems, openingReferenceProblems);
   const problems = [...references.filter((problem) => !problem.inherited), ...schemaProblems, ...references.filter((problem) => problem.inherited)];
   showStatus([...noticeMessages(text), ...problems, ...spotMessages()], validated() && !schemaProblems.length ? validSummary : "");
   editor.setProblems(problems);
-  $("doc-title").textContent = known.facts.title || files.name;
+  $("doc-title").textContent = source.titleParts(known.facts.title).title || files.name;
   docStatus = known.facts.status;
   statusRead = true;
   statusOf = { text, status: known.facts.status };
@@ -1017,7 +1060,7 @@ const CONFLICT_PARTS = {
 function showConflicts(conflicts) {
   const first = conflicts[0].line;
   xmlError = { message: "Git-Konflikt", line: first, column: 1 };
-  setCheck(wfButton, "error", `Git-Konflikt Zeile ${first}`);
+  setCheck("wf", "error", `Git-Konflikt Zeile ${first}`);
   const problems = conflicts.map((c) => ({ message: CONFLICT_PARTS[c.kind], line: c.line, column: 1 }));
   // The report of a save of this text stays and already names the conflict.
   if (heldFor !== editor.text) showMessages(problems, conflictNote(first));
@@ -1028,13 +1071,17 @@ function showConflicts(conflicts) {
 const conflictNote = (first) =>
   `Git-Konflikt ab Zeile ${first}: Die Datei enthält hier zwei Fassungen derselben Stelle. Eine Fassung behalten oder beide zusammenführen, dann die Markierungszeilen löschen.`;
 
-wfButton.addEventListener("click", async () => {
+checkButton.addEventListener("click", async () => {
+  if (facets.wf.state === "ok") {
+    runValidation();
+    return;
+  }
   heldFor = null;
   // A check that ended without a result is asked again; a result is shown again.
   if (parsed?.text === editor.text && parsed.state === "unchecked") {
     parsed = null;
     asking = { text: null, promise: Promise.resolve(null) };
-    setCheck(wfButton, "busy", "Prüfe …");
+    setCheck("wf", "busy", "Prüfe …");
   }
   await check();
   if (wellFormedNow() === false && xmlError?.line) editor.jumpTo(xmlError.line, xmlError.column);
@@ -1048,13 +1095,12 @@ wfButton.addEventListener("click", async () => {
 async function runValidation() {
   heldFor = null;
   validating++;
-  setCheck(validButton, "busy", "Prüfe …", "#i-validate");
-  validButton.disabled = true;
+  setCheck("valid", "busy", "Prüfe …");
   try {
     // Only a text known to be well-formed is validated.
     await check();
     if (wellFormedNow() !== true) {
-      setCheck(validButton, "error", "Nicht prüfbar");
+      setCheck("valid", "error", "Nicht prüfbar");
       return false;
     }
     const text = editor.text;
@@ -1064,7 +1110,7 @@ async function runValidation() {
     const r = await validator.validate(text, schema.url);
     if (!r.ok) {
       // Not validated is not invalid: the document keeps counting as not validated.
-      setCheck(validButton, "unchecked", "Nicht geprüft");
+      setCheck("valid", "unchecked", "Nicht geprüft");
       // The validation may have waited behind the preparation of the schema in the same worker, each step under its own limit, so the time named is the one that passed.
       const waited = ((performance.now() - started) / 1000).toLocaleString("de-AT", { maximumFractionDigits: 1 });
       const what = `Die Prüfung gegen ${schema.label}`;
@@ -1075,23 +1121,19 @@ async function runValidation() {
     // A result for a document opened meanwhile would only coincide by text.
     if (openedAt === opened) validation = { text, problems: r.value };
   } catch (err) {
-    setCheck(validButton, "error", "Prüfung fehlgeschlagen");
+    setCheck("valid", "error", "Prüfung fehlgeschlagen");
     showMessages([{ message: err instanceof Error ? err.message : String(err), line: 0, column: 0 }]);
     return false;
   } finally {
     validating--;
-    validButton.disabled = validating > 0;
+    checkButton.disabled = validating > 0 && facets.wf.state === "ok";
   }
   // Shows the result where the text is still the one validated; another text is checked first.
   check();
   return validated() && !validation?.problems.length;
 }
 
-validButton.addEventListener("click", runValidation);
-
 // Working state and acceptance. Saving stays possible in every state (ADR-008).
-
-$("doc-state").dataset.tip = `${concepts.workingState} Abnehmen geht, wenn das Dokument gültig ist und nichts mehr offen ist.`;
 
 function updateDocState() {
   // Every answer of a check passes here; the list of documents is built after the files.
@@ -1169,16 +1211,23 @@ $("accept").addEventListener("click", async () => {
 function updateOpenWork() {
   const state = spotState();
   if (state === "unchecked") {
-    setCheck(workButton, "unchecked", "Offene Stellen nicht geprüft", "#i-task");
+    setOpenWork("unchecked", "Offene Stellen nicht geprüft");
     return;
   }
   if (state === "running") {
-    setCheck(workButton, "busy", "Offene Stellen werden geprüft", "#i-task");
+    setOpenWork("busy", "Offene Stellen werden geprüft");
     return;
   }
-  const count = currentSpots().length;
-  if (count) setCheck(workButton, "stale", count === 1 ? "1 offene Stelle" : `${count} offene Stellen`, "#i-task");
-  else setCheck(workButton, "ok", "Keine offenen Stellen");
+  const spots = currentSpots();
+  if (!spots.length) {
+    setOpenWork("ok", "Keine offenen Stellen");
+    return;
+  }
+  const kinds = [...openWork, { key: "proposal", label: "KI-Vorschlag" }]
+    .map(({ key, label }) => ({ label, count: spots.filter((s) => s.key === key).length }))
+    .filter((k) => k.count)
+    .map((k) => `${k.label} ${k.count}`);
+  setOpenWork("stale", spots.length === 1 ? "1 offene Stelle" : `${spots.length} offene Stellen`, String(spots.length), kinds.join(", "));
 }
 
 /** What the menu says for a kind of open work without a usable action. @param {import("./state.js").Detector | undefined} kind */
@@ -1436,7 +1485,7 @@ function textRefusal() {
 function updateViewSwitch() {
   const blocked = wellFormedNow() !== true;
   $("view-text").setAttribute("aria-disabled", String(blocked));
-  $("view-switch").dataset.tip = blocked ? `${concepts.views} ${textRefusal()}` : concepts.views;
+  $("view-text").dataset.tip = `Lesetext mit Auszeichnungen\n${blocked ? textRefusal() : "Zum Annotieren Text markieren"}`;
   // A document that turns malformed in the text view (undo, a jump from the
   // problem list), or whose check ended without a result, is shown as XML,
   // where the error can be fixed and nothing is hidden.
@@ -1452,7 +1501,6 @@ $("view-text").addEventListener("click", async () => {
   await check();
   setView("text");
 });
-$("layout-switch").dataset.tip = concepts.layout;
 for (const [id, value] of /** @type {const} */ ([["layout-lines", "lines"], ["layout-flow", "flow"]])) {
   $(id).addEventListener("click", async () => {
     remember(`layout:${hasLineBreaks(editor.text, source.textView) ? "lb" : "plain"}`, value);
@@ -1492,7 +1540,7 @@ function documentOpened(notice) {
   // spots of an earlier document are positions in another text, also where
   // the two texts are equal.
   spotCheck = { text: null, actions: null, ok: false, why: "", document: -1 };
-  setCheck(wfButton, "busy", "Prüfe …");
+  setCheck("wf", "busy", "Prüfe …");
   updateOpenWork();
   updateDocState();
   checkSpots(editor.docText());
@@ -1633,4 +1681,5 @@ else {
   $("start").hidden = false;
 }
 $("start-open").addEventListener("click", () => $("tei-open").click());
+attachTooltips();
 $("start-docs").addEventListener("click", () => $("docs-button").click());

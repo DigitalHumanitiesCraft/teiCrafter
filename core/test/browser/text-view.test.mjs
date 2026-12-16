@@ -9,7 +9,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { after, before, test } from "node:test";
-import { launch, openLetter, startServer, status } from "./harness.mjs";
+import { launch, openLetter, startServer, status, openFromDisk } from "./harness.mjs";
 import { ORIGINAL, bareLf, caretAt, doubleClickWord, editorText, label, paste, pressed, scenario, selectText, selection, shownText, validate } from "./scenario.mjs";
 
 /** @type {Awaited<ReturnType<typeof startServer>>} */
@@ -54,13 +54,13 @@ test("the text view: annotating, undo across the switch, refused edits, the mark
     );
     const openFile = async (key) => {
       await page.evaluate((k) => (window.__next = k), key);
-      await page.click("#tei-open");
+      await openFromDisk(page);
       await page.waitForTimeout(700);
     };
     const lastWrite = () => page.evaluate(() => window.__writes.at(-1)?.data ?? "");
 
     check("the XML view opens first", (await pressed(page, "view-xml")) && !(await pressed(page, "view-text")) && (await page.locator(".cm-textview").count()) === 0);
-    check("the view switch explains both views", (await page.getAttribute("#view-switch", "data-tip")).startsWith("XML zeigt den TEI-Quelltext"));
+    check("the view switch explains both views", (await page.getAttribute("#view-xml", "data-tip")) === "TEI-Quelltext" && (await page.getAttribute("#view-text", "data-tip")) === "Lesetext mit Auszeichnungen\nZum Annotieren Text markieren");
     await openFile("a");
     await doubleClickWord(page, "Herr Reichner", "Reichner");
     const before = await selection(page);

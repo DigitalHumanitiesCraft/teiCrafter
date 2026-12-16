@@ -203,6 +203,12 @@ export async function openLetter(browser, origin, options = {}) {
   return app;
 }
 
+/** Presses the button that opens a file of the computer, which the document switcher in the title holds. @param {import("playwright").Page} page */
+export async function openFromDisk(page) {
+  await page.click("#docs-button");
+  await page.click("#tei-open");
+}
+
 /** The state of the document as the bar shows it, label and detail. @param {import("playwright").Page} page */
 export const docState = (page) => page.evaluate(() => [document.getElementById("doc-state-label")?.textContent ?? "", document.getElementById("doc-state-detail")?.textContent ?? ""]);
 

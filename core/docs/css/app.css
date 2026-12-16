@@ -132,23 +132,35 @@
     flex: none;
   }
 
-  .doc-id {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 0 var(--space-3);
-    flex: 1 1 24rem;
-    min-inline-size: 0;
-    /* The title keeps one line; the full text stays in the document. */
-    & h1 { font-size: 1.15rem; min-inline-size: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    & .doc-meta { white-space: nowrap; }
+  /* The title is the way to another document, so it reads as a heading and
+     answers as a button. It keeps one line. */
+  .doc-id { flex: 1 1 20rem; min-inline-size: 0; font-size: 1.15rem; margin-inline-start: calc(-1 * var(--space-2)); }
+  .doc-switch {
+    max-inline-size: 100%;
+    min-block-size: 2.25rem;
+    border-color: transparent;
+    background: none;
+    font-weight: 700;
+    &:hover { background: color-mix(in oklch, var(--blue) 10%, transparent); }
+    & #doc-title { min-inline-size: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    & .icon { color: var(--muted); }
   }
-  .doc-meta { color: var(--muted); font-size: 0.9rem; }
   .doc-work { display: flex; align-items: center; gap: var(--space-2); }
   /* File actions stay at the right edge, also when the header wraps. */
   .header-tools { flex-wrap: nowrap; margin-inline-start: auto; }
 
-  /* The working state as a badge; its words carry the state, colour adds to it. */
+  /* The working state as a badge where it says more than the open spots beside
+     it and the button that accepts: accepted, or changed since. The other
+     states stay in the document for assistive technology. */
+  .doc-state:not([data-state="approved"], [data-state="changed"]) {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .doc-work:has(.doc-state[data-state="approved"], #accept:not([hidden])) > #work-button[data-state="ok"] { display: none; }
   .doc-state {
     display: inline-flex;
     align-items: baseline;
@@ -159,13 +171,10 @@
     font-size: 0.9rem;
     font-weight: 600;
     white-space: nowrap;
-    &:empty, &:has(span:empty:first-child) { display: none; }
     &[data-state="approved"] { color: var(--ok); border-color: color-mix(in oklch, var(--ok) 50%, var(--line)); }
-    &[data-state="ready"] { color: var(--blue); border-color: color-mix(in oklch, var(--blue) 50%, var(--line)); }
     &[data-state="changed"] { color: var(--orange); border-color: color-mix(in oklch, var(--orange) 50%, var(--line)); }
-    &[data-state="error"] { color: var(--error); border-color: color-mix(in oklch, var(--error) 50%, var(--line)); }
   }
-  .doc-state-detail { font-weight: 400; color: var(--muted); &:not(:empty)::before { content: "| "; } }
+  .doc-state-detail { font-weight: 400; color: var(--muted); &:not(:empty)::before { content: ", "; } }
   .page-label { white-space: nowrap; font-variant-numeric: tabular-nums; }
   /* The facsimile bar is one row: the image source field replaces the view
      controls while it is open. */
@@ -185,7 +194,7 @@
     background: var(--surface);
     box-shadow: 0 4px 16px rgb(0 0 0 / 0.18);
     flex-wrap: wrap;
-    max-inline-size: min(36rem, calc(100vi - 1rem));
+    max-inline-size: min(30rem, calc(100vi - 1rem));
     & button { border-color: transparent; background: none; font-size: 0.9rem; }
     & button:hover { background: color-mix(in oklch, var(--blue) 12%, transparent); }
     & button[data-suggested] { border-color: var(--orange); font-weight: 600; }
@@ -232,9 +241,8 @@
     gap: var(--space-2);
   }
   .toolbar-gap { flex: 1; }
-  /* The check buttons of the text toolbar give way before the row wraps,
-     whatever font the system gives them: a row breaks on their smallest size,
-     icon and key at the size of their target, and the room left lets each
+  /* The check button gives way before the row wraps, whatever font the system
+     gives it: the row breaks on its smallest size, and the room left lets it
      grow back to its full label, which ends in an ellipsis where the room is
      short. The full words stay in the tooltip and for assistive technology.
      Where the row cannot hold every control at its smallest size, it wraps. */
@@ -244,8 +252,7 @@
     min-inline-size: var(--check-min);
     max-inline-size: max-content;
   }
-  .pane-text > .toolbar > #work-button { --check-min: 4.5rem; }
-  .check > .icon, .check > .key { flex-shrink: 0; }
+  .check > .icon { flex-shrink: 0; }
   .check .label { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* A label the button would cut shorter than three characters and the ellipsis gives way whole (fitCheckLabels in app.js). */
   .check[data-short] .label {
@@ -265,41 +272,28 @@
     min-block-size: 2.25rem;
     padding: 0;
   }
-  /* Tooltip from data-tip, shown on hover and on keyboard focus alike. */
-  [data-tip]::after {
-    content: attr(data-tip);
-    position: absolute;
-    inset-block-start: calc(100% + 0.35rem);
-    inset-inline-end: 0;
-    z-index: 10;
-    padding: 0.2rem 0.45rem;
+  /* The tooltip of js/tooltip.js: the action and its key, below it how things stand. */
+  .tooltip {
+    position: fixed;
+    inset: auto;
+    inline-size: max-content;
+    max-inline-size: min(22rem, calc(100vi - 1rem));
+    margin: 0;
+    padding: 0.35rem 0.55rem;
+    border: 0;
     border-radius: var(--radius);
     background: var(--text);
     color: var(--bg);
-    font-size: 0.8rem;
-    white-space: nowrap;
+    font-size: 0.85rem;
+    line-height: 1.35;
+    text-align: start;
     pointer-events: none;
-    opacity: 0;
-    transition: opacity 0.12s 0.25s;
+    & p { display: flex; align-items: baseline; gap: 0.6rem; font-weight: 600; }
+    & p.tooltip-state { display: block; font-weight: 400; opacity: 0.82; }
+    & kbd { margin-inline-start: auto; padding-inline: 0.3rem; border: 1px solid color-mix(in oklch, var(--bg) 45%, transparent); border-radius: 3px; font: inherit; font-weight: 400; font-size: 0.75rem; white-space: nowrap; }
   }
-  [data-tip]:hover::after, [data-tip]:focus-visible::after, [data-tip]:has(:focus-visible)::after { opacity: 1; }
-  @media (prefers-reduced-motion: reduce) { [data-tip]::after { transition: none; } }
-  /* Check buttons sit at the left edge, so their longer tips open to the right and wrap. */
-  .check[data-tip] { position: relative; }
-  /* Header tips anchor at their button and wrap, so a longer one stays on screen. */
-  .header-tools [data-tip] { position: relative; }
-  .header-tools [data-tip]::after { inline-size: max-content; max-inline-size: 20rem; white-space: normal; }
-  /* The key that steps through open spots, shown where the count is. */
-  .key {
-    padding-inline: 0.3rem;
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    color: var(--muted);
-    font-family: var(--font-ui);
-    font-size: 0.75rem;
-    line-height: 1.3;
-  }
-  .check[data-tip]::after { inset-inline: 0 auto; inline-size: max-content; max-inline-size: 22rem; white-space: normal; font-weight: 400; }
+  .app-header button, .pane > .toolbar > button { min-block-size: 2.25rem; }
+  .doc-work .count { display: none; }
 
   /* Check buttons carry their state in icon shape and label, colour adds to it. */
   .check {
@@ -383,7 +377,6 @@
     font-size: 0.9rem;
     &[aria-pressed="true"] { background: color-mix(in oklch, var(--blue) 18%, var(--surface)); border-color: var(--blue); font-weight: 600; }
   }
-  .docs-count { color: var(--muted); font-size: 0.9rem; }
   .docs-list {
     flex: 1;
     min-block-size: 0;
@@ -393,14 +386,28 @@
     & .results-heading { display: flex; justify-content: space-between; gap: var(--space-2); position: sticky; inset-block-start: 0; background: var(--surface); padding-block: var(--space-1); }
   }
   .docs-progress { font-weight: 400; }
-  /* Title and metadata on the left, the working state on the right. */
+  .docs-head { display: flex; align-items: center; gap: var(--space-2); & h2 { flex: 1; } & button { min-block-size: 2.25rem; } }
+  #docs-close { border-color: transparent; background: none; }
+  .docs-filter {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-1);
+    & select { inline-size: auto; min-block-size: 1.9rem; border-radius: 999px; font-size: 0.9rem; background: var(--surface); }
+  }
+  /* Title and metadata on the left, the working state on the right. Space parts
+     the entries, and only the open document is set bold. */
+  .docs-list .results li + li { border: 0; }
   .result.doc-item {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     column-gap: var(--space-2);
-    & strong { grid-column: 1; }
+    padding: 0.55rem 0.65rem;
+    border-radius: var(--radius);
+    & strong { grid-column: 1; font-weight: 400; }
     & span { grid-column: 1; }
-    &[aria-current="true"] { box-shadow: inset 3px 0 var(--blue); }
+    &:hover { background: color-mix(in oklch, var(--blue) 8%, transparent); }
+    &[aria-current="true"] { background: color-mix(in oklch, var(--blue) 10%, transparent); & strong { font-weight: 700; } }
   }
   .diff-body {
     min-block-size: 0;
@@ -446,7 +453,8 @@
   }
   button.primary { background: var(--blue); color: var(--bg); border-color: var(--blue); font-weight: 600; }
 
-  .status[data-hint]:empty::before { content: attr(data-hint); color: var(--muted); font-size: 0.85rem; }
+  /* Without a message the room belongs to the text and the facsimile. */
+  .pane > .status:empty { min-block-size: 0; margin-block-start: calc(-1 * var(--space-2)); }
   .status {
     font-size: 0.9rem;
     min-block-size: 1.4em;
@@ -509,7 +517,6 @@
     & button + button { border-inline-start: 1px solid var(--line); }
     & button[aria-pressed="true"] { background: color-mix(in oklch, var(--blue) 18%, var(--surface)); color: var(--text); font-weight: 600; }
     & button[aria-disabled="true"] { color: var(--muted); cursor: not-allowed; }
-    &[data-tip]::after { inset-inline: 0 auto; inline-size: max-content; max-inline-size: min(24rem, calc(100vi - 2rem)); white-space: normal; font-weight: 400; }
   }
   .segmented-icons button { gap: 0.3rem; }
 
@@ -578,7 +585,7 @@
   .action-list { list-style: none; padding: 0; overflow: auto; min-block-size: 0; & li + li { border-block-start: 1px solid var(--line); } }
   .action-row {
     display: grid;
-    grid-template-columns: auto minmax(8rem, 12rem) 3rem minmax(0, 1fr);
+    grid-template-columns: 1.25rem 1.25rem minmax(7rem, 12rem) 3rem minmax(0, 1fr);
     align-items: center;
     gap: var(--space-1) var(--space-2);
     padding-block: var(--space-2);
@@ -586,11 +593,12 @@
     & .action-key { text-align: center; font-family: var(--font-code); }
     & input[aria-invalid="true"] { border-color: var(--error); }
   }
+  .action-head { padding-block: 0; font-size: 0.85rem; color: var(--muted); }
   .action-facts { font-size: 0.85rem; color: var(--muted); & code { color: var(--blue); } }
-  .action-refused { grid-column: 2 / -1; font-size: 0.85rem; color: var(--error); }
+  .action-refused { grid-column: 3 / -1; font-size: 0.85rem; color: var(--error); }
   .save-reason { flex: 1; font-size: 0.85rem; color: var(--muted); &[data-state="error"] { color: var(--error); } }
 
-  /* The documents dialog: state as icons, the setup note for collections. */
+  /* The documents dialog: the state of an entry as icon and words. */
   /* The entry's generic span rule would put the icon into the first column. */
   .result.doc-item > .doc-state-icon {
     grid-column: 2;
@@ -600,36 +608,21 @@
     align-items: center;
     gap: 0.2rem;
     font-size: 0.85rem;
-    font-weight: 600;
     color: var(--muted);
-    &[data-state="draft"] { opacity: 0.45; }
+    & span { color: inherit; font-size: inherit; }
+    & .icon { inline-size: 1.1rem; block-size: 1.1rem; }
     &[data-state="approved"] { color: var(--ok); }
     &[data-state="ready"] { color: var(--blue); }
     &[data-state="open"], &[data-state="unchecked"] { color: var(--orange); }
   }
-  .chip-add { border-style: dashed; color: var(--muted); position: relative; }
-  .chip-add[data-tip]::after { inset-inline: auto 0; inline-size: max-content; max-inline-size: min(22rem, calc(100vi - 2rem)); white-space: normal; }
-  .docs-setup {
-    padding: var(--space-2) var(--space-3);
-    border-inline-start: 3px solid var(--blue);
-    background: color-mix(in oklch, var(--blue) 6%, var(--surface));
-    font-size: 0.9rem;
-    & h3 { font-size: 0.95rem; margin-block-end: var(--space-1); }
-    & ol { margin: var(--space-1) 0 0; padding-inline-start: 1.3rem; }
-    & li + li { margin-block-start: 0.2rem; }
-    & code { font-size: 0.85em; }
-  }
-  .doc-state[data-tip] { position: relative; }
-  .doc-state[data-tip]::after { inset-inline: auto 0; inline-size: max-content; max-inline-size: min(24rem, calc(100vi - 2rem)); white-space: normal; font-weight: 400; color: var(--bg); }
-
   .page-short { display: none; }
-  /* A narrow pane keeps one toolbar row: check buttons fall back to icon and
-     state colour, the page label to its short form, and the full words stay
+  /* A narrow pane keeps one toolbar row: the layout control falls back to its
+     icons, the page label to its short form, and the full words stay
      readable to assistive technology. These queries follow the rules they
      override, because source order decides within a layer. */
   @container (width < 38rem) {
     .page-short { display: inline; }
-    .check .label, .page-long, .segmented-icons .label {
+    .page-long, .segmented-icons .label {
       position: absolute;
       inline-size: 1px;
       block-size: 1px;
@@ -638,21 +631,13 @@
       white-space: nowrap;
     }
   }
-  /* The reset button for the code size is the first to give way; Ctrl+0 is not
-     needed, the size buttons and the wheel remain. Then the validation button
-     and the layout control keep their icons, with the state in colour and
-     tooltip, while the open-spot counter keeps its words longest. */
+  /* The reset button for the code size is the first to give way; the size
+     buttons and the wheel remain. Then the layout control keeps its icons. */
   @container (width < 48rem) {
     .zoom-label { display: none; }
   }
-  /* The key hint gives way before any label; the tooltip still names F8. */
-  @container (width < 40rem) {
-    .check .key { display: none; }
-    .pane-text > .toolbar > #work-button { --check-min: 2.25rem; }
-  }
   @container (width < 46rem) {
-    /* A document in the text view is always well-formed, so that label goes too. */
-    #valid-button .label, .segmented-icons .label, .toolbar:has(> #layout-switch:not([hidden])) #wf-button .label {
+    .segmented-icons .label {
       position: absolute;
       inline-size: 1px;
       block-size: 1px;
@@ -661,13 +646,22 @@
       white-space: nowrap;
     }
   }
+  /* An icon alone does not say that it shows the changes, so the word stays as long as it fits. */
+  @container (width < 36rem) {
+    #diff-button { inline-size: 2.25rem; padding: 0; justify-content: center; }
+    #diff-button > span { display: none; }
+  }
   @container (width < 30rem) {
+    /* Fingers and the wheel zoom text and image here. */
+    #zoom-out, #zoom-in, #img-out, #img-in { display: none; }
     .segmented button { padding-inline: 0.4rem; }
     .toolbar-sep { display: none; }
+    /* One direction of turning reaches every position, and the row stays one row. */
+    #rot-left { display: none; }
     .toolbar { gap: var(--space-1); }
-    .icon-button { inline-size: 2rem; }
-    /* The check buttons show their icon alone here, at the size of the icon buttons. */
-    .pane-text > .toolbar > .check, .pane-text > .toolbar > #work-button { --check-min: 2rem; padding-inline: var(--space-1); }
+    .icon-button, #diff-button { inline-size: 2rem; }
+    /* The check button may shrink to the size of the icon buttons here. */
+    .pane-text > .toolbar > .check { --check-min: 2rem; padding-inline: var(--space-1); }
   }
 
   /* Stacked panes have no fixed height to fill, so each gets its own; this sits
@@ -675,6 +669,32 @@
   @media (width < 50rem) {
     .code { flex: none; block-size: 60dvb; }
     .viewer { flex: none; block-size: 70dvb; }
+    /* The header takes two rows: the title, and below it the work and the tools. */
+    .app-header { column-gap: var(--space-2); }
+    .doc-id { flex-basis: 100%; }
+    .doc-work .check > .label, .word-button > span, #editor-label {
+      position: absolute;
+      inline-size: 1px;
+      block-size: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+    .doc-work .count { display: inline; }
+    /* Setting up the actions is work for a large screen, and stacked panes need no hiding. */
+    #actions-button, #facs-hide { display: none; }
+    /* The list takes the whole screen, and its filters one row that scrolls. */
+    .docs-dialog { inline-size: 100vi; block-size: 100dvb; max-inline-size: none; max-block-size: none; border: 0; border-radius: 0; }
+    #tei-open > span { display: none; }
+    .docs-filter { justify-content: flex-start; overflow-x: auto; scrollbar-width: none; flex: none; padding-block: 2px; & label { flex: none; } }
+    .result.doc-item { padding-block: 0.75rem; & strong { grid-column: 1 / -1; } }
+    .result.doc-item > .doc-state-icon { grid-row: 2; }
+    .docs-progress { display: none; }
+    .chips { flex-wrap: nowrap; flex: none; }
+    .chip { flex: none; }
+    .action-row { grid-template-columns: 1.25rem 1.25rem minmax(0, 1fr) 3rem; }
+    .action-facts { grid-column: 3 / -1; }
+    .action-head > :last-child { display: none; }
   }
 
   /* Without a document only opening one is offered; everything that acts on a
@@ -694,7 +714,7 @@
   .start-panel p { max-inline-size: 40rem; }
   .start-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2); }
   .start-hint { color: var(--muted); font-size: 0.875rem; }
-  body[data-empty] :is(#workspace, #doc-state, #tei-save, #proposals-button, #proposals-log) { display: none; }
+  body[data-empty] :is(#workspace, .doc-work, #tei-save, #proposals-button, #proposals-log) { display: none; }
   /* Without a code saving records no editor, so the button asks for one. */
   #editor-button[data-missing] { border-color: var(--orange); }
   #editor-dialog input { display: block; inline-size: 100%; margin-block: var(--space-1) var(--space-2); }

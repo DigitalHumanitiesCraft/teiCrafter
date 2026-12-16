@@ -7,6 +7,9 @@ import { readFileSync } from "node:fs";
 import { launch, startServer } from "./harness.mjs";
 import { ALL_DOCS, INDEX, chooseDocument, label, scenario } from "./scenario.mjs";
 
+/** The title as the header shows it: without the shelfmark the converter appends to some. @param {string} title */
+const shownTitle = (title) => title.replace(/, SZ-\S+$/, "");
+
 /** @type {Awaited<ReturnType<typeof startServer>>} */
 let server;
 /** @type {import("playwright").Browser} */
@@ -27,18 +30,21 @@ test("the documents dialog: counts per collection, state icons, the collection s
     const heading = await label(page, "#docs-list h3 .docs-progress");
     const first = INDEX.collections[0].documents;
     check(
-      "each collection names its documents, accepted and open ones",
-      heading === `${first.length} Dokumente | ${first.filter((d) => d.status === "approved").length} abgenommen | ${first.filter((d) => d.open > 0).length} mit offenen Stellen`,
+      "each collection names its documents and those with open spots, and no accepted ones where there are none",
+      heading === `${first.length} Dokumente, ${first.filter((d) => d.open > 0).length} mit offenen Stellen` && first.every((d) => d.status !== "approved"),
       heading,
     );
     const openDoc = ALL_DOCS.find((d) => d.open > 0);
     check(
       "a document with open spots shows them as a named icon",
-      (await page.locator(".doc-item", { hasText: openDoc.objectId }).locator(`svg[aria-label='${openDoc.open === 1 ? "1 offene Stelle" : `${openDoc.open} offene Stellen`}']`).count()) === 1,
+      (await page.locator(`.doc-item[data-object="${openDoc.objectId}"]`).locator(`svg[aria-label='${openDoc.open === 1 ? "1 offene Stelle" : `${openDoc.open} offene Stellen`}']`).count()) === 1,
     );
-    check("the add chip defines a collection", (await page.getAttribute("#docs-add", "data-tip")).startsWith("Collection: "));
-    await page.click("#docs-add");
-    check("it explains how a collection is set up", (await page.isVisible("#docs-setup")) && (await label(page, "#docs-setup")).includes("node tools/build-document-index.mjs"));
+    check("the list also opens a file of the computer", await page.isVisible("#tei-open"));
+    const tagebuch = ALL_DOCS.find((d) => d.title === "Tagebuch 1918");
+    await page.fill("#docs-query", tagebuch.shelfmark);
+    check("the search finds a document by its shelfmark", (await page.locator(".doc-item").count()) === 1 && (await page.locator(`.doc-item[data-object="${tagebuch.objectId}"]`).count()) === 1);
+    await page.fill("#docs-query", "Lebensdokumente");
+    check("the search finds the documents of a collection by its name", (await page.locator(".doc-item").count()) === INDEX.collections.find((c) => c.key === "lebensdokumente").documents.length);
     await page.fill("#docs-query", "Brief");
     await page.keyboard.press("Escape");
     check("Escape closes the list", !(await page.isVisible("#docs-dialog")));
@@ -51,7 +57,21 @@ test("the documents dialog: counts per collection, state icons, the collection s
       }),
     );
     await page.keyboard.press("Escape");
-    check("the badge and counter explain their terms", (await page.getAttribute("#doc-state", "data-tip")).startsWith("Arbeitsstand: ") && (await page.getAttribute("#work-button", "data-tip")).startsWith("F8 springt zur nächsten offenen Stelle."));
+    // The document is the working letter; its title takes the shelfmark off, which the list shows.
+    await chooseDocument(page, "o_szd.1222");
+    await page.waitForFunction(() => document.getElementById("work-label")?.textContent === "7 offene Stellen");
+    check("the header shows the title alone", (await label(page, "#doc-title")) === "Brief an Anna Meingast vom 4. Januar 1935", await label(page, "#doc-title"));
+    await page.hover("#work-button");
+    await page.waitForSelector("#tooltip:popover-open");
+    const tip = await page.locator("#tooltip").innerText();
+    check("the tooltip of the open spots names the step, its key and the kinds", /^Nächste offene Stelle\s+F8\s+Streichung 1, Unsicher 3, Ergänzung 3$/.test(tip), tip);
+    check("the tooltip describes its control while it shows", (await page.getAttribute("#work-button", "aria-describedby")) === "tooltip");
+    await page.keyboard.press("Escape");
+    check("Escape takes the tooltip away", (await page.locator("#tooltip:popover-open").count()) === 0 && (await page.getAttribute("#work-button", "aria-describedby")) === null);
+    await page.mouse.move(5, 500);
+    await page.focus("#view-text");
+    await page.keyboard.press("Shift+Tab");
+    check("the keyboard shows a tooltip too", (await page.locator("#tooltip:popover-open").innerText()) === "TEI-Quelltext");
     check("no console errors (documents dialog run)", errors.length === 0, errors.slice(0, 3).join(" | "));
   });
 });
@@ -80,7 +100,7 @@ test("every document of the working set loads from the list, well-formed and wit
       const wf = await label(page, "#wf-label");
       const title = (await label(page, "#doc-title")).replace(/\s+/g, " ");
       timings.push({ id: d.objectId, kb: Math.round(Buffer.byteLength(readFileSync(new URL(`../../docs/${d.path}`, import.meta.url))) / 1024), load, typing });
-      if (wf !== "Wohlgeformt" || errors.length > before || (await label(page, "#save-state")) || title !== d.title) {
+      if (wf !== "Wohlgeformt" || errors.length > before || (await label(page, "#save-state")) || title !== shownTitle(d.title)) {
         problems.push(`${d.objectId}: ${wf}, ${errors.slice(before).join(" ") || "no errors"}, title "${title}"`);
       }
     }

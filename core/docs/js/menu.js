@@ -7,7 +7,7 @@
 import { tags, wrapChanges } from "./actions.js";
 import { scan, textProblem } from "./lib/xmlscan.js";
 import { unreadable } from "./state.js";
-import { $ } from "./ui.js";
+import { $, icon } from "./ui.js";
 
 /**
  * Why a selection cannot be annotated: "empty" for white space only, "markup"
@@ -75,15 +75,7 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
       b.setAttribute("role", "menuitem");
       b.dataset.action = a.id;
       b.setAttribute("aria-keyshortcuts", a.key);
-      if (a.icon) {
-        const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-        svg.setAttribute("class", "icon");
-        svg.setAttribute("aria-hidden", "true");
-        const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
-        use.setAttribute("href", `#i-${a.icon}`);
-        svg.append(use);
-        b.append(svg);
-      }
+      if (a.icon) b.append(icon(a.icon));
       const key = Object.assign(document.createElement("kbd"), { textContent: a.key.toUpperCase() });
       key.setAttribute("aria-hidden", "true");
       b.append(a.label, key);

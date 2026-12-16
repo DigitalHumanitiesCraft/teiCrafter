@@ -115,7 +115,7 @@ test("download path without the File System Access API: annotating persons, vali
     await page.click("#person-cancel");
 
     await page.evaluate(() => (window.__maxStall = 0));
-    await page.click("#valid-button");
+    await page.click("#check-button");
     await page.waitForFunction(() => document.getElementById("valid-label").textContent !== "Prüfe …", null, { timeout: 60000 });
     check("valid against TEI All", (await label(page, "#valid-label")) === "TEI-konform", await label(page, "#xml-status"));
     {

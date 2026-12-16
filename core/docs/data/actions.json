@@ -121,7 +121,7 @@
       "id": "del",
       "label": "Streichung",
       "key": "s",
-      "icon": null,
+      "icon": "del",
       "element": "del",
       "attributes": [
         {
@@ -156,7 +156,7 @@
       "id": "unclear",
       "label": "Unsicher",
       "key": "u",
-      "icon": null,
+      "icon": "unclear",
       "element": "unclear",
       "attributes": [
         {
@@ -191,7 +191,7 @@
       "id": "add",
       "label": "Ergänzung",
       "key": "e",
-      "icon": null,
+      "icon": "add",
       "element": "add",
       "attributes": [
         {
