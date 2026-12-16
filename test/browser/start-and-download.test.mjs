@@ -208,6 +208,7 @@ test("download path without the File System Access API: annotating persons, vali
     for (let i = 0; i < 5; i++) await page.keyboard.press("Backspace");
 
     const before = await page.evaluate(() => Number.parseFloat(getComputedStyle(document.querySelector(".cm-editor")).fontSize));
+    await page.click("#size-button");
     await page.click("#zoom-in");
     const after = await page.evaluate(() => Number.parseFloat(getComputedStyle(document.querySelector(".cm-editor")).fontSize));
     check("code zoom enlarges the code", after > before);

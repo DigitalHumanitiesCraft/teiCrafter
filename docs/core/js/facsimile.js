@@ -82,16 +82,20 @@ export function createFacsimile({ opened, manifestFor }) {
   }
 
   /**
-   * The image source field opens below the facsimile, where its link stays in
-   * view also when a document has no facsimile; the link opens and closes it.
+   * The image source field opens below the facsimile; the icon button in the
+   * facsimile toolbar opens and closes it. Its name is an attribute, since
+   * text content would replace the icon.
    * @param {boolean} [open]
    */
   function toggleSource(open) {
     const form = $("iiif-form");
+    const toggle = $("source-toggle");
     const show = open ?? form.hidden;
     form.hidden = !show;
-    $("source-toggle").setAttribute("aria-expanded", String(show));
-    $("source-toggle").textContent = show ? "Abbrechen" : "Anderes Faksimile laden";
+    toggle.setAttribute("aria-expanded", String(show));
+    const name = show ? "Adressfeld schließen" : "Anderes Faksimile laden";
+    toggle.setAttribute("aria-label", name);
+    toggle.dataset.tip = show ? name : `${name}\nAdresse eines IIIF-Manifests oder Bildes`;
     if (show && open === undefined) iiifInput.focus();
   }
 

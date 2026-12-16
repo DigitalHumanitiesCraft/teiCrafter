@@ -189,7 +189,7 @@
   .doc-state-detail { font-weight: 400; color: var(--muted); &:not(:empty)::before { content: ", "; } }
   .page-label { white-space: nowrap; font-variant-numeric: tabular-nums; }
   /* The facsimile bar is one row. Another facsimile, rarely needed, is loaded
-     below the image, where its link names what it does. */
+     through the field below the image, which its button in the bar opens. */
   .facs-bar, .facs-bar > .toolbar { flex-wrap: nowrap; }
   .facs-foot {
     display: flex;
@@ -198,7 +198,6 @@
     justify-content: flex-end;
     gap: var(--space-1) var(--space-3);
     & .status { flex: 1 1 12rem; min-block-size: 0; }
-    & .link { font-size: 0.85rem; font-weight: 400; color: var(--muted); }
   }
   .source-form { display: flex; flex: 1 1 100%; gap: var(--space-2); min-inline-size: 0; }
 
@@ -263,6 +262,21 @@
     gap: var(--space-2);
   }
   .toolbar-gap { flex: 1; }
+  /* The font size panel opens below its button, which anchors it as the
+     invoker of the popover. A browser without anchor positioning gets the
+     place from js/app.js. */
+  .size-panel {
+    inset: auto;
+    margin: var(--space-1) 0;
+    position-area: block-end span-inline-start;
+    padding: var(--space-1);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: inherit;
+    box-shadow: 0 4px 16px rgb(0 0 0 / 0.18);
+    &:popover-open { display: flex; gap: var(--space-1); }
+  }
   /* The check button gives way before the row wraps, whatever font the system
      gives it: the row breaks on its smallest size, and the room left lets it
      grow back to its full label, which ends in an ellipsis where the room is
@@ -340,7 +354,8 @@
   }
   .toolbar-sep { inline-size: 1px; align-self: stretch; margin-inline: var(--space-1); background: var(--line); }
   .zoom-label { min-inline-size: 4rem; justify-content: center; font-variant-numeric: tabular-nums; }
-  [aria-pressed="true"].icon-button { background: color-mix(in oklch, var(--blue) 18%, var(--surface)); border-color: var(--blue); }
+  /* A pressed switch, an open field and the button of the open size panel look alike. */
+  :is([aria-pressed="true"], [aria-expanded="true"], :has(+ :popover-open)).icon-button { background: color-mix(in oklch, var(--blue) 18%, var(--surface)); border-color: var(--blue); }
 
   dialog {
     padding: var(--space-3);
@@ -659,11 +674,7 @@
       white-space: nowrap;
     }
   }
-  /* The reset button for the code size is the first to give way; the size
-     buttons and the wheel remain. Then the layout control keeps its icons. */
-  @container (width < 48rem) {
-    .zoom-label { display: none; }
-  }
+  /* In a narrow pane the layout control keeps only its icons. */
   @container (width < 46rem) {
     .segmented-icons .label {
       position: absolute;
@@ -681,7 +692,7 @@
   }
   @container (width < 30rem) {
     /* The wheel zooms text and image here. */
-    #zoom-out, #zoom-in, #img-out, #img-in { display: none; }
+    #img-out, #img-in { display: none; }
     .segmented button { padding-inline: 0.4rem; }
     .toolbar-sep { display: none; }
     .toolbar { gap: var(--space-1); }

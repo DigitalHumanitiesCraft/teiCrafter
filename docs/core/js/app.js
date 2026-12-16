@@ -606,6 +606,17 @@ function documentOpened(notice) {
 $("zoom-in").addEventListener("click", () => editor.zoomBy(1));
 $("zoom-out").addEventListener("click", () => editor.zoomBy(-1));
 $("zoom-reset").addEventListener("click", () => editor.zoomBy(0));
+// The size panel opens below its button by anchor positioning in css/app.css;
+// a browser without it gets the same place from here, from the button's box.
+if (!CSS.supports("position-area: block-end")) {
+  $("size-panel").addEventListener("toggle", (/** @type {any} */ e) => {
+    if (e.newState !== "open") return;
+    const panel = $("size-panel");
+    const button = $("size-button").getBoundingClientRect();
+    panel.style.top = `${button.bottom}px`;
+    panel.style.left = `${Math.max(0, button.right - panel.offsetWidth)}px`;
+  });
+}
 $("wrap-toggle").addEventListener("click", () => {
   $("wrap-toggle").setAttribute("aria-pressed", String(editor.toggleWrap()));
 });
