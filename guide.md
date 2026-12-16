@@ -23,7 +23,7 @@ Build the editor when I agree. Keep your messages short and in plain words, and 
 
 These rules are addressed to the agent.
 
-- Clone teiCrafter into the subfolder `teiCrafter` of the folder you were opened in, or use the clone that is already there, and change nothing in it. `docs/edition/` and `docs/data/` show a small edition, and `test/editions/szd/` shows a larger one with registers and many documents. Its `edition/actions.json` is the model for the registry of marks.
+- Clone teiCrafter into the subfolder `teiCrafter` of the folder you were opened in, or use the clone that is already there, and change nothing in it. `docs/edition/` and `docs/data/` show a small edition, whose `edition/actions.json` is the model for the registry of marks, and `test/editions/szd/` shows a larger one with register files, an authority search, letter parts and many documents.
 - Read the material yourself before you ask about it, and ask nothing that the files already answer. Find out where the material is, in what form it is (TEI, plain text, images), whether there are facsimiles and whether it may be published.
 - Ask first what the annotation is for, because the choice of elements depends on it, and propose no element before the answer. Put at most three questions into one message, each a single decision that can be answered in a sentence, and wait for the answer. The people decide, and you propose with passages from their texts, naming the file of each passage, and with links to the [TEI Guidelines](https://tei-c.org/Vault/P5/4.11.0/doc/tei-p5-doc/en/html/index.html).
 - Compare a page of the transcription with its image before you convert it, and tell the people where they differ. Whether the transcription or the image counts is their decision.
@@ -38,13 +38,14 @@ These rules are addressed to the agent.
 - The texts of the edition as TEI files, or as plain text that the agent converts to TEI in step 1.
 - The people who decide editorial questions, such as which names are marked and how a doubtful reading is recorded.
 - A coding agent with access to a folder on your computer, Node.js, Git and a Chromium-based browser such as Chrome or Edge.
+- A choice of language for the interface of the editor, English or German. The labels of your own actions are written in the language you choose.
 - A new Git repository for the edition, which may later be published with GitHub Pages.
 
 The editor of an edition lives in a repository of its own. That repository holds
 
 ```
 knowledge/        what the project decided, copied from template/knowledge/ of teiCrafter
-docs/index.html   the page that starts the editor, a copy of docs/editor.html of teiCrafter
+docs/index.html   the page that starts the editor, made from docs/editor.html of teiCrafter
 docs/core/        the core, copied unchanged from teiCrafter
 docs/edition/     the settings of this edition
 docs/data/        the documents of the edition
@@ -81,17 +82,21 @@ You recognise a right result when every entry has a real example from your own s
 
 ## 5. Set up the edition folder
 
-The agent copies `docs/core/` from teiCrafter unchanged, copies `docs/editor.html` as `docs/index.html`, so that the address of the edition opens its editor, and writes `docs/edition/` from `knowledge/annotation.md`.
+The agent copies `docs/core/` from teiCrafter unchanged, copies `docs/editor.html` as `docs/index.html`, so that the address of the edition opens its editor, and writes `docs/edition/` from `knowledge/annotation.md`. `docs/edition/` and `docs/data/` of teiCrafter, with `template/example/knowledge/annotation.md`, show each file below for a small poem.
 
-- `edition.js` names the edition, the paths of its documents, its schema and the language of the interface, `en` (the default) or `de` in the slot `language`, and fills the further slots the edition needs. The slot `labels` replaces single texts of the interface by their key in `docs/core/labels/en.json`, where the wording of the core does not suit the edition. A slot left out switches its feature off. The slots are listed in `docs/core/edition.schema.json`.
+- `edition.js` names the edition, the paths of its documents and its schema, and fills the further slots the edition needs. A slot is a named setting the core reads from the edition. A slot left out switches its feature off. The slots and what each takes are described in `docs/core/edition.schema.json`.
+- The slot `language` sets the language of the interface, `en` (the default) or `de`, and with it the form of dates and numbers. The slot `labels` replaces single texts of the interface by their key in `docs/core/labels/en.json`, such as `"docs.title": "Letters"`, where the wording of the core does not suit the edition.
 - `docs/data/index.json` holds the list of documents that the slot `documents` shows. The agent builds it from the clone of teiCrafter with `node tools/build-document-index.mjs PATH/TO/EDITION-REPOSITORY/docs` and again after every change of a document.
-- `actions.json` holds one entry per chosen element, with the attributes the editor asks for. Kind of value, allowed values and their descriptions come from the schema, so the entry repeats only what the edition decides differently.
-- Registers, such as a list of persons, are files in `docs/edition/` or lists with `xml:id` in the documents themselves.
+- `actions.json`, the registry of marks, holds one entry per key of `annotation.md`. An entry has an `id`, the `label` the menu shows, a `key` letter, the `element` and, where the key names attribute values, those values under `fixed`, as `"fixed": { "type": "stanza" }`. Under `attributes` it lists the attributes the editor offers, each with its `name` and, where the edition decides it, a `label`, the allowed `values`, the `registers` a reference points into, `required` for a value the mark must have and `ask` for a value the dialog asks for when the mark is made. `requireOne` names a group of attributes of which one suffices, as for the date attributes `when`, `notBefore` and `notAfter`. `views` names where the action is offered, `xml`, `text` or both, and `enabled` switches it on. The kind of a value, whether it takes several values, its allowed values and its description come from the schema, so an entry repeats only what the edition decides differently. An entry with a key the core does not know is refused with its reason.
+- A part that takes the place of a whole paragraph, such as the salutation or the date line of a letter, is an entry with `replaces`, the elements it replaces, and `within`, the parent it stands in, as `"element": "salute", "replaces": ["p"], "within": "opener"`. The person selects the whole text of the paragraph, and the editor writes the parent or joins the one beside it, after checking the result against the schema.
+- `otherElements: false` keeps the action menu to the entries of `actions.json`. Left out, the menu also offers any other element of the schema, written only where the schema allows it at that place.
+- Registers, such as a list of persons, are named in the slot `registers` and are either lists in the documents themselves or JSON files in `docs/edition/`. A list in the document is named by its element and the child that holds the name, as `{ "label": "Persons of the document", "element": "person", "name": "persName" }`, and a reference to an entry is written `#` and its `xml:id`. Such a reference needs an element with that `xml:id` in the same TEI file, for instance in a `listPerson` of its header or `standOff`. A register file holds a list `entries` of objects with `id`, `name`, optionally `dates`, and `search`, the words the entry is found by, in lower case and without diacritics. Its identifiers are written as they stand, so a TEI file that points into such a register needs full addresses, which the function `ref` of the register writes, or a `prefixDef` in its header that resolves a short form such as `per:anna`. `test/editions/szd/edition/edition.js` shows register files and an authority search.
+- The slot `newDocument` sets how a new document begins. Left out, a new document takes the template of the core, a title, a short header and one empty paragraph, and `false` switches new documents off. An edition template is an XML file with `{{title}}`, a place `{{name}}` for each field the form asks for, and one line `{{text}}` where the text goes. A plain text file opened in the editor becomes a new document from the same template. Each line begins with a line break element, an empty line ends a paragraph, and a line that holds only `[Page 2]`, `[Seite 2]` or a form feed begins a page. `text.lineBreaks: false` writes prose without line break elements, and `text.pageMarker` names another page marker.
 - The documents go into `docs/data/` with a `NOTICE.md` that names source and rights.
-- Page images go beside the documents, for instance into `docs/data/bilder/`, and the document names them in its own `facsimile`. A `surface` holds one `graphic` whose `url` is the path of the image relative to the document, and each `pb` names its surface in `facs`, as in `<pb n="2" facs="#s2"/>` with `<surface xml:id="s2"><graphic url="bilder/seite-002.jpg"/></surface>`. A surface can instead name its page break in `start`, and `pb/@facs` can also name a `graphic` or hold the address of the image itself. Without any such tie the surfaces are the pages in their order. Name the files so that the end of each path occurs once in the folder, for instance by the page number with leading zeros, because a person who opens a document from the computer opens the image folder beside it, and the editor finds each image there by the longest ending of its path. An edition with IIIF manifests fills `manifestFor` instead, which comes first where it returns an address.
+- Page images go beside the documents, for instance into `docs/data/bilder/`, and the document names them in its own `facsimile`. A `surface` holds one `graphic` whose `url` is the path of the image relative to the document, and each `pb` names its surface in `facs`, as in `<pb n="2" facs="#s2"/>` with `<surface xml:id="s2"><graphic url="bilder/seite-002.jpg"/></surface>`. A surface can instead name its page break in `start`, and `pb/@facs` can also name a `graphic` or hold the address of the image itself. Without any such tie the surfaces are the pages in their order. Name the files so that the end of each path occurs once in the folder, for instance by the page number with leading zeros, because a person who opens a document from the computer opens the image folder beside it, and the editor finds each image there by the longest ending of its path. A path that leaves the folder of the document with `..` loads from an opened folder, and on a published site only where the folder above is published too, which the editor notes beside the page. An edition with IIIF manifests fills `manifestFor` instead, which comes first where it returns an address.
 - `docs/edition/` and `docs/data/` each hold a `.gitattributes` with the line `* -text`, as `docs/core/` does, so that Git converts no line ending of a document, of the registry or of a register. The editor writes these files byte for byte, and a conversion would change every line of a file nobody edited.
 
-<!-- verify after step 2: the registry form in docs/edition/actions.json (keys id, label, key, element, fixed, attributes with kind, registers, values, required, ask; requireOne) matches the code and the poem edition. -->
+The marks of the text view are drawn by element, persons in blue, dates in grey, deletions struck through, and a mark without a look of its own with a dotted line. A mark carries `data-el` with its element name and `data-action` with the `id` of its entry in `actions.json`, so an edition can give one kind of mark a look of its own. The rule goes into a stylesheet in `docs/edition/`, such as `docs/edition/look.css` with `.cm-content [data-action="money"] { text-decoration: underline 2px solid darkgreen; }`, and `docs/index.html` links it after the stylesheet of the core with `<link rel="stylesheet" href="edition/look.css">`. Colour alone should not carry the meaning, so the rule changes the line as well.
 
 You recognise a right result when the agent can show you, for each entry of `annotation.md`, the action that belongs to it, and no action without an entry.
 
@@ -103,7 +108,23 @@ The agent runs one command that checks the edition and reports in plain sentence
 node tools/check-edition.mjs PATH/TO/EDITION-REPOSITORY
 ```
 
-The agent runs it from a clone of teiCrafter. The check compares the copy of the core with its hash list and its boundary, checks the slots of `edition.js`, checks the registry against the schema of the edition, and compares `knowledge/annotation.md` with the registry in both directions, by key, attribute, allowed value and register. It also checks that the document index is in step with the documents. Each line of the report starts with `ok`, `problem` or `skipped`, and the command ends with exit code 1 when one problem is found. `--annotation FILE` names an annotation document at another place.
+The agent runs it from a clone of teiCrafter. The check compares the copy of the core with its hash list, the fingerprints of its files that show whether one was changed, checks that no core file names an edition, checks the slots of `edition.js`, checks the registry against the schema of the edition, and compares the entries of `knowledge/annotation.md` with the registry in both directions, by key, attribute, allowed value and register. It also checks that the document index is in step with the documents. Whether the questions on the practice of the edition are answered is for the people to judge, because the check reads only the entries. Each line of the report starts with `ok`, `problem` or `skipped`, and the command ends with exit code 1 when one problem is found. `--annotation FILE` names an annotation document at another place. For a small edition of letters with three actions the report reads
+
+```
+ok       core: ../letters/docs/core matches its MANIFEST.sha256 and keeps the boundary of the core
+ok       slots: edition.js fills 10 slots, each as edition.schema.json allows
+ok       registry: 3 actions, checked against TEI All (P5 4.11.0), a fallback that allows almost everything
+ok       annotation: 3 entries of ../letters/knowledge/annotation.md match the registry
+ok       documents: data/index.json is in step with its documents
+../letters: the edition passes every check
+```
+
+and while `annotation.md` still holds the example entry of the template, its line reads
+
+```
+problem  annotation: ../letters/knowledge/annotation.md line 63: the heading `[element]` is no key in backticks, such as `lg[@type="stanza"]`
+1 problem in ../letters
+```
 
 You recognise a right result when the command reports no problem. If it reports one, the agent corrects the edition folder or the annotation document and runs the command again.
 
@@ -115,11 +136,9 @@ The agent starts the editor on your computer with the edition folder from a clon
 node test/serve.mjs --edition PATH/TO/EDITION-REPOSITORY/docs
 ```
 
-and you open the address it prints, by default `http://127.0.0.1:8000/`, in a Chromium-based browser. Open one document that you know well and mark a few passages as `annotation.md` describes.
+which answers with a line such as `http://127.0.0.1:8000/ serves docs/core with the edition in PATH/TO/EDITION-REPOSITORY/docs`. The server takes the core of the clone and `docs/edition/` and `docs/data/` of the edition, and at the address it prints it shows the edition's own `docs/index.html`, so a stylesheet the edition links from `docs/edition/` takes effect. You open that address in a Chromium-based browser, open one document that you know well and mark a few passages as `annotation.md` describes.
 
-You recognise a right result when the editor offers exactly the elements of `annotation.md` and nothing else, when each mark opens a card with its attributes, and when a mark that misses a required value shows as open work. If the editor does not start, it lists every problem of `edition.js` with the slot it concerns.
-
-<!-- verify after step 2: the mark card names every attribute of the registry, and a missing required attribute or requireOne group makes the mark open work. -->
+You recognise a right result when the action menu offers exactly the elements of `annotation.md` and nothing else, when each mark in the text view opens a card that names the values of its attributes and offers to change and remove it, and when a mark that misses a required value, or every value of a `requireOne` group, is counted as open work and found with F8. If the editor does not start, it lists every problem of `edition.js` with the slot it concerns.
 
 ## 8. Correct
 
@@ -129,18 +148,31 @@ You recognise a right result when the check of step 6 passes again and the journ
 
 ## 9. Save and review the changes
 
-Save the document. In a Chromium-based browser a file opened from the computer is written in place, and a document from the list asks once for its file. Choose the file in `docs/data/`, and from then on it is written in place. Other browsers offer it as a download, a path not yet tested outside Chromium. The view of changes shows what differs from the last save. With the documents in Git, `git diff` shows the same.
+Save the document. In a Chromium-based browser, with the editor served from the computer as in step 7 or over https, a file opened from the computer is written in place, and a document from the list asks once for its file. Choose the file in `docs/data/`, and from then on it is written in place. Other browsers offer it as a download, a path not yet tested outside Chromium. The view of changes shows what differs from the last save. With the documents in Git, `git diff` shows the same.
 
 You recognise a right result when the saved file differs from the opened file only in the places you edited. Everything else, line endings and indentation included, stays as it was. When the diff shows a change you did not make, the agent reports it to teiCrafter as an issue, because preserving the bytes is the first promise of the core.
 
 ## 10. Take over a newer core
 
-A new version of teiCrafter reaches the edition as a new copy of `docs/core/` as a whole. The agent replaces the folder, checks it against its hash list and runs the check of step 6 and a trial of step 7 again. The [changelog](CHANGELOG.md) marks changes of the edition contract, the slots and `edition.schema.json`, apart from internal changes, so the agent knows what to adapt in `docs/edition/`.
+A new version of teiCrafter reaches the edition as a new copy of `docs/core/` as a whole. The agent replaces the folder, checks it against its hash list and runs the check of step 6 and a trial of step 7 again. The [changelog](CHANGELOG.md) marks changes of the edition contract, the slots, the form of `actions.json` and `edition.schema.json`, apart from internal changes, so the agent knows what to adapt in `docs/edition/`.
 
 ```
 node tools/update-core.mjs PATH/TO/EDITION-REPOSITORY
 ```
 
-The agent runs it from a clone of the newer teiCrafter. The tool compares `docs/core/` of the edition with the states the version it claims had in the Git history of that clone, then replaces the folder and checks the result against its hash list. A changed, missing or added core file stops it before it writes anything. Without a Git history it compares the copy with its own hash list and says that this comparison is weaker, because a changed copy can rewrite its own list. `--dry-run` reports what would change.
+The agent runs it from a clone of the newer teiCrafter. The tool compares `docs/core/` of the edition with the states the version it claims had in the Git history of that clone, then replaces the folder and checks the result against its hash list. A changed, missing or added core file stops it before it writes anything. Without a Git history it compares the copy with its own hash list and says that this comparison is weaker, because a changed copy can rewrite its own list. `--dry-run` reports what would change and writes nothing, as in
+
+```
+docs/core of ../letters was compared with the <n> recorded states of version 0.2.0 in the history of this checkout.
+Replaces the core of version 0.2.0 by version 0.2.0: 0 added, 0 changed, 0 removed.
+Dry run: nothing was written.
+```
+
+and a changed file of the core stops it with
+
+```
+It differs, so nothing was replaced. Report the change to teiCrafter as an issue, or restore the file:
+  changed: README.md
+```
 
 You recognise a right result when the edition opens and saves your test document as before and the check passes. If the tool stops because a file of `docs/core/` was changed in the edition repository, that change belongs to teiCrafter as an issue first.

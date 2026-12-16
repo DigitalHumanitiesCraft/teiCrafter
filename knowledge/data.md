@@ -28,12 +28,13 @@ The raw XML string of a document is its canonical state. The editor holds it as 
 
 ## Edition folder
 
-An edition is the module `edition/edition.js` and the files it names, all paths relative to the page that starts the editor ([edition contract](architecture.md#edition-contract)). The core assumes no folder for documents. The SZD test edition shows the full form.
+An edition is the module `edition/edition.js` and the files it names, all paths relative to the page that starts the editor ([edition contract](architecture.md#edition-contract)). The core assumes no folder for documents. The example edition under `docs/` shows the small form, with `edition.js`, `actions.json` and the poem in `data/`, whose persons stand in the `listPerson` of its `standOff`. The SZD test edition shows the full form.
 
 - `edition/edition.js` fills the slots.
 - `edition/actions.json` is the action registry.
 - `edition/register/` holds the person and organisation registers with their `NOTICE.md`.
-- `edition/lobid.js` holds the authority search the edition passes to `authoritySearch`.
+- `edition/lobid.js` and `edition/gnd.js` hold the search and the identifier check of the GND, which the slot `authorities` names.
+- `edition/template.tei.xml` is the template of a new document.
 - `data/index.json` is the document index, `data/<collection>/` holds the documents of one collection, and the example letter `o_szd.1222.tei.xml` lies at the root of `data/`.
 
 ### Collections
@@ -42,19 +43,21 @@ A collection is one entry of the slot `collections` with `key`, `label` and `des
 
 ### Working set and import (SZD edition)
 
-`tools/working-set.json` lists the documents of the SZD edition with collection, object identifier, an optional target path and the reason for the choice, and the documents left out with their reason. `tools/import-working-set.mjs` copies the files byte-exactly from a local clone of szd-htr into `test/editions/szd/data/<collection>/` and records each import in `data/IMPORT.md` with the szd-htr commit, the date and the SHA-256 of the copied bytes. A rerun keeps a file that differs from its source, because it was corrected here. These tools, the identifier pattern `o_szd.N` and the source szd-htr belong to the SZD edition and leave with it.
+`test/editions/szd/tools/working-set.json` lists the documents of the SZD edition with collection, object identifier, an optional target path and the reason for the choice, and the documents left out with their reason. `import-working-set.mjs` beside it copies the files byte-exactly from a local clone of szd-htr into `test/editions/szd/data/<collection>/` and records each import in `data/IMPORT.md` with the szd-htr commit, the date and the SHA-256 of the copied bytes. A rerun keeps a file that differs from its source, because it was corrected here. These tools, the identifier pattern `o_szd.N` and the source szd-htr belong to the SZD edition and leave with it.
 
 ## Action registry
 
-The action registry is a JSON file whose path the slot `actions` names. `actions.js` reads and checks it, and `schema.js` refuses at load an action whose element or attribute the chosen schema does not know (TC-EDT-02). Each action carries:
+The action registry is a JSON file whose path the slot `actions` names. It holds `actions`, a list of entries, each describing one kind of mark. `actions.js` reads and checks it and refuses an entry with an unknown key, and `schema.js` refuses at load an action whose element or attribute the chosen schema does not know, or whose kind contradicts the schema (TC-EDT-02). Each entry carries:
 
-- `id`, `label`, the letter `key` and the `icon`
-- `element` and its `attributes`, each with `name`, `required` and optional value lists
-- `dialog`, one of `none`, `person`, `organisation`, `place` or `date`, and `lookup`, which names the register and the authority type queried <!-- verify after step 2: dialog and lookup replaced by a kind per attribute, fixed values, registers, ask and requireOne -->
+- `id`, `label`, the letter `key` and optionally the `icon`, a symbol of the core
+- `element` and `fixed`, attribute values that tell this kind of mark apart from others of the same element, so that the most specific matching entry describes a mark
+- `attributes`, one rule each with `name` and optionally `label`, `kind` (`text`, `list`, `reference`, `date`, `number`), `values` (a value or an object with `value`, `label` and `meaning`), `registers`, the keys of the slot `registers` a reference points into, `authorities`, the keys of the slot `authorities` with the type each searches for, `required`, and `ask` for a value the dialog asks for when the mark is made, while what a rule leaves out comes from the schema
+- `requireOne`, groups of attribute names of which one must be set
+- `replaces` and `within`, for a part that takes the place of a whole element such as a paragraph inside a parent element, where `within` alone restricts the entry to marks inside that parent
 - `views`, the views that offer it, `suggest`, a pattern that proposes it for a selection, and `enabled`
 - `resolves`, the marker it turns into its element, with `kind`, `label` and `marker`, a regular expression written as a string whose first group is the content kept on wrapping
 
-The registry holds no executable code. The settings dialog „Aktionen“ edits switch, label and key and writes the file through the guarded write. The SZD registry holds person, place, organisation, date, deletion, uncertain reading and addition, and its markers are those of the szd-htr transcription.
+The registry holds no executable code. The actions dialog edits switch, label and key and writes the file through the guarded write. The SZD registry holds person, place, organisation, date, deletion, uncertain reading and addition and the parts of a letter, date line and salutation in `opener`, closing salutation and signature in `closer`, and its markers are those of the szd-htr transcription.
 
 ## Proposal file
 
@@ -66,7 +69,7 @@ An outside producer, such as an LLM agent, hands its annotations for one documen
 
 A proposal is placed at its offset when the text there is unchanged, else by context, else by occurrence. A supplied state outside `proposed`, `proposed-open`, `propose` and `needs_expert`, a reviewer, an attribute `resp` or an attribute outside the action of its element refuses the proposal, and `verdict: "reject"` skips it. An accepted proposal writes its markup with `@resp` pointing to the two role declarations of the slot `review` in `titleStmt`, the producer and the review (TC-PRO-01). The target adds a proposal that sets attributes on an existing element, anchored by its `xml:id` where it has one, else by the text anchor together with the element name. The present code only wraps.
 
-`tools/proposals-from-copy.mjs` turns an annotated working copy of an SZD document into a proposal file and refuses a copy whose transcription differs from the original.
+`test/editions/szd/tools/proposals-from-copy.mjs` turns an annotated working copy of an SZD document into a proposal file and refuses a copy whose transcription differs from the original.
 
 ## Review log
 
@@ -80,11 +83,16 @@ The editor record names a pseudonymous editor and is on only when the edition fi
 
 ## Document index
 
-The document index is a JSON file whose path the slot `documents` names. It lists per collection each document with `path`, `objectId` (the identifier the list shows), an optional `shelfmark`, `title`, `pages`, `open` (the number of places of open work) and `status` (the working state as the editor reads it). The editor reads it for the document list instead of every file. In the SZD edition `tools/build-document-index.mjs` builds it from the working set and the files with the functions the editor uses, and a browser case fails when the file is stale.
+The document index is a JSON file whose path the slot `documents` names. It lists per collection each document with `path`, `objectId` (the identifier the list shows), an optional `shelfmark`, `title`, `pages`, `open` (the number of places of open work) and `status` (the working state as the editor reads it). The editor reads it for the document list instead of every file. `tools/build-document-index.mjs DIR` builds it from the documents under `DIR/data/` with the functions the editor uses, for the SZD edition with `--list` and its working set, and `tools/check-edition.mjs` and a browser case fail when the file is stale.
 
 ## Registers
 
-A register of the present code is a prebuilt JSON file named in the slot `person` or `organisation`, with the reference forms of that slot. <!-- verify after step 2: a register is named by a reference attribute and may be a selection of elements with xml:id in the document --> The SZD edition builds its registers with `tools/build-person-index.mjs` and `tools/build-organisation-index.mjs` from the indexes of Stefan Zweig Digital, with source and licence in `edition/register/NOTICE.md`. Its reference forms, the person index as `#SZDPER.n`, GND URIs with `http://d-nb.info/gnd/`, places as GND and GeoNames in one `@ref` and organisations as GND or index URI, are facts of that edition.
+A register is an entry of the slot `registers`, which an attribute rule names under `registers`. It takes one of two forms.
+
+- A register file, `file`, is a prebuilt JSON object whose list `entries` (or `persons`) holds objects with `id`, `name`, optionally `dates`, and `search`, the folded words the entry is found by. The functions `ref`, `idOf` and `isId` of the slot give the form in which a reference names an entry, by default the bare identifier.
+- A register from the document, `element` and `name`, is the list of elements of that name with an `xml:id` in the open document, each named by its child `name`, read from the current text and referenced as `#` and the identifier. A name in a `standOff` is such an entry and no mark that lacks its reference.
+
+The SZD edition builds its registers with `build-person-index.mjs` and `build-organisation-index.mjs` in `test/editions/szd/tools/` from the indexes of Stefan Zweig Digital, with source and licence in `edition/register/NOTICE.md`. Its reference forms, the person index as `#SZDPER.n`, GND URIs with `http://d-nb.info/gnd/`, places as GND and GeoNames in one `@ref` and organisations as GND or index URI, are facts of that edition.
 
 <a id="licence-boundary"></a>
 

@@ -26,7 +26,7 @@ This plan leads from the present state to version 1.0 of the editor core, whose 
 
 Milestone 1 corrected every reproduced defect that could change a document without a deliberate edit, each with a test that failed before its correction ([journal](journal.md)). The indentation that Enter adds is a named exception of TC-FID-04.
 
-Of version 0.2.0, step 1 stands. The frozen application, the paused library and their tooling left the tree, the core lies in the [layout](architecture.md#layout-of-the-core), the SZD edition is a test edition under `test/editions/szd/`, and the core carries a version file and a hash list that the unit tests check. The check `predecessor` is not built, so that the separation changed no behaviour rests on the unit and browser cases, which were adapted to the new paths. Of step 4, the knowledge skeleton under `template/` and the poem under `docs/data/` are in, while `docs/edition/` still holds the default edition. Step 2 is being built. Which requirements the code meets beyond its tests is not established, and the [known deviations](specification.md#known-deviations-of-the-starting-state) list what is known.
+Of version 0.2.0, steps 1 to 4 are built. The core lies in the [layout](architecture.md#layout-of-the-core) with its version file and hash list, the SZD edition is a test edition under `test/editions/szd/`, the registry describes marks of any element with value kinds from the schema, the interface speaks English and German, and the poem edition, the knowledge skeleton, the guide, the two edition commands, the README and the changelog are in. Step 5, the independent review of the whole state and the set-up of an edition by an uninvolved agent from the guide, is open. The check `predecessor` is not built, so that the separation changed no behaviour rests on the unit and browser cases, which were adapted to the new paths. Which requirements the code meets beyond its tests is not established, and the [known deviations](specification.md#known-deviations-of-the-starting-state) list what is known.
 
 ## Version 0.2.0
 
@@ -38,7 +38,16 @@ Version 0.2.0 is the first finished and tested working state from which a person
 4. A poem edition as the example in `docs/edition/` and `docs/data/` (TC-EDN-08), the guide for building one's own editor, the README and the changelog. The guide is finished when an uninvolved reader can name every step of setting up an edition from it.
 5. An independent review of the whole state, then an uninvolved agent sets up an edition from the guide.
 
-On a later push that the operator gives, the editor with the poem edition replaces the old page at the public address.
+Built beyond the four steps, each on a decision of the operator of 2026-12-16 after using the editor, are any further element of the schema beside the set of the edition (TC-EDT-11), parts that replace a paragraph such as the parts of a letter (TC-EDT-12), an (i) beside every proposed or computed value (TC-NFR-06), an overview of the keyboard shortcuts (TC-NFR-07), new documents from a template, empty or from a plain text file (TC-NFR-03), end tags completed in the XML view (TC-FID-04), page images from the facsimile of the TEI file and cells of a table row (TC-FAC-02, TC-EDT-05), a look of its own for a kind of mark through `data-action`, and the corrections from the operator's rehearsal and the account book trial ([journal](journal.md)).
+
+On a later push that the operator gives, the start page and the editor with the poem edition replace the old page at the public address.
+
+## After version 0.2.0
+
+These are proposals from the account book trial, without a decision of the operator.
+
+- Marking a whole table row through attributes on `row`, such as `ana="bk:entry"` on the row at the caret, beside wrapping a selection. A booking that runs over several rows cannot be marked as one passage today, because a mark stands wholly in one cell.
+- A panel of the edition beside the document for what the header holds, such as units, a taxonomy and persons, so that a person sees and edits the values that the attributes of the text point to. Whether it becomes a part of the core or a slot of an edition that needs it is open, and units would come only to editions that use them.
 
 ## Takeover by szd-teiCrafter
 
@@ -48,7 +57,7 @@ szd-teiCrafter replaces its editor with a copy of the core and keeps only its ed
 
 Two trial editions test the breadth of the core ([trial editions](derivation.md#trial-editions)). What a trial needs of the core is built before it as a general ability, with small fixtures of its own, and no trial edition is built before its trial.
 
-- The account book trial needs registers from any list of elements with `xml:id` (TC-REG-02), table cells as a text role (TC-EDT-05) and page images from an opened folder (TC-FAC-01, TC-FAC-02). An uninvolved agent first makes a dry run on the Jane Addams Financial Documents and records every change of the core it needs. The operator's trial with the Wheaton day book follows.
+- The account book trial needs registers from any list of elements with `xml:id` (TC-REG-02), table cells as a text role (TC-EDT-05) and page images from an opened folder (TC-FAC-01, TC-FAC-02). These abilities are built. An uninvolved agent first makes a dry run on the Jane Addams Financial Documents and records every change of the core it needs. The operator's trial with the Wheaton day book took place on 2026-12-16, and what it found is recorded in [derivation](derivation.md#account-book).
 - The language corpus trial needs selections of complete elements (TC-EDT-03), proposals that set attributes (TC-PRO-01), reading direction and joined elements (TC-EDT-09) and `front` and `back` (TC-EDT-10). An uninvolved agent sets up the ParlaMint session of the Israeli parliament from the guide and makes three edits fixed beforehand.
 
 Each observation of a trial ends as a correction of the guide, a slot, a correction of the core or a recorded rejection, and saving changes only the edits. For the dry run the record fixed on 2026-12-14 holds. The file opens, saving without an edit returns the same bytes, three given annotations yield their expected files and every change of the core is recorded, with the lines of own code and the tool calls beside it. The dry-run file has no facsimile, so the page check of that record waits for the operator's trial.
@@ -82,15 +91,13 @@ A finding that contradicts the specification or the architecture is written into
 - A test edition for the operations with its hostile corpus and expected files (TC-FID-02), and a default edition that reports an unresolved inclusion (TC-EDN-03).
 - The size check takes a named file (TC-NFR-04).
 - The library modules, the Firefox download path and the register of public statements (TC-NFR-01, TC-NFR-02, TC-EDT-01, TC-SAV-01, TC-SAV-06, TC-TEAM-01).
-- The public page says what teiCrafter is, links the demo and offers the prompt that starts an adaptation ([public page](project.md#public-page)).
 
 ### Needs reported by the SZD edition
 
 szd-teiCrafter reports its needs of the core here, and a later need arrives as an item in `## Open` of the [journal](journal.md#open).
 
-- Asked for with step 1 of version 0.2.0: register search by whole words or name beginnings instead of substrings, which today still match, German wording for parser and schema messages through the labels of step 3, and one helper each for card placement and downloads.
+- Asked for with step 1 of version 0.2.0: register search by whole words or name beginnings instead of substrings, which today still match, and one helper for downloads, which `files.js`, `review.js` and `settings.js` still each write. The parser messages speak the language of the interface, and the cards are placed by one helper.
 - With the operator's open requirements on the action menu, the documents dialog and the actions dialog ([design](design.md#requirements-carried-over-from-the-szd-editor)).
-- With step 2, one function that opens the value editor of an action instead of four branches in the composition root.
 - With the test refactoring, the browser check split per run with a local stand-in for the IIIF manifest.
 - After version 1.0, unless an edition needs them first, the card of an authority-linked person with name and dates from the authority service, a flag for a register hit that is also a work title, a new measurement of the place ranking, a link to the version history of the open file, a document index that follows state changes without a manual step, a quieter display of the working state with counts per kind of mark and per page, assignment of documents to persons, a way to the next open document, and work on documents beyond the size limit, by checks on changed lines only, decorations for the visible part only, parsing in the worker and editing one section at a time, each measured with the size check.
 

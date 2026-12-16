@@ -1,6 +1,6 @@
 # teiCrafter
 
-teiCrafter is an editor core for TEI XML that runs in the browser and saves a document byte for byte, changing only what a person edited. An edition project builds its own editor from it with a coding agent, choosing from the TEI Guidelines the elements and attributes its texts need, and the editor then shows exactly those.
+teiCrafter is an editor core for TEI XML that runs in the browser and saves a document byte for byte, changing only what a person edited. An edition project builds its own editor from it with a coding agent, choosing from the TEI Guidelines the elements and attributes its texts need, and the editor then shows exactly those. Its interface speaks English or German, as the edition chooses.
 
 It serves two groups. People of an edition project who know their sources and TEI and do not program set up an editor for their texts. Developers in the Digital Humanities read, maintain and extend the core. Basic knowledge of TEI is assumed for both.
 
@@ -27,7 +27,7 @@ With [Node.js](https://nodejs.org/) installed, run from the root of a clone
 node test/serve.mjs
 ```
 
-and open `http://127.0.0.1:8000/` in a Chromium-based browser. The editor starts with the example edition in `docs/edition/`, whose document list offers the poem `docs/data/wordsworth-song.tei.xml`. It marks stanzas, verse lines and personal names and offers nothing else. A TEI file of your own opens from the computer and is checked against TEI All.
+and open `http://127.0.0.1:8000/` in a Chromium-based browser. The editor starts with the example edition in `docs/edition/`, whose document list offers the poem `docs/data/wordsworth-song.tei.xml`. It marks stanzas, verse lines and personal names and offers nothing else, and its interface is English. A TEI file of your own opens from the computer and is checked against TEI All.
 
 Saving in place needs a Chromium-based browser, such as Chrome or Edge, and the page served over https or from localhost. In other browsers the code opens a file through the file dialog and saves it as a download that does not replace the original. That path is not yet tested in any browser other than Chromium and is to be confirmed.
 
@@ -42,7 +42,7 @@ docs/            the runnable editor, static files without a build step, served 
   data/          the documents of the edition
 template/        the knowledge skeleton a project copies, with the poem filled in as example
 test/            unit tests, browser cases, fidelity binding and the test editions
-tools/           document index, hash list of the core, checks and fidelity comparison
+tools/           document index, hash list of the core, edition check, core update and fidelity comparison
 knowledge/       the knowledge base about the core
 ```
 

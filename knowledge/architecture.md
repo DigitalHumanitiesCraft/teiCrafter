@@ -122,15 +122,12 @@ The documents an edition offers in its document list, with identifiers, titles a
 
 ### Distance of the present code
 
-The present code reaches the model for the document, the action that wraps, the working state, acceptance and IIIF page images. The rest is missing or narrower.
+The present code reaches the model for the document, the action that wraps and the action that sets attributes of a mark, the attribute rules with their five value editors, registers from a file or from the document, required attributes and groups as open work, the working state, acceptance, and page images from IIIF and from the facsimile of the TEI file. The rest is missing or narrower.
 
-- The text view has no `hidden` role, shows both children of a `choice`, keeps the source whitespace between elements joined by `@join`, gives no block a direction, and shows one root element (`textView.root`, by default the first `body`), so `front` and `back` are not reached.
+- The text view has no `hidden` role, shows both children of a `choice`, keeps the source white space between elements joined by `@join`, gives no block a direction, and shows one root element (`textView.root`, by default the first `body`), so `front` and `back` are not reached.
 - A selection that an action wraps may hold no tag apart from the line-break element.
-- An action names one of five fixed dialogs (`none`, `person`, `organisation`, `place`, `date`), an entry is matched by element name alone, the mark card edits only marks whose action has a dialog, and dates are checked only in the date dialog. <!-- verify after step 2: dialogs replaced by value editors, entries matched by element and fixed values, card for every mark -->
-- Registers are JSON files of the edition behind the `person` and `organisation` slots, beside an authority search the edition supplies. Search lowercases, writes German umlauts as two letters and drops diacritics. Lists in the document are no register. <!-- verify after step 2: registers from the document -->
-- Open work for missing references is a pattern rule of the edition (`openWork.unlinked`), with no notion of required attributes. <!-- verify after step 2: required attributes and groups as open work -->
 - Proposals can only wrap. Pages are counted by a pattern in the raw text, and the edition does not choose between IIIF and the facsimile of the TEI file.
-- The interface texts are German and fixed in the modules, among them the acceptance note.
+- Authority services are declared by functions of the edition and not by prefix, pattern and order of fields.
 
 The [known deviations](specification.md#known-deviations-of-the-starting-state) name the requirements this concerns.
 
@@ -164,16 +161,31 @@ docs/                       the runnable editor, served by GitHub Pages
       boot.js               imports ../../edition/edition.js, checks the slots, starts app.js
       app.js                composition root, the only module that reads the edition
       lib/                  scanner, escaping and worker client, free of DOM and imports
-      ...                   interface modules, workers
+      ...                   interface modules and workers, listed below
+    labels/en.json, de.json the texts of the interface in English and German
     templates/tei.xml       template of a new document where the edition gives none
     css/  vendor/  schemas/
   edition/                  the example edition, the poem with lg, l and persName against TEI All
   data/                     documents of the example edition
-test/editions/szd/          the SZD edition (edition/, data/), the larger test edition
-tools/                      hash list, structure check, fidelity comparison, SZD tools
+test/editions/              test editions, szd/ the SZD edition with its own tools/
+test/serve.mjs              serves docs/core/ with the edition/ and data/ of an edition folder
+tools/                      document index, hash list, structure check, edition check,
+                            update of an edition's core, fidelity comparison
 ```
 
-An edition repository takes `docs/core/` unchanged and replaces `docs/edition/` and `docs/data/`. It takes the stub `docs/editor.html` as its own `docs/index.html` and leaves the start page behind. The paths in an edition are relative to the stub. Each module states its task in its head comment, so this document names a module only where a rule depends on it.
+An edition repository takes `docs/core/` unchanged and replaces `docs/edition/` and `docs/data/`. It takes the stub `docs/editor.html` as its own `docs/index.html` and leaves the start page behind, and it may link a stylesheet of its own folder there. The paths in an edition are relative to the stub. `test/serve.mjs` composes the same tree for a look in the browser: `core/` of this checkout, `edition/` and `data/` of the edition folder, and at `/` the `index.html` of that folder where it loads `core/js/boot.js`, otherwise `docs/editor.html`, which `/editor.html` always serves.
+
+Each module states its task in its head comment. By task the modules of `core/js/` are these.
+
+- Start and composition: `boot.js` loads and checks the edition, `edition-check.js` holds the check and the values of absent slots, `slots.js` holds the checked edition, `app.js` connects the rest, and `labels.js` gives the texts.
+- Editing: `editor.js` is the XML view, `textview.js` the text view, `views.js` switches the presentations, `split.js` sets the split of the panes.
+- Marks and actions: `actions.js` reads and checks the registry, `schema.js` reads a RELAX NG schema, `menu.js`, `markdialog.js`, `valueeditors.js` and `markcard.js` make and change marks, `parts.js` writes letter parts and other parts of a text, `placement.js` asks the schema whether an element may stand at a place, `register.js` searches registers, `dates.js` reads dates, `explain.js` gives the (i) beside a computed value.
+- Checks and open work: `checks.js`, `check-worker.js`, `wellformed.js`, `validate.js`, `validate-worker.js`, `openwork.js`, `spots.js` and `nextspot.js`.
+- Files and state: `files.js` opens and saves, `savepath.js` plans the edits of a save, `state.js` reads and writes the working state, `acceptance.js` accepts, `pseudonym.js` records the editor, `changes.js` and `diff.js` compare lines, `tei.js` reads TEI facts and pointers.
+- Documents: `docs.js` is the document list, `newdoc.js` and `template.js` make a new document, empty or from plain text.
+- Facsimile: `facsimile.js`, `viewer.js`, `iiif.js` and `pageimages.js`.
+- Proposals: `proposals.js` and `review.js`.
+- Interface: `status.js`, `tooltip.js`, `shortcuts.js`, `settings.js` (the actions dialog) and `ui.js`.
 
 ## Edition contract
 
@@ -188,10 +200,12 @@ The slots of `edition.schema.json` are the following. Its descriptions are the r
 - `manifestFor` gives the address of a IIIF manifest from the `idno` values of the header.
 - `documentDate` gives the date of a document, from which incomplete dates are completed.
 - `elements` (completion after `<`), `actions` (path of the action registry) and `schemas` (the schema set, by default TEI All) set editing and validation.
-- `person`, `organisation`, `place` and `authoritySearch` configure the reference dialogs of these kinds. <!-- verify after step 2: these four slots give way to registers and reference attributes of the registry -->
+- `registers` names the registers a reference attribute points into, each a JSON file of the edition or the elements with `xml:id` of the open document that carry a named child, and `authorities` the authority lookups, whose search and identifier forms are functions of the edition. `searchText` turns the marked text into the query. A register or an authority may carry an `explain` text, which stands behind the (i) beside its search.
+- `otherElements` decides whether the menu offers any other element of the schema, and `dateWords` adds month names of further languages to the reading of dates.
+- `footer` gives the links of the site that serves the editor.
 - `editorRecord` declares the pseudonymous editor, and `review` the roles of an accepted proposal and the identifier a proposal file names.
-- `textView` sets the root of the text view, line and page break, blocks, cells, marks, linked marks, delimiters, badges and the elements that frame the root.
-- `openWork` sets the text patterns of open work, leftover marker syntax and marks without a link.
+- `textView` sets the root of the text view, line and page break, blocks, cells, marks, delimiters, badges and the elements that frame the root. Each drawn mark carries `data-el` with its element name and `data-action` with the id of the registry entry that describes it, so a stylesheet of the edition can give a kind of mark its own look.
+- `openWork` sets the text patterns of open work, leftover marker syntax and the name under which marks without a required value are listed.
 - `newDocument` gives the template of a new document, its named fields and the placeholder texts that count as open work, and the rules by which a plain text file becomes the main text (TC-NFR-03). It is the one slot whose feature is on when the slot is absent, because every edition can start an empty document from the template of the core, `core/templates/tei.xml`, and `false` switches it off. A template is a TEI file with places `{{name}}` and one line `{{text}}` for the main text, and `template.js` fills it, escaping each value, and reports a place without a field or a field without a place as a problem of the edition.
 - `language` sets the language of the interface, `en` (the default) or `de`, which also sets `lang` of the page and the form of numbers and dates. `labels` overrides single texts by their key in `core/labels/en.json`, a string or plural forms with the places of that key. The texts live in `core/labels/en.json` and `de.json`, and `labels.js` gives `t(key, values)`, which puts each value in as text. `boot.js` sets the language before it builds the shell, whose places `{{key}}` it fills, and the workers receive the texts as data with their first request. The check refuses an unknown language and names an unknown key or a place its key lacks. The texts an edition writes itself, such as the labels of its actions, stay in its own language, and an error before the edition is loaded is English.
 

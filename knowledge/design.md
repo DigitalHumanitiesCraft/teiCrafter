@@ -20,7 +20,7 @@ related: [project, specification, architecture, testing]
 
 # teiCrafter Design
 
-This document describes the interface of the editor core under `docs/core/`, which came from the SZD editor at commit `2db102b` and was redesigned in its header, tooltips, icons and document list. Its texts are German and fixed in the modules until the core ships English and German labels (TC-EDN-07), so interface terms below are quoted in German as the interface shows them. A control whose slot the edition leaves out is hidden ([edition contract](architecture.md#edition-contract)).
+This document describes the interface of the editor core under `docs/core/`, which came from the SZD editor at commit `2db102b` and was redesigned in its header, tooltips, icons and document list. Its texts come from `docs/core/labels/en.json` and `de.json` (TC-EDN-07). Interface terms below are quoted in English, and the German interface shows the text under the same key, while the quotes of the operator stay as spoken. A control whose slot the edition leaves out is hidden ([edition contract](architecture.md#edition-contract)).
 
 ## Design attitude
 
@@ -46,13 +46,16 @@ Of the principles of the [frozen application](frozen/application-design.md), the
 ## Interface of the core
 
 - The header is a bar in TEI blue, the same in every edition and on the start page. The wordmark `<teiCrafter>` on the left leads to the start page of teiCrafter, and on a narrow screen it gives its room to the title while a document is open. The header shows one title, the title of the open document, which is also the button that switches documents, and its tooltip and accessible description name the shelfmark where the edition takes one out of the title. Beside it stand the open work with its count and F8, the working state as a badge with its reason, the accept button only in the ready state, and the tools for actions, proposals, the editor code and saving. The controls lie in the blue with white text, the accept button takes the yellow of the wordmark, unsaved work shows a yellow edge and a yellow dot, and only an error breaks with the bar in white with red text. Text keeps at least 4.5:1, and the edges of controls, the unsaved dot and the focus ring keep 3:1 against what they stand on in both schemes, measured by a browser case.
-- The text pane has the segmented control „XML | Text“, the check buttons for well-formedness and validation that show their state and lead to the error, the line comparison since the last save, font size, line wrapping and, in the text view, the layout of lines or flowing text. One status line below the editor carries messages.
-- The facsimile pane has page, zoom, rotation and hiding, and the caret moves the facsimile to the page of the preceding page break.
-- Marking text opens the action menu below the selection, also by Ctrl+. or F8, with arrow keys, Enter and Escape, and puts first the action the selection calls for. Person, organisation, place and date open short dialogs with a preview of the markup. <!-- verify after step 2: one dialog with a value editor per attribute replaces these four, with the same keys, focus order and Escape -->
-- The text view shows the body in a reading measure without tags. Marks of persons, places, dates, deletions, additions and uncertain readings differ in line style as well as colour, and a mark opens a card with „Ändern“ and „Entfernen“. <!-- verify after step 2: the card names every attribute the registry knows and offers Change for every mark with attribute rules --> Open deletions and additions are drawn in their meaning instead of their marker characters. An edit that would cut hidden markup is refused in place with a neutral message.
+- The text pane has the segmented control XML and Text, the check buttons for well-formedness and validation that show their state and lead to the error, the line comparison since the last save, one button for the font size whose small panel holds smaller, 100 % and larger, line wrapping and, in the text view, the layout of lines or flowing text. One status line below the editor carries messages.
+- The facsimile pane has page, zoom, rotation and hiding, an icon button left of hiding that loads another facsimile from an address, and the caret moves the facsimile to the page of the preceding page break.
+- Marking text opens the action menu below the selection, also by Ctrl+. or F8, with arrow keys over the enabled entries, Enter and Escape, and puts first the action the selection calls for. The menu shows no key letters, and the key of an action stands in its tooltip and works while the menu has the focus. Parts of the text that replace a whole paragraph form a group of their own, shown only when the selection is such a paragraph, and the last entry offers any other element of the schema where the edition allows it. An action whose attributes ask for a value opens one dialog, titled with the label of the action, which shows the marked text, one editor per attribute and a preview of the markup.
+- The text view shows the body in a reading measure without tags. Marks of persons, places, organisations, dates, deletions, additions and uncertain readings differ in line style as well as colour, and every other mark has a grey dotted line. A mark that lacks a required value turns grey and wavy over the line of its kind, deletions and uncertain readings included. A mark carries its element and the id of its registry entry, so an edition can draw one kind its own way. A mark opens a card that names the values of the attributes its registry entry knows and the required one that is missing, with Change and Remove, and inside nested marks the card of the innermost leads to the enclosing one. Open deletions and additions are drawn in their meaning instead of their marker characters. An edit that would cut hidden markup, or a selection over several cells of a row, is refused in place with a message that says why.
 - The document list is a modal dialog with a search field, a state filter, collection chips and per collection a count line, and each entry shows title, identifier and pages with its state as an icon.
 - Proposals stand over the unchanged text and are decided one by one on a card, Enter accepts, Delete rejects and „Ändern“ opens the dialog of the action.
 - The editor code is asked for at the first save or acceptance, and not on opening.
+- Wherever the editor proposes or computes a value, an (i) beside it opens a short text that says how, for the reading of a date, the register and authority search, the suggestion of the menu, the open spots, the check and the proposals.
+- A reference search lists its results with one quiet line of facts per hit, shown in full on hover, focus or choice, names a search without a hit in one sentence, and says why nothing was searched when only ignored words remain.
+- The footer holds the links the edition gives, the overview of the keyboard shortcuts and, where the edition gives one, its logo. Without a document, the title beside the wordmark is hidden while it repeats the name of the wordmark, and it is still read out.
 - On a small touch screen a document opens for reading only, because saving in place needs a desktop browser.
 - Questions that protect work, opening another document over unsaved work and overwriting a file changed on disk, put the safe choice first with the focus on it.
 
@@ -72,25 +75,28 @@ The operator's words of 2026-12-16 on the redesigned interface, each with the ru
 
 The operator opened a letter, marked a salutation and a date and accepted the look of the interface („Finde ich, das User Interface, ehrlich gesagt, schön.“).
 
-- „Im Impressum oder im Footer unten soll auf jeden Fall das DH-Craft-Logo sein, das bunte, und auch der Link zum GitHub-Repository mit dem GitHub-Icon.“ The footer takes its links, logo and imprint from the edition, and the default and the SZD edition give the coloured logo, the GitHub link with its icon and the imprint. Status: fixed in `7fe4cd9`, checked on screenshots.
-- „einheitliche footer und header!“ (2026-12-16, for the start page and the editor). Both carry the blue bar with `<teiCrafter>` on the left, in the editor followed by the title of the open document, and the same footer. Status: fixed in `7fe4cd9`, awaits the operator.
-- „die buttons oben köntnen auch noch besser itnegriert werden. also dei dei einen blauen hitnergrudn haben oder?“ The buttons in the header lie in the blue of the bar with white text. Status: fixed in `7fe4cd9`, built after the practice copy, awaits the operator.
+- „Im Impressum oder im Footer unten soll auf jeden Fall das DH-Craft-Logo sein, das bunte, und auch der Link zum GitHub-Repository mit dem GitHub-Icon.“ The footer takes its links, logo and imprint from the edition in the slot `footer`, and the example and the SZD edition give the coloured logo, the GitHub link with its icon and the imprint. Status: done, checked on screenshots.
+- „einheitliche footer und header!“ (2026-12-16, for the start page and the editor). Both carry the blue bar with `<teiCrafter>` on the left, in the editor followed by the title of the open document, and the same footer. Without a document the editor hides a title that repeats the name of the wordmark and keeps it for screen readers, which reverses the earlier rule that the name of an empty editor stays a visible button. Status: built, the reversal awaits the operator.
+- „die buttons oben köntnen auch noch besser itnegriert werden. also dei dei einen blauen hitnergrudn haben oder?“ The buttons in the header lie in the blue of the bar with white text, and only an error breaks with the bar. Contrast is measured in both schemes by a browser case. Status: built, awaits the operator.
 - „TEI-XML --> immer TEI XML“ The term is written without a hyphen in every text. Status: fixed.
 - On the start page (2026-12-16): „der sceenshot kann nmoch optimeirt werden“, „heir rechts oben sit githbu zu viel“, „heir mehr vond er breite nutzen. der promp kann doch komapkter sein oder udn generischer?“ and the question whether the sections on trying the editor and on the preview are needed. The picture shows an annotated letter in the colours of the reader's scheme, the header holds no second link to the repository, text and prompt stand side by side, the prompt is short and leaves its details to the [guide](../guide.md#how-the-agent-works-with-you), and both sections are gone. The pill in the header leads to the README, which says what the preview is and where feedback belongs. Status: fixed.
 - „ich denek wir könen es noch visuell udn vom design udn platz udn text optimieren“ (2026-12-16, for the start page on a wide screen). Text and picture stand side by side from 68rem, the content, header and footer share one width of at most 98rem, the text above the picture is shorter, and the prompt stands beside three numbered steps. Status: built, awaits the operator.
-- „müsste ich nicht auch beliebige Elemente hinzufügen können?“ Beside the set of the edition, the menu offers any element of the schema and checks before writing whether it may stand there. Status: open.
-- „sowas soll in einem tool tips stehen oder mit einem (i) icon klar gemacht werden damit user:innen das immer verstehen, wie das zustande kommt. auch beim datum!“ Wherever the editor proposes or computes a value, an (i) beside it explains how. Status: open.
-- Place and date, salutation, closing formula and signature belong to the set of the SZD edition (paraphrase, the operator agreed to the proposal). Status: open.
+- „müsste ich nicht auch beliebige Elemente hinzufügen können?“ Beside the set of the edition, the menu offers any element of the schema and checks before writing whether it may stand there (TC-EDT-11). Status: done.
+- „sowas soll in einem tool tips stehen oder mit einem (i) icon klar gemacht werden damit user:innen das immer verstehen, wie das zustande kommt. auch beim datum!“ Wherever the editor proposes or computes a value, an (i) beside it explains how (TC-NFR-06). Status: done.
+- Place and date, salutation, closing formula and signature belong to the set of the SZD edition (paraphrase, the operator agreed to the proposal). The registry describes them as parts that replace a paragraph inside `opener` or `closer` (TC-EDT-12). Status: done.
 - „"Anderes Faksimile laden" könne auch ein icon mit toolt ip sein oder so?“ The other facsimile is an icon with a tooltip in the toolbar of the facsimile. Status: done.
 - „das nimtm eigentlich viel ein. oder? das ann mn optimieren?“ One button for the font size opens a small panel with the three old controls. Status: done.
-- „udn wie funktinieren dei tastatur short cuts?“ The editor explains its keyboard shortcuts in one place, an overview opened from the footer. Status: done.
+- „udn wie funktinieren dei tastatur short cuts?“ The editor explains its keyboard shortcuts in one place, an overview opened from the footer (TC-NFR-07). Status: done.
+- From the operator's recording of the account book trial (2026-12-16): „eher unübersichtlich“ on the results of the GND search. Each hit shows its name and one quiet line of facts, which opens in full on hover, focus or choice. Status: built, not compared with a live search of the service.
+- From the same recording: „Wäre noch gut hier ein Feedback zu bekommen“ on a search without a hit. One sentence names the search without a hit, and an authority search whose query keeps only ignored words says that nothing was searched. Status: done.
+- From the same recording, on the date form: the word „teilweise“ in the choice „Genau oder teilweise“ was not understood. The choice reads „Tag, Monat oder Jahr“, in English Day, month or year. Status: done.
 - „ich möchte auch leere neue tei xml anlegen können. also so eien grundstruktur.“ The documents dialog creates a new document from a template of the edition. Status: done.
 - „weil ich will ja auch ein .txt reinalden könenn udn darasu ein tei xml machen.“ Opening a text file makes a new document from the template by fixed rules for lines, paragraphs and pages. This decides the open question on the starter of TC-NFR-03. Status: done.
 - „wenn ich ein <p> anlege soll es autoamtisch das schließende auch gleich angelegt werden?“ Decided: yes, where no text follows on the line ([TC-FID-04](specification.md)). Status: done.
 
 ## Requirements carried over from the SZD editor
 
-The operator gave these requirements on 2026-10-30 to the SZD editor, whose `knowledge/design.md` at commit `2db102b` keeps the full quotes. They apply to the interface of the core because it is that interface, and this section is their one home. Each status was read in the code of commit `35d4bbc` on 2026-12-16.
+The operator gave these requirements on 2026-10-30 to the SZD editor, whose `knowledge/design.md` at commit `2db102b` keeps the full quotes. They apply to the interface of the core because it is that interface, and this section is their one home. Each status was read again in the code of version 0.2.0 on 2026-12-16.
 
 ### Documents dialog, 2026-10-30
 
@@ -98,7 +104,7 @@ The operator found the dialog too full and asked that it explain itself, unify i
 
 - The state icon stands beside title and meta line, each state is named in words beside its icon and in the accessible name of the icon, accepted has an icon of its own, and a draft carries none. Status: done.
 - The count line of a collection names accepted documents and documents with open work only where there are any. Status: done.
-- The interface says „Sammlungen“, and the chip „+ Weitere Collections einrichten“ is gone. The word comes from the core's German labels and is to come from the edition. Status: done.
+- The interface says „Sammlungen“, and the chip „+ Weitere Collections einrichten“ is gone. The word comes from the labels of the core, and an edition replaces it through the slot `labels`. Status: done.
 - The sort order is not visible. Status: open.
 - Document date and last edit in the meta line, which carries shelf mark and pages. Status: open.
 
@@ -106,8 +112,8 @@ The operator found the dialog too full and asked that it explain itself, unify i
 
 The operator did not understand the key letters beside the actions („Ich verstehe das P, O, D, S, U und E nicht.“).
 
-- The visible key letters are to go, and the menu still shows them. Status: open.
-- The menu stays on one line. Status: open.
+- The visible key letters go. The key of an action stands in its tooltip and in the actions dialog. Status: done.
+- The menu stays on one line. It wraps onto further lines where the width does not suffice, and the entry „more“ that the operator named for that case is not built. Status: open.
 - Actions with an icon show it, among them deletion, addition and uncertainty, and text serves where an icon does not explain itself. Status: done.
 - A selection that starts or ends inside a word snaps to word boundaries before actions are offered, or the menu only explains. Which of the two is undecided. Status: open.
 
@@ -116,7 +122,7 @@ The operator did not understand the key letters beside the actions („Ich verst
 The operator confirmed the mapping of Person to `persName`, Ort to `placeName`, Datum to `date`, Streichung to `del`, Unsicher to `unclear` and Ergänzung to `add`.
 
 - The list shows the marker in words. Status: done.
-- The key column carries the heading „Taste“. Status: done.
+- The key column carries the heading „Taste“, in English Key. Status: done.
 - An icon column for the actions. Status: done.
 - The explanatory paragraph is two short sentences. Status: done.
 - A validation against TEI All constrains almost nothing and is to say so plainly while it is the only schema. The dialog says so under a fallback schema. Status: done.
