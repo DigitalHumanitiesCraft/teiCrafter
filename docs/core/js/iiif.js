@@ -8,15 +8,18 @@
  */
 
 /**
- * @param {string} url
+ * @param {string} url @param {number} [pause] milliseconds before the second request
  * @returns {Promise<Resolved>}
  */
-export async function resolveIiif(url) {
+export async function resolveIiif(url, pause = 1000) {
+  const ask = () => fetch(url, { headers: { Accept: "application/ld+json, application/json, */*" } });
   let response;
   try {
-    response = await fetch(url, { headers: { Accept: "application/ld+json, application/json, */*" } });
+    // A server that did not answer or failed once often answers the second request, so it is asked once more by itself.
+    response = await ask().catch(() => new Promise((resolve) => setTimeout(resolve, pause)).then(ask));
+    if (response.status >= 500) response = await new Promise((resolve) => setTimeout(resolve, pause)).then(ask);
   } catch {
-    throw new Error("Die Adresse ist nicht erreichbar oder erlaubt keinen Zugriff aus dem Browser (CORS).");
+    throw new Error("Das Faksimile ließ sich nicht laden, auch nicht beim zweiten Versuch. Der Server hat nicht geantwortet oder gibt es dieser Seite nicht heraus. „Laden“ versucht es noch einmal.");
   }
   if (!response.ok) throw new Error(`Der Server antwortet mit Status ${response.status}.`);
 

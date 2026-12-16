@@ -513,11 +513,13 @@ test("TC-SAV-05 the facsimile is looked up once per document: a later successful
   const app = await openLetter(browser, server.origin);
   try {
     const { page } = app;
+    await page.waitForFunction((m) => /** @type {HTMLInputElement} */ (document.getElementById("iiif-url")).value === m, LETTER_MANIFEST, { timeout: 8000 });
+    // The first lookup ends, with its own second request, before requests are counted.
+    await page.waitForFunction(() => document.getElementById("iiif-status")?.textContent !== "Lade …", null, { timeout: 8000 });
     let asked = 0;
     page.on("request", (r) => {
       if (r.url() === LETTER_MANIFEST) asked++;
     });
-    await page.waitForFunction((m) => /** @type {HTMLInputElement} */ (document.getElementById("iiif-url")).value === m, LETTER_MANIFEST, { timeout: 8000 });
     await page.fill("#iiif-url", "");
     await caretAfter(page, "Liebe Frau Meingast!");
     await page.keyboard.type("a");

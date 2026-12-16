@@ -79,8 +79,13 @@ test("TC-FAC-02 the viewer gets an object address for a matched file, which is r
   const local = viewerPages(pages, null, folder);
   assert.match(local.pages[0].problem, /liegt nicht im geöffneten Ordner bilder/);
   assert.equal(/** @type {any} */ (local.pages[1].tileSource).url, local.made[0]);
+  assert.equal(local.pages[1].local, "bilder/seite-2.jpg", "the page knows the file it shows, to name it when it is no image");
   assert.match(local.made[0], /^blob:/);
   for (const url of local.made) URL.revokeObjectURL(url);
+  // A file that differs in letter case alone is named, since the disk of the person may find it where a web server will not.
+  const cased = viewerPages(pages, null, { name: "bilder", files: [{ path: "bilder/Seite-1.JPG", file: new Blob() }] });
+  assert.equal(cased.pages[0].problem, "Seite 1: Das Bild bilder/seite-1.jpg liegt nicht im geöffneten Ordner bilder. Dort liegt bilder/Seite-1.JPG, das sich nur in Groß- und Kleinschreibung unterscheidet. Die meisten Webserver unterscheiden sie, daher schreibt @url den Namen am besten genau so.");
+  assert.equal(cased.made.length, 0);
   const listed = viewerPages(pages, "http://127.0.0.1:8000/data/heft.tei.xml", null);
   assert.deepEqual(listed.pages.map((p) => /** @type {any} */ (p.tileSource).url), ["http://127.0.0.1:8000/data/bilder/seite-1.jpg", "http://127.0.0.1:8000/data/bilder/seite-2.jpg"]);
   assert.equal(listed.needsFolder, false);

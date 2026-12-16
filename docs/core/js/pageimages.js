@@ -15,7 +15,8 @@ import { readAttribute, readTag, scan } from "./lib/xmlscan.js";
  *   address as the document writes it, "" with the reason where it names none
  * @typedef {{ file: File | Blob, path: string }} FolderFile path is relative
  *   to the parent of the opened folder, with "/" between its parts
- * @typedef {{ label: string, tileSource: string | object | null, problem: string, name: string, address: string }} Page
+ * @typedef {{ label: string, tileSource: string | object | null, problem: string, name: string, address: string, local?: string }} Page
+ *   local is the path of the file of the opened folder that shows
  */
 
 // The interface texts of this module, in one place.
@@ -28,8 +29,10 @@ const TEXT = {
   scheme: (/** @type {string} */ label, /** @type {string} */ scheme) => `Seite ${label}: Die Bildadresse beginnt mit „${scheme}:“. Geladen werden nur Adressen mit http oder https und Pfade.`,
   folder: (/** @type {string} */ label, /** @type {string} */ address) => `Seite ${label}: Das Bild ${address} liegt neben der Datei auf dem Computer. Mit „Bildordner öffnen“ wählst du den Ordner, in dem es liegt.`,
   missing: (/** @type {string} */ label, /** @type {string} */ address, /** @type {string} */ folder) => `Seite ${label}: Das Bild ${address} liegt nicht im geöffneten Ordner ${folder}.`,
+  caseOnly: (/** @type {string} */ path) => ` Dort liegt ${path}, das sich nur in Groß- und Kleinschreibung unterscheidet. Die meisten Webserver unterscheiden sie, daher schreibt @url den Namen am besten genau so.`,
   ambiguous: (/** @type {string} */ label, /** @type {string} */ address, /** @type {string[]} */ paths) => `Seite ${label}: Das Bild ${address} ist nicht eindeutig, es passt auf ${paths.slice(0, 3).join(", ")}${paths.length > 3 ? " und weitere" : ""}. Ein längerer Pfad in @url entscheidet.`,
   failed: (/** @type {string} */ label, /** @type {string} */ address) => `Seite ${label}: Das Bild ${address} ließ sich nicht laden. Es fehlt an dieser Adresse, oder der Server gibt es nicht heraus.`,
+  unreadableFile: (/** @type {string} */ label, /** @type {string} */ path) => `Seite ${label}: Die Datei ${path} im geöffneten Ordner ließ sich nicht als Bild lesen. Vielleicht ist sie beschädigt oder kein Bild in einem Format, das der Browser kennt.`,
   without: (/** @type {number} */ n, /** @type {number} */ count) => `${n} von ${count} Seiten ohne Bild. Die Seite selbst nennt den Grund.`,
 };
 
@@ -128,17 +131,20 @@ export function teiPages(text) {
  * compared part by part and in exact letter case. The address is read as a
  * path: an address of the scheme file, a drive letter, a query, a fragment
  * and the parts ".", ".." and "" are dropped.
+ * `anyCase` compares without letter case, only to say that an image missing
+ * by its exact name differs from a file of the folder in letter case alone.
  * @param {string} address @param {FolderFile[]} files
  * @returns {{ file: FolderFile } | { candidates: FolderFile[] }} no candidate where nothing matches, several where the match is ambiguous
  */
-export function matchInFolder(address, files) {
-  const parts = pathParts(address);
+export function matchInFolder(address, files, anyCase = false) {
+  const fold = (/** @type {string} */ s) => (anyCase ? s.toLowerCase() : s);
+  const parts = pathParts(address).map(fold);
   if (!parts.length) return { candidates: [] };
   let best = 0;
   /** @type {FolderFile[]} */
   let found = [];
   for (const f of files) {
-    const own = f.path.split("/");
+    const own = f.path.split("/").map(fold);
     let k = 0;
     while (k < parts.length && k < own.length && parts[parts.length - 1 - k] === own[own.length - 1 - k]) k++;
     if (!k || k < best) continue;
@@ -212,11 +218,14 @@ export function viewerPages(pages, base, folder) {
     }
     const match = matchInFolder(place.path, folder.files);
     if (!("file" in match)) {
-      return { ...page, problem: match.candidates.length ? TEXT.ambiguous(label, address, match.candidates.map((c) => c.path).sort()) : TEXT.missing(label, address, folder.name) };
+      if (match.candidates.length) return { ...page, problem: TEXT.ambiguous(label, address, match.candidates.map((c) => c.path).sort()) };
+      // Letter case counts as it does on the web server of an edition, though a disk of Windows or macOS ignores it.
+      const near = matchInFolder(place.path, folder.files, true);
+      return { ...page, problem: TEXT.missing(label, address, folder.name) + ("file" in near ? TEXT.caseOnly(near.file.path) : "") };
     }
     const url = URL.createObjectURL(match.file.file);
     made.push(url);
-    return { ...page, tileSource: { type: "image", url } };
+    return { ...page, tileSource: { type: "image", url }, local: match.file.path };
   });
   return { pages: out, made, needsFolder };
 }
@@ -313,7 +322,8 @@ export function createTeiFacsimile({ viewer, element, status, folderButton, fold
     /** The sentence for an image of the current page that did not load, or "" where this source does not show. */
     failed() {
       const page = pages[viewer.index];
-      return shown && page ? TEXT.failed(page.label, page.address) : "";
+      if (!shown || !page) return "";
+      return page.local ? TEXT.unreadableFile(page.label, page.local) : TEXT.failed(page.label, page.address);
     },
     /** Says what the page at `index` shows, or why it shows nothing. @param {number} index @param {number} count */
     onPage(index, count) {

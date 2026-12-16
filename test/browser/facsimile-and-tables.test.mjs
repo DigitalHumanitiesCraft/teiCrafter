@@ -5,7 +5,7 @@
 // of cells that no edit crosses. The edition fills nothing but its name.
 
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, copyFile, readFile } from "node:fs/promises";
+import { mkdtemp, mkdir, copyFile, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
@@ -100,6 +100,15 @@ test("TC-FAC-02 a file of the computer shows its images from the folder the pers
     await page.click("#page-prev");
     await viewerNamed(page, /Seite 1, ohne Bild/);
     assert.equal(await facsStatus(page), "Seite 1: Das Bild bilder/seite-1.jpg ist nicht eindeutig, es passt auf scans/a/bilder/seite-1.jpg, scans/b/bilder/seite-1.jpg. Ein längerer Pfad in @url entscheidet.");
+    // A file of the folder that is there but is no image is named as such, not as an address that is missing.
+    const broken = await mkdtemp(join(tmpdir(), "tc-images-"));
+    await mkdir(join(broken, "bilder"));
+    await copyFile(join(IMAGES, "seite-1.jpg"), join(broken, "bilder", "seite-1.jpg"));
+    await writeFile(join(broken, "bilder", "seite-2.jpg"), "kein Bild");
+    await page.setInputFiles("#image-folder", join(broken, "bilder"));
+    await viewerNamed(page, /Seite 1, Bild seite-1\.jpg/);
+    await page.click("#page-next");
+    await page.waitForFunction(() => /^Seite 2: Die Datei bilder\/seite-2\.jpg im geöffneten Ordner ließ sich nicht als Bild lesen\./.test(document.getElementById("iiif-status")?.textContent ?? ""), null, { timeout: 10000 });
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();
@@ -129,6 +138,89 @@ test("TC-EDT-05 in the text view each row is a line, its cells stand apart by a 
     assert.equal(await app.text(), HEFT.toString("utf8"));
     await page.keyboard.type("Brenn");
     assert.equal(await app.text(), HEFT.toString("utf8").replace("Holz für", "BrennHolz für"));
+    // Beside a cell written as an empty element the refusal names that element, not a border between cells.
+    await caretAt(page, "<cell/>");
+    await page.keyboard.type("Q");
+    assert.match(/** @type {string} */ (await page.textContent("#xml-status")), /Diese leere Zelle steht als leeres Element <cell\/> im Quelltext/);
+    assert.equal(await app.text(), HEFT.toString("utf8").replace("Holz für", "BrennHolz für"));
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+/** The test document with other text, served under data/ as `name`. @param {string} name @param {(text: string) => string} change */
+const servedAs = (name, change) => async (/** @type {import("playwright").BrowserContext} */ context) => {
+  await context.route(`${server.origin}/data/${name}`, (route) => route.fulfill({ status: 200, contentType: "application/xml", body: change(HEFT.toString("utf8")) }));
+};
+
+test("TC-FAC-02 a page label of the document that is not the position of the page names both, and the short form counts positions", { timeout: 60000 }, async () => {
+  const shifted = servedAs("versatz.tei.xml", (t) => t.replace('n="3"', 'n="5"').replace('n="2"', 'n="4"').replace('n="1"', 'n="3"'));
+  const app = await openEditor(browser, server.origin, { path: "/?doc=data/versatz.tei.xml", expected: [], prepare: shifted });
+  const { page } = app;
+  try {
+    await viewerNamed(page, /Seite 3, Bild seite-1\.jpg/);
+    assert.deepEqual([await page.textContent("#page-label .page-long"), await page.textContent("#page-label .page-short")], ["Seite 3 (1 von 3)", "1/3"]);
+    await page.click("#page-next");
+    await viewerNamed(page, /Seite 4, Bild seite-2\.jpg/);
+    assert.deepEqual([await page.textContent("#page-label .page-long"), await page.textContent("#page-label .page-short")], ["Seite 4 (2 von 3)", "2/3"]);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("TC-FAC-01 the first image that fails once is asked for once more by itself and shows without a message", { timeout: 60000 }, async () => {
+  let asked = 0;
+  const flaky = async (/** @type {import("playwright").BrowserContext} */ context) => {
+    await context.route(`${server.origin}/data/bilder/seite-1.jpg`, (route) => (asked++ ? route.continue() : route.fulfill({ status: 503, body: "" })));
+  };
+  const app = await openEditor(browser, server.origin, { path: "/?doc=data/heft.tei.xml", expected: [], prepare: flaky });
+  const { page } = app;
+  try {
+    for (let waited = 0; asked < 2 && waited < 15000; waited += 100) await page.waitForTimeout(100);
+    assert.equal(asked, 2, "the image was asked for a second time");
+    // The failure blanked the viewer; the second answer opens the image again.
+    await page.waitForFunction(() => !document.getElementById("viewer")?.hasAttribute("data-blank"), null, { timeout: 15000 });
+    await viewerNamed(page, /Seite 1, Bild seite-1\.jpg/);
+    assert.equal(await facsStatus(page), "");
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("TC-FAC-02 while the document is not well-formed the facsimile says when its images come, and they come once it is repaired", { timeout: 60000 }, async () => {
+  const app = await openEditor(browser, server.origin, { path: "/?doc=data/kaputt.tei.xml", expected: [], prepare: servedAs("kaputt.tei.xml", (t) => t.replace("</table>", "</tabel>")) });
+  const { page } = app;
+  try {
+    await page.waitForFunction(() => document.getElementById("iiif-status")?.textContent === "Das Faksimile erscheint, sobald die Prüfung das Dokument als wohlgeformt bestätigt.", null, { timeout: 15000 });
+    await page.evaluate(async () => {
+      const { EditorView } = await import("./core/vendor/codemirror/codemirror.js");
+      const view = /** @type {any} */ (EditorView.findFromDOM(/** @type {HTMLElement} */ (document.querySelector(".cm-editor"))));
+      const at = view.state.sliceDoc().indexOf("</tabel>");
+      view.dispatch({ changes: { from: at, to: at + "</tabel>".length, insert: "</table>" } });
+    });
+    await viewerNamed(page, /Seite 1, Bild seite-1\.jpg/);
+    assert.equal(await facsStatus(page), "", "the sentence goes once the images stand");
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("at 360 px and 200 percent zoom the facsimile bar stays on the screen, and the name of an empty editor stays a visible button", { timeout: 60000 }, async () => {
+  const device = { viewport: { width: 180, height: 370 }, deviceScaleFactor: 2 };
+  const app = await openEditor(browser, server.origin, { path: "/?doc=data/heft.tei.xml", expected: [], device });
+  const { page } = app;
+  try {
+    await viewerNamed(page, /Seite 1, Bild seite-1\.jpg/);
+    const right = await page.evaluate(() => Math.max(...[...document.querySelectorAll(".facs-bar button")].filter((b) => /** @type {HTMLElement} */ (b).checkVisibility()).map((b) => b.getBoundingClientRect().right)));
+    assert.ok(right <= (await page.evaluate(() => document.documentElement.clientWidth)), `a button of the facsimile bar ends at ${right}`);
+    await page.goto(`${server.origin}/`);
+    await page.waitForSelector("#start-open");
+    const title = await page.evaluate(() => ({ button: document.getElementById("docs-button")?.getBoundingClientRect().width ?? 0, text: document.getElementById("doc-title")?.clientWidth ?? 0 }));
+    assert.ok(title.text > 0 && title.button >= 48, JSON.stringify(title));
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();

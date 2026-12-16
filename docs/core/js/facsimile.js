@@ -24,11 +24,14 @@ export function createFacsimile({ opened, manifestFor, source }) {
   let facsimileOf = 0;
 
   const viewer = createViewer($("viewer"), (index, count) => {
-    const label = pageLabels[index] ?? String(index + 1);
+    const position = String(index + 1);
+    const label = pageLabels[index] ?? position;
+    // A label of the document (pb/@n, a canvas label) that is not the position names both, since "Seite 3 von 2" counts two ways at once.
+    const long = label === position ? `Seite ${label} von ${count}` : `Seite ${label} (${position} von ${count})`;
     // The short form stands in for the sentence in a narrow pane (css/app.css).
-    const short = Object.assign(document.createElement("span"), { className: "page-short", textContent: `${label}/${count}` });
+    const short = Object.assign(document.createElement("span"), { className: "page-short", textContent: `${position}/${count}` });
     short.setAttribute("aria-hidden", "true");
-    $("page-label").replaceChildren(Object.assign(document.createElement("span"), { className: "page-long", textContent: `Seite ${label} von ${count}` }), short);
+    $("page-label").replaceChildren(Object.assign(document.createElement("span"), { className: "page-long", textContent: long }), short);
     $("page-prev").disabled = index === 0;
     $("page-next").disabled = index === count - 1;
     teiFacsimile.onPage(index, count);
@@ -65,6 +68,7 @@ export function createFacsimile({ opened, manifestFor, source }) {
       return;
     }
     facsimileOf = opened();
+    setStatus(iiifStatus, "", "");
     const manifest = manifestFor(facts.idnos);
     if (manifest) {
       iiifInput.value = manifest;
@@ -147,9 +151,15 @@ export function createFacsimile({ opened, manifestFor, source }) {
   return {
     viewer,
     showFacsimile,
-    /** Opens the field for a manifest where the opened document gave no facts to look one up by and nobody entered one. */
+    /**
+     * Opens the field for a manifest where the opened document gave no facts
+     * to look one up by and nobody entered one, and says when the facsimile
+     * will come, which helps while the transcription is repaired.
+     */
     noFacts() {
-      if (!iiifInput.value) toggleSource(true);
+      if (iiifInput.value) return;
+      toggleSource(true);
+      setStatus(iiifStatus, "", "Das Faksimile erscheint, sobald die Prüfung das Dokument als wohlgeformt bestätigt.");
     },
     /**
      * Takes the facsimile of the previous document away, which must not stand

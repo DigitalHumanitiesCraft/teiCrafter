@@ -158,6 +158,8 @@ const BETWEEN = "Nichts geschrieben: Die Auswahl beginnt zwischen Absätzen oder
 const FLOW_BREAK ="Zeilenumbruch geschrieben. Im Fließtext ist er nicht zu sehen; die Ansicht „Zeilen“ zeigt ihn als neue Zeile.";
 /** Why nothing is written or removed at the border of two cells. @param {string} verb */
 const cellBorder = (verb) => `Nichts ${verb}: Hier grenzen zwei Zellen einer Tabellenzeile aneinander. Text steht in einer Zelle, und über die Grenze zwischen Zellen wird nichts geschrieben oder gelöscht. Zellen fügt die XML-Ansicht hinzu oder entfernt sie.`;
+/** Why nothing is written beside a cell written as an empty element. @param {string} name */
+const closedCell = (name) => `Nichts geschrieben: Diese leere Zelle steht als leeres Element <${name}/> im Quelltext und hat keinen Platz für Text. Die XML-Ansicht schreibt Text hinein, etwa als <${name}>Text</${name}>.`;
 /** Why a selection across the border of a cell is not wrapped, as the action menu says it. */
 export const CELL_SELECTION = "Die Auswahl reicht über die Grenze einer Tabellenzelle hinaus. Bitte innerhalb einer Zelle markieren.";
 const CELL_LINE = "Kein Zeilenumbruch geschrieben: Eine Tabellenzeile bleibt in der Textansicht eine Zeile. Einen Umbruch in einer Zelle schreibt die XML-Ansicht.";
@@ -1216,6 +1218,9 @@ function placeProblem(built, config, p) {
   while (quiet(built.tokens[i])) i++;
   const prev = built.tokens[k];
   const next = built.tokens[i];
+  // The box of a cell written as an empty element is where the person meant to write.
+  const closed = [prev, next].find((t) => t?.kind === "empty" && cellTag(config, t));
+  if (closed) return closedCell(closed.name);
   if ((prev && cellTag(config, prev) && prev.kind !== "start") || (next && cellTag(config, next) && next.kind !== "end")) return cellBorder("geschrieben");
   const h = around(built.hidden, p);
   if (h) return h.kind === "markup" ? sourceHere("geschrieben") : INSIDE[h.kind];

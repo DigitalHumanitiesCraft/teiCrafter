@@ -33,7 +33,22 @@ export function createViewer(element, onPage) {
     element.dataset.blank = "";
   };
   viewer.addHandler("open", () => delete element.dataset.blank);
-  viewer.addHandler("open-failed", blank);
+  // The first image of a facsimile is asked for once more by itself before
+  // its failure is reported, as a server that did not answer at once often
+  // answers the second request. Later pages fail at once.
+  let firstRetried = false;
+  let retrying = false;
+  viewer.addHandler("open-failed", () => {
+    blank();
+    const source = pages[current]?.tileSource;
+    if (current === 0 && !firstRetried && source) {
+      firstRetried = retrying = true;
+      setTimeout(() => {
+        retrying = false;
+        if (current === 0 && pages[0]?.tileSource === source) viewer.open(source);
+      }, 1000);
+    }
+  });
 
   // When the pane width changes (split dragged, window resized), fit the page
   // again; height changes alone keep the user's zoom.
@@ -51,6 +66,7 @@ export function createViewer(element, onPage) {
     load(next) {
       pages = next;
       current = -1;
+      firstRetried = false;
       this.show(0);
     },
     /** Shows no image, for a document without a facsimile. */
@@ -87,7 +103,9 @@ export function createViewer(element, onPage) {
     },
     /** @param {(message: string) => void} handler */
     onError(handler) {
-      viewer.addHandler("open-failed", (/** @type {any} */ e) => handler(String(e.message ?? "Bild konnte nicht geöffnet werden.")));
+      viewer.addHandler("open-failed", (/** @type {any} */ e) => {
+        if (!retrying) handler(String(e.message ?? "Bild konnte nicht geöffnet werden."));
+      });
     },
   };
 }
