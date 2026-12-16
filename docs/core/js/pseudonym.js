@@ -4,6 +4,7 @@
 // without an editor record asks for no code and records no work.
 
 import { $ } from "./ui.js";
+import { t } from "./labels.js";
 
 const PSEUDONYM = /^[A-Za-z][A-Za-z0-9_-]{0,15}$/;
 
@@ -26,13 +27,11 @@ export function createPseudonym({ recording, storageKey, prefs }) {
 
   /** The header shows a code once there is one, or that the person works without one, quietly, as the way to change it. */
   function showPseudonym() {
-    const label = pseudonym || (declined ? "Ohne Kürzel" : "");
+    const label = pseudonym || (declined ? t("pseudonym.without") : "");
     $("editor-button").hidden = !recording || !label;
     $("editor-label").textContent = label;
-    $("editor-button").setAttribute("aria-label", pseudonym ? `Kürzel ${pseudonym}` : label);
-    $("editor-button").dataset.tip = pseudonym
-      ? "Kürzel ändern\nSteht in jeder Datei, die du speicherst"
-      : "Kürzel setzen\nGespeicherte Dateien nennen bisher keine Bearbeitung";
+    $("editor-button").setAttribute("aria-label", pseudonym ? t("pseudonym.code", { code: pseudonym }) : label);
+    $("editor-button").dataset.tip = pseudonym ? t("pseudonym.changeTip") : t("pseudonym.setTip");
   }
   showPseudonym();
 
@@ -46,10 +45,10 @@ export function createPseudonym({ recording, storageKey, prefs }) {
   function askPseudonym(purpose) {
     const dialog = /** @type {HTMLDialogElement} */ ($("editor-dialog"));
     if (dialog.open) return Promise.resolve("");
-    const going = purpose === "save" ? "speichern" : purpose === "accept" ? "abnehmen" : "";
+    const going = purpose === "save" || purpose === "accept" ? purpose : "";
     $("editor-without").hidden = !going;
-    $("editor-without").textContent = `Ohne Kürzel ${going}`;
-    $("editor-set").textContent = going ? `Übernehmen und ${going}` : "Übernehmen";
+    $("editor-without").textContent = going ? t(`pseudonym.without.${going}`) : "";
+    $("editor-set").textContent = going ? t(`pseudonym.set.${going}`) : t("pseudonym.set");
     $("editor-code").value = pseudonym;
     $("editor-error").textContent = "";
     dialog.returnValue = "";
@@ -90,7 +89,7 @@ export function createPseudonym({ recording, storageKey, prefs }) {
     const code = $("editor-code").value.trim();
     if (!PSEUDONYM.test(code)) {
       e.preventDefault();
-      $("editor-error").textContent = "Bitte ein Kürzel aus Buchstaben und Ziffern, höchstens 16 Zeichen, beginnend mit einem Buchstaben.";
+      $("editor-error").textContent = t("pseudonym.invalid");
       return;
     }
     pseudonym = code;

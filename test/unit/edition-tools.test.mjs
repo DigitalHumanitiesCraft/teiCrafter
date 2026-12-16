@@ -109,7 +109,7 @@ test("check-edition: an unknown slot, an action the schema refuses, and a stale 
     writeFileSync(join(dir, "docs", "data", "wordsworth-song.tei.xml"), readFileSync(join(dir, "docs", "data", "wordsworth-song.tei.xml"), "utf8").replace("<persName ref=\"#lucy\">Lucy</persName>", "<persName>Lucy</persName>"));
     const problems = problemsOf(await checkEditionFolder(dir));
     assert.equal(problems.length, 2, problems.join("\n"));
-    assert.match(problems[0], /^registry: line: @n ist im Schema/);
+    assert.match(problems[0], /^registry: line: In the schema @n is text, but the action treats it as a date./);
     assert.match(problems[1], /^documents: the document index data\/index\.json is not in step with its documents/);
     writeFileSync(join(dir, "docs", "edition", "edition.js"), `${readFileSync(join(dir, "docs", "edition", "edition.js"), "utf8").replace("export default {", "export default {\n  actoins: 1,")}`);
     assert.match(problemsOf(await checkEditionFolder(dir)).join("\n"), /^slots: actoins: /m);

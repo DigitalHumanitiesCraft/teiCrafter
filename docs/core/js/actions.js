@@ -10,6 +10,7 @@
 
 import { decodeValue, escapeAttribute, forbiddenCharacter } from "./lib/escape.js";
 import { attributeChange, readAttribute, readTag } from "./lib/xmlscan.js";
+import { t } from "./labels.js";
 
 /**
  * @typedef {import("./schema.js").Kind} Kind
@@ -58,60 +59,60 @@ const plainValue = (/** @type {unknown} */ v) => typeof v === "string" && !/[<>&
  * @param {any} a
  */
 export function actionProblem(a) {
-  if (!a || typeof a !== "object") return "Der Eintrag ist kein Objekt.";
-  if (typeof a.id !== "string" || !/^[a-z][\w-]*$/.test(a.id)) return "Die Kennung (id) fehlt oder enthält unzulässige Zeichen.";
+  if (!a || typeof a !== "object") return t("registry.notObject");
+  if (typeof a.id !== "string" || !/^[a-z][\w-]*$/.test(a.id)) return t("registry.id");
   // What loading adds, the reason of a refusal and the completed rules, is no key of the file.
   const unknown = Object.keys(a).find((k) => !ENTRY_KEYS.has(k) && k !== "refused" && k !== "fields");
-  if (unknown) return `Der Schlüssel „${unknown}“ ist unbekannt, erlaubt sind ${[...ENTRY_KEYS].join(", ")}.`;
-  if (typeof a.label !== "string" || !a.label.trim()) return "Die Bezeichnung (label) fehlt.";
-  if (typeof a.key !== "string" || !/^[a-z]$/.test(a.key)) return "Die Taste (key) muss ein einzelner Kleinbuchstabe sein.";
-  if (typeof a.element !== "string" || !NAME.test(a.element)) return "Der Elementname fehlt oder ist kein XML-Name.";
+  if (unknown) return t("registry.unknownKey", { key: unknown, allowed: [...ENTRY_KEYS].join(", ") });
+  if (typeof a.label !== "string" || !a.label.trim()) return t("registry.label");
+  if (typeof a.key !== "string" || !/^[a-z]$/.test(a.key)) return t("registry.key");
+  if (typeof a.element !== "string" || !NAME.test(a.element)) return t("registry.element");
   if (a.fixed !== undefined) {
-    if (!a.fixed || typeof a.fixed !== "object" || Array.isArray(a.fixed)) return "Die festen Werte (fixed) sind kein Objekt.";
+    if (!a.fixed || typeof a.fixed !== "object" || Array.isArray(a.fixed)) return t("registry.fixed");
     for (const [n, v] of Object.entries(a.fixed)) {
-      if (!NAME.test(n)) return `Der feste Wert ${n} hat keinen XML-Namen.`;
-      if (!plainValue(v) || !(/** @type {string} */ (v)).trim()) return `Der feste Wert von @${n} ist keine einfache Zeichenkette.`;
+      if (!NAME.test(n)) return t("registry.fixedName", { name: n });
+      if (!plainValue(v) || !(/** @type {string} */ (v)).trim()) return t("registry.fixedValue", { name: n });
     }
   }
-  if (a.attributes !== undefined && !Array.isArray(a.attributes)) return "Die Attributliste (attributes) ist keine Liste.";
+  if (a.attributes !== undefined && !Array.isArray(a.attributes)) return t("registry.attributes");
   const names = new Set();
   for (const attr of a.attributes ?? []) {
-    if (typeof attr?.name !== "string" || !NAME.test(attr.name)) return "Ein Attributname ist kein XML-Name.";
+    if (typeof attr?.name !== "string" || !NAME.test(attr.name)) return t("registry.attributeName");
     const extra = Object.keys(attr).find((k) => !ATTRIBUTE_KEYS.has(k));
-    if (extra) return `@${attr.name}: der Schlüssel „${extra}“ ist unbekannt, erlaubt sind ${[...ATTRIBUTE_KEYS].join(", ")}.`;
-    if (names.has(attr.name)) return `@${attr.name} steht zweimal in der Attributliste.`;
-    if (a.fixed && Object.hasOwn(a.fixed, attr.name)) return `@${attr.name} ist fest gesetzt und kann nicht zugleich bearbeitet werden.`;
+    if (extra) return t("registry.unknownAttributeKey", { name: attr.name, key: extra, allowed: [...ATTRIBUTE_KEYS].join(", ") });
+    if (names.has(attr.name)) return t("registry.attributeTwice", { name: attr.name });
+    if (a.fixed && Object.hasOwn(a.fixed, attr.name)) return t("registry.fixedEdited", { name: attr.name });
     names.add(attr.name);
-    if (attr.kind !== undefined && !KINDS.includes(attr.kind)) return `Die Art „${attr.kind}“ von @${attr.name} ist unbekannt, erlaubt sind ${KINDS.join(", ")}.`;
+    if (attr.kind !== undefined && !KINDS.includes(attr.kind)) return t("registry.kind", { kind: attr.kind, name: attr.name, allowed: KINDS.join(", ") });
     if (attr.values !== undefined && !(Array.isArray(attr.values) && attr.values.every((v) => plainValue(v) || (v && typeof v === "object" && plainValue(v.value) && (v.label === undefined || typeof v.label === "string") && (v.meaning === undefined || typeof v.meaning === "string"))))) {
-      return `Die Werte von @${attr.name} sind keine Liste einfacher Zeichenketten oder Objekte mit value, label und meaning.`;
+      return t("registry.values", { name: attr.name });
     }
-    if (attr.registers !== undefined && !(Array.isArray(attr.registers) && attr.registers.every((r) => typeof r === "string" && r))) return `Die Register von @${attr.name} sind keine Liste von Namen.`;
+    if (attr.registers !== undefined && !(Array.isArray(attr.registers) && attr.registers.every((r) => typeof r === "string" && r))) return t("registry.registers", { name: attr.name });
     if (attr.authorities !== undefined && !(attr.authorities && typeof attr.authorities === "object" && !Array.isArray(attr.authorities) && Object.values(attr.authorities).every((t) => typeof t === "string"))) {
-      return `Die Normdaten von @${attr.name} sind kein Objekt aus Name und Typ.`;
+      return t("registry.authorities", { name: attr.name });
     }
-    for (const flag of ["required", "ask"]) if (attr[flag] !== undefined && typeof attr[flag] !== "boolean") return `${flag} von @${attr.name} muss true oder false sein.`;
-    if (attr.label !== undefined && typeof attr.label !== "string") return `Die Bezeichnung von @${attr.name} ist keine Zeichenkette.`;
+    for (const flag of ["required", "ask"]) if (attr[flag] !== undefined && typeof attr[flag] !== "boolean") return t("registry.flag", { flag, name: attr.name });
+    if (attr.label !== undefined && typeof attr.label !== "string") return t("registry.attributeLabel", { name: attr.name });
   }
   if (a.requireOne !== undefined) {
     if (!Array.isArray(a.requireOne) || !a.requireOne.every((g) => Array.isArray(g) && g.length > 0 && g.every((n) => names.has(n)))) {
-      return "requireOne braucht Gruppen von Attributen, die in der Attributliste stehen.";
+      return t("registry.requireOne");
     }
   }
-  if (!Array.isArray(a.views) || !a.views.length || !a.views.every((v) => VIEWS.includes(v))) return "Die Ansichten (views) müssen xml, text oder beide sein.";
-  if (typeof a.enabled !== "boolean") return "Der Schalter (enabled) muss true oder false sein.";
-  if (a.within !== undefined && (typeof a.within !== "string" || !NAME.test(a.within))) return "Das Elternelement (within) ist kein XML-Name.";
+  if (!Array.isArray(a.views) || !a.views.length || !a.views.every((v) => VIEWS.includes(v))) return t("registry.views");
+  if (typeof a.enabled !== "boolean") return t("registry.enabled");
+  if (a.within !== undefined && (typeof a.within !== "string" || !NAME.test(a.within))) return t("registry.within");
   if (a.replaces !== undefined) {
-    if (!Array.isArray(a.replaces) || !a.replaces.length || !a.replaces.every((n) => typeof n === "string" && NAME.test(n))) return "replaces braucht eine Liste von Elementnamen.";
-    if (a.within === undefined) return "Ein Teil, der ein Element ersetzt (replaces), braucht sein Elternelement (within).";
-    if (a.resolves || a.attributes?.length || a.fixed) return "Ein Teil (replaces) schreibt nur seine Tags, ohne Attribute und ohne Marker.";
+    if (!Array.isArray(a.replaces) || !a.replaces.length || !a.replaces.every((n) => typeof n === "string" && NAME.test(n))) return t("registry.replaces");
+    if (a.within === undefined) return t("registry.replacesWithin");
+    if (a.resolves || a.attributes?.length || a.fixed) return t("registry.replacesPlain");
   }
-  if (a.suggest !== null && a.suggest !== undefined && !compiles(a.suggest, "u")) return "Das Vorschlagsmuster (suggest) ist kein gültiger regulärer Ausdruck.";
+  if (a.suggest !== null && a.suggest !== undefined && !compiles(a.suggest, "u")) return t("registry.suggest");
   if (a.resolves) {
     const r = a.resolves;
-    if (typeof r.kind !== "string" || typeof r.label !== "string" || typeof r.marker !== "string") return "resolves braucht kind, label und marker.";
-    if (!compiles(r.marker, "")) return "Das Markermuster (marker) ist kein gültiger regulärer Ausdruck.";
-    if (!/\((?!\?)/.test(r.marker)) return "Das Markermuster braucht eine Gruppe für den Inhalt, der beim Auszeichnen bleibt.";
+    if (typeof r.kind !== "string" || typeof r.label !== "string" || typeof r.marker !== "string") return t("registry.resolves");
+    if (!compiles(r.marker, "")) return t("registry.marker");
+    if (!/\((?!\?)/.test(r.marker)) return t("registry.markerGroup");
   }
   return "";
 }
@@ -168,10 +169,10 @@ export function loadActions(json) {
   const accepted = [];
   return list.map((/** @type {any} */ a) => {
     let refused = actionProblem(a);
-    if (!refused && ids.has(a.id)) refused = `Die Kennung ${a.id} ist doppelt.`;
-    if (!refused && keys.has(a.key)) refused = `Die Taste ${a.key} ist schon vergeben.`;
+    if (!refused && ids.has(a.id)) refused = t("registry.idTwice", { id: a.id });
+    if (!refused && keys.has(a.key)) refused = t("registry.keyTaken", { key: a.key });
     const rival = refused ? null : accepted.find((b) => b.element === a.element && weight(b) === weight(a) && overlap(a, b) && overlap(b, a));
-    if (rival) refused = `Der Eintrag ${rival.id} beschreibt dieselben Auszeichnungen <${a.element}> gleich genau; feste Werte (fixed) müssen sie unterscheiden.`;
+    if (rival) refused = t("registry.rival", { id: rival.id, element: a.element });
     if (!refused) {
       ids.add(a.id);
       keys.add(a.key);
@@ -207,13 +208,13 @@ export function checkAgainstSchema(actions, schema) {
     if (a.refused || !reader) continue;
     for (const [n, v] of Object.entries(a.fixed ?? {})) {
       const reason = reader.field(a.element, n)?.check(v);
-      if (reason) a.refused = `Fester Wert: ${reason}`;
+      if (reason) a.refused = t("registry.fixedRefused", { reason });
     }
     for (const f of a.fields) {
       const s = /** @type {import("./schema.js").Field} */ (reader.field(a.element, f.name));
       const rule = /** @type {ActionAttribute} */ ((a.attributes ?? []).find((x) => x.name === f.name));
       if (rule.kind && !COMPATIBLE[s.kind].includes(rule.kind)) {
-        a.refused ||= `@${f.name} ist im Schema ${KIND_NAMES[s.kind]}, die Aktion behandelt es als ${KIND_NAMES[rule.kind]}.`;
+        a.refused ||= t("registry.kindConflict", { name: f.name, schema: kindName(s.kind), action: kindName(rule.kind) });
         continue;
       }
       f.kind = rule.kind ?? (rule.registers || rule.authorities ? "reference" : rule.values ? "list" : s.kind);
@@ -226,15 +227,15 @@ export function checkAgainstSchema(actions, schema) {
         const meaning = new Map(s.values.map((v) => [v.value, v.meaning]));
         for (const v of f.values) v.meaning ||= meaning.get(v.value) ?? "";
         const refused = f.values.map((v) => s.check(v.value)).find(Boolean);
-        if (refused) a.refused ||= `Werte der Aktion: ${refused}`;
+        if (refused) a.refused ||= t("registry.valuesRefused", { reason: refused });
       }
     }
   }
   return actions;
 }
 
-/** The kinds in the words of the interface. */
-export const KIND_NAMES = { text: "Text", list: "eine Werteliste", reference: "ein Verweis", date: "ein Datum", number: "eine Zahl" };
+/** A kind of value in the words of the interface. @param {string} kind */
+export const kindName = (kind) => t(`kind.${kind}`);
 
 /**
  * The entry a mark belongs to: of the loaded entries for its element whose
@@ -336,10 +337,10 @@ export function suggests(a, text) {
   return !!a.suggest && new RegExp(a.suggest, "u").test(text.trim());
 }
 
-/** Why an attribute value cannot be written, in German, or "". @param {string} name @param {string} value */
+/** Why an attribute value cannot be written, in the language of the interface, or "". @param {string} name @param {string} value */
 function valueProblem(name, value) {
   const bad = forbiddenCharacter(value);
-  return bad ? `@${name} enthält das in XML unzulässige Zeichen ${bad}` : "";
+  return bad ? t("registry.badCharacter", { name, character: bad }) : "";
 }
 
 /**
@@ -399,7 +400,7 @@ export function withAttributes(tag, changes) {
     const problem = value === null ? "" : valueProblem(name, value);
     if (problem) return { tag: null, reason: problem };
     const { attribute, reason } = readAttribute(out, 0, name);
-    if (reason) return { tag: null, reason: "Der Tag der Auszeichnung lässt sich nicht lesen" };
+    if (reason) return { tag: null, reason: t("registry.tagUnreadable") };
     if (attribute && value !== null && decodeValue(out.slice(attribute.valueFrom, attribute.valueTo)) === value) continue;
     const { change } = attributeChange(out, 0, name, value === null ? null : (quote) => escapeAttribute(value, quote));
     if (change) out = out.slice(0, change.from) + change.insert + out.slice(change.to);

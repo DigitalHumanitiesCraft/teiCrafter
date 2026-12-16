@@ -3,6 +3,7 @@
 
 import { offered } from "./actions.js";
 import { $ } from "./ui.js";
+import { t } from "./labels.js";
 
 /**
  * @param {{
@@ -22,10 +23,10 @@ export function createNextSpot({ editor, checks, registry, views, menu, card, re
   /** What the menu says for a kind of open work without a usable action. @param {import("./state.js").Detector | undefined} kind */
   function openRuleNote(kind) {
     const action = registry.actions.find((a) => a.resolves?.kind === kind?.key);
-    if (action?.refused) return `${kind?.label}: Die Aktion ${action.label} ist nicht geladen. ${action.refused} F8 springt weiter.`;
-    if (action && !action.enabled) return `${kind?.label}: Die Aktion ${action.label} ist unter „Aktionen“ ausgeschaltet. F8 springt weiter.`;
-    if (action && !action.views.includes(views.mode)) return `${kind?.label}: Die Aktion ${action.label} steht in dieser Ansicht nicht zur Verfügung. F8 springt weiter.`;
-    return `${kind?.label}: Die Kodierungsregel ist noch offen, daher gibt es hier noch keine Aktion. F8 springt weiter.`;
+    if (action?.refused) return t("next.notLoaded", { kind: kind?.label ?? "", action: action.label, reason: action.refused });
+    if (action && !action.enabled) return t("next.switchedOff", { kind: kind?.label ?? "", action: action.label });
+    if (action && !action.views.includes(views.mode)) return t("next.notInView", { kind: kind?.label ?? "", action: action.label });
+    return t("next.ruleOpen", { kind: kind?.label ?? "" });
   }
 
   /**
@@ -38,9 +39,9 @@ export function createNextSpot({ editor, checks, registry, views, menu, card, re
       const text = editor.docText();
       checks.check().then(() => {
         if (checks.spotState() === "ok") goToNextSpot();
-        else if (checks.spotState() === "unchecked") report("error", `Offene Stellen nicht geprüft: ${checks.spotWhy} Die Muster stehen unter „Aktionen“.`);
+        else if (checks.spotState() === "unchecked") report("error", t("work.uncheckedWhy", { reason: checks.spotWhy }));
         // The text changed while its spots were checked; the next F8 asks for the text then.
-        else if (editor.docText() !== text) report("", "Die offenen Stellen werden noch geprüft, weil sich der Text geändert hat. F8 springt danach weiter.");
+        else if (editor.docText() !== text) report("", t("next.stillChecking"));
       });
       return true;
     }
@@ -50,7 +51,7 @@ export function createNextSpot({ editor, checks, registry, views, menu, card, re
   function goToNextSpot() {
     const spots = checks.currentSpots();
     if (!spots.length) {
-      report("ok", "Keine offenen Stellen mehr.");
+      report("ok", t("next.none"));
       return true;
     }
     const { from } = editor.selection();
@@ -72,7 +73,7 @@ export function createNextSpot({ editor, checks, registry, views, menu, card, re
       // A text of the template stands mostly in the header, which only the XML view shows; it is replaced by typing.
       if (views.mode === "text") views.setView("xml", { remember: false });
       editor.select(next.from, next.to);
-      report("", `${kind?.label}: Bitte durch die eigene Angabe ersetzen. F8 springt weiter.`);
+      report("", t("next.replace", { kind: kind?.label ?? "" }));
       return true;
     }
     if (next.key === "unlinked") {
@@ -80,7 +81,7 @@ export function createNextSpot({ editor, checks, registry, views, menu, card, re
       // view opens; the XML view names the way there.
       const mark = views.tv?.markAt(editor.state, next.from) ?? null;
       if (mark && views.mode === "text") card().openWithFocus(mark);
-      else menu.open(true, `${kind?.label}: In der Textansicht öffnet F8 hier die Karte, über die sich die fehlende Angabe ergänzen lässt.`);
+      else menu.open(true, t("next.cardInTextView", { kind: kind?.label ?? "" }));
       return true;
     }
     const usable = kind?.action && offered(registry.actions, views.mode).some((a) => a.id === kind.action);

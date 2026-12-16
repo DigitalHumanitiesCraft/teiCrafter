@@ -7,10 +7,11 @@
 import { asks, tags, wrapChanges } from "./actions.js";
 import { scan, textProblem } from "./lib/xmlscan.js";
 import { unreadable } from "./state.js";
-import { CELL_SELECTION, drawnQuote } from "./textview.js";
+import { drawnQuote } from "./textview.js";
 import { explanation, WORDS } from "./explain.js";
 import { PARTS } from "./parts.js";
 import { $, icon, placeAt } from "./ui.js";
+import { t } from "./labels.js";
 
 /**
  * Why a selection cannot be annotated: "empty" for white space only, "markup"
@@ -35,11 +36,6 @@ function insideReference(text, pos) {
   return /&[#\w]*$/.test(text.slice(Math.max(0, pos - 4000), pos)) && /^[#\w]*;/.test(text.slice(pos, pos + 40));
 }
 
-/** The texts of the menu's own entries. */
-const MENU = {
-  other: "Weiteres Element …",
-  otherTip: "Ein anderes Element des Schemas\nWird nur geschrieben, wo TEI es an dieser Stelle erlaubt",
-};
 
 /**
  * @typedef {{ ok: true, suggested: string | null, kept: Record<string, [number, number]> } | { ok: false, reason: string }} Matched
@@ -82,11 +78,11 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
   /** @type {HTMLButtonElement[]} */
   let items = [];
   /** The last entry, an element of the schema outside the registry, where the editor offers one. */
-  const other = onOther ? Object.assign(document.createElement("button"), { type: "button", textContent: MENU.other }) : null;
+  const other = onOther ? Object.assign(document.createElement("button"), { type: "button", textContent: t("menu.other") }) : null;
   if (other) {
     other.setAttribute("role", "menuitem");
     other.dataset.other = "";
-    other.dataset.tip = MENU.otherTip;
+    other.dataset.tip = t("menu.otherTip");
   }
   /** The parts of the registry, with the entry that turns a part back into its paragraph. @type {HTMLButtonElement[]} */
   let partItems = [];
@@ -143,7 +139,7 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
       b.dataset.key = a.key;
       if (a.icon) b.append(icon(a.icon));
       b.append(a.label);
-      b.dataset.tip = `${a.label}\nTaste ${a.key.toUpperCase()}, wenn das Menü den Fokus hat (Strg+.)`;
+      b.dataset.tip = `${a.label}\n${t("menu.keyTip", { key: a.key.toUpperCase() })}`;
       return b;
     };
     items = list.filter((a) => !a.replaces).map(button);
@@ -175,7 +171,7 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
     const { from, to } = editor.selection();
     const problem = selectionProblem(editor.docText(), from, to, lineBreak ?? "");
     if (problem === "markup") return markupNote();
-    if (problem && problem !== "empty") return `${problem}, daher lässt sich hier nichts auszeichnen. Bitte in der XML-Ansicht prüfen.`;
+    if (problem && problem !== "empty") return t("menu.cannotMark", { problem });
     return problem;
   }
 
@@ -234,7 +230,7 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
     if (problem === "empty" || (problem && !withFocus)) {
       if (!menu.contains(document.activeElement)) menu.hidden = true;
       // A selection over several cells is no slip while reading but an attempt to mark a passage, so its reason is said at once.
-      if (problem === CELL_SELECTION) report(problem);
+      if (problem === t("textview.cellSelection")) report(problem);
       return !!problem;
     }
     if (problem) report(problem);
@@ -253,7 +249,7 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
     enterWaits = false;
     // The text view quotes what it draws, without markers; the XML view the source.
     const quoted = drawnQuote(editor.state, from, to) ?? text;
-    $("actions-quote").textContent = `„${quoted.length > 90 ? `${quoted.slice(0, 87)}…` : quoted}“`;
+    $("actions-quote").textContent = t("common.quoted", { text: quoted.length > 90 ? `${quoted.slice(0, 87)}…` : quoted });
     $("actions-note").textContent = note;
     $("actions-note").hidden = !note;
     // An open spot names its action at once; else the patterns answer, usually within moments.
@@ -281,7 +277,7 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
             focus();
             // An answer of the patterns that came while the menu was hidden is shown now.
             if (matched?.answer) show(matched.answer);
-          } else report("Das Menü steht am Anfang der Markierung, der nicht in die Ansicht gebracht werden konnte. Bitte dorthin scrollen und Strg+. erneut drücken.");
+          } else report(t("menu.outOfView"));
         }),
       );
     }
@@ -289,7 +285,7 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
     const show = (answer) => {
       if (mine !== opening || menu.hidden || editor.selection().text !== text) return;
       if (!answer.ok) {
-        $("actions-note").textContent = `Kein Vorschlag: ${answer.reason}`;
+        $("actions-note").textContent = t("menu.noSuggestion", { reason: answer.reason });
         $("actions-note").hidden = false;
         position();
         return;
@@ -359,11 +355,11 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
       const now = editor.selection();
       close();
       if (now.from !== sel.from || now.to !== sel.to || now.text !== sel.text) {
-        report("Nicht ausgezeichnet: Die Auswahl hat sich geändert, während das Muster der Aktion geprüft wurde. Der Text ist unverändert.");
+        report(t("menu.changedWhileMatched"));
         return;
       }
       if (!answer.ok) {
-        report(`Nicht ausgezeichnet: ${answer.reason} Der Text ist unverändert.`);
+        report(t("menu.notMarked", { reason: answer.reason }));
         return;
       }
       kept = answer.kept[action.id] ?? kept;

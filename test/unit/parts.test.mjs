@@ -3,6 +3,7 @@
 // is created or joined, and only tags change; restoring a part takes an empty
 // parent with it. A selection that leaves text of the paragraph out is refused.
 
+import "./german.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";

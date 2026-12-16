@@ -3,6 +3,7 @@
 // it apart by a drawn border, an empty cell is a box, and no edit crosses
 // the border of a cell.
 
+import "./german.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { withDefaults } from "../../docs/core/js/edition-check.js";

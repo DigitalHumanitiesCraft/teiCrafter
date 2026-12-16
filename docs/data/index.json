@@ -2,7 +2,7 @@
   "collections": [
     {
       "key": "documents",
-      "label": "Beispieledition",
+      "label": "Example edition",
       "documents": [
         {
           "path": "data/wordsworth-song.tei.xml",

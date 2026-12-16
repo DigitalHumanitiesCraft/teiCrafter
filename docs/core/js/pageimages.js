@@ -9,6 +9,7 @@
 
 import { decodeValue } from "./lib/escape.js";
 import { readAttribute, readTag, scan } from "./lib/xmlscan.js";
+import { t } from "./labels.js";
 
 /**
  * @typedef {{ label: string, address: string, problem: string }} TeiPage the
@@ -22,20 +23,21 @@ import { readAttribute, readTag, scan } from "./lib/xmlscan.js";
 
 // The interface texts of this module, in one place.
 const TEXT = {
-  page: (/** @type {string} */ label) => `Seite ${label}`,
-  none: (/** @type {string} */ label) => `Seite ${label}: Das Dokument ordnet dieser Seite kein Bild zu.`,
-  noTarget: (/** @type {string} */ label, /** @type {string} */ id) => `Seite ${label}: @facs verweist auf #${id}, das im Faksimile des Dokuments weder Fläche noch Bild ist.`,
-  noGraphic: (/** @type {string} */ label, /** @type {string} */ id) => `Seite ${label}: Die Fläche #${id} nennt kein Bild (graphic mit @url).`,
-  unreadable: (/** @type {string} */ label) => `Seite ${label}: Der Seitenumbruch lässt sich nicht lesen.`,
-  scheme: (/** @type {string} */ label, /** @type {string} */ scheme) => `Seite ${label}: Die Bildadresse beginnt mit „${scheme}:“. Geladen werden nur Adressen mit http oder https und Pfade.`,
-  folder: (/** @type {string} */ label, /** @type {string} */ address) => `Seite ${label}: Das Bild ${address} liegt neben der Datei auf dem Computer. Mit „Bildordner öffnen“ wählst du den Ordner, in dem es liegt.`,
-  missing: (/** @type {string} */ label, /** @type {string} */ address, /** @type {string} */ folder) => `Seite ${label}: Das Bild ${address} liegt nicht im geöffneten Ordner ${folder}.`,
-  caseOnly: (/** @type {string} */ path) => ` Dort liegt ${path}, das sich nur in Groß- und Kleinschreibung unterscheidet. Die meisten Webserver unterscheiden sie, daher schreibt @url den Namen am besten genau so.`,
-  ambiguous: (/** @type {string} */ label, /** @type {string} */ address, /** @type {string[]} */ paths) => `Seite ${label}: Das Bild ${address} ist nicht eindeutig, es passt auf ${paths.slice(0, 3).join(", ")}${paths.length > 3 ? " und weitere" : ""}. Ein längerer Pfad in @url entscheidet.`,
-  failed: (/** @type {string} */ label, /** @type {string} */ address) => `Seite ${label}: Das Bild ${address} ließ sich nicht laden. Es fehlt an dieser Adresse, oder der Server gibt es nicht heraus.`,
-  unreadableFile: (/** @type {string} */ label, /** @type {string} */ path) => `Seite ${label}: Die Datei ${path} im geöffneten Ordner ließ sich nicht als Bild lesen. Vielleicht ist sie beschädigt oder kein Bild in einem Format, das der Browser kennt.`,
-  without: (/** @type {number} */ n, /** @type {number} */ count) => `${n} von ${count} Seiten ohne Bild. Die Seite selbst nennt den Grund.`,
-  outside: (/** @type {string} */ label, /** @type {string} */ address) => `Seite ${label}: Der Pfad ${address} führt mit „..“ aus dem Ordner des Dokuments hinaus. Am Computer lädt das Bild aus dem geöffneten Ordner, auf einer veröffentlichten Website nur, wenn der Ordner darüber mit veröffentlicht ist.`,
+  page: (/** @type {string} */ label) => t("facsimile.page", { label }),
+  none: (/** @type {string} */ label) => t("images.none", { label }),
+  noTarget: (/** @type {string} */ label, /** @type {string} */ id) => t("images.noTarget", { label, id }),
+  noGraphic: (/** @type {string} */ label, /** @type {string} */ id) => t("images.noGraphic", { label, id }),
+  unreadable: (/** @type {string} */ label) => t("images.unreadable", { label }),
+  scheme: (/** @type {string} */ label, /** @type {string} */ scheme) => t("images.scheme", { label, scheme }),
+  folder: (/** @type {string} */ label, /** @type {string} */ address) => t("images.folder", { label, address }),
+  missing: (/** @type {string} */ label, /** @type {string} */ address, /** @type {string} */ folder) => t("images.missing", { label, address, folder }),
+  caseOnly: (/** @type {string} */ path) => ` ${t("images.caseOnly", { path })}`,
+  ambiguous: (/** @type {string} */ label, /** @type {string} */ address, /** @type {string[]} */ paths) =>
+    t(paths.length > 3 ? "images.ambiguousMore" : "images.ambiguous", { label, address, paths: paths.slice(0, 3).join(", ") }),
+  failed: (/** @type {string} */ label, /** @type {string} */ address) => t("images.failed", { label, address }),
+  unreadableFile: (/** @type {string} */ label, /** @type {string} */ path) => t("images.unreadableFile", { label, path }),
+  without: (/** @type {number} */ n, /** @type {number} */ count) => t("images.without", { n, count }),
+  outside: (/** @type {string} */ label, /** @type {string} */ address) => t("images.outside", { label, address }),
 };
 
 /** Whether a relative path climbs with „..“ above the folder it is read from. @param {string} path */
@@ -328,7 +330,7 @@ export function createTeiFacsimile({ viewer, element, status, folderButton, fold
       pages = [];
       shown = null;
       folderButton.hidden = true;
-      element.setAttribute("aria-label", "Faksimile");
+      element.setAttribute("aria-label", t("view.facsimile"));
     },
     get active() {
       return shown !== null;
@@ -343,7 +345,7 @@ export function createTeiFacsimile({ viewer, element, status, folderButton, fold
     onPage(index, count) {
       const page = pages[index];
       if (!shown || !page) return;
-      element.setAttribute("aria-label", page.tileSource ? `Faksimile, ${TEXT.page(page.label)}, Bild ${page.name}` : `Faksimile, ${TEXT.page(page.label)}, ohne Bild`);
+      element.setAttribute("aria-label", page.tileSource ? t("images.labelImage", { page: TEXT.page(page.label), name: page.name }) : t("images.labelNone", { page: TEXT.page(page.label) }));
       const without = pages.filter((p) => !p.tileSource).length;
       status("", page.problem || page.note || (without ? TEXT.without(without, count) : ""));
     },

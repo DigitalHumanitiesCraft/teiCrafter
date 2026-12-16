@@ -9,6 +9,7 @@ import { Decoration, EditorView, StateEffect, StateField } from "../vendor/codem
 import { entryFor } from "./actions.js";
 import { findElement, readAttribute, referenceEnd, scan, textProblem } from "./lib/xmlscan.js";
 import { unreadable } from "./state.js";
+import { t } from "./labels.js";
 
 /**
  * @typedef {{ kind: string, id?: string, label?: string, source?: string }} Basis
@@ -335,22 +336,22 @@ const PENDING = new Set(["proposed", "proposed-open", "propose", "needs_expert"]
  * @param {ValuesCheck} [values]
  */
 function refusal(raw, actions, values) {
-  if (!raw || typeof raw !== "object") return "kein Eintrag";
-  if (typeof raw.text !== "string" || !raw.text.trim()) return "ohne Text";
+  if (!raw || typeof raw !== "object") return t("proposals.noEntry");
+  if (typeof raw.text !== "string" || !raw.text.trim()) return t("proposals.noText");
   const state = raw.verdict ?? raw.status;
-  if (state !== undefined && !PENDING.has(state)) return `Zustand „${state}“: Annehmen ist der Prüfung vorbehalten`;
-  if ("reviewer" in raw || "review" in raw || "accepted" in raw) return "enthält eine Prüfung, die der Prüfung vorbehalten ist";
+  if (state !== undefined && !PENDING.has(state)) return t("proposals.state", { state });
+  if ("reviewer" in raw || "review" in raw || "accepted" in raw) return t("proposals.holdsReview");
   const attrs = raw.attributes ?? {};
-  if (typeof attrs !== "object" || Array.isArray(attrs)) return "Attribute unlesbar";
+  if (typeof attrs !== "object" || Array.isArray(attrs)) return t("proposals.attributesUnreadable");
   for (const [name, value] of Object.entries(attrs)) {
-    if (name === "resp") return "@resp setzt der Editor beim Annehmen";
-    if (typeof value !== "string") return `@${name} ist kein Text`;
+    if (name === "resp") return t("proposals.resp");
+    if (typeof value !== "string") return t("proposals.notText", { name });
   }
   const action = typeof raw.element === "string" ? entryFor(actions, raw.element, attrs) : undefined;
-  if (!action) return `kein Element mit Aktion: ${raw.element}`;
+  if (!action) return t("proposals.noAction", { element: String(raw.element) });
   if (values) return values(action, attrs);
   const unknown = Object.keys(attrs).find((name) => !(action.attributes ?? []).some((a) => a.name === name) && !Object.hasOwn(action.fixed ?? {}, name));
-  return unknown ? `@${unknown} gehört nicht zur Aktion für <${raw.element}>` : "";
+  return unknown ? t("proposals.foreignAttribute", { name: unknown, element: raw.element }) : "";
 }
 
 /**
@@ -403,8 +404,8 @@ function anchor(raw, text, { scanned, bodyFrom, unreadFrom, crossable }) {
  * @returns {{ placed: Proposal[], stale: { id: string, text: string }[], refused: { id: string, why: string }[], producer: string }}
  */
 export function readProposals(json, text, { documentId, actions, values, lineBreak = "lb" }) {
-  if (!json || typeof json !== "object" || !Array.isArray(json.proposals)) throw new Error("Das ist keine Vorschlagsdatei: Es fehlt die Liste „proposals“.");
-  if (json.document && documentId && json.document !== documentId) throw new Error(`Die Vorschläge gehören zu ${json.document}, geöffnet ist ${documentId}.`);
+  if (!json || typeof json !== "object" || !Array.isArray(json.proposals)) throw new Error(t("proposals.notAFile"));
+  if (json.document && documentId && json.document !== documentId) throw new Error(t("proposals.otherDocument", { document: json.document, opened: documentId }));
   const scanned = scan(text);
   const body = findElement(scanned, ["body"]);
   const place = { scanned, bodyFrom: body.element?.start.to ?? -1, unreadFrom: body.element ? -1 : body.at, crossable: lineBreak };
@@ -471,8 +472,8 @@ export function declarationEdits(text, declarations) {
   if (s.error) return { edits: [], reason: unreadable(text, s.error.at) };
   const { element, reason, at } = findElement(s, ["teiHeader", "fileDesc", "titleStmt"]);
   if (reason) return { edits: [], reason: unreadable(text, at) };
-  if (!element) return { edits: [], reason: "Das Dokument hat kein titleStmt im teiHeader, in dem die Rollen stehen könnten" };
-  if (element.end?.kind !== "end") return { edits: [], reason: "Das titleStmt ist leer geschrieben, daher haben die Rollen keinen Platz" };
+  if (!element) return { edits: [], reason: t("proposals.noTitleStmt") };
+  if (element.end?.kind !== "end") return { edits: [], reason: t("proposals.emptyTitleStmt") };
   const end = element.end.from;
   const lineStart = text.lastIndexOf("\n", end) + 1;
   const indent = /^[ \t]*/.exec(text.slice(lineStart))?.[0] ?? "";

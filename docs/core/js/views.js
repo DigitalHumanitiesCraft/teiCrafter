@@ -6,6 +6,7 @@ import { pageAtOffset } from "./tei.js";
 import { hasLineBreaks, textView } from "./textview.js";
 import { $ } from "./ui.js";
 import { EditorView } from "../vendor/codemirror/codemirror.js";
+import { t } from "./labels.js";
 
 /**
  * @param {{
@@ -76,10 +77,10 @@ export function createViews({ editor, checks, viewer, reading, prefs, config, ho
   }
 
   function textRefusal() {
-    const need = "Die Textansicht braucht ein wohlgeformtes Dokument.";
+    const need = t("views.need");
     const { parsed, xmlError } = checks;
-    if (checks.wellFormedNow() === null) return `${need} Die Wohlgeformtheit wurde nicht geprüft${parsed?.text === editor.text && parsed.state === "unchecked" ? `: ${parsed.why}` : "."}`;
-    return `${need} ${xmlError?.message === "Git-Konflikt" ? "Erst den Git-Konflikt auflösen" : `Erst den Fehler${xmlError?.line ? ` in Zeile ${xmlError.line}` : ""} beheben`}, dann umschalten.`;
+    if (checks.wellFormedNow() === null) return `${need} ${parsed?.text === editor.text && parsed.state === "unchecked" ? t("views.uncheckedWhy", { reason: parsed.why }) : t("views.unchecked")}`;
+    return `${need} ${xmlError?.message === t("conflict.name") ? t("views.conflict") : xmlError?.line ? t("views.errorAt", { line: xmlError.line }) : t("views.error")}`;
   }
 
   /** Keeps the text button's availability in step with well-formedness. */
@@ -87,22 +88,22 @@ export function createViews({ editor, checks, viewer, reading, prefs, config, ho
     const blocked = checks.wellFormedNow() !== true;
     if (reading) $("reading-note").textContent = readingNote();
     $("view-text").setAttribute("aria-disabled", String(blocked));
-    $("view-text").dataset.tip = `Lesetext mit Auszeichnungen\n${blocked ? textRefusal() : "Zum Annotieren Text markieren"}`;
+    $("view-text").dataset.tip = `${t("views.textTip")}\n${blocked ? textRefusal() : t("views.textTipMark")}`;
     // A document that turns malformed in the text view (undo, a jump from the
     // problem list), or whose check ended without a result, is shown as XML,
     // where the error can be fixed and nothing is hidden.
     if (blocked && mode === "text") {
       setView("xml", { remember: false });
-      report("error", `Zur XML-Ansicht gewechselt: ${textRefusal()}`);
+      report("error", t("views.switched", { reason: textRefusal() }));
     }
   }
 
   /** What the reading version says where it shows no text, in place of the XML it never shows. */
   function readingNote() {
     const { parsed } = checks;
-    if (checks.wellFormedNow() === false) return "Dieses Dokument ist nicht wohlgeformt und lässt sich daher nicht als Text zeigen. Das Faksimile kannst du trotzdem ansehen.";
-    if (checks.wellFormedNow() === null && parsed?.text === editor.text && parsed.state === "unchecked") return "Dieses Dokument ließ sich nicht prüfen und wird daher nicht als Text gezeigt. Das Faksimile kannst du trotzdem ansehen.";
-    return "Der Text wird geladen …";
+    if (checks.wellFormedNow() === false) return t("reading.notWellFormed");
+    if (checks.wellFormedNow() === null && parsed?.text === editor.text && parsed.state === "unchecked") return t("reading.unchecked");
+    return t("reading.loading");
   }
 
   /**

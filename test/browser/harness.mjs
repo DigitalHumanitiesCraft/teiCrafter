@@ -225,10 +225,10 @@ export async function save(page, pattern, { state = true } = {}) {
   } catch {
     throw new Error(`The status area never showed ${pattern} after saving; it read: ${JSON.stringify(await read())}`);
   }
-  if (!state || !/^Gespeichert in/.test(await read())) return;
+  if (!state || !/^(Gespeichert in|Saved to)/.test(await read())) return;
   // The confirmation is shown once the bytes are confirmed; the state of the saved text follows when its checks have answered.
   try {
-    await page.waitForFunction(() => /Stand: /.test(document.getElementById("xml-status")?.innerText ?? ""), null, { timeout: 10000 });
+    await page.waitForFunction(() => /(Stand|State): /.test(document.getElementById("xml-status")?.innerText ?? ""), null, { timeout: 10000 });
   } catch {
     throw new Error(`No state followed the confirmation of the save; the status area read: ${JSON.stringify(await read())}`);
   }

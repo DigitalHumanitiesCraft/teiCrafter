@@ -6,6 +6,7 @@
 import { declarationEdits } from "./proposals.js";
 import { scannedFacts, withdrawalEdits, workChangeEdits, writeProblem } from "./state.js";
 import { parseXml } from "./tei.js";
+import { t } from "./labels.js";
 
 const XML_NS = "http://www.w3.org/XML/1998/namespace";
 const TEI_NS = "http://www.tei-c.org/ns/1.0";
@@ -120,16 +121,16 @@ export function createSavePath({ editor, checks, acceptance, pseudonym, editorRe
         const checked = withdrawal.edits.length ? checkedPlan(editor, withdrawal.edits, { wasWellFormed, status: "draft" }) : null;
         const reason = checked ? checked.problem : checks.docStatus === "approved" ? withdrawal.reason : "";
         // An acceptance this editor neither gave nor read on opening was typed or pasted, which the person is told.
-        const why = acceptance.acceptedText === null ? "der Text eine Abnahme angab, die in diesem Editor nicht gegeben worden war" : "der Text seit der Abnahme geändert worden war";
+        const why = acceptance.acceptedText === null ? t("save.whyForeignAcceptance") : t("save.whyChanged");
         if (checked && !checked.problem) {
           edits = withdrawal.edits;
           plan = checked.plan;
           acceptance.withdrawalRefused = false;
-          notes.push(`Die Abnahme wurde zurückgenommen, weil ${why}.`);
+          notes.push(t("save.withdrawn", { why }));
         } else if (reason) {
           complete = false;
           acceptance.withdrawalRefused = true;
-          notes.push(`Die Abnahme ließ sich nicht zurücknehmen, obwohl ${why}: ${reason}. Der Text wurde daher weiter als abgenommen gespeichert.`);
+          notes.push(t("save.notWithdrawn", { why, reason }));
         }
       }
       // The editor's pseudonym and today's work go into the file it is saved to.
@@ -139,27 +140,25 @@ export function createSavePath({ editor, checks, acceptance, pseudonym, editorRe
       // record waits for a save of a well-formed text, and nothing is wrong.
       if (record.edits.length && !wasWellFormed) {
         notice = true;
-        const why = !known.byBrowser
-          ? "der Text beim Speichern nicht wohlgeformt war"
-          : `der Text beim Speichern nicht als wohlgeformt bestätigt war: Der Parser des Browsers las ihn als nicht wohlgeformt, und die Prüfung der Wohlgeformtheit ${known.ended ? "war für ihn ohne Ergebnis geblieben" : "hatte für ihn noch kein Ergebnis"}`;
-        notes.push(`Die Bearbeitung als ${pseudonym.code} wurde nicht vermerkt, weil ${why}. Der Eintrag wird mit dem nächsten Speichern eines wohlgeformten Textes geschrieben.`);
+        const why = !known.byBrowser ? t("save.whyNotWellFormed") : t(known.ended ? "save.whyUnconfirmedEnded" : "save.whyUnconfirmed");
+        notes.push(t("save.recordWaits", { code: pseudonym.code, why }));
       } else if (record.edits.length) {
         const id = editorRecord.id(pseudonym.code);
         const checked = checkedPlan(editor, [...edits, ...record.edits], { wasWellFormed, pointers: [id], status: edits.length ? "draft" : undefined });
         if (checked.problem) {
           complete = false;
-          notes.push(`Die Bearbeitung als ${pseudonym.code} wurde nicht vermerkt, weil der Eintrag mit dem Verweis auf ${id} die Prüfung vor dem Schreiben nicht bestand: ${checked.problem}.`);
+          notes.push(t("save.recordRefused", { code: pseudonym.code, id, problem: checked.problem }));
         } else {
           edits = [...edits, ...record.edits];
           plan = checked.plan;
-          notes.push(`Die Bearbeitung als ${pseudonym.code} wurde vermerkt.`);
+          notes.push(t("save.recorded", { code: pseudonym.code }));
         }
       } else if (record.reason) {
         complete = false;
-        notes.push(`Die Bearbeitung als ${pseudonym.code} wurde nicht vermerkt: ${record.reason}.`);
+        notes.push(t("save.recordFailed", { code: pseudonym.code, reason: record.reason }));
       }
       const references = checks.referenceProblems.length;
-      if (references) notes.push(references === 1 ? "Beim Speichern war ein Referenzbefund offen." : `Beim Speichern waren ${references} Referenzbefunde offen.`);
+      if (references) notes.push(t("save.referencesOpen", { count: references }));
       return {
         text: plan.text,
         note: notes.join(" "),
@@ -171,7 +170,7 @@ export function createSavePath({ editor, checks, acceptance, pseudonym, editorRe
           try {
             plan.apply();
           } catch {
-            return "Die Einträge dieses Speicherns wurden in die Datei geschrieben, aber nicht in den Editor übernommen, weil sich der Text währenddessen geändert hatte. Der Text im Editor blieb daher als ungespeichert markiert.";
+            return t("save.entriesNotTaken");
           }
           // The saved text is checked now; the confirmation waits for that check, so its outcome cannot replace the confirmation.
           checks.check();
@@ -189,7 +188,7 @@ export function createSavePath({ editor, checks, acceptance, pseudonym, editorRe
       await checks.check();
       if (editor.text !== saved) return "";
       const facts = acceptance.updateDocState();
-      return `Stand: ${facts.label}${facts.detail ? `, ${facts.detail}` : ""}.`;
+      return t(facts.detail ? "save.stateWith" : "save.state", { state: facts.label, detail: facts.detail ?? "" });
     },
   };
 }

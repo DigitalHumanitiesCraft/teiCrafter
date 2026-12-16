@@ -3,6 +3,7 @@
 // from which the text cannot be read. Readers that only feed the display stay
 // tolerant. Each test names the point of the review it answers.
 
+import "./german.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";

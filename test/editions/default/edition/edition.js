@@ -5,6 +5,8 @@
 // request to another host. docs/edition holds the example edition instead.
 
 export default {
+  /** The language of the interface: its cases test the German texts. */
+  language: "de",
   name: "TEI",
   product: "teiCrafter",
   storageKey: "teicrafter",

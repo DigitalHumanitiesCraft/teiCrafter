@@ -1,6 +1,7 @@
 // The action registry, its check against the schema, and the date parser of
 // the date action, each without a browser.
 
+import "./german.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";

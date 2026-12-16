@@ -1,6 +1,7 @@
 // Reading and writing bytes: only UTF-8 opens, and a byte order mark survives
 // the round trip byte for byte.
 
+import "./german.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";

@@ -1,5 +1,6 @@
 // Line endings, conflict markers and the small validators, each without a browser.
 
+import "./german.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { conflictMarkers, hunks, jumpLine, lineDiff } from "../../docs/core/js/diff.js";

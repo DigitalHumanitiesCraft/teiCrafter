@@ -31,7 +31,7 @@ test("the document index is built for any edition folder, the poem edition with 
   const { collections } = JSON.parse(await buildIndex(DOCS));
   assert.deepEqual(
     collections.map((/** @type {any} */ c) => [c.key, c.label, c.documents.map((/** @type {any} */ d) => [d.path, d.objectId, d.status])]),
-    [["documents", "Beispieledition", [["data/wordsworth-song.tei.xml", "wordsworth-song", "draft"]]]],
+    [["documents", "Example edition", [["data/wordsworth-song.tei.xml", "wordsworth-song", "draft"]]]],
   );
   assert.equal(await indexFileOf(DOCS), join(DOCS, "data", "index.json"));
 });

@@ -9,6 +9,7 @@ import { proposalField } from "./proposals.js";
 import { openSpotsIn, setOpenSpots } from "./spots.js";
 import { labelReferenceProblems, parseXml, referenceProblems } from "./tei.js";
 import { $ } from "./ui.js";
+import { t } from "./labels.js";
 
 /** How long the button of a running check keeps the outcome of the earlier text before it says that a check runs. */
 const BUSY_AFTER = 400;
@@ -18,12 +19,12 @@ const BUSY_AFTER = 400;
  * @param {string} what @param {import("./lib/worker-client.js").Unchecked} r
  */
 export function whyUnchecked(what, r) {
-  if (r.cause === "timeout") return `${what} hat nicht innerhalb von ${(r.limit / 1000).toLocaleString("de-AT")} s geantwortet und wurde beendet.`;
-  if (r.cause === "crash") return `${what} ist abgebrochen${r.detail ? `: ${r.detail}` : ""}.`;
-  return `${what} ist fehlgeschlagen${r.detail ? `: ${r.detail}` : ""}.`;
+  if (r.cause === "timeout") return t("check.timeout", { what, seconds: r.limit / 1000 });
+  if (r.cause === "crash") return r.detail ? t("check.crashedWith", { what, detail: r.detail }) : t("check.crashed", { what });
+  return r.detail ? t("check.failedWith", { what, detail: r.detail }) : t("check.failed", { what });
 }
 /** The pattern check as the subject of that sentence: the pattern the worker was running when it was ended, where it named one. @param {import("./lib/worker-client.js").Unchecked} r */
-export const patternCheck = (r) => (r.cause === "timeout" && r.step ? `Das Muster von „${r.step}“` : "Die Prüfung der Muster");
+export const patternCheck = (r) => (r.cause === "timeout" && r.step ? t("check.patternOf", { action: r.step }) : t("check.patterns"));
 
 /**
  * The label of the check button shows at least its first three characters and
@@ -100,9 +101,9 @@ export function createChecks({ editor, parser, patterns, validator, schemaReady,
 
   /** What a valid result says about the schema it was checked against. @param {Awaited<typeof schemaReady>} schema */
   function schemaNote(schema) {
-    if (!schema.fallback) return `Gültig gegen ${schema.label}.`;
-    const missing = schema.skipped.length ? ` Nicht geladen: ${schema.skipped.join(", ")}.` : " Ein Projektschema ist noch nicht hinterlegt.";
-    return `Gültig gegen ${schema.label}, das Rückfallschema, das nur wenig einschränkt.${missing}`;
+    if (!schema.fallback) return t("check.validAgainst", { schema: schema.label });
+    const missing = schema.skipped.length ? t("check.notLoaded", { schemas: schema.skipped.join(", ") }) : t("check.noProjectSchema");
+    return `${t("check.validFallback", { schema: schema.label })} ${missing}`;
   }
 
   /**
@@ -163,7 +164,7 @@ export function createChecks({ editor, parser, patterns, validator, schemaReady,
   /** How many validations run; while one does, the other checks leave its button alone. An acceptance validates on its own, also beside one the person started. */
   let validating = 0;
   /** The sentence a valid result shows, set once the schema is chosen. */
-  let validSummary = "Gültig.";
+  let validSummary = t("check.validSentence");
   schemaReady.then((schema) => (validSummary = schemaNote(schema))).catch(() => {});
   /** revisionDesc/@status of the last well-formed parse (ADR-011). */
   let docStatus = "";
@@ -291,17 +292,17 @@ export function createChecks({ editor, parser, patterns, validator, schemaReady,
    * @param {Facet} wf @param {Facet} valid
    */
   function checkWords(wf, valid) {
-    if (wf.state === "busy") return { words: wf.label, tip: `${wf.label}\nWohlgeformtheit` };
-    if (wf.state === "unchecked") return { words: wf.label, tip: `${wf.label}\nErneut versuchen` };
-    if (wf.state !== "ok") return { words: wf.label, tip: `${wf.label}\nZur Stelle springen` };
-    if (valid.state === "ok") return { words: "Gültig", tip: "Gültig nach dem Schema\nErneut prüfen" };
-    if (valid.state === "busy") return { words: valid.label, tip: `${valid.label}\nSchema` };
+    if (wf.state === "busy") return { words: wf.label, tip: `${wf.label}\n${t("check.wellFormedness")}` };
+    if (wf.state === "unchecked") return { words: wf.label, tip: `${wf.label}\n${t("check.tryAgain")}` };
+    if (wf.state !== "ok") return { words: wf.label, tip: `${wf.label}\n${t("check.goToSpot")}` };
+    if (valid.state === "ok") return { words: t("check.valid"), tip: t("check.validTip") };
+    if (valid.state === "busy") return { words: valid.label, tip: `${valid.label}\n${t("check.schema")}` };
     if (valid.state === "stale") {
       return validation
-        ? { words: "Neu prüfen", tip: "Neu prüfen gegen das Schema\nSeit der letzten Prüfung geändert" }
-        : { words: "Prüfen", tip: "Prüfen gegen das Schema\nWohlgeformt, noch nicht geprüft" };
+        ? { words: t("check.again"), tip: t("check.againTip") }
+        : { words: t("check.button"), tip: t("check.buttonTip") };
     }
-    return { words: valid.label, tip: `${valid.label}\nErneut prüfen` };
+    return { words: valid.label, tip: `${valid.label}\n${t("check.checkAgain")}` };
   }
 
   /**
@@ -312,30 +313,30 @@ export function createChecks({ editor, parser, patterns, validator, schemaReady,
     workButton.dataset.state = state;
     $("work-label").textContent = label;
     $("work-count").textContent = count;
-    workButton.dataset.tip = `Nächste offene Stelle\n${kinds || label}`;
+    workButton.dataset.tip = `${t("work.next")}\n${kinds || label}`;
     workButton.querySelector("use").setAttribute("href", state === "ok" ? "#i-ok" : state === "unchecked" ? "#i-unchecked" : "#i-task");
   }
 
   function updateOpenWork() {
     const state = spotState();
     if (state === "unchecked") {
-      setOpenWork("unchecked", "Offene Stellen nicht geprüft");
+      setOpenWork("unchecked", t("work.unchecked"));
       return;
     }
     if (state === "running") {
-      setOpenWork("busy", "Offene Stellen werden geprüft");
+      setOpenWork("busy", t("work.checking"));
       return;
     }
     const spots = currentSpots();
     if (!spots.length) {
-      setOpenWork("ok", "Keine offenen Stellen");
+      setOpenWork("ok", t("work.none"));
       return;
     }
-    const kinds = [...registry.openWork, { key: "proposal", label: "KI-Vorschlag" }]
+    const kinds = [...registry.openWork, { key: "proposal", label: t("work.proposal") }]
       .map(({ key, label }) => ({ label, count: spots.filter((s) => s.key === key).length }))
       .filter((k) => k.count)
-      .map((k) => `${k.label} ${k.count}`);
-    setOpenWork("stale", spots.length === 1 ? "1 offene Stelle" : `${spots.length} offene Stellen`, String(spots.length), kinds.join(", "));
+      .map((k) => t("work.kind", { kind: k.label, count: k.count }));
+    setOpenWork("stale", t("work.count", { count: spots.length }), t("work.number", { count: spots.length }), kinds.join(", "));
   }
 
   /** Whether the last validation ran on exactly the text in the editor. */
@@ -352,7 +353,7 @@ export function createChecks({ editor, parser, patterns, validator, schemaReady,
     const promise = parser.request({ kind: "wellformed", text }, { limit: limits.wellFormed, key }).then((r) => {
       // js/wellformed.js decides from the codes of libxml2 which answers are a limit of the check rather than a fault of the text.
       if (r.ok) return /** @type {Parsed} */ (r.value.state === "unchecked" ? { text, ...r.value, again: false } : { text, ...r.value });
-      return r.cause === "superseded" ? null : /** @type {Parsed} */ ({ text, state: "unchecked", why: whyUnchecked("Die Prüfung", r), again: true });
+      return r.cause === "superseded" ? null : /** @type {Parsed} */ ({ text, state: "unchecked", why: whyUnchecked(t("check.theCheck"), r), again: true });
     });
     asking = { text, promise };
     return promise;
@@ -388,7 +389,7 @@ export function createChecks({ editor, parser, patterns, validator, schemaReady,
     }
     const busy = setTimeout(() => {
       if (editor.text !== text || parsed?.text === text) return;
-      setCheck("wf", "busy", "Prüfe …");
+      setCheck("wf", "busy", t("check.running"));
       after.updateDocState();
     }, BUSY_AFTER);
     const answer = await askParser(text);
@@ -423,7 +424,7 @@ export function createChecks({ editor, parser, patterns, validator, schemaReady,
   /** The message for open spots that were not checked, if that is so for the text in the editor. */
   function spotMessages() {
     spotMessageShown = spotState() === "unchecked";
-    return spotMessageShown ? [{ message: `Offene Stellen nicht geprüft: ${spotCheck.why} Die Muster stehen unter „Aktionen“.`, line: 0, column: 0 }] : [];
+    return spotMessageShown ? [{ message: t("work.uncheckedWhy", { reason: spotCheck.why }), line: 0, column: 0 }] : [];
   }
 
   /** The notice of opening, for as long as the text is the opened one. @param {string} text */
@@ -450,9 +451,9 @@ export function createChecks({ editor, parser, patterns, validator, schemaReady,
     if (!validating) {
       if (validation && validated()) {
         const count = validation.problems.length;
-        setCheck("valid", count ? "error" : "ok", count ? `${count} Schemafehler` : "TEI-konform");
+        setCheck("valid", count ? "error" : "ok", count ? t("check.schemaErrors", { count }) : t("check.conformant"));
       } else {
-        setCheck("valid", "stale", validation ? "Neu validieren" : "Validieren");
+        setCheck("valid", "stale", validation ? t("check.validateAgain") : t("check.validate"));
       }
     }
     updateOpenWork();
@@ -469,11 +470,11 @@ export function createChecks({ editor, parser, patterns, validator, schemaReady,
       // Not checked is neither well-formed nor malformed: no error is marked in the text.
       checked = { text, wellFormed: null };
       xmlError = null;
-      setCheck("wf", "unchecked", "Nicht geprüft");
-      const again = known.again ? " Die nächste Änderung oder ein Klick auf „Nicht geprüft“ prüft erneut." : "";
+      setCheck("wf", "unchecked", t("check.notChecked"));
+      const again = known.again ? ` ${t("check.againNote")}` : "";
       showStatus([
         ...noticeMessages(text),
-        { message: `Wohlgeformtheit nicht geprüft: ${known.why} Der Text gilt weder als wohlgeformt noch als fehlerhaft.${again}`, line: 0, column: 0 },
+        { message: `${t("check.wellFormedUnchecked", { reason: known.why })}${again}`, line: 0, column: 0 },
         ...spotMessages(),
       ]);
       editor.setProblems([]);
@@ -485,8 +486,8 @@ export function createChecks({ editor, parser, patterns, validator, schemaReady,
       const { error } = known;
       checked = { text, wellFormed: false };
       xmlError = error;
-      setCheck("wf", "error", error.line ? `Fehler Zeile ${error.line}` : "Nicht wohlgeformt");
-      const problem = { message: `Nicht wohlgeformt: ${error.message}`, line: error.line, column: error.column };
+      setCheck("wf", "error", error.line ? t("check.errorLine", { line: error.line }) : t("check.notWellFormed"));
+      const problem = { message: t("check.notWellFormedWhy", { reason: error.message }), line: error.line, column: error.column };
       showStatus([...noticeMessages(text), problem, ...spotMessages()]);
       editor.setProblems([problem]);
       after.updateDocState();
@@ -495,7 +496,7 @@ export function createChecks({ editor, parser, patterns, validator, schemaReady,
     }
     checked = { text, wellFormed: true };
     xmlError = null;
-    setCheck("wf", "ok", "Wohlgeformt");
+    setCheck("wf", "ok", t("check.wellFormed"));
     const schemaProblems = validated() ? validation?.problems ?? [] : [];
     const references = labelReferenceProblems(referenceCheck.problems, openingReferenceProblems);
     const problems = [...references.filter((problem) => !problem.inherited), ...schemaProblems, ...references.filter((problem) => problem.inherited)];
@@ -509,11 +510,8 @@ export function createChecks({ editor, parser, patterns, validator, schemaReady,
     after.updateViewSwitch();
   }
 
-  const CONFLICT_PARTS = {
-    start: "Beginn eines Git-Konflikts, darunter die eigene Fassung",
-    middle: "Trennlinie, darunter die andere Fassung",
-    end: "Ende des Git-Konflikts",
-  };
+  /** The key of the text of each conflict marker line. */
+  const CONFLICT_PARTS = { start: "conflict.start", middle: "conflict.middle", end: "conflict.end" };
 
   /**
    * Git conflict markers make the document malformed, but the parser would name
@@ -522,9 +520,9 @@ export function createChecks({ editor, parser, patterns, validator, schemaReady,
    */
   function showConflicts(conflicts) {
     const first = conflicts[0].line;
-    xmlError = { message: "Git-Konflikt", line: first, column: 1 };
-    setCheck("wf", "error", `Git-Konflikt Zeile ${first}`);
-    const problems = conflicts.map((c) => ({ message: CONFLICT_PARTS[c.kind], line: c.line, column: 1 }));
+    xmlError = { message: t("conflict.name"), line: first, column: 1 };
+    setCheck("wf", "error", t("conflict.line", { line: first }));
+    const problems = conflicts.map((c) => ({ message: t(CONFLICT_PARTS[c.kind]), line: c.line, column: 1 }));
     // The report of a save of this text stays and already names the conflict.
     if (heldFor !== editor.text) status.showMessages(problems, conflictNote(first));
     editor.setProblems(problems);
@@ -532,7 +530,7 @@ export function createChecks({ editor, parser, patterns, validator, schemaReady,
 
   /** @param {number} first the line of the first conflict marker */
   const conflictNote = (first) =>
-    `Git-Konflikt ab Zeile ${first}: Die Datei enthält hier zwei Fassungen derselben Stelle. Eine Fassung behalten oder beide zusammenführen, dann die Markierungszeilen löschen.`;
+    t("conflict.note", { line: first });
 
   checkButton.addEventListener("click", async () => {
     if (facets.wf.state === "ok") {
@@ -544,7 +542,7 @@ export function createChecks({ editor, parser, patterns, validator, schemaReady,
     if (parsed?.text === editor.text && parsed.state === "unchecked") {
       parsed = null;
       asking = { text: null, promise: Promise.resolve(null) };
-      setCheck("wf", "busy", "Prüfe …");
+      setCheck("wf", "busy", t("check.running"));
     }
     await check();
     if (wellFormedNow() === false && xmlError?.line) editor.jumpTo(xmlError.line, xmlError.column);
@@ -558,12 +556,12 @@ export function createChecks({ editor, parser, patterns, validator, schemaReady,
   async function runValidation() {
     heldFor = null;
     validating++;
-    setCheck("valid", "busy", "Prüfe …");
+    setCheck("valid", "busy", t("check.running"));
     try {
       // Only a text known to be well-formed is validated.
       await check();
       if (wellFormedNow() !== true) {
-        setCheck("valid", "error", "Nicht prüfbar");
+        setCheck("valid", "error", t("check.notCheckable"));
         return false;
       }
       const text = editor.text;
@@ -573,18 +571,18 @@ export function createChecks({ editor, parser, patterns, validator, schemaReady,
       const r = await validator.validate(text, schema.url);
       if (!r.ok) {
         // Not validated is not invalid: the document keeps counting as not validated.
-        setCheck("valid", "unchecked", "Nicht geprüft");
+        setCheck("valid", "unchecked", t("check.notChecked"));
         // The validation may have waited behind the preparation of the schema in the same worker, each step under its own limit, so the time named is the one that passed.
-        const waited = ((performance.now() - started) / 1000).toLocaleString("de-AT", { maximumFractionDigits: 1 });
-        const what = `Die Prüfung gegen ${schema.label}`;
-        const why = r.cause === "timeout" ? `${what} hat nach ${waited} s nicht geantwortet und wurde beendet.` : whyUnchecked(what, r);
-        status.showMessages([{ message: `Nicht validiert: ${why} Das Dokument gilt als nicht validiert.`, line: 0, column: 0 }]);
+        const waited = Math.round((performance.now() - started) / 100) / 10;
+        const what = t("check.against", { schema: schema.label });
+        const why = r.cause === "timeout" ? t("check.waited", { what, seconds: waited }) : whyUnchecked(what, r);
+        status.showMessages([{ message: t("check.notValidated", { reason: why }), line: 0, column: 0 }]);
         return false;
       }
       // A result for a document opened meanwhile would only coincide by text.
       if (openedAt === opened()) validation = { text, problems: r.value };
     } catch (err) {
-      setCheck("valid", "error", "Prüfung fehlgeschlagen");
+      setCheck("valid", "error", t("check.checkFailed"));
       status.showMessages([{ message: err instanceof Error ? err.message : String(err), line: 0, column: 0 }]);
       return false;
     } finally {

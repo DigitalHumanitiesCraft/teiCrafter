@@ -119,8 +119,9 @@ test("an edition whose slots fail the check is named slot by slot, and the edito
     await app.page.waitForSelector(".edition-problems");
     const shown = await app.page.locator(".edition-problems").innerText();
     for (const slot of ["name", "actoins", "titleParts"]) assert.ok(shown.includes(slot), `${slot} is named in: ${shown}`);
-    assert.match(shown, /kein bekannter Slot/);
-    assert.match(shown, /keine Funktion/);
+    // An edition that names no language is refused in English.
+    assert.match(shown, /is not a known slot/);
+    assert.match(shown, /is not a function/);
     assert.equal(await app.page.locator(".cm-editor").count(), 0);
     assert.deepEqual(app.errors, []);
   } finally {

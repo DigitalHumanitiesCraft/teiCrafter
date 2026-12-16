@@ -2,6 +2,8 @@
 // sources. Accepts Presentation manifests (v2 and v3), Image API info.json or
 // service base URLs, and plain image URLs.
 
+import { t } from "./labels.js";
+
 /**
  * @typedef {{ label: string, tileSource: string | object }} Page
  * @typedef {{ label: string, pages: Page[] }} Resolved
@@ -16,9 +18,9 @@ export async function resolveIiif(url) {
   try {
     response = await fetch(url, { headers: { Accept: "application/ld+json, application/json, */*" } });
   } catch {
-    throw new Error("Die Adresse ist nicht erreichbar, oder ihr Server erlaubt dieser Seite den Zugriff nicht.");
+    throw new Error(t("iiif.unreachable"));
   }
-  if (!response.ok) throw new Error(`Der Server antwortet mit Status ${response.status}.`);
+  if (!response.ok) throw new Error(t("iiif.status", { status: String(response.status) }));
 
   const type = response.headers.get("Content-Type") ?? "";
   if (type.startsWith("image/")) {
@@ -31,13 +33,13 @@ export async function resolveIiif(url) {
   } catch {
     // A service base URL without /info.json answers with something else.
     if (!url.endsWith("/info.json")) return resolveIiif(`${url.replace(/\/$/, "")}/info.json`);
-    throw new Error("Die Antwort ist weder ein Bild noch IIIF-JSON.");
+    throw new Error(t("iiif.notImage"));
   }
 
   if (isImageService(json)) return { label: url, pages: [{ label: "1", tileSource: json }] };
   if (Array.isArray(json.sequences)) return fromManifestV2(json);
   if (Array.isArray(json.items)) return fromManifestV3(json);
-  throw new Error("Das JSON ist weder ein IIIF-Manifest noch eine info.json.");
+  throw new Error(t("iiif.notManifest"));
 }
 
 /** @param {any} json */

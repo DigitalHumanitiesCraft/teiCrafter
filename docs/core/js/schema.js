@@ -5,6 +5,8 @@
 // description the schema carries. The registry of an edition names only the
 // attributes it uses; what it leaves out comes from here. Validation proper
 // stays with js/validate.js. Works on text, so Node can run it as well.
+import { t } from "./labels.js";
+
 
 /**
  * @typedef {"text" | "list" | "reference" | "date" | "number"} Kind
@@ -162,11 +164,11 @@ export function schemaReader(rng) {
     else if (alternatives.some((a) => a.kind === "number") && alternatives.every((a) => a.kind === "number" || a.kind === "text")) kind = "number";
     const one = (/** @type {string} */ v) => {
       if (values.some((x) => x.value === v)) return "";
-      if (closed) return `„${v}“ ist kein erlaubter Wert von @${name}, erlaubt sind ${values.map((x) => x.value).join(", ")}.`;
+      if (closed) return t("schema.notAllowed", { value: v, name, allowed: values.map((x) => x.value).join(", ") });
       if (!alternatives.length || alternatives.some((a) => a.test(v))) return "";
-      if (kind === "number") return `„${v}“ ist keine Zahl, wie @${name} sie verlangt.`;
-      if (kind === "date") return `„${v}“ ist kein Datum der Form JJJJ, JJJJ-MM oder JJJJ-MM-TT, wie @${name} es verlangt.`;
-      return `„${v}“ entspricht nicht dem Datentyp von @${name}.`;
+      if (kind === "number") return t("schema.notNumber", { value: v, name });
+      if (kind === "date") return t("schema.notDate", { value: v, name });
+      return t("schema.notType", { value: v, name });
     };
     return {
       name,
@@ -177,7 +179,7 @@ export function schemaReader(rng) {
       description,
       check(value) {
         const parts = several ? value.trim().split(/\s+/).filter(Boolean) : [value];
-        if (!several && /\s/.test(value.trim()) && (kind === "reference" || kind === "number" || kind === "date")) return `@${name} nimmt nur einen Wert.`;
+        if (!several && /\s/.test(value.trim()) && (kind === "reference" || kind === "number" || kind === "date")) return t("schema.oneValue", { name });
         for (const p of parts) {
           const reason = one(p);
           if (reason) return reason;
@@ -280,10 +282,10 @@ export function schemaReader(rng) {
      * @param {string} element @param {string[]} attributes
      */
     problem(element, attributes) {
-      if (!elements.has(element)) return `Das Schema kennt kein Element <${element}>.`;
+      if (!elements.has(element)) return t("schema.unknownElement", { element });
       const known = attributeMap(element);
       const unknown = attributes.filter((a) => !known.has(a));
-      return unknown.length ? `Das Schema erlaubt an <${element}> kein ${unknown.map((a) => `@${a}`).join(", ")}.` : "";
+      return unknown.length ? t("schema.unknownAttributes", { element, attributes: unknown.map((a) => `@${a}`).join(", "), count: unknown.length }) : "";
     },
   };
 }

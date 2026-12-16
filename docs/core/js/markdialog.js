@@ -13,16 +13,25 @@ import { TEXT as PLACEMENT } from "./placement.js";
 import { drawnQuote } from "./textview.js";
 import { $, arrowNavigation, renderResults, setStatus } from "./ui.js";
 import { editorFor, fieldId, inferredDate } from "./valueeditors.js";
+import { t } from "./labels.js";
 
-/** The texts of the dialog for an element outside the registry. */
+/** The texts of the dialog for an element outside the registry, read when shown. */
 const OTHER = {
-  title: "Weiteres Element",
-  heading: (/** @type {string} */ element) => `Element <${element}>`,
-  here: (/** @type {string} */ parent) => `In <${parent}> möglich`,
-  found: (/** @type {number} */ n, /** @type {number} */ shown) => (n ? `${n} ${n === 1 ? "Element" : "Elemente"}${n > shown ? `, die ersten ${shown} gezeigt` : ""}.` : "Kein Element passt zur Suche."),
-  choose: "Bitte ein Element wählen.",
-  attribute: "Attribut hinzufügen …",
-  checking: "Prüfe gegen das Schema …",
+  get title() {
+    return t("other.title");
+  },
+  heading: (/** @type {string} */ element) => t("other.heading", { element }),
+  here: (/** @type {string} */ parent) => t("other.here", { parent }),
+  found: (/** @type {number} */ n, /** @type {number} */ shown) => (!n ? t("other.none") : n > shown ? t("other.foundFirst", { count: n, shown }) : t("other.found", { count: n })),
+  get choose() {
+    return t("other.choose");
+  },
+  get attribute() {
+    return t("other.attribute");
+  },
+  get checking() {
+    return t("other.checking");
+  },
 };
 /** How many elements a search shows at most. */
 const SHOWN = 40;
@@ -140,7 +149,7 @@ export function createMarkDialog({ editor, sources, check, tagsOf, onStale, read
     if (gaps.length) {
       const e = editors.find((x) => x.names.includes(gaps[0][0]));
       const f = action.fields.find((x) => x.name === gaps[0][0]);
-      setStatus(status, "error", e?.requiredNote?.(gaps[0]) ?? `Bitte „${f?.label ?? gaps[0][0]}“ angeben.`);
+      setStatus(status, "error", e?.requiredNote?.(gaps[0]) ?? t("mark.required", { label: f?.label ?? gaps[0][0] }));
       e?.focus();
       return false;
     }
@@ -152,7 +161,7 @@ export function createMarkDialog({ editor, sources, check, tagsOf, onStale, read
     }
     // The document may have changed while the dialog was open; only apply if the marked text is still where it was.
     if (editor.slice(pending.from, pending.to) !== pending.text) {
-      onStale("Der markierte Text hat sich verändert; bitte erneut markieren.");
+      onStale(t("mark.stale"));
       return true;
     }
     const t = tagsOf(action, written(r.attrs));
@@ -227,7 +236,7 @@ export function createMarkDialog({ editor, sources, check, tagsOf, onStale, read
     $("mark-attribute-row").hidden = true;
     $("mark-title").textContent = chosen.label;
     $("mark-text").textContent = drawnQuote(editor.state, sel.from, sel.to) || sources.searchText(sel.text);
-    $("mark-apply").textContent = change ? "Ändern" : "Annotieren";
+    $("mark-apply").textContent = change ? t("mark.change") : t("mark.apply");
     $("mark-unlinked").hidden = !linkLater();
     setStatus(status, "", "");
     /** @type {import("./valueeditors.js").Context} */
@@ -352,7 +361,7 @@ export function createMarkDialog({ editor, sources, check, tagsOf, onStale, read
     $("mark-text").textContent = drawnQuote(editor.state, sel.from, sel.to) || sources.searchText(sel.text);
     $("mark-fields").replaceChildren();
     $("mark-preview").textContent = "";
-    $("mark-apply").textContent = "Annotieren";
+    $("mark-apply").textContent = t("mark.apply");
     $("mark-unlinked").hidden = true;
     $("mark-attribute-row").hidden = true;
     $("mark-choose").hidden = false;

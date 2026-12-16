@@ -6,9 +6,18 @@
 
 import { EMPTY_BODY, TITLE, bodyFromText, fieldProblem, fileNameProblem, fillTemplate, proposedFileName, templateProblems } from "./template.js";
 import { $ } from "./ui.js";
+import { t } from "./labels.js";
 
 /** The field of the file name, which every new document has beside its title. */
-const FILE = { name: "file", label: "Dateiname", hint: "Endet auf .xml. Speichern fragt nach dem Ort und schlägt diesen Namen vor." };
+const FILE = {
+  name: "file",
+  get label() {
+    return t("newdoc.file");
+  },
+  get hint() {
+    return t("newdoc.fileHint");
+  },
+};
 
 /**
  * @param {{
@@ -34,10 +43,10 @@ export function createNewDocument({ slot, lineBreak, pageBreak, mayDiscard, crea
   /** Reads the template of the edition and refuses one that its fields do not fit. */
   function readTemplate() {
     template ??= fetch(slot.template, { cache: "no-cache" })
-      .then((r) => (r.ok ? r.text() : Promise.reject(new Error(`${slot.template} nicht geladen (Status ${r.status})`))))
+      .then((r) => (r.ok ? r.text() : Promise.reject(new Error(t("newdoc.templateNotLoaded", { path: slot.template, status: r.status })))))
       .then((text) => {
         const problems = templateProblems(text, slot);
-        if (problems.length) throw new Error(`Die Vorlage ${slot.template} passt nicht zu ihren Feldern: ${problems.join(" ")}`);
+        if (problems.length) throw new Error(t("newdoc.templateMismatch", { path: slot.template, problems: problems.join(" ") }));
         return text;
       });
     // A failed read is tried again the next time, since the file may have been fixed meanwhile.
@@ -53,7 +62,7 @@ export function createNewDocument({ slot, lineBreak, pageBreak, mayDiscard, crea
     const label = document.createElement("label");
     const box = Object.assign(document.createElement("input"), { type: "text", name: field.name, value, autocomplete: "off", spellcheck: false });
     box.id = `new-field-${field.name}`;
-    const hint = Object.assign(document.createElement("span"), { className: "field-hint", id: `${box.id}-hint`, textContent: [field.hint, field.placeholder && `Leer bleibt „${field.placeholder}“ stehen, als offene Stelle.`].filter(Boolean).join(" ") });
+    const hint = Object.assign(document.createElement("span"), { className: "field-hint", id: `${box.id}-hint`, textContent: [field.hint, field.placeholder && t("newdoc.placeholderStays", { placeholder: field.placeholder })].filter(Boolean).join(" ") });
     if (hint.textContent) box.setAttribute("aria-describedby", hint.id);
     label.append(field.label, box, hint);
     return label;
@@ -70,29 +79,29 @@ export function createNewDocument({ slot, lineBreak, pageBreak, mayDiscard, crea
       try {
         made = bodyFromText(source.text, { lineBreak, pageBreak, ...slot.text });
       } catch (err) {
-        report("error", `${source.name} nicht übernommen: ${err instanceof Error ? err.message : err}`);
+        report("error", t("newdoc.sourceRefused", { name: source.name, error: err instanceof Error ? err.message : String(err) }));
         return;
       }
     } else if (!(await mayDiscard())) return;
     try {
       await readTemplate();
     } catch (err) {
-      report("error", `Kein neues Dokument: ${err instanceof Error ? err.message : err}`);
+      report("error", t("newdoc.failed", { error: err instanceof Error ? err.message : String(err) }));
       return;
     }
     const title = source ? source.name.replace(/\.txt$/i, "") : "";
-    const counted = made && [made.pages && count(made.pages, "Seite", "Seiten"), count(made.paragraphs, "Absatz", "Absätze"), count(made.lines, "Zeile", "Zeilen")].filter(Boolean).join(", ");
+    const counted = made && [made.pages && t("newdoc.pages", { count: made.pages }), t("newdoc.paragraphs", { count: made.paragraphs }), t("newdoc.lines", { count: made.lines })].filter(Boolean).join(", ");
     $("new-source").hidden = !source;
-    $("new-source").textContent = source ? `Aus ${source.name}: ${counted}. Jede Zeile wird unverändert übernommen, die Textdatei selbst nicht verändert.` : "";
+    $("new-source").textContent = source ? t("newdoc.from", { name: source.name, counted }) : "";
     pending = {
       body: made ? made.body : EMPTY_BODY,
       caret: !made,
       notice: (name) =>
         source
-          ? `Neues Dokument ${name} aus ${source.name}: ${counted}. Es ist noch nicht gespeichert, die Textdatei bleibt unverändert, und Speichern fragt nach dem Ort.`
-          : `Neues Dokument ${name} angelegt. Es ist noch nicht gespeichert, und Speichern fragt nach dem Ort.`,
+          ? t("newdoc.madeFrom", { name, source: source.name, counted })
+          : t("newdoc.made", { name }),
     };
-    const fileName = /** @type {HTMLInputElement} */ (input(FILE, proposedFileName(title || "dokument")).querySelector("input"));
+    const fileName = /** @type {HTMLInputElement} */ (input(FILE, proposedFileName(title)).querySelector("input"));
     const fields = [input(TITLE, title), fileName.parentElement, ...slot.fields.map((f) => input(f, ""))];
     $("new-fields").replaceChildren(.../** @type {HTMLElement[]} */ (fields));
     $("new-error").textContent = "";
@@ -100,19 +109,16 @@ export function createNewDocument({ slot, lineBreak, pageBreak, mayDiscard, crea
     let named = false;
     fileName.addEventListener("input", () => (named = true), { once: true });
     $("new-field-title").addEventListener("input", (/** @type {Event} */ e) => {
-      if (!named) fileName.value = proposedFileName(/** @type {HTMLInputElement} */ (e.target).value || "dokument");
+      if (!named) fileName.value = proposedFileName(/** @type {HTMLInputElement} */ (e.target).value);
     });
     dialog.showModal();
     $("new-field-title").focus();
   }
 
-  /** @param {number} n @param {string} one @param {string} many */
-  const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-
   /** The first problem of the form, with the input it is about, or null. */
   function problemOf() {
     const value = (/** @type {string} */ name) => /** @type {HTMLInputElement} */ ($(`new-field-${name}`)).value;
-    const title = value("title").trim() ? fieldProblem(TITLE, value("title")) : "Der Titel fehlt.";
+    const title = value("title").trim() ? fieldProblem(TITLE, value("title")) : t("field.missing", { label: TITLE.label });
     if (title) return { name: "title", message: title };
     const file = fileNameProblem(value("file"));
     if (file) return { name: "file", message: file };
@@ -132,10 +138,13 @@ export function createNewDocument({ slot, lineBreak, pageBreak, mayDiscard, crea
       $(`new-field-${problem.name}`).focus();
       return;
     }
-    const values = Object.fromEntries([TITLE, ...slot.fields].map((f) => {
-      const value = /** @type {HTMLInputElement} */ ($(`new-field-${f.name}`)).value.trim();
-      return [f.name, value || (/** @type {any} */ (f).placeholder ?? "")];
-    }));
+    const values = {
+      ...slot.texts,
+      ...Object.fromEntries([TITLE, ...slot.fields].map((f) => {
+        const value = /** @type {HTMLInputElement} */ ($(`new-field-${f.name}`)).value.trim();
+        return [f.name, value || (/** @type {any} */ (f).placeholder ?? "")];
+      })),
+    };
     const name = /** @type {HTMLInputElement} */ ($("new-field-file")).value.trim();
     const { body, caret, notice } = pending;
     pending = null;

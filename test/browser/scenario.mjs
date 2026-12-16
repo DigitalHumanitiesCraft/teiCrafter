@@ -140,8 +140,12 @@ export const unsavedDot = (page) =>
 
 /** @param {Page} page */
 export async function validate(page) {
+  // While the check of well-formedness that opening starts runs, the button repeats that check and does not validate,
+  // so the click waits for its result, in German or English (core/labels, check.running and check.notChecked).
+  await page.waitForFunction(() => !["Prüfe …", "Checking …", "Nicht geprüft", "Not checked"].includes(document.getElementById("wf-label")?.textContent ?? ""), null, { timeout: 15000 }).catch(() => {});
   await page.click("#check-button");
-  await page.waitForFunction(() => document.getElementById("valid-label")?.textContent !== "Prüfe …", null, { timeout: 60000 });
+  // The running label in German and in English (core/labels, check.running).
+  await page.waitForFunction(() => !["Prüfe …", "Checking …"].includes(document.getElementById("valid-label")?.textContent ?? ""), null, { timeout: 60000 });
   return label(page, "#valid-label");
 }
 

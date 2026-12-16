@@ -5,6 +5,8 @@
 // attribute the registry does not name.
 
 export default {
+  /** The language of the interface: its cases test the German texts. */
+  language: "de",
   name: "Auszeichnungen",
   storageKey: "teicrafter-marks",
   actions: "edition/actions.json",

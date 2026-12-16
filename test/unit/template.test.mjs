@@ -4,6 +4,7 @@
 // imported text make is valid against TEI All, checked by lxml outside the
 // editor's code.
 
+import "./german.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
@@ -129,7 +130,7 @@ test("a field is filled, may stay empty only with a placeholder, and keeps its f
 
 test("a placeholder of the template is open work, also in the header, until it is replaced", () => {
   const rules = { placeholders: core.placeholders };
-  const { text } = fillTemplate(coreTemplate, { title: "T" }, EMPTY_BODY);
+  const { text } = fillTemplate(coreTemplate, { ...core.texts, title: "T" }, EMPTY_BODY);
   const spots = openSpots(text, openWorkFor([], rules));
   assert.deepEqual(spots.map((s) => text.slice(s.from, s.to)), core.placeholders);
   assert.ok(spots.every((s) => s.key === "placeholder" && s.from < text.indexOf("</teiHeader>")));
@@ -143,9 +144,9 @@ test("the default template, the SZD template and imported texts are valid agains
   const dir = mkdtempSync(join(tmpdir(), "teicrafter-template-"));
   const title = `Brief "A & B" <an> 'C' ]]>`;
   const made = {
-    "default-empty.xml": fillTemplate(coreTemplate, { title }, EMPTY_BODY).text,
-    "default-text.xml": fillTemplate(coreTemplate, { title }, bodyFromText(HOSTILE, RULES).body).text,
-    "default-prose.xml": fillTemplate(coreTemplate, { title }, bodyFromText(HOSTILE, { ...RULES, lineBreaks: false }).body).text,
+    "default-empty.xml": fillTemplate(coreTemplate, { ...core.texts, title }, EMPTY_BODY).text,
+    "default-text.xml": fillTemplate(coreTemplate, { ...core.texts, title }, bodyFromText(HOSTILE, RULES).body).text,
+    "default-prose.xml": fillTemplate(coreTemplate, { ...core.texts, title }, bodyFromText(HOSTILE, { ...RULES, lineBreaks: false }).body).text,
     "szd-empty.xml": fillTemplate(szdTemplate, { title, objectId: "o_szd.9999", shelfmark: "Signatur fehlt noch." }, EMPTY_BODY).text,
     "szd-text.xml": fillTemplate(szdTemplate, { title, objectId: "o_szd.9999", shelfmark: "SZ-SAM/B7.37" }, bodyFromText(HOSTILE.replace(/\n/g, "\r\n"), { lineBreak: "lb", pageBreak: "pb", ...szdSlot.text }).body).text,
   };

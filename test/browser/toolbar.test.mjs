@@ -9,11 +9,30 @@
 // step through every window width from 320 to 1800 px, and the last of these
 // also holds when a label changes while the width stays. They run with the font of this
 // machine and with a wider font and letter spacing, as a system whose
-// interface font is wider than the one here sets the labels.
+// interface font is wider than the one here sets the labels. Every case runs
+// with the German texts of the SZD edition and with the English ones, the
+// words taken from core/labels.
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 import { launch, openLetter, startServer } from "./harness.mjs";
+
+/** The texts of both languages, by key. */
+const LABELS = Object.fromEntries(["de", "en"].map((l) => [l, JSON.parse(readFileSync(new URL(`../../docs/core/labels/${l}.json`, import.meta.url), "utf8"))]));
+/** A text as t() writes it, for the few places and counts used here. @param {string} language @param {string} key @param {Record<string, string | number>} [values] */
+const word = (language, key, values = {}) => {
+  const entry = LABELS[language][key];
+  const chosen = typeof entry === "string" ? entry : entry[new Intl.PluralRules(language).select(Number(values.count))] ?? entry.other;
+  return chosen.replace(/\{(\w+)\}/g, (/** @type {string} */ whole, /** @type {string} */ name) => (name in values ? String(values[name]) : whole));
+};
+
+/** The SZD edition in the given language: as it is in German, else with its slot language set. @param {import("playwright").BrowserContext} context @param {string} origin @param {string} language */
+const inLanguage = async (context, origin, language) => {
+  if (language === "de") return;
+  const own = readFileSync(new URL("../editions/szd/edition/edition.js", import.meta.url), "utf8");
+  await context.route(`${origin}/edition/edition.js`, (route) => route.fulfill({ status: 200, contentType: "text/javascript", body: own.replace(/language: "de"/, `language: "${language}"`) }));
+};
 
 /** @type {{ origin: string, close: () => Promise<void> }} */
 let server;
@@ -113,13 +132,13 @@ const unansweredSpots = async (/** @type {import("playwright").BrowserContext} *
   );
 };
 
-for (const wide of [false, true]) {
-  test(`TC-NFR-05 the text toolbar is one row at half of 1440 px and at 900 px, and at every pane width every control stays inside the pane, apart from the others and at its target size, in both views and with the longest labels, with ${wide ? "a wide font" : "the font of this machine"}`, { timeout: 120000 }, async () => {
-    const app = await openLetter(browser, server.origin, { prepare: (context) => unansweredSpots(context, server.origin) });
+for (const language of ["de", "en"]) for (const wide of [false, true]) {
+  test(`TC-NFR-05 the text toolbar is one row at half of 1440 px and at 900 px, and at every pane width every control stays inside the pane, apart from the others and at its target size, in both views and with the longest labels, with ${wide ? "a wide font" : "the font of this machine"}, in ${language === "de" ? "German" : "English"}`, { timeout: 120000 }, async () => {
+    const app = await openLetter(browser, server.origin, { prepare: async (context) => (await inLanguage(context, server.origin, language), await unansweredSpots(context, server.origin)) });
     try {
       const { page } = app;
       if (wide) await page.addStyleTag({ content: WIDE });
-      await page.waitForFunction(() => document.getElementById("work-label")?.textContent === "7 offene Stellen", null, { timeout: 10000 });
+      await page.waitForFunction((w) => document.getElementById("work-label")?.textContent === w, word(language, "work.count", { count: 7 }), { timeout: 10000 });
       /** @type {string[]} */
       const failures = [];
       // The splitter moves by keyboard in steps of 5 %, from the half it starts at.
@@ -158,9 +177,9 @@ for (const wide of [false, true]) {
         const text = view.state.doc.toString();
         view.dispatch({ changes: { from: text.indexOf("Liebe Frau Meingast!") + 20, insert: "§§" }, userEvent: "input.type" });
       });
-      await page.waitForFunction(() => document.getElementById("work-label")?.textContent === "Offene Stellen werden geprüft", null, { timeout: 5000 });
+      await page.waitForFunction((w) => document.getElementById("work-label")?.textContent === w, word(language, "work.checking"), { timeout: 5000 });
       await check("a running check of the open spots");
-      await page.waitForFunction(() => document.getElementById("work-label")?.textContent === "Offene Stellen nicht geprüft", null, { timeout: 10000 });
+      await page.waitForFunction((w) => document.getElementById("work-label")?.textContent === w, word(language, "work.unchecked"), { timeout: 10000 });
       await check("a check of the open spots without a result");
       assert.deepEqual(failures, []);
       assert.deepEqual(app.errors, []);
@@ -169,17 +188,17 @@ for (const wide of [false, true]) {
     }
   });
 
-  test(`TC-NFR-05 a label that changes while the window keeps its width still shows at least its first three characters and the ellipsis or none of it, with ${wide ? "a wide font" : "the font of this machine"}`, { timeout: 180000 }, async () => {
-    const app = await openLetter(browser, server.origin);
+  test(`TC-NFR-05 a label that changes while the window keeps its width still shows at least its first three characters and the ellipsis or none of it, with ${wide ? "a wide font" : "the font of this machine"}, in ${language === "de" ? "German" : "English"}`, { timeout: 180000 }, async () => {
+    const app = await openLetter(browser, server.origin, { prepare: (context) => inLanguage(context, server.origin, language) });
     try {
       const { page } = app;
       if (wide) await page.addStyleTag({ content: WIDE });
-      await page.waitForFunction(() => document.getElementById("work-label")?.textContent === "7 offene Stellen", null, { timeout: 10000 });
+      await page.waitForFunction((w) => document.getElementById("work-label")?.textContent === w, word(language, "work.count", { count: 7 }), { timeout: 10000 });
       // Every label the check buttons show (js/checks.js, setCheck). A label's box does not follow its words, so only a
       // change to words whose first three characters are wider can leave a box too narrow: per button, the
       // narrowest of them is fitted by the window width, then the widest put in while the width stays.
       const words = {
-        "check-button": ["Prüfen", "Neu prüfen", "Prüfe …", "Nicht geprüft", "Fehler Zeile 39", "Nicht wohlgeformt", "Git-Konflikt Zeile 1", "Gültig", "12 Schemafehler", "Nicht prüfbar", "Prüfung fehlgeschlagen"],
+        "check-button": [["check.button"], ["check.again"], ["check.running"], ["check.notChecked"], ["check.errorLine", { line: 39 }], ["check.notWellFormed"], ["conflict.line", { line: 1 }], ["check.valid"], ["check.schemaErrors", { count: 12 }], ["check.notCheckable"], ["check.checkFailed"]].map(([key, values]) => word(language, /** @type {string} */ (key), /** @type {any} */ (values))),
       };
       // The words are written as setCheck writes them, label and tooltip, which is all a change of a check does to the bar.
       const pairs = await page.evaluate((words) => {

@@ -10,7 +10,12 @@
 //
 // The worker receives { id, ...message } and answers { id, value }, or
 // { id, error } with a reason. In between it may send { id, step } to name
-// what it is working on, which a time-out then reports.
+// what it is working on, which a time-out then reports. The texts of the
+// interface go along with the first request to each worker and again when the
+// language changes, as data, since a worker reads no module state of the page
+// (js/labels.js).
+
+import { labelsData } from "../labels.js";
 
 /**
  * @typedef {{ ok: true, value: any }} Checked
@@ -34,6 +39,8 @@ export function createWorkerClient(spawn) {
   const waiting = [];
   /** @type {Job | null} */
   let running = null;
+  /** The texts the current worker has, so they are sent once. @type {object | null} */
+  let told = null;
 
   /** @param {Job} job @param {Unchecked["cause"]} cause @param {string} [detail] @returns {Unchecked} */
   const unchecked = (job, cause, detail = "") => ({ ok: false, cause, detail, limit: job.limit, step: job.step });
@@ -82,6 +89,7 @@ export function createWorkerClient(spawn) {
     w.addEventListener("error", failed);
     w.addEventListener("messageerror", failed);
     worker = w;
+    told = null;
     return w;
   }
 
@@ -93,7 +101,10 @@ export function createWorkerClient(spawn) {
     }
     running = job;
     try {
-      ensure().postMessage({ id: job.id, ...job.message });
+      const w = ensure();
+      const labels = labelsData();
+      w.postMessage({ id: job.id, ...job.message, ...(told === labels ? {} : { labels }) });
+      told = labels;
     } catch (err) {
       end();
       finish(unchecked(job, "crash", err instanceof Error ? err.message : String(err)));

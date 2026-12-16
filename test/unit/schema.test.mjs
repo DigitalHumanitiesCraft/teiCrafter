@@ -2,6 +2,7 @@
 // one value or several, the allowed or suggested values with their meaning,
 // the English description, and the check of a value before it is written.
 
+import "./german.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";

@@ -6,6 +6,7 @@
 
 import { attributesOf, entryFor, markerDetectors, missing } from "./actions.js";
 import { matchesOf } from "./state.js";
+import { t } from "./labels.js";
 
 /**
  * @typedef {{ key: string, label: string, pattern: string, flags?: string }} PatternRule
@@ -21,10 +22,6 @@ import { matchesOf } from "./state.js";
  *   replaces, which the composition root adds from the slot newDocument
  */
 
-/** The name of marks without a required value, where the edition gives none. */
-export const MISSING_LABEL = "Angabe fehlt";
-/** The name of a text of the template that is still to be replaced. */
-export const PLACEHOLDER_LABEL = "Platzhalter der Vorlage";
 
 /** A pattern of the edition, always global, since every match counts. @param {PatternRule} rule */
 const regexOf = (rule) => new RegExp(rule.pattern, (rule.flags ?? "").includes("g") ? rule.flags : `g${rule.flags ?? ""}`);
@@ -57,10 +54,10 @@ export function openWorkFor(actions, rules = {}) {
   if (placeholders.length) {
     // Exact texts, searched in the header too, where a template holds most of them.
     const any = new RegExp(placeholders.map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"), "g");
-    detectors.push({ key: "placeholder", label: PLACEHOLDER_LABEL, find: matchesOf(any), header: true });
+    detectors.push({ key: "placeholder", label: t("work.placeholder"), find: matchesOf(any), header: true });
   }
   const required = actions.filter((a) => !a.refused && ((a.attributes ?? []).some((x) => x.required) || a.requireOne?.length));
-  if (required.length) detectors.push(missingDetector(actions, required, rules.missing?.label ?? MISSING_LABEL));
+  if (required.length) detectors.push(missingDetector(actions, required, rules.missing?.label ?? t("work.missing")));
   return detectors;
 }
 

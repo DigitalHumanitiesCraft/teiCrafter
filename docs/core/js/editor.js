@@ -34,6 +34,7 @@ import {
   ViewPlugin,
   xml,
 } from "../vendor/codemirror/codemirror.js";
+import { t } from "./labels.js";
 
 /** Ctrl+Shift+Z repeats as Ctrl+Y does, as many programs have it; on macOS the history binds it already. */
 export const redoAgain = { key: "Mod-Shift-z", run: /** @type {any} */ (historyKeymap.find((k) => k.key === "Mod-y")).run, preventDefault: true };
@@ -264,31 +265,33 @@ const hangingIndent = ViewPlugin.fromClass(
   { decorations: (v) => v.decorations },
 );
 
-// German interface strings for search, folding and diagnostics.
-const germanPhrases = EditorState.phrases.of({
-  Find: "Suchen",
-  Replace: "Ersetzen",
-  next: "weiter",
-  previous: "zurück",
-  all: "alle",
-  "match case": "Groß/klein",
-  "by word": "ganzes Wort",
-  regexp: "regulärer Ausdruck",
-  replace: "ersetzen",
-  "replace all": "alle ersetzen",
-  close: "schließen",
-  "current match": "aktueller Treffer",
-  "on line": "in Zeile",
-  "replaced match on line $": "Treffer in Zeile $ ersetzt",
-  "replaced $ matches": "$ Treffer ersetzt",
-  "Go to line": "Gehe zu Zeile",
-  go: "los",
-  "Folded lines": "Eingeklappte Zeilen",
-  "Unfold line": "Zeile ausklappen",
-  "Fold line": "Zeile einklappen",
-  Diagnostics: "Befunde",
-  "No diagnostics": "Keine Befunde",
-});
+/** The phrases of CodeMirror for search, folding and diagnostics, with the key of the text each takes. */
+const PHRASES = {
+  Find: "codemirror.find",
+  Replace: "codemirror.replace",
+  next: "codemirror.next",
+  previous: "codemirror.previous",
+  all: "codemirror.all",
+  "match case": "codemirror.matchCase",
+  "by word": "codemirror.byWord",
+  regexp: "codemirror.regexp",
+  replace: "codemirror.replaceOne",
+  "replace all": "codemirror.replaceAll",
+  close: "codemirror.close",
+  "current match": "codemirror.currentMatch",
+  "on line": "codemirror.onLine",
+  "replaced match on line $": "codemirror.replacedOnLine",
+  "replaced $ matches": "codemirror.replacedMatches",
+  "Go to line": "codemirror.goToLine",
+  go: "codemirror.go",
+  "Folded lines": "codemirror.foldedLines",
+  "Unfold line": "codemirror.unfoldLine",
+  "Fold line": "codemirror.foldLine",
+  Diagnostics: "codemirror.diagnostics",
+  "No diagnostics": "codemirror.noDiagnostics",
+};
+/** The phrases in the language of the interface. */
+const phrases = () => EditorState.phrases.of(Object.fromEntries(Object.entries(PHRASES).map(([phrase, key]) => [phrase, t(key)])));
 
 /** The user event of edits the application makes, as opposed to typing or editor commands. */
 export const APP_EDIT = "app.edit";
@@ -351,7 +354,7 @@ const invisibleCharacters = highlightSpecialChars({
     span.className = "cm-specialChar";
     span.textContent = placeholder;
     const point = `U+${code.toString(16).toUpperCase().padStart(4, "0")}`;
-    span.title = code === 10 ? `Zeilenende LF innerhalb einer Zeile (${point})` : code === 13 ? `Zeilenende CR innerhalb einer Zeile (${point})` : `Unsichtbares Zeichen ${point}`;
+    span.title = code === 10 ? t("editor.lineEndInLine", { kind: "LF", point }) : code === 13 ? t("editor.lineEndInLine", { kind: "CR", point }) : t("editor.invisible", { point });
     span.setAttribute("aria-label", span.title);
     return span;
   },
@@ -485,7 +488,7 @@ export function createEditor(parent, { elements, keys, onChange, onCaret, onZoom
         highlightSelectionMatches(),
         syntaxHighlighting(highlight),
         chrome,
-        germanPhrases,
+        phrases(),
         xml({ elements, autoCloseTags: false }),
         EditorState.tabSize.of(2),
         // The document keeps the line endings of the opened file, so saving changes
@@ -678,7 +681,7 @@ export function createEditor(parent, { elements, keys, onChange, onCaret, onZoom
         apply() {
           if (view.state === start) view.dispatch(tr);
           else if (view.state.doc.eq(start.doc)) view.dispatch({ changes: tr.changes, effects, userEvent: APP_EDIT });
-          else throw new Error("Das Dokument hat sich geändert, bevor die geprüfte Änderung eingetragen wurde");
+          else throw new Error(t("editor.changedBefore"));
         },
       };
     },

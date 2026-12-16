@@ -2,6 +2,7 @@
 // occur or could occur, and the open-work detectors of the source configuration
 // with the action registry.
 
+import "./german.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";

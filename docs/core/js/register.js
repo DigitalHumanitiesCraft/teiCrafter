@@ -4,6 +4,7 @@
 
 import { decodeValue } from "./lib/escape.js";
 import { readAttribute, scan } from "./lib/xmlscan.js";
+import { t } from "./labels.js";
 
 /** NFD diacritic strip plus German umlaut folding, shared with the build tool. */
 export function fold(/** @type {string} */ s) {
@@ -32,7 +33,7 @@ function load(url) {
   if (!cache.has(url)) {
     // Revalidated, so that after an update no register of the old version is read.
     const request = fetch(url, { cache: "no-cache" }).then((r) => {
-      if (!r.ok) throw new Error(`Register nicht geladen (Status ${r.status}).`);
+      if (!r.ok) throw new Error(t("register.notLoaded", { status: String(r.status) }));
       return r.json().then((j) => j.persons ?? j.entries);
     });
     request.catch(() => cache.delete(url));

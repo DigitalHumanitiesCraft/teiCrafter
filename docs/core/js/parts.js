@@ -8,6 +8,7 @@
 // Whether the result may stand there the schema decides, before it is written.
 
 import { scan } from "./lib/xmlscan.js";
+import { t } from "./labels.js";
 
 /**
  * @typedef {import("./lib/xmlscan.js").Token} Token
@@ -15,14 +16,22 @@ import { scan } from "./lib/xmlscan.js";
  * @typedef {{ open: number, close: number }} Pair indexes of a start and its end token
  */
 
-/** The texts of the parts, in one place so that they can later move to labels. */
+/** The texts of the parts, read in the language of the interface when they are shown. */
 export const PARTS = {
-  group: "Teile",
-  restore: "Absatz wiederherstellen",
-  restoreTip: "Macht den Teil wieder zum Absatz\nEin leerer Rahmen wie <opener> geht mit",
-  partial: "Ein Teil ersetzt einen ganzen Absatz. Bitte den ganzen Text des Absatzes markieren, Umbrüche und Auszeichnungen darin bleiben erhalten.",
-  attributes: (/** @type {string} */ name) => `Der Absatz trägt Attribute, die <${name}> nicht ohne Weiteres übernehmen kann; bitte in der XML-Ansicht auszeichnen.`,
-  middle: (/** @type {string} */ name, /** @type {string} */ parent) => `<${name}> steht zwischen anderen Teilen von <${parent}>. Bitte zuerst die Teile danach wieder zu Absätzen machen.`,
+  get group() {
+    return t("parts.group");
+  },
+  get restore() {
+    return t("parts.restore");
+  },
+  get restoreTip() {
+    return t("parts.restoreTip");
+  },
+  get partial() {
+    return t("parts.partial");
+  },
+  attributes: (/** @type {string} */ name) => t("parts.attributes", { name }),
+  middle: (/** @type {string} */ name, /** @type {string} */ parent) => t("parts.middle", { name, parent }),
   /**
    * A part joins a parent directly before or after it, so the parts of a
    * parent are marked from the side where the parent may already stand: the
@@ -34,12 +43,13 @@ export const PARTS = {
     const k = order.indexOf(label);
     const before = k > 0 ? order.slice(0, k) : [];
     const after = k >= 0 ? order.slice(k + 1) : [];
+    const then = t("parts.then");
     const ways = [
-      ...(before.length ? [`Gehört der Absatz davor auch in <${parent}>, zeichne die Teile von vorn aus (${[...before, label].join(", dann ")}).`] : []),
-      ...(after.length ? [`Gehört der Absatz danach auch in <${parent}>, zeichne die Teile von hinten aus (${[...after].reverse().concat(label).join(", dann ")}).`] : []),
+      ...(before.length ? [t("parts.fromFront", { parent, order: [...before, label].join(then) })] : []),
+      ...(after.length ? [t("parts.fromBack", { parent, order: [...after].reverse().concat(label).join(then) })] : []),
     ];
-    const rest = `steht vor oder nach dem Absatz etwas, neben dem <${parent}> nicht stehen darf, und das ist zuerst zu klären.`;
-    return `Nicht ausgezeichnet: ${label} darf hier nicht in <${parent}> stehen. ${ways.length ? `${ways.join(" ")} Sonst ${rest}` : `Vermutlich ${rest}`} Der Text ist unverändert.`;
+    const other = ways.length ? `${ways.join(" ")} ${t("parts.otherwise", { parent })}` : t("parts.probably", { parent });
+    return t("parts.refused", { label, parent, ways: other });
   },
 };
 

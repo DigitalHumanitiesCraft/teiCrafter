@@ -6,10 +6,11 @@
 // changes no byte the user did not edit.
 
 import { $, ask } from "./ui.js";
+import { list, t } from "./labels.js";
 
 const XML_TYPES = [{ description: "TEI/XML", accept: { "application/xml": [".xml"] } }];
 /** What the open picker offers: a TEI file, or a plain text from which a new document is made. */
-const OPEN_TYPES = [{ description: "TEI/XML oder Text", accept: { "application/xml": [".xml"], "text/plain": [".txt"] } }];
+const OPEN_TYPES = () => [{ description: t("files.xmlOrText"), accept: { "application/xml": [".xml"], "text/plain": [".txt"] } }];
 /** Whether a file is a plain text, which never opens itself but becomes a new document. @param {string} name */
 const isText = (name) => /\.txt$/i.test(name);
 const BOM = "﻿";
@@ -61,17 +62,17 @@ function wideEncoding(bytes) {
  * saving, and invalid bytes would be replaced; both change the file silently.
  * @param {ArrayBuffer | Uint8Array} buffer @param {string} name for messages
  * @returns {{ text: string, bom: boolean }}
- * @throws {Error} with a German message naming why the file is not opened
+ * @throws {Error} with a message naming why the file is not opened
  */
 export function decodeXml(buffer, name) {
   const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
-  const only = "Der Editor öffnet nur UTF-8, damit beim Speichern kein Zeichen verändert wird.";
+  const only = t("files.onlyUtf8");
   const wide = wideEncoding(bytes);
   if (wide) {
     throw new Error(
       wide.bom
-        ? `${name} ist in ${wide.encoding} mit Byte-Order-Mark kodiert. ${only}`
-        : `${name} ist in ${wide.encoding} ohne Byte-Order-Mark kodiert, erkennbar an den Nullbytes zwischen den ersten Zeichen. ${only}`,
+        ? `${t("files.wideWithBom", { name, encoding: wide.encoding })} ${only}`
+        : `${t("files.wideWithoutBom", { name, encoding: wide.encoding })} ${only}`,
     );
   }
   // XML forbids the character U+0000, so the UTF-8 bytes of an XML file hold no zero byte. One that does is another encoding or no text.
@@ -79,18 +80,18 @@ export function decodeXml(buffer, name) {
   if (nul >= 0) {
     let line = 1;
     for (let i = bytes.indexOf(0x0a); i >= 0 && i < nul; i = bytes.indexOf(0x0a, i + 1)) line++;
-    throw new Error(`${name} enthält in Zeile ${line} ein Nullbyte. XML erlaubt dieses Zeichen nicht, daher enthält eine XML-Datei in UTF-8 keines, vielleicht ist die Datei anders kodiert. ${only}`);
+    throw new Error(`${t("files.nullByte", { name, line })} ${only}`);
   }
   const bom = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
   let text;
   try {
     text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bom ? bytes.subarray(3) : bytes);
   } catch {
-    throw new Error(`${name} ist kein gültiges UTF-8, vielleicht Latin-1 oder Windows-1252. Der Editor öffnet nur UTF-8, damit beim Speichern kein Zeichen verändert wird.`);
+    throw new Error(`${t("files.notUtf8", { name })} ${only}`);
   }
   const declared = /^<\?xml\s[^>]*?\bencoding\s*=\s*["']([^"']*)["']/.exec(text)?.[1];
   if (declared && !/^utf-?8$/i.test(declared)) {
-    throw new Error(`${name} erklärt die Kodierung ${declared}. Der Editor öffnet nur UTF-8, damit beim Speichern kein Zeichen verändert wird.`);
+    throw new Error(`${t("files.declares", { name, encoding: declared })} ${only}`);
   }
   return { text, bom };
 }
@@ -150,7 +151,7 @@ export async function stateOnDisk(target) {
 function within(step, ms, what) {
   let timer = 0;
   const late = new Promise((_, reject) => {
-    timer = /** @type {any} */ (setTimeout(() => reject(Object.assign(new Error(`${what} hat nicht innerhalb von ${(ms / 1000).toLocaleString("de-AT")} s geantwortet`), { timedOut: true })), ms));
+    timer = /** @type {any} */ (setTimeout(() => reject(Object.assign(new Error(t("files.timeout", { what, seconds: ms / 1000 })), { timedOut: true })), ms));
   });
   return /** @type {Promise<T>} */ (Promise.race([step, late]).finally(() => clearTimeout(timer)));
 }
@@ -165,9 +166,9 @@ const ABORT_LIMIT = 1000;
  * The error of a step after which the bytes may be on disk: a close that did
  * not answer, or a read-back that failed or differs. Marked, so the caller
  * can remember that the state on disk is unknown.
- * @param {string} reason in German
+ * @param {string} reason
  */
-const unconfirmed = (reason) => Object.assign(new Error(`${reason}. Die Datei wurde vielleicht geschrieben, ihr Stand auf der Festplatte ist unbekannt`), { unconfirmed: true });
+const unconfirmed = (reason) => Object.assign(new Error(t("files.unconfirmed", { reason })), { unconfirmed: true });
 
 /**
  * How a save confirmation reads: an error when an entry failed or could not
@@ -226,7 +227,7 @@ export async function guardedWrite(target, bytes, { expected, stamp, confirm, li
   for (;;) {
     let seen = expected;
     if (expected !== null) {
-      const current = await within(stamp(target), limit, "Das Lesen der Datei auf der Festplatte");
+      const current = await within(stamp(target), limit, t("files.stepRead"));
       if (!Object.is(current, expected)) {
         const next = await confirm(target, current);
         if (!next) return null;
@@ -240,18 +241,18 @@ export async function guardedWrite(target, bytes, { expected, stamp, confirm, li
     const opening = target.createWritable();
     let writable;
     try {
-      writable = await within(opening, limit, "Das Öffnen der Datei zum Schreiben");
+      writable = await within(opening, limit, t("files.stepOpen"));
     } catch (err) {
       // A stream that opens after its limit is discarded, so no swap file of the browser stays beside the file.
       opening.then((/** @type {any} */ late) => late?.abort?.()).catch(() => {});
       throw err;
     }
-    const abort = () => within(writable.abort?.() ?? Promise.resolve(), Math.min(limit, ABORT_LIMIT), "Das Abbrechen des Schreibens");
+    const abort = () => within(writable.abort?.() ?? Promise.resolve(), Math.min(limit, ABORT_LIMIT), t("files.stepAbort"));
     if (seen !== null) {
       // Read again just before the write, so the time in which another program's write goes unnoticed stays short.
       let now;
       try {
-        now = await within(stamp(target), limit, "Das Lesen der Datei auf der Festplatte");
+        now = await within(stamp(target), limit, t("files.stepRead"));
       } catch (err) {
         await abort().catch(() => {});
         throw err;
@@ -263,13 +264,13 @@ export async function guardedWrite(target, bytes, { expected, stamp, confirm, li
       }
     }
     try {
-      await within(writable.write(bytes), limit, "Das Schreiben");
+      await within(writable.write(bytes), limit, t("files.stepWrite"));
     } catch (err) {
       await abort().catch(() => {});
       throw err;
     }
     try {
-      await within(writable.close(), limit, "Das Abschließen des Schreibens");
+      await within(writable.close(), limit, t("files.stepClose"));
     } catch (err) {
       await abort().catch(() => {});
       // A close that did not answer may still move the bytes into place; one that failed did not.
@@ -281,18 +282,18 @@ export async function guardedWrite(target, bytes, { expected, stamp, confirm, li
       read = await within(
         target.getFile().then(async (/** @type {File} */ file) => ({ file, back: new Uint8Array(await file.arrayBuffer()) })),
         limit,
-        "Das Zurücklesen der Datei",
+        t("files.stepReadBack"),
       );
     } catch (err) {
       throw unconfirmed(messageOf(err));
     }
-    if (!sameBytes(read.back, bytes)) throw unconfirmed(`Die zurückgelesenen ${read.back.length} Bytes weichen von den ${bytes.length} geschriebenen ab`);
+    if (!sameBytes(read.back, bytes)) throw unconfirmed(t("files.readBackDiffers", { read: read.back.length, written: bytes.length }));
     return { handle: target, modified: read.file.lastModified };
   }
 }
 
 /**
- * Why a text cannot be encoded, in German, or "". A lone surrogate has no
+ * Why a text cannot be encoded, or "". A lone surrogate has no
  * UTF-8 form, and the encoder would replace it silently.
  * @param {string} text
  */
@@ -301,7 +302,7 @@ export function encodingProblem(text) {
   const at = text.search(/\p{Cs}/u);
   const line = (text.slice(0, at).match(/\r\n|\r|\n/g)?.length ?? 0) + 1;
   const code = text.charCodeAt(at).toString(16).toUpperCase();
-  return `Zeile ${line} enthält ein einzelnes Surrogat U+${code}, die Hälfte eines Zeichenpaars ohne die andere, das sich nicht als UTF-8 schreiben lässt. Bitte das Zeichen löschen`;
+  return t("files.loneSurrogate", { line, code });
 }
 
 /**
@@ -381,8 +382,8 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
   /** Whether the opened file began with a UTF-8 byte order mark. */
   let bom = false;
   let savedText = "";
-  /** Whether savedText comes from opening or from saving, for titles and questions. */
-  let savedBy = "Öffnen";
+  /** Whether savedText comes from opening, creating or saving, for titles and questions. @type {"opening" | "creating" | "saving"} */
+  let savedBy = "opening";
   /**
    * The text of a new document as it was made, which savedText holds as
    * well, until its first save writes a file, else null. Such a document
@@ -420,25 +421,25 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
     const dirty = unsaved() || unconfirmedWrite !== null;
     const downloaded = unsaved() && editor.text === handedOver;
     $("save-state").textContent = downloaded
-      ? "Als Download übergeben, Ankunft nicht bestätigt"
+      ? t("save.handedOver")
       : made !== null
-        ? "Neu, noch nicht gespeichert"
+        ? t("save.newUnsaved")
         : unsaved()
-        ? "Ungespeicherte Änderungen"
+        ? t("save.unsaved")
         : dirty
-          ? "Speichern nicht bestätigt"
+          ? t("save.notConfirmed")
           : "";
     $("tei-save").toggleAttribute("data-unsaved", dirty);
     // The file is named where its bytes go.
     $("tei-save").dataset.tip = downloaded
-      ? "Erneut herunterladen\nOb der Download ankam, ist nicht bestätigt"
-      : `Speichern\n${name}, ${dirty ? "geändert" : "unverändert"}`;
+      ? t("save.downloadAgainTip")
+      : `${t("save.button")}\n${t(dirty ? "save.fileChanged" : "save.fileUnchanged", { name })}`;
   }
 
   /** While a save runs, another document must not replace the one being saved. */
   function refuseWhileSaving() {
     if (!saving) return false;
-    report("error", `${name} wird gerade gespeichert. Erst danach lässt sich ein anderes Dokument öffnen.`);
+    report("error", t("save.busyOpen", { name }));
     return true;
   }
 
@@ -452,7 +453,7 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
     try {
       decoded = decodeXml(bytes, from.name);
     } catch (err) {
-      report("error", `Nicht geöffnet: ${err instanceof Error ? err.message : err}`);
+      report("error", t("files.notOpened", { reason: String(err instanceof Error ? err.message : err) }));
       return;
     }
     // A text file becomes a new document; its handle is dropped, so nothing is ever written to it.
@@ -473,15 +474,15 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
     made = null;
     const endings = editor.setText(decoded.text);
     savedText = editor.text;
-    savedBy = "Öffnen";
+    savedBy = "opening";
     updateMark();
     const kinds = [
-      endings.crlf && `${endings.crlf} mit CRLF`,
-      endings.lf && `${endings.lf} mit LF`,
-      endings.cr && `${endings.cr} mit CR`,
+      endings.crlf && t("files.endingsWith", { count: endings.crlf, kind: "CRLF" }),
+      endings.lf && t("files.endingsWith", { count: endings.lf, kind: "LF" }),
+      endings.cr && t("files.endingsWith", { count: endings.cr, kind: "CR" }),
     ].filter(Boolean);
     const notice = endings.mixed
-      ? `${name} mischt Zeilenenden: ${kinds.join(", ")}. Sie bleiben beim Speichern, wie sie sind; neue Zeilen erhalten ${{ "\r\n": "CRLF", "\r": "CR", "\n": "LF" }[endings.separator]}, und abweichende Zeilenenden sind im Text markiert.`
+      ? t("files.mixedEndings", { name, kinds: kinds.join(", "), kind: { "\r\n": "CRLF", "\r": "CR", "\n": "LF" }[endings.separator] ?? "" })
       : "";
     // The checks of the opened text answer later and list their findings in
     // the same place, so the notice is handed over to stay above them.
@@ -512,7 +513,7 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
     editor.setText(text);
     made = editor.text;
     savedText = editor.text;
-    savedBy = "Anlegen";
+    savedBy = "creating";
     updateMark();
     onOpened(notice, "ok");
     report("ok", notice);
@@ -526,15 +527,11 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
     const downloaded = editor.text === handedOver;
     const fresh = made !== null && !downloaded;
     const choice = await ask({
-      title: "Ungespeicherte Änderungen",
-      text: downloaded
-        ? `${name} wurde als Download übergeben, aber der Editor kann nicht prüfen, ob die Datei angekommen ist. Beim Öffnen einer anderen Datei geht der Text im Editor verloren.`
-        : fresh
-          ? `${name} ist neu angelegt und noch in keiner Datei gespeichert. Beim Öffnen einer anderen Datei geht der Text im Editor verloren.`
-          : `${name} enthält Änderungen, die noch nicht gespeichert sind. Beim Öffnen einer anderen Datei gehen sie verloren.`,
+      title: t("save.unsaved"),
+      text: t(downloaded ? "files.discardDownloaded" : fresh ? "files.discardNew" : "files.discardChanged", { name }),
       choices: [
-        { value: "", label: "Abbrechen" },
-        { value: "discard", label: "Verwerfen und öffnen" },
+        { value: "", label: t("common.cancel") },
+        { value: "discard", label: t("files.discard") },
       ],
     });
     // The question may have been open while a save started.
@@ -552,14 +549,14 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
     const before = editor.text;
     try {
       const r = await fetch(url);
-      if (!r.ok) throw new Error(`Status ${r.status}`);
+      if (!r.ok) throw new Error(t("common.status", { status: String(r.status) }));
       const bytes = await r.arrayBuffer();
       if (request !== loading) return "";
       if (editor.text !== before && !(await mayDiscard())) return "";
       if (request !== loading) return "";
       open(bytes, { name: url.split("/").pop() ?? name, path: url });
     } catch (err) {
-      const why = `Dokument nicht geladen: ${err instanceof Error ? err.message : err}`;
+      const why = t("files.notLoaded", { reason: String(err instanceof Error ? err.message : err) });
       report("error", why);
       return why;
     }
@@ -574,19 +571,19 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
    */
   async function confirmChanged(target, current) {
     const changed = typeof current !== "string"
-      ? `${target.name} ist auf der Festplatte nicht mehr lesbar, vielleicht verschoben oder gelöscht.`
+      ? t("files.unreadable", { name: target.name })
       : unconfirmedWrite === target
-        ? `Der letzte Speichervorgang in ${target.name} wurde nicht bestätigt: Die Datei wurde vielleicht geschrieben, zuletzt geändert am ${new Date(timeOf(current)).toLocaleString("de-AT")}, ihr Stand ist unbekannt.`
+        ? t("files.lastSaveUnconfirmed", { name: target.name, date: new Date(timeOf(current)) })
         : diskSeen === UNSEEN && target === handle
-          ? `Den Stand von ${target.name} nach dem letzten Speichern konnte der Editor nicht festhalten, zuletzt geändert am ${new Date(timeOf(current)).toLocaleString("de-AT")}.`
-          : `${target.name} wurde seit dem ${savedBy} auf der Festplatte geändert, zuletzt am ${new Date(timeOf(current)).toLocaleString("de-AT")}, etwa durch einen Git-Pull.`;
+          ? t("files.stateNotKept", { name: target.name, date: new Date(timeOf(current)) })
+          : t("files.changedOnDisk", { name: target.name, since: t(`since.${savedBy}`), date: new Date(timeOf(current)) });
     const choice = await ask({
-      title: "Datei auf der Festplatte geändert",
-      text: `${changed} Überschreiben ersetzt diese Fassung durch den Text im Editor. Der Text im Editor bleibt in jedem Fall erhalten.`,
+      title: t("files.changedTitle"),
+      text: `${changed} ${t("files.overwriteNote")}`,
       choices: [
-        { value: "", label: "Abbrechen" },
-        { value: "copy", label: "Als neue Datei speichern" },
-        { value: "overwrite", label: "Überschreiben", primary: true },
+        { value: "", label: t("common.cancel") },
+        { value: "copy", label: t("files.saveAsNew") },
+        { value: "overwrite", label: t("files.overwrite"), primary: true },
       ],
     });
     if (choice === "overwrite") return target;
@@ -597,7 +594,7 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
   /** @param {string} text */
   function markSaved(text) {
     savedText = text;
-    savedBy = "Speichern";
+    savedBy = "saving";
     made = null;
     handedOver = null;
     updateMark();
@@ -629,7 +626,7 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
     if (!changed && hasFile() && !unconfirmedWrite) {
       // What the last save of this text left out still holds, so it is said again rather than replaced.
       const earlier = lastSave.generation === generation && lastSave.text === editor.text && lastSave.notes ? lastSave : null;
-      reportSave(earlier ? earlier.level : "ok", [`Nichts gespeichert: ${name} ist seit dem ${savedBy} unverändert.`, earlier?.notes].filter(Boolean).join(" "));
+      reportSave(earlier ? earlier.level : "ok", [t("save.nothing", { name, since: t(`since.${savedBy}`) }), earlier?.notes].filter(Boolean).join(" "));
       return;
     }
     // Refused before the programmatic edits are planned on a text that cannot be written.
@@ -652,14 +649,14 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
       updateMark();
       reportSave(
         levelOf(plan, late),
-        `${[note, late].filter(Boolean).join(" ")}${note || late ? " " : ""}${name} wurde dem Browser als Download übergeben. Ob die Datei ankam, kann der Editor nicht prüfen, daher gilt der Text weiter als ungespeichert.`,
+        [note, late, t("save.downloaded", { name })].filter(Boolean).join(" "),
       );
       return;
     }
     // After an unconfirmed write the file it went to is written again, so the question names it.
     const target = unconfirmedWrite ?? handle ?? (await /** @type {any} */ (window).showSaveFilePicker({ suggestedName: name, types: XML_TYPES }));
     if (!(await mayWrite(target))) {
-      reportSave("error", `Nicht gespeichert: Der Browser hat das Schreiben in ${target.name} nicht erlaubt. Der Text im Editor ist erhalten und gilt als ungespeichert.`);
+      reportSave("error", t("save.notAllowed", { name: target.name }));
       return;
     }
     let written;
@@ -677,7 +674,7 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
       throw err;
     }
     if (!written) {
-      reportSave("error", "Nicht gespeichert. Der Text im Editor ist erhalten und gilt als ungespeichert.");
+      reportSave("error", t("save.notSaved"));
       return;
     }
     // The bytes read back equal the bytes written, so their digest is the one
@@ -706,8 +703,8 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
     onSaved(overwrote);
     // The confirmation says at once everything known now: the file and what the save wrote or left out.
     const level = levelOf(plan, late);
-    const unseen = seen === UNSEEN ? `Den Stand von ${name} auf der Festplatte konnte der Editor nicht festhalten, daher fragt er vor dem nächsten Speichern nach.` : "";
-    const confirmation = [`Gespeichert in ${name}.`, note, late, unseen, wasMade && madeNote].filter(Boolean).join(" ");
+    const unseen = seen === UNSEEN ? t("save.stateNotKept", { name }) : "";
+    const confirmation = [t("save.saved", { name }), note, late, unseen, wasMade && madeNote].filter(Boolean).join(" ");
     lastSave = { generation, text, level, notes: [note, late].filter(Boolean).join(" ") };
     const shown = reportSave(level, confirmation, text);
     // The bytes are confirmed, so the next save may start while the state of this one is determined.
@@ -723,7 +720,7 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
     if (generation === 0 || readOnly || confirming) return;
     // A second Ctrl+S while the question is open or the bytes are written must not ask or write twice.
     if (saving) {
-      reportSave("error", `${name} wird gerade gespeichert. Erneutes Speichern ist möglich, sobald das Schreiben bestätigt ist.`);
+      reportSave("error", t("save.busySave", { name }));
       return;
     }
     // The question comes before the save starts; the click that answers it is the gesture the file picker needs.
@@ -735,7 +732,7 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
       confirming = false;
     }
     if (!goOn) {
-      reportSave("", "Nicht gespeichert. Der Text im Editor ist erhalten.");
+      reportSave("", t("save.declined"));
       return;
     }
     if (saving) return;
@@ -750,9 +747,9 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
     try {
       await saveNow(release);
     } catch (err) {
-      if (/** @type {any} */ (err)?.name === "AbortError") reportSave("", "Nicht gespeichert: Die Dateiauswahl wurde abgebrochen.");
-      else if (/** @type {any} */ (err)?.unconfirmed) reportSave("error", `Speichern nicht bestätigt: ${messageOf(err)}. Der Text im Editor ist erhalten und gilt als ungespeichert.`);
-      else reportSave("error", `Nicht gespeichert: ${messageOf(err)}. Der Text im Editor ist erhalten und gilt als ungespeichert.`);
+      if (/** @type {any} */ (err)?.name === "AbortError") reportSave("", t("save.pickerCancelled"));
+      else if (/** @type {any} */ (err)?.unconfirmed) reportSave("error", t("save.unconfirmed", { reason: messageOf(err) }));
+      else reportSave("error", t("save.failed", { reason: messageOf(err) }));
     } finally {
       release();
     }
@@ -765,12 +762,12 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
       return;
     }
     try {
-      const [picked] = await /** @type {any} */ (window).showOpenFilePicker({ types: onText ? OPEN_TYPES : XML_TYPES });
+      const [picked] = await /** @type {any} */ (window).showOpenFilePicker({ types: onText ? OPEN_TYPES() : XML_TYPES });
       const file = await picked.getFile();
       const bytes = await file.arrayBuffer();
       open(bytes, onText && isText(file.name) ? { name: file.name } : { name: file.name, handle: picked, seen: await diskState(file.lastModified, new Uint8Array(bytes)) });
     } catch (err) {
-      if (/** @type {any} */ (err)?.name !== "AbortError") report("error", `Öffnen fehlgeschlagen: ${err}`);
+      if (/** @type {any} */ (err)?.name !== "AbortError") report("error", t("files.openFailed", { reason: String(err) }));
     }
   });
   $("tei-file").addEventListener("change", async (/** @type {Event} */ e) => {
@@ -809,25 +806,24 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
       const dropped = [.../** @type {DataTransfer} */ (e.dataTransfer).files];
       try {
         if (dropped.length !== 1) {
-          report("error", dropped.length ? `Nicht geöffnet: ${dropped.length} Dateien wurden abgelegt. Der Editor öffnet eine Datei auf einmal.` : "Nicht geöffnet: Abgelegt wurde keine Datei, vielleicht ein Ordner.");
+          report("error", dropped.length ? t("files.droppedMany", { count: dropped.length }) : t("files.droppedNone"));
           return;
         }
         // A dialog works on the open document and would write into the one that replaced it.
         if (document.querySelector("dialog:modal")) {
-          report("error", "Nicht geöffnet: Ein Dialog ist offen. Bitte zuerst den Dialog schließen und die Datei dann erneut ablegen.");
+          report("error", t("files.dialogOpen"));
           return;
         }
         const [file] = dropped;
         const endings = endingsOf(/** @type {HTMLInputElement} */ ($("tei-file")).accept);
         if (!hasEnding(endings, file.name)) {
-          const named = endings.join(" oder ");
-          report("error", `Nicht geöffnet: ${file.name} hat nicht die Endung ${named}. Abgelegt werden können Dateien mit der Endung ${named}, jede andere Datei lässt sich über „Öffnen“ wählen.`);
+          report("error", t("files.droppedEnding", { name: file.name, endings: list(endings, "disjunction") }));
           return;
         }
         if (!(await mayDiscard())) return;
         open(await file.arrayBuffer(), { name: file.name });
       } catch (err) {
-        report("error", `Öffnen fehlgeschlagen: ${messageOf(err)}`);
+        report("error", t("files.openFailed", { reason: messageOf(err) }));
       }
     },
     true,

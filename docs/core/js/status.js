@@ -2,6 +2,7 @@
 // passes here, and an error that no caller handles reaches it with its cause.
 
 import { $, setStatus } from "./ui.js";
+import { t } from "./labels.js";
 
 /**
  * @param {HTMLElement} area the status area
@@ -43,7 +44,7 @@ export function createStatus(area, jump) {
     for (const item of items.slice(0, 20)) {
       const li = document.createElement("li");
       if (item.line) {
-        const b = Object.assign(document.createElement("button"), { type: "button", className: "link", textContent: `Zeile ${item.line}` });
+        const b = Object.assign(document.createElement("button"), { type: "button", className: "link", textContent: t("common.line", { line: item.line }) });
         b.addEventListener("click", () => jump(item.line, item.column));
         li.append(b, ` ${item.message}`);
       } else {
@@ -51,7 +52,7 @@ export function createStatus(area, jump) {
       }
       list.append(li);
     }
-    if (items.length > 20) list.append(Object.assign(document.createElement("li"), { textContent: `… und ${items.length - 20} weitere` }));
+    if (items.length > 20) list.append(Object.assign(document.createElement("li"), { textContent: t("status.more", { count: items.length - 20 }) }));
     area.append(list);
   }
 
@@ -68,7 +69,7 @@ export function reportUnhandled(report) {
   const unhandled = (/** @type {unknown} */ cause) =>
     report(
       "error",
-      `Unerwarteter Fehler: ${cause instanceof Error ? cause.message : String(cause)}. ${$("save-state").textContent ? "Der Text im Editor ist noch nicht gespeichert." : "Der Text im Editor entspricht dem zuletzt gespeicherten oder geöffneten Stand."}`,
+      t($("save-state").textContent ? "status.unexpectedUnsaved" : "status.unexpectedSaved", { error: cause instanceof Error ? cause.message : String(cause) }),
     );
   // Only an event that carries an error is one; a browser also fires error events without one, such as for a resize loop.
   window.addEventListener("error", (e) => {

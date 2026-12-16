@@ -13,6 +13,17 @@
       "minLength": 1,
       "description": "The name of the editor of this edition: the title of the page before a document is open, and the place named in the note of an acceptance."
     },
+    "language": {
+      "type": "string",
+      "enum": ["en", "de"],
+      "description": "The language of the interface, en for English or de for German, which the dates and numbers the editor shows follow as well. Absent, English."
+    },
+    "labels": {
+      "type": "object",
+      "x-labels": true,
+      "description": "Single texts of the interface in the language of the edition, by the key they have in core/labels/en.json, a string or plural forms such as { \"one\": \"…\", \"other\": \"…\" }, with the places {name} of that key. Absent, the texts of the core.",
+      "additionalProperties": { "type": ["string", "object"] }
+    },
     "storageKey": {
       "type": "string",
       "pattern": "^[A-Za-z0-9_-]+$",

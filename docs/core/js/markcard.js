@@ -7,6 +7,7 @@
 
 import { attributesOf, missing } from "./actions.js";
 import { $, placeAt } from "./ui.js";
+import { list, t } from "./labels.js";
 
 const DATE_NAMES = ["when", "from", "to", "notBefore", "notAfter"];
 
@@ -16,8 +17,8 @@ const DATE_NAMES = ["when", "from", "to", "notBefore", "notAfter"];
  */
 function dateLine(v) {
   if (v.when) return v.when;
-  if (v.from || v.to) return v.from && v.to ? `${v.from} bis ${v.to}` : v.from ? `ab ${v.from}` : `bis ${v.to}`;
-  if (v.notBefore || v.notAfter) return v.notBefore && v.notAfter ? `zwischen ${v.notBefore} und ${v.notAfter}` : v.notBefore ? `frühestens ${v.notBefore}` : `spätestens ${v.notAfter}`;
+  if (v.from || v.to) return v.from && v.to ? t("date.fromTo", { from: v.from, to: v.to }) : v.from ? t("date.from", { from: v.from }) : t("date.to", { to: v.to });
+  if (v.notBefore || v.notAfter) return v.notBefore && v.notAfter ? t("date.between", { from: v.notBefore, to: v.notAfter }) : v.notBefore ? t("date.notBefore", { from: v.notBefore }) : t("date.notAfter", { to: v.notAfter });
   return "";
 }
 
@@ -42,8 +43,8 @@ export async function describeMark(mark, entry, { fallbackTitle, identify, other
       title: fallbackTitle,
       lines: Object.entries(values).map(([n, v]) => ({ label: `@${n}`, value: v, missing: false })),
       note: other
-        ? `<${mark.name}> gehört nicht zu den Aktionen der Edition; seine Attribute kommen aus dem Schema.`
-        : `Für <${mark.name}> ist keine Aktion eingerichtet. Die Auszeichnung bleibt, wie sie ist; ändern lässt sie sich in der XML-Ansicht.`,
+        ? t("card.otherNote", { element: mark.name })
+        : t("card.noActionNote", { element: mark.name }),
       unlinked: false,
       changeable: other,
       removable: other,
@@ -58,19 +59,19 @@ export async function describeMark(mark, entry, { fallbackTitle, identify, other
       if (f !== dates[0]) continue;
       const line = dateLine(values);
       const lacking = dates.some((d) => gaps.includes(d.name));
-      if (line || lacking) lines.push({ label: "Datum", value: line || "ohne Datumswert", missing: !line });
+      if (line || lacking) lines.push({ label: t("card.date"), value: line || t("card.noDate"), missing: !line });
       continue;
     }
     const v = values[f.name]?.trim() ?? "";
     if (v) lines.push({ label: f.label, value: f.kind === "reference" ? await identify(f, v) : (f.values.find((x) => x.value === v)?.label ?? v), missing: false });
-    else if (gaps.includes(f.name)) lines.push({ label: f.label, value: f.kind === "reference" ? "noch nicht verknüpft" : `${f.label} fehlt`, missing: true });
+    else if (gaps.includes(f.name)) lines.push({ label: f.label, value: f.kind === "reference" ? t("card.notLinked") : t("card.fieldMissing", { field: f.label }), missing: true });
   }
   const known = new Set([...entry.fields.map((f) => f.name), ...Object.keys(entry.fixed ?? {})]);
   const extra = Object.keys(values).filter((n) => !known.has(n));
   return {
     title: entry.label || fallbackTitle,
     lines,
-    note: extra.length ? `Weitere Attribute (${extra.map((n) => `@${n}`).join(", ")}) stehen in der XML-Ansicht.` : "",
+    note: extra.length ? t("card.moreAttributes", { count: extra.length, attributes: list(extra.map((n) => `@${n}`)) }) : "",
     unlinked: lines.some((l) => l.missing),
     changeable: entry.fields.length > 0,
     removable: true,
@@ -123,7 +124,7 @@ export function createMarkCard({ editor, markAt, describe, outerOf, titleOf, onC
     $("mark-card-remove").hidden = !facts.removable;
     outer = outerOf(mark);
     $("mark-card-outer").hidden = !outer;
-    $("mark-card-outer").textContent = outer ? `Umgebende Auszeichnung: ${titleOf(outer)}` : "";
+    $("mark-card-outer").textContent = outer ? t("card.outer", { title: titleOf(outer) }) : "";
     card.hidden = false;
     const at = editor.coordsAt(mark.openTo);
     if (!at) {

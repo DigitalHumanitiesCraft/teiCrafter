@@ -7,6 +7,7 @@
 // the unit tests run it as the page does.
 
 import { escapeAttribute, escapeText, forbiddenCharacter } from "./lib/escape.js";
+import { t } from "./labels.js";
 
 /** The line of a template where the text of the document goes. */
 export const TEXT_PLACE = "{{text}}";
@@ -19,33 +20,42 @@ export const PAGE_MARKER = { pattern: "^\\s*\\[(?:Seite|Page)\\s+([^\\]\\s]+)\\]
  * @typedef {{ name: string, label: string, pattern?: string, hint?: string, placeholder?: string }} Field
  *   a field of the form; `placeholder` is written where the field stays
  *   empty, and counts as open work until it is replaced
- * @typedef {{ template: string, fields: Field[], placeholders: string[], text: { lineBreaks: boolean, pageMarker: { pattern: string, flags?: string } } }} NewDocument
- *   the slot newDocument with the values of the core filled in
+ * @typedef {{ template: string, fields: Field[], placeholders: string[], texts: Record<string, string>, text: { lineBreaks: boolean, pageMarker: { pattern: string, flags?: string } } }} NewDocument
+ *   the slot newDocument with the values of the core filled in; `texts`
+ *   fills places of the template with texts of the interface, as the core
+ *   template takes them
  */
 
 /** The field every new document has, whose value is the title. */
-export const TITLE = { name: "title", label: "Titel" };
+export const TITLE = {
+  name: "title",
+  get label() {
+    return t("newdoc.titleField");
+  },
+};
 
 /**
- * What is wrong with a template and its fields, in German, or an empty list:
- * a place no field describes, a field without its place, a missing or
- * doubled text place, and a placeholder the template does not hold.
- * @param {string} template @param {{ fields: Field[], placeholders: string[] }} slot
+ * What is wrong with a template and its fields, in the language of the
+ * interface, or an empty list: a place no field or text describes, a field
+ * without its place, a missing or doubled text place, and a placeholder the
+ * template does not hold once its texts are filled in.
+ * @param {string} template @param {{ fields: Field[], placeholders: string[], texts?: Record<string, string> }} slot
  * @returns {string[]}
  */
-export function templateProblems(template, { fields, placeholders }) {
+export function templateProblems(template, { fields, placeholders, texts = {} }) {
   const problems = [];
   const names = [TITLE, ...fields].map((f) => f.name);
-  for (const name of names.filter((n, i) => names.indexOf(n) !== i)) problems.push(`Das Feld ${name} ist doppelt beschrieben.`);
-  if (fields.some((f) => f.name === "text")) problems.push("Ein Feld darf nicht text heißen, so heißt die Stelle für den Text.");
+  for (const name of names.filter((n, i) => names.indexOf(n) !== i)) problems.push(t("template.fieldTwice", { name }));
+  if (fields.some((f) => f.name === "text")) problems.push(t("template.fieldText"));
   const used = [...template.matchAll(PLACE)].map((m) => m[1]);
-  for (const name of new Set(used)) if (name !== "text" && !names.includes(name)) problems.push(`Die Vorlage hat die Stelle {{${name}}}, die kein Feld beschreibt.`);
-  for (const name of names) if (!used.includes(name)) problems.push(`Das Feld ${name} hat in der Vorlage keine Stelle {{${name}}}.`);
+  for (const name of new Set(used)) if (name !== "text" && !names.includes(name) && !Object.hasOwn(texts, name)) problems.push(t("template.placeUnknown", { name }));
+  for (const name of names) if (!used.includes(name)) problems.push(t("template.fieldNoPlace", { name }));
   const lines = template.split(/\r\n?|\n/);
   const textLines = lines.filter((l) => l.includes(TEXT_PLACE));
-  if (textLines.length !== 1) problems.push(`Die Vorlage braucht genau eine Zeile ${TEXT_PLACE}, sie hat ${textLines.length}.`);
-  else if (textLines[0].trim() !== TEXT_PLACE) problems.push(`Die Zeile ${TEXT_PLACE} der Vorlage darf nichts anderes enthalten.`);
-  for (const p of placeholders) if (!template.includes(p)) problems.push(`Der Platzhalter „${p}“ steht nicht in der Vorlage.`);
+  if (textLines.length !== 1) problems.push(t("template.textLines", { place: TEXT_PLACE, count: textLines.length }));
+  else if (textLines[0].trim() !== TEXT_PLACE) problems.push(t("template.textLineAlone", { place: TEXT_PLACE }));
+  const shown = template.replace(PLACE, (whole, name) => (Object.hasOwn(texts, name) ? escapeText(texts[name]) : whole));
+  for (const p of placeholders) if (!shown.includes(p)) problems.push(t("template.placeholderMissing", { placeholder: p }));
   return problems;
 }
 
@@ -106,7 +116,7 @@ export function bodyFromText(text, { lineBreak, pageBreak, lineBreaks, pageMarke
   });
   const startsPage = (/** @type {{ feeds: number, line: string }} */ l) => l.feeds > 0 || isMarker(l.line);
   const words = all.filter((l) => !blank(l.line) && !isMarker(l.line));
-  if (!words.length) throw new Error("Die Datei enthält keinen Text.");
+  if (!words.length) throw new Error(t("template.noText"));
   /** @type {string[]} */
   const body = [];
   let open = false;
@@ -129,7 +139,7 @@ export function bodyFromText(text, { lineBreak, pageBreak, lineBreaks, pageMarke
       open = false;
     } else {
       const bad = forbiddenCharacter(line);
-      if (bad) throw new Error(`Zeile ${i + 1} enthält das Zeichen ${bad}, das XML nicht erlaubt.`);
+      if (bad) throw new Error(t("template.lineCharacter", { line: i + 1, character: bad }));
       if (!open) {
         body.push("<p>");
         open = true;
@@ -148,17 +158,17 @@ const REFUSED = /[<>:"/\\|?*\u0000-\u001f]/;
 const RESERVED = /^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i;
 
 /**
- * Why a file name cannot be used for a new document, in German, or "".
+ * Why a file name cannot be used for a new document, in the language of the interface, or "".
  * @param {string} name
  */
 export function fileNameProblem(name) {
-  if (!name.trim()) return "Der Dateiname fehlt.";
+  if (!name.trim()) return t("file.missing");
   const bad = REFUSED.exec(name);
-  if (bad) return `Der Dateiname darf ${/[\u0000-\u001f]/.test(bad[0]) ? "keine Steuerzeichen" : `kein ${bad[0]}`} enthalten.`;
-  if (/[. ]$/.test(name)) return "Der Dateiname darf nicht mit einem Punkt oder Leerzeichen enden.";
-  if (RESERVED.test(name)) return "Diesen Dateinamen reserviert Windows für ein Gerät.";
-  if (!/\.xml$/i.test(name)) return "Der Dateiname muss auf .xml enden.";
-  if (name.length > 200) return "Der Dateiname ist länger als 200 Zeichen.";
+  if (bad) return /[\u0000-\u001f]/.test(bad[0]) ? t("file.control") : t("file.character", { character: bad[0] });
+  if (/[. ]$/.test(name)) return t("file.end");
+  if (RESERVED.test(name)) return t("file.reserved");
+  if (!/\.xml$/i.test(name)) return t("file.extension");
+  if (name.length > 200) return t("file.long", { limit: 200 });
   return "";
 }
 
@@ -176,18 +186,18 @@ export function proposedFileName(title) {
     .replace(/^[-.]+|[-.]+$/g, "")
     .slice(0, 100)
     .replace(/[-.]+$/, "");
-  const name = `${base || "dokument"}.tei.xml`;
-  return RESERVED.test(name) ? `dokument-${name}` : name;
+  const name = `${base || t("file.base")}.tei.xml`;
+  return RESERVED.test(name) ? `${t("file.base")}-${name}` : name;
 }
 
 /**
- * Why the value of a field cannot be written, in German, or "".
+ * Why the value of a field cannot be written, in the language of the interface, or "".
  * @param {Field} field @param {string} value
  */
 export function fieldProblem(field, value) {
-  if (!value.trim()) return field.placeholder !== undefined ? "" : `${field.label} fehlt.`;
+  if (!value.trim()) return field.placeholder !== undefined ? "" : t("field.missing", { label: field.label });
   const bad = forbiddenCharacter(value);
-  if (bad) return `${field.label} enthält das Zeichen ${bad}, das XML nicht erlaubt.`;
-  if (field.pattern && !new RegExp(field.pattern, "u").test(value)) return `${field.label} hat nicht die erwartete Form${field.hint ? `: ${field.hint}` : "."}`;
+  if (bad) return t("field.character", { label: field.label, character: bad });
+  if (field.pattern && !new RegExp(field.pattern, "u").test(value)) return field.hint ? t("field.formHint", { label: field.label, hint: field.hint }) : t("field.form", { label: field.label });
   return "";
 }

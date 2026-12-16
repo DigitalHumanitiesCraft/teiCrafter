@@ -7,13 +7,14 @@ import { resolveIiif } from "./iiif.js";
 import { createTeiFacsimile } from "./pageimages.js";
 import { $, setStatus } from "./ui.js";
 import { createViewer } from "./viewer.js";
+import { t } from "./labels.js";
 
 /** How long a facsimile that did not load waits before its one further attempt, in milliseconds. */
 const RETRY_WAIT = 1500;
 const TEXT = {
-  retrying: "Das Faksimile ließ sich nicht laden, gleich folgt ein zweiter Versuch …",
-  failed: (/** @type {string} */ reason) => `Das Faksimile ließ sich auch im zweiten Versuch nicht laden. ${reason} Mit „Laden“ versuchst du es noch einmal.`,
-  image: "Das Bild hat sich nicht öffnen lassen.",
+  retrying: () => t("facsimile.retrying"),
+  failed: (/** @type {string} */ reason) => t("facsimile.failed", { reason }),
+  image: () => t("facsimile.imageFailed"),
 };
 
 /**
@@ -41,7 +42,7 @@ export function createFacsimile({ opened, manifestFor, source, onTurn }) {
     const position = String(index + 1);
     const label = pageLabels[index] ?? position;
     // A label of the document (pb/@n, a canvas label) that is not the position names both, since "Seite 3 von 2" counts two ways at once.
-    const long = label === position ? `Seite ${label} von ${count}` : `Seite ${label} (${position} von ${count})`;
+    const long = label === position ? t("facsimile.pageOf", { label, count }) : t("facsimile.pageAt", { label, position, count });
     // The short form stands in for the sentence in a narrow pane (css/app.css).
     const short = Object.assign(document.createElement("span"), { className: "page-short", textContent: `${position}/${count}` });
     short.setAttribute("aria-hidden", "true");
@@ -74,17 +75,17 @@ export function createFacsimile({ opened, manifestFor, source, onTurn }) {
       imageRetry = false;
       retried = true;
       const load = loads;
-      setStatus(iiifStatus, "", TEXT.retrying);
+      setStatus(iiifStatus, "", TEXT.retrying());
       setTimeout(() => load === loads && viewer.reopen(), RETRY_WAIT);
       return;
     }
     // An image the document names that does not load is said for its page; the text stays usable.
     if (teiFacsimile.active) {
       retried = false;
-      setStatus(iiifStatus, "", teiFacsimile.failed() || TEXT.image);
+      setStatus(iiifStatus, "", teiFacsimile.failed() || TEXT.image());
       return;
     }
-    setStatus(iiifStatus, "error", retried ? TEXT.failed(TEXT.image) : TEXT.image);
+    setStatus(iiifStatus, "error", retried ? TEXT.failed(TEXT.image()) : TEXT.image());
     retried = false;
     toggleSource(true);
   });
@@ -144,11 +145,11 @@ export function createFacsimile({ opened, manifestFor, source, onTurn }) {
     // A result for a document opened meanwhile is dropped.
     const openedAt = opened();
     const load = again ? loads : ++loads;
-    setStatus(iiifStatus, "", again ? TEXT.retrying : "Lade …");
+    setStatus(iiifStatus, "", again ? TEXT.retrying() : t("facsimile.loading"));
     try {
       const resolved = await resolveIiif(url);
       if (openedAt !== opened() || load !== loads) return;
-      if (!resolved.pages.length) throw new Error("Das Manifest enthält keine Bilder.");
+      if (!resolved.pages.length) throw new Error(t("facsimile.noImages"));
       teiFacsimile.clear();
       pageLabels = resolved.pages.map((p) => p.label);
       imageRetry = true;
@@ -164,7 +165,7 @@ export function createFacsimile({ opened, manifestFor, source, onTurn }) {
         setStatus(iiifStatus, "error", TEXT.failed(reason));
         return;
       }
-      setStatus(iiifStatus, "", TEXT.retrying);
+      setStatus(iiifStatus, "", TEXT.retrying());
       toggleSource(true);
       setTimeout(() => {
         if (load === loads && openedAt === opened() && iiifInput.value.trim() === url) loadImages(url, true);
@@ -184,9 +185,9 @@ export function createFacsimile({ opened, manifestFor, source, onTurn }) {
     const show = open ?? form.hidden;
     form.hidden = !show;
     toggle.setAttribute("aria-expanded", String(show));
-    const name = show ? "Adressfeld schließen" : "Anderes Faksimile laden";
+    const name = show ? t("facsimile.closeAddress") : t("facsimile.other");
     toggle.setAttribute("aria-label", name);
-    toggle.dataset.tip = show ? name : `${name}\nAdresse eines IIIF-Manifests oder Bildes`;
+    toggle.dataset.tip = show ? name : t("facsimile.otherTip");
     if (show && open === undefined) iiifInput.focus();
   }
 
@@ -203,7 +204,7 @@ export function createFacsimile({ opened, manifestFor, source, onTurn }) {
   });
   // A changed address calls the further attempt off, so its announcement goes.
   iiifInput.addEventListener("input", () => {
-    if (iiifStatus.textContent === TEXT.retrying) setStatus(iiifStatus, "", "");
+    if (iiifStatus.textContent === TEXT.retrying()) setStatus(iiifStatus, "", "");
   });
   $("page-prev").addEventListener("click", () => onTurn(viewer.index - 1));
   $("page-next").addEventListener("click", () => onTurn(viewer.index + 1));
@@ -223,7 +224,7 @@ export function createFacsimile({ opened, manifestFor, source, onTurn }) {
     noFacts() {
       if (iiifInput.value) return;
       toggleSource(true);
-      setStatus(iiifStatus, "", "Das Faksimile erscheint, sobald die Prüfung das Dokument als wohlgeformt bestätigt.");
+      setStatus(iiifStatus, "", t("facsimile.afterCheck"));
     },
     /**
      * Takes the facsimile of the previous document away, which must not stand

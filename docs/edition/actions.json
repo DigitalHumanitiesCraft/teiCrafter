@@ -3,7 +3,7 @@
   "actions": [
     {
       "id": "stanza",
-      "label": "Strophe",
+      "label": "Stanza",
       "key": "s",
       "element": "lg",
       "fixed": {
@@ -16,13 +16,13 @@
     },
     {
       "id": "line",
-      "label": "Vers",
+      "label": "Verse line",
       "key": "v",
       "element": "l",
       "attributes": [
         {
           "name": "n",
-          "label": "Nummer",
+          "label": "Number",
           "ask": true
         }
       ],

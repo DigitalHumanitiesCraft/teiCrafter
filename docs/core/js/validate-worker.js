@@ -5,6 +5,8 @@
 // worker when a request exceeds its time limit. Requests:
 //   { id, kind: "prepare", schemaUrl }        compile ahead of the first use, answered with { id, value: true }
 //   { id, kind: "validate", xml, schemaUrl }  answered with { id, value: problems } or { id, error }
+import { t, takeLabels } from "./labels.js";
+
 
 /** @typedef {{ message: string, line: number, column: number }} Diagnostic */
 
@@ -23,7 +25,7 @@ function validatorFor(schemaUrl) {
     const [lib, text] = await Promise.all([
       loadRuntime(),
       fetch(schemaUrl, { cache: "no-cache" }).then((r) => {
-        if (!r.ok) throw new Error(`Schema nicht geladen (Status ${r.status}).`);
+        if (!r.ok) throw new Error(t("worker.schemaNotLoaded", { status: r.status }));
         return r.text();
       }),
     ]);
@@ -58,13 +60,14 @@ async function validate(xml, schemaUrl) {
 
 self.addEventListener("message", async (/** @type {MessageEvent} */ event) => {
   const request = event.data;
+  takeLabels(request.labels);
   try {
     if (request.kind === "prepare") {
       await validatorFor(request.schemaUrl);
       self.postMessage({ id: request.id, value: true });
     } else if (request.kind === "validate") {
       self.postMessage({ id: request.id, value: await validate(request.xml, request.schemaUrl) });
-    } else throw new Error(`Unbekannte Anfrage ${request.kind}`);
+    } else throw new Error(t("worker.unknown", { kind: request.kind }));
   } catch (error) {
     self.postMessage({ id: request.id, error: error instanceof Error ? error.message : String(error) });
   }

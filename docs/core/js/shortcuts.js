@@ -9,6 +9,7 @@
 import { historyKeymap, searchKeymap } from "../vendor/codemirror/codemirror.js";
 import { redoAgain } from "./editor.js";
 import { $ } from "./ui.js";
+import { t } from "./labels.js";
 
 /** Whether the system names its command key ⌘, as macOS and iPadOS do. */
 export function isMac() {
@@ -17,22 +18,23 @@ export function isMac() {
   return /Mac|iPhone|iPad/.test(nav.platform || nav.userAgentData?.platform || "");
 }
 
-const MODIFIERS = {
-  Mod: ["Strg", "⌘"],
-  Ctrl: ["Strg", "⌃"],
-  Shift: ["Umschalt", "⇧"],
-  Alt: ["Alt", "⌥"],
-};
+/** The names of the modifier keys, elsewhere and on macOS, in the language of the interface. */
+const modifiers = () => ({
+  Mod: [t("keys.ctrl"), "⌘"],
+  Ctrl: [t("keys.ctrl"), "⌃"],
+  Shift: [t("keys.shift"), "⇧"],
+  Alt: [t("keys.alt"), "⌥"],
+});
 
 /**
  * A key as CodeMirror writes it ("Mod-s", "Mod-Shift-z", "F8") in the form
- * the system shows: „Strg+S“, on macOS „⌘S“.
+ * the system shows: „Ctrl+S“ (in German „Strg+S“), on macOS „⌘S“.
  * @param {string} binding @param {boolean} mac
  */
 export function keyLabel(binding, mac) {
   const parts = binding.split(/-(?!$)/);
   const key = /** @type {string} */ (parts.pop());
-  const names = parts.map((m) => /** @type {Record<string, string[]>} */ (MODIFIERS)[m]?.[mac ? 1 : 0] ?? m);
+  const names = parts.map((m) => /** @type {Record<string, string[]>} */ (modifiers())[m]?.[mac ? 1 : 0] ?? m);
   const shown = key.length === 1 ? key.toUpperCase() : key;
   return mac ? [...names, shown].join("") : [...names, shown].join("+");
 }
@@ -67,22 +69,22 @@ export function createShortcuts({ commands, actions }) {
     /** @type {[string[], string][]} */
     const editing = commands.map((c) => [[keyLabel(c.key, mac)], c.label]);
     const find = bound(searchKeymap, "Mod-f", mac);
-    if (find) editing.push([[keyLabel(find, mac)], "Suchen und Ersetzen"]);
+    if (find) editing.push([[keyLabel(find, mac)], t("keys.find")]);
     const undo = bound(historyKeymap, "Mod-z", mac);
     const redo = [...new Set([bound(historyKeymap, "Mod-y", mac), redoAgain.key].filter(Boolean))];
-    if (undo) editing.push([[keyLabel(undo, mac)], "Rückgängig"]);
-    editing.push([redo.map((k) => keyLabel(k, mac)), "Wiederholen"]);
+    if (undo) editing.push([[keyLabel(undo, mac)], t("keys.undo")]);
+    editing.push([redo.map((k) => keyLabel(k, mac)), t("keys.redo")]);
     // The wheel zooms with the Control key on every system (js/editor.js reads ctrlKey).
-    editing.push([[mac ? `${MODIFIERS.Ctrl[1]} Mausrad` : `${MODIFIERS.Ctrl[0]}+Mausrad`], "Schriftgröße"]);
-    editing.push([["Esc"], "Schließt Menü, Karte oder Dialog"]);
+    editing.push([[mac ? `${modifiers().Ctrl[1]} ${t("keys.wheelName")}` : `${modifiers().Ctrl[0]}+${t("keys.wheelName")}`], t("keys.fontSize")]);
+    editing.push([["Esc"], t("keys.escapeDoes")]);
     /** @type {[string[], string][]} */
     const menu = actions()
       .filter((a) => a.enabled && !a.refused)
-      .map((a) => [[a.key.toUpperCase()], a.views.length === 1 ? `${a.label}, nur in der Ansicht ${a.views[0] === "xml" ? "XML" : "Text"}` : a.label]);
-    if (menu.length) menu.push([["←", "→", "Enter"], "Aktion wählen und ausführen"]);
+      .map((a) => [[a.key.toUpperCase()], a.views.length === 1 ? `${a.label}, ${t("actions.onlyIn", { view: t(`view.${a.views[0]}`) })}` : a.label]);
+    if (menu.length) menu.push([["←", "→", "Enter"], t("keys.chooseAction")]);
     return [
-      { heading: "Im Editor", rows: editing },
-      { heading: "Im Aktionsmenü, solange es den Fokus hat", rows: menu },
+      { heading: t("keys.inEditor"), rows: editing },
+      { heading: t("keys.inMenu"), rows: menu },
     ].filter((g) => g.rows.length);
   }
 

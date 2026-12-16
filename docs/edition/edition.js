@@ -7,14 +7,16 @@
 // this folder and docs/data/ with its own.
 
 export default {
-  name: "Beispieledition",
+  /** The interface speaks English, the default of the core. */
+  language: "en",
+  name: "Example edition",
   product: "teiCrafter",
   storageKey: "teicrafter",
   /** The links of the site that serves this editor; the logo is a file of the edition under its own rights (NOTICE.md). */
   footer: [
     { label: "Digital Humanities Craft", href: "https://dhcraft.org", image: "edition/dhcraft-logo.png" },
     { label: "GitHub", href: "https://github.com/DigitalHumanitiesCraft/teiCrafter", icon: "github" },
-    { label: "Impressum", href: "https://dhcraft.org/imprint/" },
+    { label: "Imprint", href: "https://dhcraft.org/imprint/" },
   ],
   /** The document list, built by node tools/build-document-index.mjs docs */
   documents: "data/index.json",
@@ -29,8 +31,8 @@ export default {
   /** The persons a name points to: the person elements with xml:id in the document's own standOff (D4). */
   registers: {
     persons: {
-      label: "Personen des Dokuments",
-      explain: "Gesucht wird unter den Personen, die das geöffnete Dokument in seiner listPerson führt. Nichts verlässt den Browser.",
+      label: "Persons of the document",
+      explain: "The search looks among the persons the open document lists in its listPerson. Nothing leaves the browser.",
       element: "person",
       name: "persName",
     },

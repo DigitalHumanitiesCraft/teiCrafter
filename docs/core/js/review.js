@@ -6,6 +6,7 @@
 
 import { dropProposal, proposalField, readProposals, setProposals } from "./proposals.js";
 import { $, placeAt } from "./ui.js";
+import { t } from "./labels.js";
 
 /**
  * @typedef {import("./proposals.js").Proposal} Proposal
@@ -52,7 +53,7 @@ export function createReview({ editor, documentId, actions, lineBreak, describe,
     try {
       json = JSON.parse(await file.text());
     } catch {
-      report("error", `${file.name} ist keine lesbare JSON-Datei.`);
+      report("error", t("proposals.notJson", { file: file.name }));
       return;
     }
     try {
@@ -62,10 +63,10 @@ export function createReview({ editor, documentId, actions, lineBreak, describe,
       log = [];
       known = new Set(read.placed.map((p) => p.id));
       $("proposals-log").hidden = true;
-      const notes = [read.placed.length === 1 ? "1 Vorschlag geladen" : `${read.placed.length} Vorschläge geladen`];
-      if (read.stale.length) notes.push(`${read.stale.length} nicht mehr an ihrer Stelle und ausgelassen`);
-      if (read.refused.length) notes.push(`${read.refused.length} abgewiesen, etwa ${read.refused[0].id}: ${read.refused[0].why}`);
-      report(read.placed.length ? "ok" : "error", `${notes.join(", ")}. F8 führt durch die Vorschläge und offenen Stellen.`);
+      const notes = [t("proposals.loaded", { count: read.placed.length })];
+      if (read.stale.length) notes.push(t("proposals.stale", { count: read.stale.length }));
+      if (read.refused.length) notes.push(t("proposals.refused", { count: read.refused.length, id: read.refused[0].id, reason: read.refused[0].why }));
+      report(read.placed.length ? "ok" : "error", t("proposals.loadedNote", { notes: notes.join(", ") }));
       onDecided();
     } catch (err) {
       report("error", err instanceof Error ? err.message : String(err));
@@ -78,7 +79,7 @@ export function createReview({ editor, documentId, actions, lineBreak, describe,
     const facts = await describe(p);
     if (asked !== generation) return;
     shown = p;
-    $("proposal-card-label").textContent = `KI-Vorschlag, ungeprüft${loaded.producer ? ` (${loaded.producer})` : ""}`;
+    $("proposal-card-label").textContent = loaded.producer ? t("proposal.uncheckedBy", { producer: loaded.producer }) : t("proposal.unchecked");
     $("proposal-card-title").textContent = facts.title;
     $("proposal-card-detail").textContent = facts.detail;
     $("proposal-card-detail").toggleAttribute("data-unlinked", facts.unlinked);
@@ -101,7 +102,7 @@ export function createReview({ editor, documentId, actions, lineBreak, describe,
       }),
     );
     list.hidden = !p.basis.length;
-    $("proposal-card-doubt").textContent = p.doubt ? `Zweifel: ${p.doubt}` : "";
+    $("proposal-card-doubt").textContent = p.doubt ? t("proposal.doubt", { doubt: p.doubt }) : "";
     $("proposal-card-doubt").hidden = !p.doubt;
     card.hidden = false;
     const at = editor.coordsAt(p.from);
@@ -125,7 +126,7 @@ export function createReview({ editor, documentId, actions, lineBreak, describe,
     const p = shown && byId(shown.id);
     if (!p) {
       close(true);
-      report("", "Der Vorschlag ist durch eine Bearbeitung entfallen.");
+      report("", t("proposal.gone"));
     }
     return p;
   }

@@ -2,6 +2,7 @@
 // example letter, the refusals at that trust boundary, the declarations an
 // acceptance adds, and how an edit withdraws a proposal.
 
+import "./german.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";

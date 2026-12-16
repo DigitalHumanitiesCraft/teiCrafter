@@ -7,6 +7,7 @@
 // is built here, in one place, so that the texts can later move to labels.
 
 import { scan } from "./lib/xmlscan.js";
+import { t } from "./labels.js";
 
 /**
  * @typedef {import("./validate.js").Diagnostic} Diagnostic
@@ -95,7 +96,7 @@ export function createPlacementCheck({ validator, schemaReady }) {
         const added = addedFindings(old.findings, now.findings);
         return added.length ? { state: "refused", added } : { state: "ok" };
       } catch (err) {
-        return { state: "unchecked", reason: TEXT.failed("das Schema", err instanceof Error ? err.message : String(err)) };
+        return { state: "unchecked", reason: TEXT.failed(t("placement.theSchema"), err instanceof Error ? err.message : String(err)) };
       }
     },
   };
@@ -107,21 +108,24 @@ const PLACES = 6;
 /** The texts of this module in the words of the interface. */
 export const TEXT = {
   /** @param {string} label @param {number} limit */
-  timeout: (label, limit) => `Die Prüfung gegen ${label} hat nicht innerhalb von ${(limit / 1000).toLocaleString("de-AT")} s geantwortet.`,
+  timeout: (label, limit) => t("placement.timeout", { schema: label, seconds: limit / 1000 }),
   /** @param {string} label @param {string} detail */
-  failed: (label, detail) => `Die Prüfung gegen ${label} ist fehlgeschlagen${detail ? `: ${detail}` : ""}.`,
+  failed: (label, detail) => t(detail ? "check.failedWith" : "check.failed", { what: t("check.against", { schema: label }), detail }),
   /**
    * Why an element was not written: TEI does not allow it where it would
    * stand, inside its parent, and where the schema lets it stand at all.
    * @param {string} element @param {string} parent @param {string[]} places
    */
   refused(element, parent, places) {
-    const where = places.length ? ` Stehen kann <${element}> etwa in ${places.slice(0, PLACES).map((p) => `<${p}>`).join(", ")}${places.length > PLACES ? ` und ${places.length - PLACES} weiteren Elementen` : ""}.` : "";
-    return `Nicht ausgezeichnet: TEI erlaubt <${element}> an dieser Stelle nicht, hier in <${parent}>.${where}`;
+    const named = places.slice(0, PLACES).map((p) => `<${p}>`).join(", ");
+    const where = places.length ? ` ${places.length > PLACES ? t("placement.whereMore", { element, places: named, count: places.length - PLACES }) : t("placement.where", { element, places: named })}` : "";
+    return `${t("placement.refused", { element, parent })}${where}`;
   },
   /** The finding of the schema itself, for the one who wants it. @param {Diagnostic} d */
-  finding: (d) => `Das Schema meldet in Zeile ${d.line}: ${d.message}`,
+  finding: (d) => t("placement.finding", { line: d.line, message: d.message }),
   /** @param {string} reason */
-  unchecked: (reason) => `${reason} Ob TEI das Element hier erlaubt, ist daher nicht geprüft. „Ohne Prüfung schreiben“ schreibt es trotzdem.`,
-  writeUnchecked: "Ohne Prüfung schreiben",
+  unchecked: (reason) => `${reason} ${t("placement.unchecked")}`,
+  get writeUnchecked() {
+    return t("placement.writeUnchecked");
+  },
 };

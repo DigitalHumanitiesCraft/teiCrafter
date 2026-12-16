@@ -1,14 +1,15 @@
 // The changes since opening or saving, as a line comparison before a commit.
 
 import { hunks, jumpLine, lineDiff } from "./diff.js";
+import { t } from "./labels.js";
 import { $ } from "./ui.js";
 
-/** @type {Record<string, [string, string]>} sign and its spoken word per line kind */
-const SIGN = { same: ["", ""], del: ["−", "entfernt"], add: ["+", "hinzugefügt"] };
+/** @type {Record<string, [string, string]>} sign and the key of its spoken word per line kind */
+const SIGN = { same: ["", ""], del: ["−", "changes.removed"], add: ["+", "changes.added"] };
 
 /**
  * @param {{ before: string, after: string, since: string, jumpTo: (line: number) => void }} options
- * `since` names the event `before` stems from, "Öffnen" or "Speichern".
+ * `since` names the event `before` stems from, "opening", "creating" or "saving".
  */
 export function showChanges({ before, after, since, jumpTo }) {
   const dialog = /** @type {HTMLDialogElement} */ ($("diff-dialog"));
@@ -16,16 +17,16 @@ export function showChanges({ before, after, since, jumpTo }) {
   const groups = hunks(lines);
   const removed = lines.filter((l) => l.kind === "del").length;
   const added = lines.filter((l) => l.kind === "add").length;
-  $("diff-title").textContent = `Änderungen seit dem ${since}`;
+  $("diff-title").textContent = t("changes.title", { since: t(`since.${since}`) });
   $("diff-summary").textContent = groups.length
-    ? `${removed} ${removed === 1 ? "Zeile" : "Zeilen"} entfernt, ${added} hinzugefügt, an ${groups.length} ${groups.length === 1 ? "Stelle" : "Stellen"}.`
-    : `Keine Änderungen seit dem ${since}.`;
+    ? t("changes.summary", { removed: t("changes.lines", { count: removed }), added, places: t("changes.places", { count: groups.length }) })
+    : t("changes.none", { since: t(`since.${since}`) });
   const body = $("diff-body");
   body.replaceChildren();
   for (const group of groups) {
     const section = document.createElement("section");
     const line = jumpLine(group);
-    const jump = Object.assign(document.createElement("button"), { type: "button", className: "link", textContent: `Zeile ${line}` });
+    const jump = Object.assign(document.createElement("button"), { type: "button", className: "link", textContent: t("common.line", { line }) });
     jump.addEventListener("click", () => {
       dialog.close();
       jumpTo(line);
@@ -44,7 +45,7 @@ export function showChanges({ before, after, since, jumpTo }) {
         signEl,
         Object.assign(document.createElement("span"), { className: "diff-text", textContent: l.text }),
       );
-      if (word) row.prepend(Object.assign(document.createElement("span"), { className: "visually-hidden", textContent: `${word}: ` }));
+      if (word) row.prepend(Object.assign(document.createElement("span"), { className: "visually-hidden", textContent: `${t(word)}: ` }));
       section.append(row);
     }
     body.append(section);

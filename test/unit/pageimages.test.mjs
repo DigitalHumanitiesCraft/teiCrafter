@@ -3,6 +3,7 @@
 // the web, an address beside a document of the list, or a file of a folder
 // the person opened, found by the longest ending of its path.
 
+import "./german.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { leavesFolder, matchInFolder, placeOf, teiPages, viewerPages } from "../../docs/core/js/pageimages.js";

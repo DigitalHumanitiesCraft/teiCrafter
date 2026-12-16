@@ -4,6 +4,7 @@
 // before any fault, or, under a declared version 1.1, at a character that
 // the two versions judge differently.
 
+import "./german.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -60,10 +61,10 @@ test("the name of a libxml2 option inside the document makes no fault a limit", 
 
 test("TC-VAL-01 every limit the vendored libxml2 has is not checked, by its code or by its code with the complete message, and named in words", async () => {
   const cases = [
-    ["<" + "n".repeat(50001) + "/>", /Namen .* 50 000 Zeichen/],
-    ["<a><?" + "p".repeat(50001) + " x?></a>", /Namen .* 50 000 Zeichen/],
-    ["<a>&" + "e".repeat(50001) + ";</a>", /Namen .* 50 000 Zeichen/],
-    ["<a><!--" + "x".repeat(10_000_001) + "--></a>", /Kommentare nur bis zu einer Länge von 10 000 000 Zeichen/],
+    ["<" + "n".repeat(50001) + "/>", /Namen .* 50.000 Zeichen/],
+    ["<a><?" + "p".repeat(50001) + " x?></a>", /Namen .* 50.000 Zeichen/],
+    ["<a>&" + "e".repeat(50001) + ";</a>", /Namen .* 50.000 Zeichen/],
+    ["<a><!--" + "x".repeat(10_000_001) + "--></a>", /Kommentare nur bis zu einer Länge von 10.000.000 Zeichen/],
     ["<a>" + "x".repeat(10_000_001) + "</a>", /Grenze/],
     ['<a b="' + "x".repeat(10_000_001) + '"/>', /Grenze/],
     ["<!DOCTYPE a [" + Array.from({ length: 60 }, (_, i) => `<!ENTITY e${i} "${i < 59 ? `&e${i + 1};` : "x"}">`).join("") + "]><a>&e0;</a>", /Entitäten/],

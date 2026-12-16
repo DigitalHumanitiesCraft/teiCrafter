@@ -1,6 +1,8 @@
 <!-- The interface of the core, which js/boot.js puts into the body of index.html
      once the edition has passed its check. Texts that name an edition are set
-     by the composition root from the slots of the edition. -->
+     by the composition root from the slots of the edition. A place {{key}}
+     takes the text of that key in the language of the edition (js/labels.js),
+     put in by boot.js before the markup reaches the page. -->
   <!-- Icon sprite: stroke icons drawn in currentColor, referenced with <use>. -->
   <svg class="sprite" aria-hidden="true">
     <symbol id="i-open" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1H7.5a2 2 0 0 0-1.9 1.4L3.5 18"/><path d="M3.5 18 6 11h16l-2.4 7a2 2 0 0 1-1.9 1H5a2 2 0 0 1-1.5-1z"/></symbol>
@@ -48,96 +50,96 @@
   </svg>
 
   <header class="app-header">
-    <a class="wordmark" href="https://dhcraft.org/teiCrafter/" aria-label="teiCrafter" data-tip="Startseite von teiCrafter"><i>&lt;</i>tei<i>Crafter</i><i>&gt;</i></a>
+    <a class="wordmark" href="https://dhcraft.org/teiCrafter/" aria-label="teiCrafter" data-tip="{{header.home}}"><i>&lt;</i>tei<i>Crafter</i><i>&gt;</i></a>
     <h1 class="doc-id">
-      <button id="docs-button" class="doc-switch" type="button" aria-haspopup="dialog" aria-describedby="doc-meta" data-tip="Dokument wechseln">
+      <button id="docs-button" class="doc-switch" type="button" aria-haspopup="dialog" aria-describedby="doc-meta" data-tip="{{header.switchDocument}}">
         <span id="doc-title"></span>
         <svg id="docs-arrow" class="icon" aria-hidden="true"><use href="#i-down"/></svg>
       </button>
     </h1>
     <p id="doc-meta" class="visually-hidden"></p>
-    <div id="reading-switch" class="segmented reading-switch" role="group" aria-label="Ansicht" hidden>
-      <button id="show-text" type="button" aria-pressed="true">Text</button>
-      <button id="show-facs" type="button" aria-pressed="false">Faksimile</button>
+    <div id="reading-switch" class="segmented reading-switch" role="group" aria-label="{{view.group}}" hidden>
+      <button id="show-text" type="button" aria-pressed="true">{{view.text}}</button>
+      <button id="show-facs" type="button" aria-pressed="false">{{view.facsimile}}</button>
     </div>
     <div class="doc-work">
-      <button id="work-button" class="check" type="button" data-tip="Nächste offene Stelle" data-key="F8">
-        <svg class="icon" aria-hidden="true"><use href="#i-task"/></svg><span id="work-label" class="label">offene Stellen</span><span id="work-count" class="count" aria-hidden="true"></span>
+      <button id="work-button" class="check" type="button" data-tip="{{work.next}}" data-key="F8">
+        <svg class="icon" aria-hidden="true"><use href="#i-task"/></svg><span id="work-label" class="label">{{work.label}}</span><span id="work-count" class="count" aria-hidden="true"></span>
       </button>
       <p id="doc-state" class="doc-state" role="status"><span id="doc-state-label"></span><span id="doc-state-detail" class="doc-state-detail"></span></p>
-      <button id="accept" type="button" class="primary" data-tip="Bestätigt die Übereinstimmung mit dem Faksimile&#10;Gültig, nichts mehr offen" hidden>Abnehmen</button>
+      <button id="accept" type="button" class="primary" data-tip="{{accept.tip}}" hidden>{{accept.button}}</button>
       <p id="save-state" class="visually-hidden" role="status"></p>
     </div>
     <div class="toolbar header-tools">
-      <button id="actions-button" class="icon-button" type="button" aria-haspopup="dialog" aria-label="Annotationsaktionen" data-tip="Annotationsaktionen einrichten">
+      <button id="actions-button" class="icon-button" type="button" aria-haspopup="dialog" aria-label="{{actions.title}}" data-tip="{{actions.setUp}}">
         <svg class="icon"><use href="#i-settings"/></svg>
       </button>
       <input id="tei-file" type="file" accept=".xml,.txt,application/xml,text/xml,text/plain" hidden>
-      <button id="proposals-button" class="word-button" type="button" data-tip="KI-Vorschläge aus einer Datei laden&#10;Du entscheidest über jeden einzeln">
-        <svg class="icon" aria-hidden="true"><use href="#i-proposal"/></svg><span>KI-Vorschläge</span>
+      <button id="proposals-button" class="word-button" type="button" data-tip="{{proposals.loadTip}}">
+        <svg class="icon" aria-hidden="true"><use href="#i-proposal"/></svg><span>{{proposals.button}}</span>
       </button>
       <input id="proposals-file" type="file" accept=".json,application/json" hidden>
-      <button id="proposals-log" class="icon-button" type="button" aria-label="Prüfprotokoll speichern" data-tip="Prüfprotokoll speichern&#10;Deine Entscheidungen über die KI-Vorschläge" hidden>
+      <button id="proposals-log" class="icon-button" type="button" aria-label="{{proposals.log}}" data-tip="{{proposals.logTip}}" hidden>
         <svg class="icon"><use href="#i-log"/></svg>
       </button>
       <button id="editor-button" class="quiet-button" type="button" aria-haspopup="dialog" hidden>
         <svg class="icon" aria-hidden="true"><use href="#i-person"/></svg><span id="editor-label"></span>
       </button>
-      <button id="tei-save" class="save-button" type="button" data-tip="Speichern" data-key="Strg+S">
-        <svg class="icon"><use href="#i-save"/></svg><span>Speichern</span>
+      <button id="tei-save" class="save-button" type="button" data-tip="{{save.button}}" data-key="{{keys.save}}">
+        <svg class="icon"><use href="#i-save"/></svg><span>{{save.button}}</span>
       </button>
     </div>
   </header>
 
   <section id="start" class="start-panel" aria-labelledby="start-heading" hidden>
-    <h2 id="start-heading">Kein Dokument geöffnet</h2>
+    <h2 id="start-heading">{{start.heading}}</h2>
     <p id="start-note" class="start-note" role="status" hidden></p>
-    <p class="edit-only">Öffne eine TEI-Datei von deinem Rechner<span class="new-only">, lege ein neues Dokument an</span> oder wähle ein Dokument aus den Sammlungen.</p>
-    <p class="reading-only">Wähle ein Dokument aus den Sammlungen.</p>
+    <p class="edit-only">{{start.introOpen}}<span class="new-only">{{start.introNew}}</span>{{start.introChoose}}</p>
+    <p class="reading-only">{{start.introReading}}</p>
     <div class="start-actions">
-      <button id="start-open" type="button" class="primary edit-only"><svg class="icon"><use href="#i-open"/></svg>TEI-Datei öffnen</button>
-      <button id="start-new" type="button" class="edit-only new-only" aria-haspopup="dialog"><svg class="icon"><use href="#i-new"/></svg>Neues Dokument</button>
-      <button id="start-docs" type="button"><svg class="icon"><use href="#i-docs"/></svg>Aus den Sammlungen wählen</button>
+      <button id="start-open" type="button" class="primary edit-only"><svg class="icon"><use href="#i-open"/></svg>{{start.open}}</button>
+      <button id="start-new" type="button" class="edit-only new-only" aria-haspopup="dialog"><svg class="icon"><use href="#i-new"/></svg>{{newdoc.title}}</button>
+      <button id="start-docs" type="button"><svg class="icon"><use href="#i-docs"/></svg>{{start.collections}}</button>
     </div>
-    <p id="start-save-file" class="start-hint edit-only">Eine geöffnete Datei wird beim Speichern selbst geändert. Für ein Dokument aus der Liste fragt der Browser beim ersten Speichern, wohin es geschrieben wird: Wähle seine Datei in deiner Arbeitskopie, dann wird diese geändert.</p>
-    <p id="start-save-download" class="start-hint edit-only">Dieser Browser kann keine Datei selbst ändern. Beim Speichern übergibt er das Dokument als Download, der die Datei in deiner Arbeitskopie nicht ersetzt.</p>
-    <p class="start-hint edit-only new-only">Eine Textdatei (.txt) wird beim Öffnen zu einem neuen Dokument.</p>
+    <p id="start-save-file" class="start-hint edit-only">{{start.saveInPlace}}</p>
+    <p id="start-save-download" class="start-hint edit-only">{{start.saveDownload}}</p>
+    <p class="start-hint edit-only new-only">{{start.textFile}}</p>
   </section>
 
   <main id="workspace" class="workspace">
     <section class="pane pane-text" aria-labelledby="text-heading">
-      <h2 id="text-heading" class="visually-hidden">TEI-Quelltext</h2>
+      <h2 id="text-heading" class="visually-hidden">{{view.source}}</h2>
       <div class="toolbar">
-        <div id="view-switch" class="segmented" role="group" aria-label="Ansicht">
-          <button id="view-xml" type="button" aria-pressed="true" data-tip="TEI-Quelltext">XML</button>
-          <button id="view-text" type="button" aria-pressed="false">Text</button>
+        <div id="view-switch" class="segmented" role="group" aria-label="{{view.group}}">
+          <button id="view-xml" type="button" aria-pressed="true" data-tip="{{view.source}}">XML</button>
+          <button id="view-text" type="button" aria-pressed="false">{{view.text}}</button>
         </div>
         <button id="check-button" class="check" type="button" aria-describedby="check-facts">
-          <svg class="icon" aria-hidden="true"><use href="#i-validate"/></svg><span id="check-label" class="label">Prüfen</span>
+          <svg class="icon" aria-hidden="true"><use href="#i-validate"/></svg><span id="check-label" class="label">{{check.button}}</span>
         </button>
-        <span id="check-facts" class="visually-hidden"><span id="wf-label">Nicht geprüft</span>, <span id="valid-label">Validieren</span></span>
+        <span id="check-facts" class="visually-hidden"><span id="wf-label">{{check.notChecked}}</span>, <span id="valid-label">{{check.validate}}</span></span>
         <span class="toolbar-gap"></span>
-        <button id="diff-button" class="word-button" type="button" aria-haspopup="dialog" aria-label="Änderungen seit dem Öffnen" data-tip="Änderungen zeigen&#10;Seit dem Öffnen oder letzten Speichern">
-          <svg class="icon" aria-hidden="true"><use href="#i-diff"/></svg><span>Änderungen</span>
+        <button id="diff-button" class="word-button" type="button" aria-haspopup="dialog" aria-label="{{changes.sinceOpening}}" data-tip="{{changes.tip}}">
+          <svg class="icon" aria-hidden="true"><use href="#i-diff"/></svg><span>{{changes.button}}</span>
         </button>
-        <button id="size-button" class="icon-button" type="button" popovertarget="size-panel" aria-label="Schriftgröße" data-tip="Schriftgröße" data-key="Strg+Mausrad">
+        <button id="size-button" class="icon-button" type="button" popovertarget="size-panel" aria-label="{{size.title}}" data-tip="{{size.title}}" data-key="{{keys.wheel}}">
           <svg class="icon"><use href="#i-size"/></svg>
         </button>
-        <div id="size-panel" class="size-panel" popover role="group" aria-label="Schriftgröße">
-          <button id="zoom-out" class="icon-button" type="button" aria-label="Schrift verkleinern" data-tip="Schrift verkleinern" data-key="Strg+Mausrad">
+        <div id="size-panel" class="size-panel" popover role="group" aria-label="{{size.title}}">
+          <button id="zoom-out" class="icon-button" type="button" aria-label="{{size.smaller}}" data-tip="{{size.smaller}}" data-key="{{keys.wheel}}">
             <svg class="icon"><use href="#i-zoom-out"/></svg>
           </button>
-          <button id="zoom-reset" class="zoom-label" type="button" aria-label="Schriftgröße zurücksetzen" data-tip="Schriftgröße zurücksetzen">100 %</button>
-          <button id="zoom-in" class="icon-button" type="button" aria-label="Schrift vergrößern" data-tip="Schrift vergrößern" data-key="Strg+Mausrad">
+          <button id="zoom-reset" class="zoom-label" type="button" aria-label="{{size.reset}}" data-tip="{{size.reset}}">{{size.percent100}}</button>
+          <button id="zoom-in" class="icon-button" type="button" aria-label="{{size.larger}}" data-tip="{{size.larger}}" data-key="{{keys.wheel}}">
             <svg class="icon"><use href="#i-zoom-in"/></svg>
           </button>
         </div>
-        <button id="wrap-toggle" class="icon-button" type="button" aria-pressed="true" aria-label="Lange Zeilen umbrechen" data-tip="Lange Zeilen umbrechen">
+        <button id="wrap-toggle" class="icon-button" type="button" aria-pressed="true" aria-label="{{view.wrap}}" data-tip="{{view.wrap}}">
           <svg class="icon"><use href="#i-wrap"/></svg>
         </button>
-        <div id="layout-switch" class="segmented segmented-icons" role="group" aria-label="Satz" hidden>
-          <button id="layout-lines" type="button" aria-pressed="true" data-tip="Zeilen wie im Original"><svg class="icon" aria-hidden="true"><use href="#i-lines"/></svg><span class="label">Zeilen</span></button>
-          <button id="layout-flow" type="button" aria-pressed="false" data-tip="Absätze als Fließtext"><svg class="icon" aria-hidden="true"><use href="#i-flow"/></svg><span class="label">Fließtext</span></button>
+        <div id="layout-switch" class="segmented segmented-icons" role="group" aria-label="{{layout.group}}" hidden>
+          <button id="layout-lines" type="button" aria-pressed="true" data-tip="{{layout.linesTip}}"><svg class="icon" aria-hidden="true"><use href="#i-lines"/></svg><span class="label">{{layout.lines}}</span></button>
+          <button id="layout-flow" type="button" aria-pressed="false" data-tip="{{layout.flowTip}}"><svg class="icon" aria-hidden="true"><use href="#i-flow"/></svg><span class="label">{{layout.flow}}</span></button>
         </div>
       </div>
       <div id="editor" class="code"></div>
@@ -146,100 +148,100 @@
     </section>
 
     <div id="splitter" class="splitter" role="separator" tabindex="0" aria-orientation="vertical"
-      aria-controls="image-pane" aria-label="Breite des Faksimiles"
+      aria-controls="image-pane" aria-label="{{facsimile.width}}"
       aria-valuemin="20" aria-valuemax="100" aria-valuenow="50"></div>
 
     <section id="image-pane" class="pane pane-image" aria-labelledby="image-heading">
-      <h2 id="image-heading" class="visually-hidden">Faksimile</h2>
+      <h2 id="image-heading" class="visually-hidden">{{view.facsimile}}</h2>
       <div class="toolbar facs-bar">
         <div id="view-tools" class="toolbar">
-          <button id="page-prev" class="icon-button" type="button" aria-label="Vorherige Seite" data-tip="Vorherige Seite">
+          <button id="page-prev" class="icon-button" type="button" aria-label="{{facsimile.previous}}" data-tip="{{facsimile.previous}}">
             <svg class="icon"><use href="#i-prev"/></svg>
           </button>
           <span id="page-label" class="page-label" aria-live="polite"></span>
-          <button id="page-next" class="icon-button" type="button" aria-label="Nächste Seite" data-tip="Nächste Seite">
+          <button id="page-next" class="icon-button" type="button" aria-label="{{facsimile.next}}" data-tip="{{facsimile.next}}">
             <svg class="icon"><use href="#i-next"/></svg>
           </button>
           <span class="toolbar-sep"></span>
-          <button id="img-out" class="icon-button" type="button" aria-label="Bild verkleinern" data-tip="Bild verkleinern">
+          <button id="img-out" class="icon-button" type="button" aria-label="{{facsimile.zoomOut}}" data-tip="{{facsimile.zoomOut}}">
             <svg class="icon"><use href="#i-minus"/></svg>
           </button>
-          <button id="img-fit" class="icon-button" type="button" aria-label="Bild einpassen" data-tip="Ganze Seite zeigen">
+          <button id="img-fit" class="icon-button" type="button" aria-label="{{facsimile.fit}}" data-tip="{{facsimile.fitTip}}">
             <svg class="icon"><use href="#i-fit"/></svg>
           </button>
-          <button id="img-in" class="icon-button" type="button" aria-label="Bild vergrößern" data-tip="Bild vergrößern">
+          <button id="img-in" class="icon-button" type="button" aria-label="{{facsimile.zoomIn}}" data-tip="{{facsimile.zoomIn}}">
             <svg class="icon"><use href="#i-plus"/></svg>
           </button>
           <span class="toolbar-sep"></span>
-          <button id="rotate" class="icon-button" type="button" aria-label="Bild drehen" data-tip="Bild im Uhrzeigersinn drehen">
+          <button id="rotate" class="icon-button" type="button" aria-label="{{facsimile.rotate}}" data-tip="{{facsimile.rotateTip}}">
             <svg class="icon"><use href="#i-rotate"/></svg>
           </button>
         </div>
         <span class="toolbar-gap"></span>
-        <button id="source-toggle" class="icon-button" type="button" aria-expanded="false" aria-controls="iiif-form" aria-label="Anderes Faksimile laden" data-tip="Anderes Faksimile laden&#10;Adresse eines IIIF-Manifests oder Bildes">
+        <button id="source-toggle" class="icon-button" type="button" aria-expanded="false" aria-controls="iiif-form" aria-label="{{facsimile.other}}" data-tip="{{facsimile.otherTip}}">
           <svg class="icon"><use href="#i-facsimile"/></svg>
         </button>
-        <button id="facs-hide" class="icon-button" type="button" aria-label="Faksimile ausblenden" data-tip="Faksimile ausblenden">
+        <button id="facs-hide" class="icon-button" type="button" aria-label="{{facsimile.hide}}" data-tip="{{facsimile.hide}}">
           <svg class="icon"><use href="#i-hide"/></svg>
         </button>
       </div>
-      <div id="viewer" class="viewer" role="img" aria-label="Faksimile"></div>
+      <div id="viewer" class="viewer" role="img" aria-label="{{view.facsimile}}"></div>
       <div class="facs-foot">
         <p id="iiif-status" class="status" role="status"></p>
-        <button id="image-folder-open" class="link" type="button" hidden>Bildordner öffnen</button>
+        <button id="image-folder-open" class="link" type="button" hidden>{{facsimile.openFolder}}</button>
         <input id="image-folder" type="file" webkitdirectory multiple hidden>
         <form id="iiif-form" class="source-form" hidden>
           <label class="iiif-field">
-            <span class="visually-hidden">IIIF-Manifest, info.json oder Bild-URL</span>
-            <input id="iiif-url" type="url" required placeholder="IIIF-Manifest, info.json oder Bild-URL">
+            <span class="visually-hidden">{{facsimile.address}}</span>
+            <input id="iiif-url" type="url" required placeholder="{{facsimile.address}}">
           </label>
-          <button type="submit">Laden</button>
+          <button type="submit">{{facsimile.load}}</button>
         </form>
       </div>
     </section>
 
-    <button id="facs-show" class="icon-button facs-show" type="button" aria-label="Faksimile einblenden"
-      data-tip="Faksimile einblenden" hidden>
+    <button id="facs-show" class="icon-button facs-show" type="button" aria-label="{{facsimile.show}}"
+      data-tip="{{facsimile.show}}" hidden>
       <svg class="icon"><use href="#i-show"/></svg>
     </button>
   </main>
 
   <footer class="app-footer">
-    <p class="reading-only">Bearbeiten kannst du am Computer.</p>
-    <nav id="footer-links" class="footer-links" aria-label="Über diese Seite" hidden></nav>
-    <button id="keys-button" class="footer-button edit-only" type="button" aria-haspopup="dialog">Tastenkürzel</button>
+    <p class="reading-only">{{reading.editOnComputer}}</p>
+    <nav id="footer-links" class="footer-links" aria-label="{{footer.about}}" hidden></nav>
+    <button id="keys-button" class="footer-button edit-only" type="button" aria-haspopup="dialog">{{keys.title}}</button>
   </footer>
 
-  <div id="actions" class="actions" role="menu" aria-label="Annotieren" tabindex="-1" hidden>
+  <div id="actions" class="actions" role="menu" aria-label="{{menu.label}}" tabindex="-1" hidden>
     <div id="actions-quote" class="actions-quote" aria-live="polite"></div>
     <p id="actions-note" class="actions-note" aria-live="polite" hidden></p>
     <div id="actions-items" class="actions-items"></div>
-    <p id="actions-empty" class="actions-note" hidden>Keine Aktion eingeschaltet. Unter „Aktionen“ im Kopf lassen sie sich einschalten.</p>
+    <p id="actions-empty" class="actions-note" hidden>{{menu.noAction}}</p>
   </div>
 
-  <div id="mark-card" class="mark-card" role="group" aria-label="Auszeichnung" hidden>
+  <div id="mark-card" class="mark-card" role="group" aria-label="{{card.label}}" hidden>
     <p id="mark-card-title" class="mark-card-title"></p>
     <p id="mark-card-detail" class="mark-card-detail"></p>
     <p id="mark-card-note" class="mark-card-note" hidden></p>
     <div class="toolbar">
-      <button id="mark-card-change" type="button">Ändern</button>
-      <button id="mark-card-remove" type="button">Entfernen</button>
+      <button id="mark-card-change" type="button">{{card.change}}</button>
+      <button id="mark-card-remove" type="button">{{card.remove}}</button>
     </div>
     <button id="mark-card-outer" class="link-button" type="button" hidden></button>
   </div>
 
-  <div id="proposal-card" class="mark-card proposal-card" role="group" aria-label="Vorschlag" hidden>
-    <div id="proposal-card-head" class="card-head"><p id="proposal-card-label" class="proposal-card-label">KI-Vorschlag, ungeprüft</p></div>
+  <div id="proposal-card" class="mark-card proposal-card" role="group" aria-label="{{proposal.label}}" hidden>
+    <div id="proposal-card-head" class="card-head"><p id="proposal-card-label" class="proposal-card-label">{{proposal.unchecked}}</p></div>
     <p id="proposal-card-title" class="mark-card-title"></p>
     <p id="proposal-card-detail" class="mark-card-detail"></p>
     <ul id="proposal-card-basis" class="proposal-card-basis"></ul>
     <p id="proposal-card-doubt" class="mark-card-note" hidden></p>
     <div class="toolbar">
-      <button id="proposal-accept" type="button" class="primary">Annehmen</button>
-      <button id="proposal-change" type="button">Ändern</button>
-      <button id="proposal-reject" type="button">Ablehnen</button>
+      <button id="proposal-accept" type="button" class="primary">{{proposal.accept}}</button>
+      <button id="proposal-change" type="button">{{card.change}}</button>
+      <button id="proposal-reject" type="button">{{proposal.reject}}</button>
     </div>
-    <p class="mark-card-note">Enter nimmt an, Entf lehnt ab, Esc kehrt zum Text zurück.</p>
+    <p class="mark-card-note">{{proposal.keys}}</p>
   </div>
 
   <dialog id="mark-dialog" class="person-dialog mark-dialog" aria-labelledby="mark-title" aria-describedby="mark-text">
@@ -247,18 +249,18 @@
       <h2 id="mark-title"></h2>
       <p id="mark-text" class="mark-text"></p>
       <div id="mark-choose" class="mark-choose" hidden>
-        <label class="field"><span class="field-label">Element suchen</span><input id="mark-element-query" type="search" autocomplete="off" placeholder="Name oder Beschreibung"></label>
+        <label class="field"><span class="field-label">{{dialog.findElement}}</span><input id="mark-element-query" type="search" autocomplete="off" placeholder="{{dialog.findElementPlaceholder}}"></label>
         <p id="mark-element-status" class="field-hint" role="status"></p>
-        <ul id="mark-element-results" class="results element-results" aria-label="Elemente"></ul>
+        <ul id="mark-element-results" class="results element-results" aria-label="{{dialog.elements}}"></ul>
       </div>
       <div id="mark-fields" class="mark-fields"></div>
-      <label id="mark-attribute-row" class="field" hidden><span class="field-label">Attribut angeben</span><select id="mark-attribute"></select></label>
+      <label id="mark-attribute-row" class="field" hidden><span class="field-label">{{dialog.attribute}}</span><select id="mark-attribute"></select></label>
       <p id="mark-status" class="status" role="status"></p>
       <p id="mark-preview" class="preview"></p>
       <div class="toolbar dialog-actions">
-        <button type="button" id="mark-cancel">Abbrechen</button>
-        <button type="button" id="mark-unlinked" data-tip="Nur markieren&#10;Bleibt offene Stelle, bis die Verknüpfung ergänzt ist">Ohne Verknüpfung markieren</button>
-        <button type="submit" id="mark-apply" class="primary" value="apply">Annotieren</button>
+        <button type="button" id="mark-cancel">{{common.cancel}}</button>
+        <button type="button" id="mark-unlinked" data-tip="{{dialog.unlinkedTip}}">{{dialog.unlinked}}</button>
+        <button type="submit" id="mark-apply" class="primary" value="apply">{{dialog.apply}}</button>
       </div>
     </form>
   </dialog>
@@ -266,24 +268,24 @@
   <dialog id="docs-dialog" class="docs-dialog" aria-labelledby="docs-title">
     <form method="dialog">
       <div class="docs-head">
-        <h2 id="docs-title">Dokumente</h2>
-        <button id="tei-open" type="button" aria-label="Datei vom Computer öffnen" data-tip="TEI-Datei öffnen&#10;Speichern schreibt direkt in diese Datei"><svg class="icon" aria-hidden="true"><use href="#i-open"/></svg><span>Datei vom Computer</span></button>
-        <button id="new-doc" type="button" class="edit-only new-only" aria-haspopup="dialog" aria-label="Neues Dokument anlegen" data-tip="Neues Dokument&#10;Aus der Vorlage der Edition, leer oder aus einer Textdatei"><svg class="icon" aria-hidden="true"><use href="#i-new"/></svg><span>Neues Dokument</span></button>
-        <button id="docs-close" class="icon-button" type="submit" aria-label="Schließen" data-tip="Schließen" data-key="Esc"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+        <h2 id="docs-title">{{docs.title}}</h2>
+        <button id="tei-open" type="button" aria-label="{{docs.openFile}}" data-tip="{{docs.openFileTip}}"><svg class="icon" aria-hidden="true"><use href="#i-open"/></svg><span>{{docs.fromComputer}}</span></button>
+        <button id="new-doc" type="button" class="edit-only new-only" aria-haspopup="dialog" aria-label="{{newdoc.create}}" data-tip="{{newdoc.tip}}"><svg class="icon" aria-hidden="true"><use href="#i-new"/></svg><span>{{newdoc.title}}</span></button>
+        <button id="docs-close" class="icon-button" type="submit" aria-label="{{common.close}}" data-tip="{{common.close}}" data-key="{{keys.escape}}"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
       </div>
       <label>
-        <span class="visually-hidden">Dokumente durchsuchen, nach Titel, Signatur, Sammlung oder Objekt-ID</span>
-        <input id="docs-query" type="search" autocomplete="off" placeholder="Titel oder Signatur">
+        <span class="visually-hidden">{{docs.searchLabel}}</span>
+        <input id="docs-query" type="search" autocomplete="off" placeholder="{{docs.searchPlaceholder}}">
       </label>
       <div class="docs-filter">
-        <div id="docs-collections" class="chips" role="group" aria-label="Sammlung"></div>
+        <div id="docs-collections" class="chips" role="group" aria-label="{{docs.collection}}"></div>
         <label>
-          <span class="visually-hidden">Arbeitsstand</span>
+          <span class="visually-hidden">{{docs.stateLabel}}</span>
           <select id="docs-state">
-            <option value="">Alle Stände</option>
-            <option value="open">Mit offenen Stellen</option>
-            <option value="draft">In Bearbeitung</option>
-            <option value="approved">Abgenommen</option>
+            <option value="">{{docs.allStates}}</option>
+            <option value="open">{{docs.withOpen}}</option>
+            <option value="draft">{{state.draft}}</option>
+            <option value="approved">{{state.approved}}</option>
           </select>
         </label>
       </div>
@@ -294,66 +296,66 @@
 
   <dialog id="new-dialog" class="ask-dialog new-dialog" aria-labelledby="new-title" aria-describedby="new-source">
     <form id="new-form" method="dialog" novalidate>
-      <h2 id="new-title">Neues Dokument</h2>
+      <h2 id="new-title">{{newdoc.title}}</h2>
       <p id="new-source" class="dialog-hint" hidden></p>
       <div id="new-fields" class="new-fields"></div>
       <p id="new-error" class="status" data-state="error" role="alert"></p>
       <div class="toolbar dialog-actions">
-        <button id="new-cancel" type="button">Abbrechen</button>
-        <button id="new-create" type="submit" class="primary">Anlegen</button>
+        <button id="new-cancel" type="button">{{common.cancel}}</button>
+        <button id="new-create" type="submit" class="primary">{{newdoc.createButton}}</button>
       </div>
     </form>
   </dialog>
 
   <dialog id="actions-dialog" class="actions-dialog" aria-labelledby="actions-title">
     <form method="dialog">
-      <h2 id="actions-title">Annotationsaktionen</h2>
-      <p class="dialog-hint">Diese Aktionen bietet das Menü an, wenn du Text markierst. Was du ausschaltest, fehlt im Menü, seine Stellen bleiben offen.</p>
+      <h2 id="actions-title">{{actions.title}}</h2>
+      <p class="dialog-hint">{{actions.hint}}</p>
       <p id="actions-schema" class="dialog-hint" hidden></p>
-      <div class="action-row action-head" aria-hidden="true"><span></span><span></span><span>Bezeichnung</span><span>Taste</span><span>Kodierung</span></div>
+      <div class="action-row action-head" aria-hidden="true"><span></span><span></span><span>{{actions.headLabel}}</span><span>{{actions.headKey}}</span><span>{{actions.headEncoding}}</span></div>
       <ul id="actions-list" class="action-list"></ul>
       <p id="actions-status" class="status" role="status"></p>
       <div class="toolbar dialog-actions">
         <span id="actions-save-reason" class="save-reason"></span>
-        <button type="button" id="actions-folder">Repository-Ordner wählen</button>
-        <button type="button" id="actions-save" class="primary">Speichern</button>
-        <button type="submit">Schließen</button>
+        <button type="button" id="actions-folder">{{actions.chooseFolder}}</button>
+        <button type="button" id="actions-save" class="primary">{{save.button}}</button>
+        <button type="submit">{{common.close}}</button>
       </div>
     </form>
   </dialog>
 
   <dialog id="keys-dialog" class="keys-dialog" aria-labelledby="keys-title">
     <form method="dialog">
-      <h2 id="keys-title">Tastenkürzel</h2>
+      <h2 id="keys-title">{{keys.title}}</h2>
       <div id="keys-list" class="keys-groups"></div>
       <div class="toolbar dialog-actions">
-        <button type="submit" class="primary">Schließen</button>
+        <button type="submit" class="primary">{{common.close}}</button>
       </div>
     </form>
   </dialog>
 
   <dialog id="diff-dialog" class="diff-dialog" aria-labelledby="diff-title">
     <form method="dialog">
-      <h2 id="diff-title">Änderungen seit dem Öffnen</h2>
+      <h2 id="diff-title">{{changes.sinceOpening}}</h2>
       <p id="diff-summary" class="diff-summary"></p>
       <div id="diff-body" class="diff-body"></div>
       <div class="toolbar dialog-actions">
-        <button type="submit" class="primary">Schließen</button>
+        <button type="submit" class="primary">{{common.close}}</button>
       </div>
     </form>
   </dialog>
 
   <dialog id="editor-dialog" class="ask-dialog" aria-labelledby="editor-title">
     <form id="editor-form" method="dialog">
-      <h2 id="editor-title">Kürzel für die Bearbeitung</h2>
-      <p id="editor-hint">Das Kürzel steht mit dem Datum in jeder Datei, die du speicherst, und dieser Browser merkt es sich. Nimm keinen Namen, sondern ein Kürzel wie E01, das nur das Projektteam dir zuordnen kann.</p>
-      <label for="editor-code">Kürzel</label>
+      <h2 id="editor-title">{{code.title}}</h2>
+      <p id="editor-hint">{{code.hint}}</p>
+      <label for="editor-code">{{code.label}}</label>
       <input id="editor-code" type="text" autocomplete="off" spellcheck="false" maxlength="16" aria-describedby="editor-hint">
       <p id="editor-error" class="status" data-state="error" role="alert"></p>
       <div class="toolbar dialog-actions">
-        <button type="submit" value="">Abbrechen</button>
+        <button type="submit" value="">{{common.cancel}}</button>
         <button id="editor-without" type="submit" value="without" hidden></button>
-        <button id="editor-set" type="submit" value="set" class="primary">Übernehmen</button>
+        <button id="editor-set" type="submit" value="set" class="primary">{{code.set}}</button>
       </div>
     </form>
   </dialog>

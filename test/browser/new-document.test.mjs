@@ -323,7 +323,7 @@ test("TC-NFR-03 a text file that is not UTF-8, empty or holds a control characte
 test("an edition that switches new documents off shows no way to them and opens no text file", async () => {
   const app = await openEditor(browser, plain.origin, {
     expected: [],
-    prepare: (context) => context.route("**/edition/edition.js", (route) => route.fulfill({ contentType: "text/javascript", body: 'export default { name: "TEI", newDocument: false };\n' })),
+    prepare: (context) => context.route("**/edition/edition.js", (route) => route.fulfill({ contentType: "text/javascript", body: 'export default { language: "de", name: "TEI", newDocument: false };\n' })),
   });
   try {
     assert.ok(await app.page.isHidden("#start-new"));

@@ -2,6 +2,7 @@
 // file, since Node's fetch does not read file URLs; the registers read from a
 // document; and the rules that values from outside the dialog pass.
 
+import "./german.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";

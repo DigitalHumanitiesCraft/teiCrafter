@@ -3,11 +3,11 @@
 // touch, and closes on Escape, a click elsewhere or when the focus leaves it.
 // The text is a popover of the platform, so it lies above a dialog without
 // being a dialog in the dialog, and it is placed inside the window. The texts
-// of the core stand here in one place, so that they can later move to labels;
-// those of a register or an authority come from the edition, which alone knows
-// its source.
+// of the core come from its labels; those of a register or an authority come
+// from the edition, which alone knows its source.
 
 import { icon } from "./ui.js";
+import { t } from "./labels.js";
 
 /** Distance of the text from its button and from the edge of the window, in pixels. */
 const GAP = 6;
@@ -74,42 +74,56 @@ export function explanation(topic, text) {
   return box;
 }
 
-/** The words of the explanations the core gives. */
+/** The words of the explanations the core gives, read in the language of the interface when they are shown. */
 export const WORDS = {
-  how: "So kommt das zustande:",
+  get how() {
+    return t("explain.how");
+  },
   date: {
-    topic: "Datum",
+    get topic() {
+      return t("card.date");
+    },
     /** @param {{ months: boolean, documentDate: boolean, certainty: boolean }} facts what the edition adds and the action records */
     text: ({ months, documentDate, certainty }) =>
       [
-        `Der Vorschlag kommt aus festen Regeln für deutsche, englische und französische Schreibweisen${months ? " und für die Monatsnamen, die die Edition ergänzt" : ""}.`,
-        documentDate
-          ? `Fehlt ein Teil, etwa bei „am 10.“, wird er aus dem Datum des Dokuments ergänzt${certainty ? ", und die Sicherheit steht dann auf „low“" : ""}.`
-          : "Ein Datum ohne Jahr bleibt ohne Vorschlag, weil die Edition kein Datum des Dokuments nennt. Nur ein Tag allein, etwa „30“, nimmt Monat und Jahr vom nächsten Datum davor im Dokument, dessen @when sie nennt.",
-        "Prüfe den Wert, bevor du auszeichnest.",
+        t(months ? "explain.dateRulesMonths" : "explain.dateRules"),
+        documentDate ? t(certainty ? "explain.dateCompletedLow" : "explain.dateCompleted") : t("explain.dateWithoutDocument"),
+        t("explain.dateCheck"),
       ].join(" "),
   },
   suggestion: {
-    topic: "Vorschlag im Menü",
-    text: "Hervorgehoben ist die Aktion, deren Muster aus der Aktionsliste der Edition auf die Markierung passt: zuerst die Marker der Transkription, dann die Vorschlagsmuster. Ist die Markierung eine offene Stelle, nennt diese ihre Aktion. Es entscheidet kein Sprachmodell, und geschrieben wird erst, wenn du die Aktion wählst.",
+    get topic() {
+      return t("explain.suggestionTopic");
+    },
+    get text() {
+      return t("explain.suggestion");
+    },
   },
   openWork: {
-    topic: "offene Stellen",
+    get topic() {
+      return t("work.label");
+    },
     /** @param {string[]} labels the kinds of open work of the edition */
-    text: (labels) =>
-      labels.length
-        ? `Offen ist, was nach den Regeln der Edition noch eine Entscheidung braucht: ${labels.join(", ")}. Gesucht wird im Haupttext, Platzhalter einer Vorlage auch im Kopf. F8 springt zur nächsten Stelle.`
-        : "Die Edition legt keine Regeln für offene Stellen fest, daher ist hier nichts offen.",
+    text: (labels) => (labels.length ? t("explain.openWork", { kinds: labels.join(", ") }) : t("explain.noOpenWork")),
   },
   check: {
-    topic: "Prüfen",
+    get topic() {
+      return t("check.button");
+    },
     /** @param {string} schema the label of the schema @param {boolean} fallback whether it is the fallback that allows almost everything */
-    text: (schema, fallback) =>
-      `Ob das XML wohlgeformt ist, prüft libxml2 nach jeder Tipppause im Hintergrund. „Prüfen“ validiert zusätzlich gegen ${schema}${fallback ? ", das fast alles erlaubt, was TEI kennt" : ""}. Abnehmen lässt sich ein Dokument erst, wenn es gültig ist und nichts mehr offen ist.`,
+    text: (schema, fallback) => t(fallback ? "explain.checkFallback" : "explain.check", { schema }),
   },
   proposals: {
-    topic: "KI-Vorschläge",
-    text: "Die Vorschläge stehen in einer Datei, die du lädst; erzeugt hat sie ein Programm außerhalb des Editors, etwa ein Sprachmodell. Der Editor schickt dafür nichts an einen Dienst. Ein Vorschlag gilt erst, wenn du ihn annimmst.",
+    get topic() {
+      return t("proposals.button");
+    },
+    get text() {
+      return t("explain.proposals");
+    },
   },
-  reference: { topic: "Suche" },
+  reference: {
+    get topic() {
+      return t("explain.search");
+    },
+  },
 };

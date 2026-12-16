@@ -17,6 +17,7 @@ import { keptRange, suggests } from "./actions.js";
 import { openWorkFor } from "./openwork.js";
 import { openSpots } from "./state.js";
 import { readXml, verdictOf } from "./wellformed.js";
+import { t, takeLabels } from "./labels.js";
 
 /** The detectors of the registry and rules last sent, since most requests repeat them. */
 let registry = { key: "", detectors: /** @type {import("./state.js").Detector[]} */ ([]) };
@@ -55,9 +56,10 @@ function match(id, text, actions) {
 
 self.addEventListener("message", async (/** @type {MessageEvent} */ event) => {
   const { id, kind, text, actions, rules } = event.data;
+  takeLabels(event.data.labels);
   try {
     const value = kind === "wellformed" ? verdictOf(await readXml(text)) : kind === "spots" ? spots(id, text, actions, rules) : kind === "match" ? match(id, text, actions) : null;
-    if (value === null) throw new Error(`Unbekannte Anfrage ${kind}`);
+    if (value === null) throw new Error(t("worker.unknown", { kind }));
     self.postMessage({ id, value });
   } catch (err) {
     self.postMessage({ id, error: err instanceof Error ? err.message : String(err) });

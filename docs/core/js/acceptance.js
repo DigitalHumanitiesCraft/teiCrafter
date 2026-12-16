@@ -4,6 +4,7 @@
 // rules of S4.
 
 import { declarationEdits } from "./proposals.js";
+import { t } from "./labels.js";
 import { applyChecked, localDate } from "./savepath.js";
 import { acceptanceEdits, withdrawalEdits, workingState } from "./state.js";
 import { $ } from "./ui.js";
@@ -70,36 +71,36 @@ export function createAcceptance({ editor, checks, pseudonym, editorRecord, prod
     await checks.check();
     const before = updateDocState();
     if (before.state !== "ready") {
-      report("error", `Nicht abgenommen: ${before.label}${before.detail ? `, ${before.detail}` : ""}.`);
+      report("error", t("accept.notAccepted", { reason: before.detail ? `${before.label}, ${before.detail}` : before.label }));
       return;
     }
     const text = editor.docText();
     const who = pseudonym.code ? editorRecord.id(pseudonym.code) : undefined;
-    const { edits, reason } = acceptanceEdits(text, { date: localDate(), note: `Abgenommen im ${product}.`, who });
+    const { edits, reason } = acceptanceEdits(text, { date: localDate(), note: t("accept.note", { product }), who });
     if (!edits.length) {
-      report("error", `Nicht abgenommen: ${reason || "Die Abnahme hat im teiHeader keinen Platz"}.`);
+      report("error", t("accept.notAccepted", { reason: reason || t("accept.noPlace") }));
       return;
     }
     // The record names its editor, so the editor is declared in the same step.
     const declared = who ? declarationEdits(text, [{ id: who, xml: editorRecord.xml(pseudonym.code) }]) : { edits: [], reason: "" };
     if (declared.reason) {
-      report("error", `Nicht abgenommen: Der Eintrag der Abnahme verweist auf ${who}, das sich nicht eintragen lässt: ${declared.reason}.`);
+      report("error", t("accept.whoRefused", { who, reason: declared.reason }));
       return;
     }
     // One transaction, so one undo takes the whole acceptance back, and only once a parser confirms it.
     const problem = applyChecked(editor, [...edits, ...declared.edits], { wasWellFormed: true, pointers: who ? [who] : [], status: "approved" });
     if (problem) {
-      report("error", `Nicht abgenommen: Der Eintrag der Abnahme besteht die Prüfung vor dem Schreiben nicht, ${problem}. Der Text ist unverändert.`);
+      report("error", t("accept.checkFailed", { problem }));
       return;
     }
     checks.check();
     acceptance.acceptedText = editor.text;
     acceptance.withdrawalRefused = false;
     updateDocState();
-    report("ok", "Abgenommen. Speichern hält die Abnahme in der Datei fest.");
+    report("ok", t("accept.done"));
     // Only the header changed; validating again shows the accepted text as valid.
-    if (await checks.runValidation()) report("ok", `Abgenommen und gültig gegen ${(await schemaReady).label}. Speichern hält die Abnahme in der Datei fest.`);
-    else report("error", "Abgenommen, aber der Text mit der Abnahme ist nicht gültig. Strg+Z nimmt die Abnahme zurück; die Fehler stehen unten.");
+    if (await checks.runValidation()) report("ok", t("accept.doneValid", { schema: (await schemaReady).label }));
+    else report("error", t("accept.doneInvalid"));
   });
 
   return acceptance;

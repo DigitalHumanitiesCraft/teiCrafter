@@ -3,6 +3,7 @@
 // completion nor a further element, and whose name points into the persons
 // of its own standOff. A visitor of the same editor opens a TEI file of their
 // own, which is checked against TEI All and keeps every element it holds.
+// The edition speaks English, the default of the core.
 
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -43,17 +44,17 @@ test("TC-EDN-08 the poem edition offers lg, l and persName and nothing else, and
     assert.ok(await page.isHidden("#new-doc"), "no new document from a template the poem does not use");
     await page.locator(".doc-item").click();
     await page.waitForFunction(() => document.getElementById("doc-meta")?.textContent?.startsWith("wordsworth-song.tei.xml"));
-    await page.waitForFunction(() => document.getElementById("wf-label")?.textContent !== "Prüfe …");
+    await page.waitForFunction(() => document.getElementById("wf-label")?.textContent !== "Checking …");
     assert.equal(await editorText(page), POEM.toString("utf8"));
-    assert.equal(await validate(page), "TEI-konform");
-    assert.equal(await page.locator("#work-label").textContent(), "Keine offenen Stellen", "the name in the standOff is a register entry and no open work");
+    assert.equal(await validate(page), "TEI conformant");
+    assert.equal(await page.locator("#work-label").textContent(), "No open spots", "the name in the standOff is a register entry and no open work");
     for (const id of ["proposals-button", "editor-button"]) assert.ok(await page.isHidden(`#${id}`), `${id} stays off`);
 
     // XML view: the menu offers the three actions and no further element.
     await selectText(page, "Beside the springs of Dove,");
     await page.keyboard.press("Control+.");
     await page.waitForSelector("#actions:not([hidden])");
-    assert.deepEqual(await menuEntries(page), ["Strophe", "Vers", "Person"]);
+    assert.deepEqual(await menuEntries(page), ["Stanza", "Verse line", "Person"]);
     assert.equal(await page.locator("#actions [data-other]").count(), 0);
     await page.keyboard.press("Escape");
 
@@ -95,7 +96,7 @@ test("TC-EDN-08 the poem edition offers lg, l and persName and nothing else, and
     assert.deepEqual(await page.locator("#mark-ref-register-persons .result").allInnerTexts().then((t) => t.map((s) => s.split("\n")[0])), ["Lucy"]);
     // A search without a hit says so in the status line, at once and without an empty list.
     await page.fill("#mark-ref-query", "Wordsworth");
-    await page.waitForFunction(() => document.getElementById("mark-ref-status")?.textContent === "Keine Treffer für „Wordsworth“ in Personen des Dokuments.", null, { timeout: 3000 });
+    await page.waitForFunction(() => document.getElementById("mark-ref-status")?.textContent === "No matches for “Wordsworth” in Persons of the document.", null, { timeout: 3000 });
     assert.equal(await page.locator("#mark-ref-registers .result, #mark-ref-registers .results-heading").count(), 0);
     await page.fill("#mark-ref-query", "Luc");
     await page.waitForSelector("#mark-ref-register-persons .result");
@@ -130,7 +131,7 @@ test("TC-EDN-03 in the example edition a TEI file of a visitor is checked agains
   const app = await openLetter(browser, server.origin, { bytes, name: "brief.xml", expected: [] });
   try {
     const { page } = app;
-    assert.equal(await validate(page), "TEI-konform");
+    assert.equal(await validate(page), "TEI conformant");
     await page.click("#view-text");
     // Each element the edition does not know is drawn, and its card names it and leaves it as it is.
     for (const name of ["placeName", "hi"]) {
@@ -145,7 +146,7 @@ test("TC-EDN-03 in the example edition a TEI file of a visitor is checked agains
     }
     await caretAt(page, "am Abend.");
     await page.keyboard.type("heute ");
-    await save(page, /^Gespeichert in/);
+    await save(page, /^Saved to/);
     sameWrites(await app.writes(), [Buffer.from(VISITOR.replace("</hi> am Abend", "</hi> heute am Abend"), "utf8")]);
     assert.deepEqual(app.errors, []);
   } finally {

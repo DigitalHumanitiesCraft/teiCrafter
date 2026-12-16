@@ -2,6 +2,7 @@
 // problem with slot, reason and hint, an absent slot switches its feature
 // off, and the open work of an edition reaches the worker as data.
 
+import "./german.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";

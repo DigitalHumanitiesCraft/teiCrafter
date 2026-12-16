@@ -2,6 +2,7 @@
 // here knows about a particular edition; its specifics live in the edition.
 
 import { xml } from "../vendor/codemirror/codemirror.js";
+import { t } from "./labels.js";
 
 const TEI_NS = "http://www.tei-c.org/ns/1.0";
 
@@ -139,11 +140,11 @@ export function referenceProblems(text) {
   for (const { local, attr, value, offset } of pointers.sort((a, b) => a.offset - b.offset)) {
     const tokens = value.split(XML_WS).filter(Boolean);
     if (attr === "ref") {
-      if (!tokens.length) add(local, attr, "", offset, "Offene Verknüpfung: @ref ist leer.", "warning");
+      if (!tokens.length) add(local, attr, "", offset, t("references.emptyRef"), "warning");
       continue;
     }
     if (attr === "facs" && local === "pb" && (tokens.length !== 1 || !tokens[0].startsWith("#"))) {
-      add(local, attr, value, offset, "Ein Seitenwechsel braucht in @facs genau ein lokales Flächenziel.", "error");
+      add(local, attr, value, offset, t("references.pbFacs"), "error");
       continue;
     }
     const allowed = attr === "resp" ? ["resp"] : local === "pb" ? ["surface"] : ["surface", "zone"];
@@ -152,10 +153,9 @@ export function referenceProblems(text) {
       return !allowed.includes(ids.get(token.slice(1)));
     });
     if (invalid.length) {
-      const target = attr === "resp" ? "Keine eindeutige Rollendeklaration in titleStmt/respStmt"
-        : local === "pb" ? "Keine eindeutige Faksimilefläche für den Seitenwechsel" : "Keine eindeutige Faksimilefläche oder Zone";
       const names = invalid.join(", ");
-      add(local, attr, names, offset, "@" + attr + ": " + target + " für " + names + ".", "error");
+      const target = attr === "resp" ? "references.noRole" : local === "pb" ? "references.noSurface" : "references.noZone";
+      add(local, attr, names, offset, t(target, { attribute: attr, names }), "error");
     }
   }
   return problems;
@@ -168,7 +168,7 @@ export function labelReferenceProblems(problems, initial) {
   return problems.map((problem) => {
     const count = remaining.get(problem.key) ?? 0;
     if (count) remaining.set(problem.key, count - 1);
-    const origin = count ? "Beim Öffnen vorhanden." : "Seit dem Öffnen hinzugekommen.";
+    const origin = count ? t("references.inherited") : t("references.added");
     return { ...problem, inherited: count > 0, message: problem.message + " " + origin };
   }).sort((a, b) => Number(a.inherited) - Number(b.inherited));
 }

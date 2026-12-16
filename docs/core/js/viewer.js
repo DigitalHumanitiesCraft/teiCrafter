@@ -1,5 +1,7 @@
 // Thin wrapper around the vendored OpenSeadragon, one page at a time. The
 // viewer's own button set is off; the application toolbar drives it.
+import { t } from "./labels.js";
+
 
 /** @typedef {{ label: string, tileSource: string | object | null }} Page a page without an image has no tile source */
 
@@ -96,7 +98,7 @@ export function createViewer(element, onPage) {
     },
     /** @param {(message: string) => void} handler */
     onError(handler) {
-      viewer.addHandler("open-failed", (/** @type {any} */ e) => handler(String(e.message ?? "Bild konnte nicht geöffnet werden.")));
+      viewer.addHandler("open-failed", (/** @type {any} */ e) => handler(String(e.message ?? t("facsimile.notOpened"))));
     },
   };
 }

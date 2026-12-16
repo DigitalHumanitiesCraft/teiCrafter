@@ -1,6 +1,7 @@
 // The text view on a CodeMirror state without a page: what it hides, what
 // it keeps as line breaks, and which edits its guard lets through.
 
+import "./german.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -9,7 +10,9 @@ import { sameLineBreaks } from "../../docs/core/js/editor.js";
 import { openWorkFor } from "../../docs/core/js/openwork.js";
 import source from "../editions/szd/edition/edition.js";
 import { openSpots } from "../../docs/core/js/state.js";
-import { drawnQuote, hasLineBreaks, plainText, REFUSED, textView } from "../../docs/core/js/textview.js";
+import { drawnQuote, hasLineBreaks, plainText, textView } from "../../docs/core/js/textview.js";
+
+const REFUSED = "Hier liegt eine Auszeichnung; zum Entfernen die Markierung öffnen.";
 import { escapeText } from "../../docs/core/js/lib/escape.js";
 import { TEI_NS, wellFormed, withDocument } from "./parsers.mjs";
 import { referenceEnd } from "../../docs/core/js/lib/xmlscan.js";

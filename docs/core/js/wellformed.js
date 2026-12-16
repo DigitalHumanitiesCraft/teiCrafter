@@ -4,6 +4,8 @@
 // library's own low-level functions instead, so a warning stays a warning and
 // a limit of the parser is recognised by its code, never by text that a
 // document can put into a message alone.
+import { list, t } from "./labels.js";
+
 
 /** @typedef {{ level: number, code: number, message: string, line: number, column: number }} XmlMessage */
 /** @typedef {{ title: string, idnos: Record<string, string>, pageCount: number, status: string }} HeaderFacts */
@@ -173,12 +175,11 @@ const earlier = (a, b) => (!a || !b ? a ?? b : a.line < b.line || (a.line === b.
  */
 function undecided(reading, entities) {
   const line = reading.messages.find((m) => m.level > WARNING)?.line ?? 0;
-  const shown = entities.length > 4 ? [...entities.slice(0, 3), `${entities.length - 3} weitere`] : entities;
-  const listed = shown.length === 1 ? shown[0] : `${shown.slice(0, -1).join(", ")} und ${shown.at(-1)}`;
+  const shown = entities.length > 4 ? [...entities.slice(0, 3), t("wellformed.moreEntities", { count: entities.length - 3 })] : entities;
   return {
     wellFormed: false,
     messages: reading.messages,
-    unchecked: `Die Prüfung liest XML nur nach den Regeln der Version 1.0. Das Dokument erklärt die Version 1.1 und deklariert ${shown.length === 1 ? "die Entität" : "die Entitäten"} ${listed}. Der Text, den eine Entität einsetzt, kann Zeichen enthalten, die XML 1.1 erlaubt und XML 1.0 nicht, und die Prüfung kann ihn nicht nach 1.1 lesen. Deshalb kann sie den Fehler, den sie${line ? ` in Zeile ${line}` : ""} findet, nach 1.1 weder bestätigen noch ausschließen.`,
+    unchecked: t("wellformed.version11", { count: shown.length, entities: list(shown), at: line ? t("wellformed.at", { line }) : "" }),
   };
 }
 
@@ -210,8 +211,8 @@ function readMarkup(text) {
       if (!m || k + m[0].length > to) continue;
       const c = parseInt(m[1] ?? m[2], m[1] ? 16 : 10);
       if (isChar11(c)) continue;
-      const what = c > 0x10ffff ? "auf eine Zahl jenseits von Unicode" : `auf ${codePoint(c)}`;
-      fault = { ...placeOf(text, k), level: 3, code: OWN, message: `Der Zeichenverweis verweist ${what}, und das ist in XML nicht erlaubt, weder in Version 1.0 noch in 1.1.` };
+      const message = c > 0x10ffff ? t("wellformed.referenceBeyond") : t("wellformed.reference", { point: codePoint(c) });
+      fault = { ...placeOf(text, k), level: 3, code: OWN, message };
     }
   };
   const past = (/** @type {number} */ at, /** @type {string} */ end) => {
@@ -305,8 +306,8 @@ function writtenIn11(text) {
       lineStart = i + 1;
     }
     const at = { level: 3, code: OWN, line, column: i - lineStart + 1 };
-    if (!isChar11(c)) return { ...at, message: `Das Zeichen ${codePoint(c)} ist in XML nicht erlaubt, weder in Version 1.0 noch in 1.1, auch nicht als Zeichenverweis.` };
-    if (isRestricted11(c)) return { ...at, message: `Das Zeichen ${codePoint(c)} darf in einem Dokument der Version 1.1 nicht unmittelbar stehen, nur als Zeichenverweis wie &#x${c.toString(16).toUpperCase()};.` };
+    if (!isChar11(c)) return { ...at, message: t("wellformed.character", { point: codePoint(c) }) };
+    if (isRestricted11(c)) return { ...at, message: t("wellformed.restricted", { point: codePoint(c), hex: c.toString(16).toUpperCase() }) };
     if (c > 0xffff) i++;
   }
   return null;
@@ -334,7 +335,7 @@ async function parse(text) {
   if (!ptr || messages.some((m) => m.level > WARNING)) {
     if (ptr) raw.xmlFreeDoc(ptr);
     // No document and no message is a check that could not run, not a fault of the text.
-    if (!messages.length) throw new Error("libxml2 hat das Dokument ohne Meldung nicht gelesen");
+    if (!messages.length) throw new Error(t("wellformed.silent"));
     return { wellFormed: false, messages };
   }
   const doc = lib.XmlDocument.getInstance(ptr);
@@ -369,7 +370,7 @@ async function parse(text) {
  * @returns {XmlMessage | null}
  */
 function beforeParser(text) {
-  if (!text.trim()) return { level: 3, code: OWN, message: "Das Dokument enthält kein Element. Ein TEI-Dokument braucht mindestens ein Wurzelelement wie <TEI>.", line: 1, column: 1 };
+  if (!text.trim()) return { level: 3, code: OWN, message: t("wellformed.noElement"), line: 1, column: 1 };
   let line = 1;
   let lineStart = 0;
   for (let i = 0; i < text.length; i++) {
@@ -382,7 +383,7 @@ function beforeParser(text) {
       if (c <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) i++;
       else {
         const point = `U+${c.toString(16).toUpperCase()}`;
-        return { level: 3, code: OWN, message: `Der Code-Punkt ${point} ist die Hälfte eines Ersatzpaars ohne die andere Hälfte. Er ist kein Zeichen und darf in XML nicht stehen.`, line, column: i - lineStart + 1 };
+        return { level: 3, code: OWN, message: t("wellformed.loneSurrogate", { point }), line, column: i - lineStart + 1 };
       }
     }
   }
@@ -410,28 +411,28 @@ export function verdictOf(reading) {
 }
 
 /**
- * The common faults libxml2 reports, each as a German sentence that says what
- * is wrong; the line stands beside it in the status. Keyed by the code and
- * read from the message only for the names it holds, so each sentence can be
- * moved into the interface labels as it is.
+ * The common faults libxml2 reports, each as a sentence of the interface that
+ * says what is wrong; the line stands beside it in the status. Keyed by the
+ * code and read from the message only for the names it holds.
  * @type {{ code: number, pattern: RegExp, say: (...parts: string[]) => string }[]}
  */
 const SENTENCES = [
-  { code: 76, pattern: /^Opening and ending tag mismatch: (\S+) line (\d+) and (\S+)$/, say: (open, line, close) => `<${open}> aus Zeile ${line} wird mit </${close}> geschlossen. Start- und Endtag müssen gleich heißen.` },
-  { code: 77, pattern: /^Premature end of data in tag (\S+) line (\d+)$/, say: (open, line) => `Das Dokument endet, bevor <${open}> aus Zeile ${line} geschlossen ist.` },
-  { code: 26, pattern: /^Entity '([^']+)' not defined$/, say: (name) => `Die Entität &${name}; ist nicht deklariert. Das Zeichen lässt sich direkt oder als Zeichenreferenz wie &#160; schreiben.` },
-  { code: 68, pattern: /^xmlParseEntityRef: no name$/, say: () => "Ein „&“ steht ohne Namen einer Entität. Als Zeichen wird es &amp; geschrieben." },
-  { code: 23, pattern: /^EntityRef: expecting ';'$/, say: () => "Nach „&“ und einem Namen fehlt das „;“. Als Zeichen wird „&“ als &amp; geschrieben." },
-  { code: 68, pattern: /^StartTag: invalid element name$/, say: () => "Ein „<“ beginnt hier keinen Tag. Als Zeichen wird es &lt; geschrieben." },
-  { code: 38, pattern: /^Unescaped '<' not allowed in attributes values$/, say: () => "Ein „<“ steht in einem Attributwert. Dort wird es &lt; geschrieben." },
-  { code: 42, pattern: /^Attribute (\S+) redefined$/, say: (name) => `Das Attribut @${name} steht zweimal im selben Tag.` },
-  { code: 5, pattern: /^Extra content at the end of the document$/, say: () => "Nach dem Ende des Wurzelelements steht noch Inhalt. Ein Dokument hat genau ein Wurzelelement." },
+  { code: 76, pattern: /^Opening and ending tag mismatch: (\S+) line (\d+) and (\S+)$/, say: (open, line, close) => t("wellformed.mismatch", { open, line, close }) },
+  { code: 77, pattern: /^Premature end of data in tag (\S+) line (\d+)$/, say: (open, line) => t("wellformed.premature", { open, line }) },
+  { code: 26, pattern: /^Entity '([^']+)' not defined$/, say: (name) => t("wellformed.undeclared", { name }) },
+  { code: 68, pattern: /^xmlParseEntityRef: no name$/, say: () => t("wellformed.ampNoName") },
+  { code: 23, pattern: /^EntityRef: expecting ';'$/, say: () => t("wellformed.ampNoSemicolon") },
+  { code: 68, pattern: /^StartTag: invalid element name$/, say: () => t("wellformed.ltNoTag") },
+  { code: 38, pattern: /^Unescaped '<' not allowed in attributes values$/, say: () => t("wellformed.ltInAttribute") },
+  { code: 42, pattern: /^Attribute (\S+) redefined$/, say: (name) => t("wellformed.attributeTwice", { name }) },
+  { code: 5, pattern: /^Extra content at the end of the document$/, say: () => t("wellformed.extraContent") },
 ];
 
 /**
- * A message of libxml2 as a German sentence where it is a common fault;
- * any other keeps the parser's English text, marked as the parser's message.
- * The editor's own messages are German already and pass unchanged.
+ * A message of libxml2 as a sentence of the interface where it is a common
+ * fault; any other keeps the parser's English text, framed as the parser's
+ * message. The editor's own messages are in the interface language already
+ * and pass unchanged.
  * @param {XmlMessage} m
  */
 export function plainMessage(m) {
@@ -440,7 +441,7 @@ export function plainMessage(m) {
     const found = s.code === m.code ? s.pattern.exec(m.message) : null;
     if (found) return s.say(...found.slice(1));
   }
-  return `Meldung des Parsers: „${m.message}“`;
+  return t("wellformed.parser", { message: m.message });
 }
 
 /** @param {XmlMessage} m */
@@ -448,12 +449,12 @@ const isLimit = (m) => LIMIT_CODES.has(m.code) || !!LIMIT_MESSAGES.get(m.code)?.
 
 /** The reason a limit gives, in words a TEI editor understands. @param {XmlMessage} m */
 function limitReason(m) {
-  const at = m.line ? ` in Zeile ${m.line}` : "";
-  const rest = "Was danach folgt, hat sie nicht gelesen.";
+  const at = m.line ? t("wellformed.at", { line: m.line }) : "";
+  const rest = t("wellformed.rest");
   const depth = /^Excessive depth in document: (\d+),? use XML_PARSE_HUGE option$/.exec(m.message);
-  if (depth) return `Die Prüfung liest Elemente nur bis zu einer Verschachtelungstiefe von ${depth[1]} und hat${at} aufgehört, wo das Dokument tiefer verschachtelt ist. ${rest}`;
-  if (m.code === 110) return `Die Prüfung liest Namen von Elementen, Attributen, Entitäten und Verarbeitungsanweisungen nur bis zu einer Länge von 50 000 Zeichen und hat${at} aufgehört, wo ein Name länger ist. ${rest}`;
-  if (m.code === 45) return `Die Prüfung liest Kommentare nur bis zu einer Länge von 10 000 000 Zeichen und hat${at} aufgehört, wo ein Kommentar länger ist. ${rest}`;
-  if (m.code === 2) return `Der Prüfung reichte der Speicher nicht, um das Dokument zu lesen. Sie hat${at} aufgehört. ${rest}`;
-  return `Die Prüfung hat${at} aufgehört, weil das Dokument dort eine Grenze überschreitet, bis zu der sie Text, Verschachtelung oder Entitäten liest. ${rest}`;
+  if (depth) return `${t("wellformed.limitDepth", { depth: Number(depth[1]), at })} ${rest}`;
+  if (m.code === 110) return `${t("wellformed.limitName", { limit: 50000, at })} ${rest}`;
+  if (m.code === 45) return `${t("wellformed.limitComment", { limit: 10000000, at })} ${rest}`;
+  if (m.code === 2) return `${t("wellformed.limitMemory", { at })} ${rest}`;
+  return `${t("wellformed.limit", { at })} ${rest}`;
 }

@@ -24,6 +24,8 @@ const ORGANISATION_INDEX = "https://gams.uni-graz.at/o:szd.organisation#";
 const registerMeta = (e) => [e.dates, e.gnd && `GND ${e.gnd}`, e.id];
 
 export default {
+  /** The language of the interface: its cases test the German texts. */
+  language: "de",
   name: "Stefan Zweig Digital",
   /** Product name for the title fallback, the acceptance note and browser storage. */
   product: "teiCrafter SZD",

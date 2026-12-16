@@ -4,6 +4,7 @@
 
 import { decodeValue, escapeAttribute, escapeText, forbiddenCharacter } from "./lib/escape.js";
 import { attributeChange, readAttribute, readTag, scan } from "./lib/xmlscan.js";
+import { t } from "./labels.js";
 
 const TEI_NS = "http://www.tei-c.org/ns/1.0";
 
@@ -108,22 +109,22 @@ export const matchesOf = (pattern) => (text) => [...text.matchAll(pattern)].map(
 export function workingState({ wellFormed, valid, open, status, recorded = "", changedSinceAcceptance, withdrawalBlocked = false }) {
   // A file whose withdrawal cannot be written is saved as accepted, so it is shown so.
   if (status === "approved" && (wellFormed === true || withdrawalBlocked)) {
-    if (!changedSinceAcceptance) return { state: "approved", label: "Abgenommen", detail: "" };
-    return { state: "changed", label: "Abgenommen", detail: withdrawalBlocked ? "seither geändert, die Rücknahme lässt sich nicht schreiben" : "seither geändert" };
+    if (!changedSinceAcceptance) return { state: "approved", label: t("state.approved"), detail: "" };
+    return { state: "changed", label: t("state.approved"), detail: withdrawalBlocked ? t("state.changedBlocked") : t("state.changed") };
   }
-  if (wellFormed === "checking") return { state: "checking", label: recorded === "approved" ? "Abgenommen" : "In Bearbeitung", detail: "Wohlgeformtheit wird geprüft" };
-  if (wellFormed === null) return { state: "draft", label: "In Bearbeitung", detail: "Wohlgeformtheit nicht geprüft" };
-  if (!wellFormed) return { state: "error", label: "In Bearbeitung", detail: "nicht wohlgeformt" };
-  if (open === "checking") return { state: "checking", label: "In Bearbeitung", detail: "offene Stellen werden geprüft" };
-  if (open === null) return { state: "draft", label: "In Bearbeitung", detail: "offene Stellen nicht geprüft" };
-  if (open) return { state: "draft", label: "In Bearbeitung", detail: open === 1 ? "1 offene Stelle" : `${open} offene Stellen` };
-  if (!valid) return { state: "draft", label: "In Bearbeitung", detail: "noch nicht validiert" };
-  return { state: "ready", label: "Bereit zur Abnahme", detail: "" };
+  if (wellFormed === "checking") return { state: "checking", label: recorded === "approved" ? t("state.approved") : t("state.draft"), detail: t("state.checkingWellFormed") };
+  if (wellFormed === null) return { state: "draft", label: t("state.draft"), detail: t("state.wellFormedUnchecked") };
+  if (!wellFormed) return { state: "error", label: t("state.draft"), detail: t("state.notWellFormed") };
+  if (open === "checking") return { state: "checking", label: t("state.draft"), detail: t("state.checkingSpots") };
+  if (open === null) return { state: "draft", label: t("state.draft"), detail: t("state.spotsUnchecked") };
+  if (open) return { state: "draft", label: t("state.draft"), detail: t("state.open", { count: open }) };
+  if (!valid) return { state: "draft", label: t("state.draft"), detail: t("state.notValidated") };
+  return { state: "ready", label: t("state.ready"), detail: "" };
 }
 
 /**
  * @typedef {{ edits: { from: number, to: number, insert: string }[], reason: string }} Edits
- * Point changes to the same starting text, or none and a German reason why
+ * Point changes to the same starting text, or none and a reason why
  * the place to write could not be determined. No edits and no reason means
  * that there is nothing to write.
  */
@@ -136,14 +137,14 @@ export function workingState({ wellFormed, valid, open, status, recorded = "", c
 export function unreadable(text, at) {
   let line = 1;
   for (let i = text.indexOf("\n"); i >= 0 && i < at; i = text.indexOf("\n", i + 1)) line++;
-  return `Der Text lässt sich ab Zeile ${line} nicht eindeutig lesen`;
+  return t("state.unreadable", { line });
 }
 
 /** The first forbidden XML 1.0 character in any of `values`, as a refusal reason, or "". @param {string[]} values */
 function forbiddenReason(values) {
   for (const v of values) {
     const bad = forbiddenCharacter(v);
-    if (bad) return `Der Eintrag enthält das in XML 1.0 nicht erlaubte Zeichen ${bad}`;
+    if (bad) return t("state.badCharacter", { character: bad });
   }
   return "";
 }
@@ -292,10 +293,10 @@ function findHeaderRevision(source) {
  */
 function changePlace(s) {
   const { header, desc, inside, reason, at } = findHeaderRevision(s);
-  if (!header) return { reason: reason || "Das Dokument hat keinen teiHeader, in dem der Eintrag stehen könnte" };
+  if (!header) return { reason: reason || t("state.noHeader") };
   const headerEnd = header.end;
   if (!headerEnd) return { reason: reason || unreadable(s.text, at >= 0 ? at : header.start.from) };
-  if (headerEnd.kind !== "end") return { reason: "Der teiHeader ist leer geschrieben, daher hat der Eintrag keinen Platz" };
+  if (headerEnd.kind !== "end") return { reason: t("state.emptyHeader") };
   if (desc && !desc.end) return { reason: reason || unreadable(s.text, at >= 0 ? at : desc.start.from) };
   const host = desc ?? header;
   const prefix = host.defaultNs === TEI_NS ? "" : host.prefix ? `${host.prefix}:` : "";
@@ -394,14 +395,14 @@ export function scannedFacts(text) {
  *   stored status the edits must leave
  */
 export function writeProblem(facts, { wasWellFormed, pointers = [], status }) {
-  if (wasWellFormed && !facts.wellFormed) return "der Text wäre danach nicht mehr wohlgeformt";
+  if (wasWellFormed && !facts.wellFormed) return t("state.wouldBreak");
   // The scanner counts only up to the first construct it cannot read, so a pointer needs the parser.
-  if (pointers.length && !facts.wellFormed) return "der Text ist nicht wohlgeformt, daher lässt sich der Verweis nicht prüfen";
+  if (pointers.length && !facts.wellFormed) return t("state.pointerUnchecked");
   for (const id of pointers) {
     const n = facts.ids.get(id) ?? 0;
-    if (n !== 1) return `die Kennung ${id}, auf die der Eintrag verweist, steht ${n ? `${n}-mal` : "nicht"} als xml:id im Dokument`;
+    if (n !== 1) return n ? t("state.idTimes", { id, n }) : t("state.idMissing", { id });
   }
-  if (status !== undefined && facts.status !== status) return `revisionDesc/@status lautet danach „${facts.status}“ statt „${status}“`;
+  if (status !== undefined && facts.status !== status) return t("state.statusAfter", { found: facts.status, expected: status });
   return "";
 }
 

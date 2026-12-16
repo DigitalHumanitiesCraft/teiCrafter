@@ -4,6 +4,7 @@
 // and the tags of an action as point changes (TC-SAV-03 to TC-SAV-05,
 // TC-SAV-07, TC-FID-03, TC-FID-06). The wiring is checked in test/browser/.
 
+import "./german.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as actions from "../../docs/core/js/actions.js";

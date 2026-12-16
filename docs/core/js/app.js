@@ -40,10 +40,11 @@ import { createPlacementCheck, openElementsAt, TEXT as PLACEMENT } from "./place
 import { edition } from "./slots.js";
 import { attachSplit } from "./split.js";
 import { openSpotsField, openSpotsIn, setOpenSpots } from "./spots.js";
+import { t } from "./labels.js";
 import { scannedFacts } from "./state.js";
 import { createStatus, reportUnhandled } from "./status.js";
 import { documentFacts, pageAtOffset, parseXml } from "./tei.js";
-import { CELL_SELECTION, crossesCell, markName } from "./textview.js";
+import { crossesCell, markName } from "./textview.js";
 import { attachTooltips } from "./tooltip.js";
 import { $, icon, preferences } from "./ui.js";
 import { identify, valuesProblem } from "./valueeditors.js";
@@ -150,25 +151,25 @@ const placement = createPlacementCheck({ validator, schemaReady });
 /** Reads data/actions.json, completes its rules from the schema and refuses the actions the schema does not allow. */
 async function loadRegistry() {
   // Revalidated, so that an updated registry is read at once (as in js/boot.js).
-  const text = await fetch(edition.actions, { cache: "no-cache" }).then((r) => (r.ok ? r.text() : Promise.reject(new Error(`Status ${r.status}`))));
+  const text = await fetch(edition.actions, { cache: "no-cache" }).then((r) => (r.ok ? r.text() : Promise.reject(new Error(t("common.status", { status: String(r.status) })))));
   let json;
   try {
     json = JSON.parse(text);
   } catch (err) {
-    throw new Error(`${edition.actions} ist kein gültiges JSON: ${err instanceof Error ? err.message : err}`);
+    throw new Error(t("actions.notJson", { path: edition.actions, error: String(err instanceof Error ? err.message : err) }));
   }
   const loaded = loadActions(json);
   try {
     registry.reader = schemaReader((await schemaReady).text);
     checkAgainstSchema(loaded, registry.reader);
   } catch (err) {
-    for (const a of loaded) a.refused ||= `Kein Schema geladen (${schemaNames}) ${err instanceof Error ? `: ${err.message}` : ""}, daher bleibt die Aktion aus.`;
+    for (const a of loaded) a.refused ||= t("actions.noSchema", { schemas: schemaNames, error: err instanceof Error ? `: ${err.message}` : "" });
   }
   // A register or authority lookup the edition does not set up switches the action off, which would point nowhere.
   for (const a of loaded) {
     for (const x of a.attributes ?? []) {
       const key = (x.registers ?? []).find((k) => !edition.registers[k]) ?? Object.keys(x.authorities ?? {}).find((k) => !edition.authorities[k]);
-      if (key) a.refused ||= `Die Edition richtet „${key}“ für @${x.name} nicht ein, daher bleibt die Aktion aus.`;
+      if (key) a.refused ||= t("actions.noRegister", { key, attribute: x.name });
     }
   }
   return { text, actions: loaded, comment: json.$comment };
@@ -181,7 +182,7 @@ function applyActions(list) {
   registry.openWork = openWorkFor(list, openWorkRules);
   const refused = list.filter((a) => a.refused).length;
   const on = list.filter((a) => a.enabled && !a.refused).length;
-  $("actions-button").dataset.tip = `Annotationsaktionen einrichten\n${on} eingeschaltet${refused ? `, ${refused} nicht geladen` : ""}`;
+  $("actions-button").dataset.tip = `${t("actions.setUp")}\n${refused ? t("actions.countRefused", { on, refused }) : t("actions.count", { count: on })}`;
   $("actions-button").toggleAttribute("data-refused", refused > 0);
   if (editorReady) {
     offerActions();
@@ -210,7 +211,7 @@ if (!edition.actions) {
     await settings.init();
   } catch (err) {
     applyActions([]);
-    report("error", `Aktionen nicht geladen: ${err instanceof Error ? err.message : err}`);
+    report("error", t("actions.notLoaded", { error: String(err instanceof Error ? err.message : err) }));
   }
 }
 // An edition without review roles loads no proposals.
@@ -238,9 +239,9 @@ let scrollFrame = 0;
 
 /** The keys the application binds in the editor, each with the words the overview of shortcuts shows (js/shortcuts.js). */
 const commands = [
-  { key: "Mod-s", run: () => (files.save(), true), label: "Speichern" },
-  { key: "F8", run: () => nextSpot.nextOpenSpot(), label: "Nächste offene Stelle oder nächster Vorschlag" },
-  { key: "Mod-.", run: () => menu.open(true), label: "Aktionsmenü an der Markierung öffnen" },
+  { key: "Mod-s", run: () => (files.save(), true), label: t("save.button") },
+  { key: "F8", run: () => nextSpot.nextOpenSpot(), label: t("keys.next") },
+  { key: "Mod-.", run: () => menu.open(true), label: t("keys.menu") },
 ];
 
 const editor = createEditor($("editor"), {
@@ -263,7 +264,7 @@ const editor = createEditor($("editor"), {
   },
   onPointerSelect: () => reading || menu.open(false),
   onZoom(percent) {
-    $("zoom-reset").textContent = `${percent} %`;
+    $("zoom-reset").textContent = t("size.percent", { percent });
   },
   onScroll() {
     menu.follow();
@@ -314,10 +315,10 @@ let shelfmark = "";
  * of saving shows the file name.
  */
 function showMeta() {
-  $("doc-meta").textContent = [files.name, shelfmark && `Signatur ${shelfmark}`, edition.name].filter(Boolean).join(" | ");
+  $("doc-meta").textContent = [files.name, shelfmark && t("header.shelfmark", { shelfmark }), edition.name].filter(Boolean).join(" | ");
   const button = $("docs-button");
   const [action] = (button.dataset.tip ?? "").split("\n");
-  button.dataset.tip = shelfmark ? `${action}\nSignatur ${shelfmark}` : action;
+  button.dataset.tip = shelfmark ? `${action}\n${t("header.shelfmark", { shelfmark })}` : action;
 }
 
 const checks = createChecks({
@@ -363,7 +364,7 @@ const savePath = createSavePath({ editor, checks, acceptance, pseudonym, editorR
 
 const files = createFiles({
   editor,
-  fallbackName: "dokument.tei.xml",
+  fallbackName: t("save.fallbackName"),
   report,
   readOnly: reading,
   onOpened: documentOpened,
@@ -381,7 +382,7 @@ const files = createFiles({
   statusMark: status.mark,
   // A plain text becomes a new document through the form, where the edition offers new documents.
   onText: edition.newDocument && !reading ? (text, name) => newDocument?.start({ text, name }) : undefined,
-  madeNote: edition.documents ? "In der Dokumentliste erscheint es erst, wenn es im Datenordner der Edition liegt und deren Index neu erstellt ist." : "",
+  madeNote: edition.documents ? t("newdoc.listNote") : "",
 });
 
 /** The registry entry a mark or proposal belongs to, by its element and fixed values. @param {string} element @param {Record<string, string>} [attrs] */
@@ -400,7 +401,7 @@ function tagsOf(action, attrs, quiet = false) {
   try {
     return tags(action, attrs);
   } catch (err) {
-    if (!quiet) report("error", `Nicht ausgezeichnet: ${err instanceof Error ? err.message : err}.`);
+    if (!quiet) report("error", t("mark.notMarked", { reason: String(err instanceof Error ? err.message : err) }));
     return null;
   }
 }
@@ -452,7 +453,7 @@ async function placeChecked(element, changes, effects, force) {
   try {
     plan.apply();
   } catch {
-    return { state: "stale", message: "Der markierte Text hat sich verändert, während das Schema geprüft wurde; nichts wurde geschrieben. Bitte erneut markieren." };
+    return { state: "stale", message: t("mark.changedWhileChecked") };
   }
   editor.focus();
   return { state: "ok", message: "" };
@@ -488,7 +489,7 @@ async function restorePart() {
   if (!found) return;
   if ("reason" in found) return report("", found.reason);
   const result = await placeChecked(paragraph, found.changes);
-  if (result.state !== "ok") report("", result.state === "refused" ? `Nicht geändert: Als Absatz darf der Text hier nicht stehen, solange die Teile danach bleiben. Bitte zuerst diese wieder zu Absätzen machen. Der Text ist unverändert.` : result.message);
+  if (result.state !== "ok") report("", result.state === "refused" ? t("parts.paragraphRefused") : result.message);
 }
 
 const openMarkDialog = createMarkDialog({
@@ -530,7 +531,7 @@ const menu = createActionMenu({
   },
   onDialog: (action, sel) => openMarkDialog(sel, action),
   // Another element of the schema, where the edition allows one; the reading version writes nothing.
-  onOther: edition.otherElements && !reading ? (sel) => (registry.reader ? openMarkDialog.other(sel) : report("error", `Kein Schema geladen (${schemaNames}), daher lässt sich kein weiteres Element wählen.`)) : undefined,
+  onOther: edition.otherElements && !reading ? (sel) => (registry.reader ? openMarkDialog.other(sel) : report("error", t("other.noSchema", { schemas: schemaNames }))) : undefined,
   onNext: () => nextSpot.nextOpenSpot(),
   // Parts write through the schema check; the reading version writes nothing.
   parts: reading
@@ -554,10 +555,10 @@ const menu = createActionMenu({
   report: (message) => report("", message),
   markupNote: () =>
     crossesCell(editor.docText(), editor.selection().from, editor.selection().to, textViewConfig)
-      ? CELL_SELECTION
+      ? t("textview.cellSelection")
       : views.mode === "text"
-      ? "Die Auswahl reicht über einen Absatz oder eine Auszeichnung hinaus. Bitte innerhalb eines Absatzes und außerhalb bestehender Auszeichnungen markieren."
-      : "Die Markierung enthält Markup. Nur Text und Zeilenumbrüche markieren.",
+      ? t("mark.selectionCrosses")
+      : t("mark.selectionHasMarkup"),
 });
 offerActions();
 editorReady = true;
@@ -609,12 +610,12 @@ const card = createMarkCard({
     /** Sets attributes on the opening tag, if it is still where it was. @param {Record<string, string | null>} changes */
     const change = (changes) => {
       if (editor.slice(mark.openFrom, mark.openTo) !== tag) {
-        stale("Die Auszeichnung hat sich verändert; bitte erneut öffnen.");
+        stale(t("card.changed"));
         return;
       }
       const next = withAttributes(tag, changes);
       if (next.tag === null) {
-        report("error", `Nicht geändert: ${next.reason}.`);
+        report("error", t("card.notChanged", { reason: next.reason }));
         return;
       }
       editor.replace(mark.openFrom, mark.openTo, next.tag);
@@ -654,24 +655,24 @@ const review = createReview({
     const known = checks.guardWellFormed();
     const action = entryOf(p.element, p.attributes);
     const text = editor.docText();
-    if (!action || text.slice(p.from, p.to) !== p.text) return "Der Vorschlag passt nicht mehr zum Text und wurde nicht übernommen.";
+    if (!action || text.slice(p.from, p.to) !== p.text) return t("proposal.noLongerFits");
     // Checked again on acceptance: the registry or a register of the document may have changed since loading.
     const refused = valuesCheck(action, p.attributes);
-    if (refused) return `Der Vorschlag ist nicht übernommen: ${refused}.`;
+    if (refused) return t("proposal.notTaken", { reason: refused });
     const { producer, reviewer } = edition.review;
     // Markup whose @resp points to undeclared roles is not written at all.
     const declared = declarationEdits(text, [producer, reviewer]);
-    if (declared.reason) return `Der Vorschlag ist nicht übernommen, weil sich die Rollen für @resp nicht eintragen lassen: ${declared.reason}.`;
+    if (declared.reason) return t("proposal.rolesRefused", { reason: declared.reason });
     let written;
     try {
       written = tags(action, { ...p.attributes, resp: `#${producer.id} #${reviewer.id}` });
     } catch (err) {
-      return `Der Vorschlag ist nicht übernommen: ${err instanceof Error ? err.message : err}.`;
+      return t("proposal.notTaken", { reason: String(err instanceof Error ? err.message : err) });
     }
     // Markup and declarations in one transaction, so one undo takes both back, and only once the roles it points to pass the check.
     // The transaction names the proposal it decides, so exactly that one is withdrawn.
     const problem = applyChecked(editor, [...declared.edits, ...wrapChanges(p.from, p.to, written)], { wasWellFormed: known.wellFormed, pointers: [producer.id, reviewer.id] }, [dropProposal.of(p.id)]);
-    if (problem) return `Der Vorschlag ist nicht übernommen: Die Auszeichnung besteht die Prüfung vor dem Schreiben nicht, ${problem}.`;
+    if (problem) return t("proposal.checkFailed", { problem });
     checks.check();
     return "";
   },
@@ -695,7 +696,7 @@ const review = createReview({
     if (p) {
       editor.select(p.from, p.to);
       review.open(p, true);
-    } else report("ok", "Alle Vorschläge sind entschieden. Das Prüfprotokoll lässt sich speichern.");
+    } else report("ok", t("proposal.allDecided"));
   },
 });
 
@@ -731,7 +732,7 @@ function documentOpened(notice, level) {
   const openedAt = opened;
   // A file opened as accepted is remembered so. Until the parser has answered, and where it cannot read the text, the scanner says whether it is.
   acceptance.acceptedText = scannedFacts(editor.docText()).status === "approved" ? text : null;
-  checks.setCheck("wf", "busy", "Prüfe …");
+  checks.setCheck("wf", "busy", t("check.running"));
   checks.updateOpenWork();
   acceptance.updateDocState();
   checks.checkSpots(editor.docText());
@@ -839,9 +840,9 @@ const showStart = (note) => {
 const requested = new URLSearchParams(location.search).get("doc");
 if (requested && /^data\/[^?#%\\\0-\x1f\x7f]+\.xml$/.test(requested) && !requested.includes("..")) {
   files.load(requested).then((why) => {
-    if (why && !opened) showStart(`Die Adresse nennt „${requested}“. ${why}.`);
+    if (why && !opened) showStart(t("start.addressNames", { path: requested, reason: why }));
   });
-} else showStart(requested ? `Die Adresse nennt „${requested}“. Über ?doc= öffnet der Editor nur eine XML-Datei unter data/ dieser Seite, deren Name kein „..“ und keines der Zeichen ? # % \\ enthält.` : "");
+} else showStart(requested ? t("start.addressRefused", { path: requested }) : "");
 // The start page says how saving goes in this browser.
 $(canWriteInPlace() ? "start-save-download" : "start-save-file").hidden = true;
 $("start-open").addEventListener("click", () => $("tei-open").click());

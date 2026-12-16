@@ -6,10 +6,10 @@
         <title>{{title}}</title>
       </titleStmt>
       <publicationStmt>
-        <p>Angaben zur Veröffentlichung fehlen noch.</p>
+        <p>{{publication}}</p>
       </publicationStmt>
       <sourceDesc>
-        <p>Beschreibung der Quelle fehlt noch.</p>
+        <p>{{source}}</p>
       </sourceDesc>
     </fileDesc>
   </teiHeader>
