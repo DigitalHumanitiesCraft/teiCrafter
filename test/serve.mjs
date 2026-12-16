@@ -1,7 +1,9 @@
 // A static server of this machine that composes the runnable tree from the
 // core under docs/ and an edition folder chosen by the caller, so that the
-// same core runs with any edition: editor.html and core/ come from docs/,
-// edition/ and data/ from the edition folder. The browser cases, the fidelity
+// same core runs with any edition: core/ comes from docs/, edition/ and data/
+// from the edition folder. At the root stands the edition's own index.html
+// where it starts the editor, as in an edition repository made with the
+// guide, and otherwise docs/editor.html. The browser cases, the fidelity
 // binding and a person trying an edition use it.
 //
 // Usage: node test/serve.mjs [--edition DIR] [--port N]
@@ -41,8 +43,9 @@ const TYPES = {
  * @param {string} path the decoded path of a request
  * @param {string} edition the edition folder
  * @param {{ prefix: string, dir: string }[]} extra further folders under a prefix of the site
+ * @param {string} page the page that answers at the root
  */
-function fileOf(path, edition, extra) {
+function fileOf(path, edition, extra, page) {
   const mounts = [
     ...extra.map(({ prefix, dir }) => ({ prefix, dir })),
     { prefix: "/core/", dir: join(DOCS, "core") },
@@ -50,7 +53,8 @@ function fileOf(path, edition, extra) {
     { prefix: "/data/", dir: join(edition, "data") },
   ];
   // The editor answers at the root, as in an edition repository.
-  if (["/", "/index.html", "/editor.html"].includes(path)) return join(DOCS, "editor.html");
+  if (path === "/" || path === "/index.html") return page;
+  if (path === "/editor.html") return join(DOCS, "editor.html");
   const mount = mounts.find((m) => path.startsWith(m.prefix));
   if (!mount) return null;
   const base = normalize(mount.dir).replace(/[\\/]?$/, sep);
@@ -64,8 +68,11 @@ function fileOf(path, edition, extra) {
  * @returns {Promise<{ origin: string, close: () => Promise<void> }>}
  */
 export async function serve({ edition = SZD, extra = [], port = 0 } = {}) {
+  // An edition's index.html may add its own stylesheet; another page there, as the start page of teiCrafter under docs/, starts no editor.
+  const own = join(resolve(edition), "index.html");
+  const page = (await readFile(own, "utf8").catch(() => "")).includes("core/js/boot.js") ? own : join(DOCS, "editor.html");
   const server = createServer(async (req, res) => {
-    const file = fileOf(decodeURIComponent(new URL(req.url ?? "/", "http://x").pathname), resolve(edition), extra);
+    const file = fileOf(decodeURIComponent(new URL(req.url ?? "/", "http://x").pathname), resolve(edition), extra, page);
     if (!file) {
       res.writeHead(404).end();
       return;

@@ -7,7 +7,7 @@
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -196,5 +196,27 @@ test("update-core: the lists of a version are read from the Git history of the c
     }, join(old, "docs", "core"));
   } finally {
     rmSync(old, { recursive: true, force: true });
+  }
+});
+
+test("the test server answers at the root with the edition's own index.html where it starts the editor, and otherwise with the editor of the core", async () => {
+  const { DEFAULT, DOCS, serve } = await import("../serve.mjs");
+  const editor = readFileSync(join(DOCS, "editor.html"), "utf8");
+  const dir = mkdtempSync(join(tmpdir(), "tc-serve-"));
+  try {
+    const own = editor.replace("</head>", '  <link rel="stylesheet" href="edition/look.css">\n</head>');
+    writeFileSync(join(dir, "index.html"), own);
+    for (const [edition, want] of [[dir, own], [DEFAULT, editor], [DOCS, editor]]) {
+      const server = await serve({ edition });
+      try {
+        for (const path of ["/", "/index.html"]) assert.equal(await (await fetch(server.origin + path)).text(), want, `${edition} ${path}`);
+        assert.equal(await (await fetch(`${server.origin}/editor.html`)).text(), editor);
+      } finally {
+        await server.close();
+      }
+    }
+  } finally {
+    unlinkSync(join(dir, "index.html"));
+    rmdirSync(dir);
   }
 });
