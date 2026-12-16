@@ -23,12 +23,12 @@ Build the editor when I agree. Keep your messages short and in plain words, and 
 
 These rules are addressed to the agent.
 
-- Clone teiCrafter into the subfolder `teiCrafter` of the folder you were opened in, or use the clone that is already there, and change nothing in it. `docs/edition/` and `docs/data/` show a small edition, and `test/editions/szd/` shows a larger one with registers and many documents.
+- Clone teiCrafter into the subfolder `teiCrafter` of the folder you were opened in, or use the clone that is already there, and change nothing in it. `docs/edition/` and `docs/data/` show a small edition, and `test/editions/szd/` shows a larger one with registers and many documents. Its `edition/actions.json` is the model for the registry of marks.
 - Read the material yourself before you ask about it, and ask nothing that the files already answer. Find out where the material is, in what form it is (TEI, plain text, images), whether there are facsimiles and whether it may be published.
 - Ask first what the annotation is for, because the choice of elements depends on it, and propose no element before the answer. Put at most three questions into one message, each a single decision that can be answered in a sentence, and wait for the answer. The people decide, and you propose with passages from their texts, naming the file of each passage, and with links to the [TEI Guidelines](https://tei-c.org/Vault/P5/4.11.0/doc/tei-p5-doc/en/html/index.html).
 - Compare a page of the transcription with its image before you convert it, and tell the people where they differ. Whether the transcription or the image counts is their decision.
-- Ask what one unit of the material is, such as an entry of an account book, a letter or a stanza, and encode each unit as one element, also where it runs over several lines of the transcription. Show one unit completely encoded and wait for the answer before you convert the rest.
-- Validate every example of an encoding against the schema in `docs/core/schemas/` before you propose it.
+- Ask what one unit of the material is, such as an entry of an account book, a letter or a stanza, and encode each unit as one element, also where it runs over several lines of the transcription. Choose an encoding in which the people can add a missing line in the text view, such as `lb` within `ab` or within a cell, because the text view adds no rows or cells. Show one unit completely encoded and wait for the answer before you convert the rest.
+- Validate every example of an encoding against the schema in `docs/core/schemas/` before you propose it, for instance with Python and lxml.
 - Summarise what was agreed and wait for the go-ahead. Then build the editor in a second subfolder as a new Git repository, beginning with one document, by the steps below.
 - Check the result, open the editor in the browser of the people and say what they can try first.
 - Write in the language of the people, without unexplained technical terms, and keep a message short enough to be read aloud in a minute. Name a TEI element only together with what it marks in their text, and show XML only when they ask for it. Publish or push nothing without their consent.
@@ -84,6 +84,7 @@ You recognise a right result when every entry has a real example from your own s
 The agent copies `docs/core/` from teiCrafter unchanged, copies `docs/editor.html` as `docs/index.html`, so that the address of the edition opens its editor, and writes `docs/edition/` from `knowledge/annotation.md`.
 
 - `edition.js` names the edition, the paths of its documents, its schema and the language of the interface, and fills the further slots the edition needs. A slot left out switches its feature off. The slots are listed in `docs/core/edition.schema.json`.
+- `docs/data/index.json` holds the list of documents that the slot `documents` shows. The agent builds it from the clone of teiCrafter with `node tools/build-document-index.mjs PATH/TO/EDITION-REPOSITORY/docs` and again after every change of a document.
 - `actions.json` holds one entry per chosen element, with the attributes the editor asks for. Kind of value, allowed values and their descriptions come from the schema, so the entry repeats only what the edition decides differently.
 - Registers, such as a list of persons, are files in `docs/edition/` or lists with `xml:id` in the documents themselves.
 - The documents go into `docs/data/` with a `NOTICE.md` that names source and rights.
@@ -127,7 +128,7 @@ You recognise a right result when the check of step 6 passes again and the journ
 
 ## 9. Save and review the changes
 
-Save the document. In a Chromium-based browser it is written in place. Other browsers offer it as a download, a path not yet tested outside Chromium. The view of changes shows what differs from the last save. With the documents in Git, `git diff` shows the same.
+Save the document. In a Chromium-based browser a file opened from the computer is written in place, and a document from the list asks once for its file. Choose the file in `docs/data/`, and from then on it is written in place. Other browsers offer it as a download, a path not yet tested outside Chromium. The view of changes shows what differs from the last save. With the documents in Git, `git diff` shows the same.
 
 You recognise a right result when the saved file differs from the opened file only in the places you edited. Everything else, line endings and indentation included, stays as it was. When the diff shows a change you did not make, the agent reports it to teiCrafter as an issue, because preserving the bytes is the first promise of the core.
 
