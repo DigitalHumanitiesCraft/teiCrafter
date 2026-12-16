@@ -22,7 +22,7 @@
       <div>
         <h1>A TEI editor you adapt to your edition</h1>
         <p class="lede">teiCrafter is an open source editor for TEI XML that runs in the browser. You correct and annotate your texts beside the facsimile. What you do not edit is saved unchanged.</p>
-        <p class="lede">With a coding agent you build your own version. It offers the TEI elements, the registers and the schema of your edition.</p>
+        <p class="lede">You build your own version with a coding agent, an AI program that works with the files on your computer. Your version offers the TEI elements, the lists of persons and places and the schema of your edition.</p>
         <p class="open">
           <a class="button" href="https://dhcraft.org/szd-teiCrafter/?doc=data/o_szd.1222.tei.xml">Open the demo</a>
           <a class="button second" href="https://github.com/DigitalHumanitiesCraft/teiCrafter"><svg viewBox="0 0 16 16" aria-hidden="true"><use href="#github"/></svg>Repository on GitHub</a>
@@ -31,8 +31,8 @@
       <figure>
         <a href="https://dhcraft.org/szd-teiCrafter/?doc=data/o_szd.1222.tei.xml">
           <picture>
-            <source media="(max-width: 40rem) and (prefers-color-scheme: dark)" srcset="site/editor-narrow-dark.webp" width="780" height="1299">
-            <source media="(max-width: 40rem)" srcset="site/editor-narrow.webp" width="780" height="1299">
+            <source media="(max-width: 40rem) and (prefers-color-scheme: dark)" srcset="site/editor-narrow-dark.webp" width="885" height="1475">
+            <source media="(max-width: 40rem)" srcset="site/editor-narrow.webp" width="885" height="1475">
             <source media="(prefers-color-scheme: dark)" srcset="site/editor-wide-dark.webp" width="1800" height="1211">
             <img src="site/editor-wide.webp" width="1800" height="1211" alt="Open the demo: the editor with a letter by Stefan Zweig from 1935. Persons, places, organisations and dates are marked in the text, and the facsimile of the typed page stands beside it.">
           </picture>
@@ -47,10 +47,10 @@
         <ol>
           <li>Open the folder with your texts and images in a coding agent, for example Claude Code or Google Antigravity.</li>
           <li>Copy the prompt and paste it there.</li>
-          <li>Answer the agent's questions. It proposes an encoding in TEI and builds the editor when you agree.</li>
+          <li>Answer the agent's questions. It proposes an encoding in TEI and builds the editor when you agree. The finished editor is yours and works without the agent.</li>
         </ol>
         <p>You do not need to program. The <a href="https://github.com/DigitalHumanitiesCraft/teiCrafter/blob/main/guide.md">guide</a> describes each step.</p>
-        <p class="note">The agent sends what it reads, your texts included, to the provider of its LLM, which may charge for it.</p>
+        <p>The agent sends the texts and images it reads to the provider of its LLM (Large Language Model), so check first whether you may share them. The provider may charge for its use.</p>
       </div>
       <div class="prompt">
         <button id="copy" type="button" hidden>Copy prompt</button>
