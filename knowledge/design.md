@@ -58,7 +58,7 @@ Of the principles of the [frozen application](frozen/application-design.md), the
 
 ## Operator feedback
 
-The operator's words of 2026-12-16 on the redesigned interface, each with the rule it maps to. Each rule is built and closed.
+The operator's words of 2026-12-16 on the redesigned interface, each with the rule it maps to. Each rule of this table is built and closed.
 
 | Quote | Rule |
 | --- | --- |
@@ -67,6 +67,15 @@ The operator's words of 2026-12-16 on the redesigned interface, each with the ru
 | „text makierwn um ihn zu annotieren muss da stehen?“ | No permanent instruction in the interface |
 | „das ist sehr dicht oder?“ | The document list on phones is thinned out |
 | „Das heißt, die Handyversion sollte wahrscheinlich einfach nur eine Leseversion sein.“ | A reading version on small touch screens, accepted by the operator |
+
+### After the first use of the separated core, 2026-12-16
+
+The operator opened a letter, marked a salutation and a date and accepted the look of the interface („Finde ich, das User Interface, ehrlich gesagt, schön.“).
+
+- „Im Impressum oder im Footer unten soll auf jeden Fall das DH-Craft-Logo sein, das bunte, und auch der Link zum GitHub-Repository mit dem GitHub-Icon.“ The footer takes its links, logo and imprint from the edition. Status: open.
+- „müsste ich nicht auch beliebige Elemente hinzufügen können?“ Beside the set of the edition, the menu offers any element of the schema and checks before writing whether it may stand there. Status: open.
+- „sowas soll in einem tool tips stehen oder mit einem (i) icon klar gemacht werden damit user:innen das immer verstehen, wie das zustande kommt. auch beim datum!“ Wherever the editor proposes or computes a value, an (i) beside it explains how. Status: open.
+- Place and date, salutation, closing formula and signature belong to the set of the SZD edition (paraphrase, the operator agreed to the proposal). Status: open.
 
 ## Requirements carried over from the SZD editor
 
