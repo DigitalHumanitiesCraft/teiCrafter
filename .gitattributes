@@ -7,5 +7,5 @@
 # Byte-exact material is exempt from any line-ending conversion: the tool's
 # core promise is byte fidelity, so committed data objects and fixtures keep
 # their bytes exactly as they are.
-core/docs/data/** -text
-core/evidence/** -text
+docs/core/data/** -text
+test/evidence/** -text

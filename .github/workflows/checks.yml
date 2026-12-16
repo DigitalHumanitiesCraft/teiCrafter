@@ -14,16 +14,13 @@ permissions:
 jobs:
   core:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: core/test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: "24.13.0"
           cache: npm
-          cache-dependency-path: core/test/package-lock.json
+          cache-dependency-path: package-lock.json
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -33,7 +30,7 @@ jobs:
         run: npm ci
       - name: Unit tests of the editor core
         run: npm run unit
-      # Every browser check of the core runs here as a named case under core/test/browser.
+      # Every browser check of the core runs here as a named case under test/browser.
       # None needs the network: the image and authority services of the SZD edition are
       # answered inside the test, and any other request outside the test server is aborted.
       - name: Browser cases of the editor core with their own static server
@@ -41,7 +38,7 @@ jobs:
           npx playwright install --with-deps chromium
           npm run browser
       # TC-FID-01: a program that shares no code with the editor compares the bytes of
-      # an unedited save with the file, over the corpus of core/tools/fidelity.
+      # an unedited save with the file, over the corpus of tools/fidelity.
       - name: Independent comparison of an unedited save with the bytes of the file
         run: npm run fidelity
       # A comparison that cannot fail proves nothing, so each planted normalisation
@@ -49,7 +46,7 @@ jobs:
       - name: The comparison fails on each planted normalisation
         run: |
           for kind in line-endings char-ref empty-element bom; do
-            if python ../tools/fidelity/fidelity.py --plant "$kind" > /dev/null; then
+            if python tools/fidelity/fidelity.py --plant "$kind" > /dev/null; then
               echo "The planted normalisation $kind passed the comparison."
               exit 1
             fi
