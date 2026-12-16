@@ -64,7 +64,9 @@ const chrome = EditorView.theme({
   ".cm-matchingBracket": { backgroundColor: "color-mix(in oklch, var(--blue) 20%, transparent)", outline: "none" },
   ".cm-tooltip, .cm-panels": { backgroundColor: "var(--surface)", color: "var(--text)", border: "1px solid var(--line)" },
   ".cm-tooltip-autocomplete ul li[aria-selected]": { backgroundColor: "var(--blue)", color: "var(--bg)" },
-  ".cm-panels input, .cm-panels button": { color: "var(--text)" },
+  // The search panel draws its buttons on a light gradient of its own, which
+  // left the light text of the dark scheme unreadable.
+  ".cm-panels input, .cm-panels button": { color: "var(--text)", backgroundImage: "none" },
 
   // The text view (js/textview.js): a reading measure in a text face, markup
   // drawn as underlines and badges. Line decorations use padding, because
@@ -313,8 +315,44 @@ const invisibleCharacters = highlightSpecialChars({
   },
 });
 
-/** What the XML view shows besides the text: gutters, the active line and the hanging indent. */
-const xmlChrome = [lineNumbers(), foldGutter(), lintGutter(), highlightActiveLineGutter(), highlightActiveLine(), hangingIndent];
+/** Whether text, not only markup, follows a position on its line. @param {EditorState} state @param {number} pos */
+const textFollows = (state, pos) => /\S/.test(state.sliceDoc(pos, state.doc.lineAt(pos).to).replace(/<[^>]*>/g, ""));
+
+/**
+ * The input handler of the XML package that completes end tags, which the
+ * bundle does not export. It is the one part of the support that is shared by
+ * every call with completion on and is missing without it; the other parts are
+ * made anew on each call. Should a later package change that, the editor does
+ * not start, rather than complete tags in some other way.
+ */
+const packageEndTags = (() => {
+  const on = /** @type {any[]} */ (xml({ autoCloseTags: true }).support);
+  const again = new Set(/** @type {any[]} */ (xml({ autoCloseTags: true }).support));
+  const off = new Set(/** @type {any[]} */ (xml({ autoCloseTags: false }).support));
+  const found = on.filter((part) => again.has(part) && !off.has(part));
+  if (found.length !== 1) throw new Error("The end tag completion of @codemirror/lang-xml was not found.");
+  return found[0];
+})();
+
+// A typed ">" that ends a start tag, or a typed "</", is completed by the end
+// tag of the element, but only where no text follows on the line: there the
+// person may mean to enclose that text, and an end tag before it would leave
+// it outside. The package adds the end tag as a transaction of its own, which
+// history keeps as an undo step of its own. Paste and text inserted as one
+// block never reach it, since it answers single characters only. It belongs
+// to the XML view alone; the text view has no tags to type.
+const endTags = [
+  EditorView.inputHandler.of((view, _from, _to, text, insert) => {
+    if (text !== ">" && text !== "/") return false;
+    if (!view.state.selection.ranges.some((r) => textFollows(view.state, r.to))) return false;
+    view.dispatch(insert());
+    return true;
+  }),
+  packageEndTags,
+];
+
+/** What the XML view shows and does besides the text: end tags, gutters, the active line and the hanging indent. */
+const xmlChrome = [endTags, lineNumbers(), foldGutter(), lintGutter(), highlightActiveLineGutter(), highlightActiveLine(), hangingIndent];
 
 /**
  * @typedef {{ message: string, line: number, column: number, severity?: "error" | "warning" }} Problem
@@ -347,9 +385,10 @@ export function createEditor(parent, { elements, keys, onChange, onCaret, onZoom
         history(),
         drawSelection(),
         bracketMatching(),
-        // Typing writes the typed characters and nothing else: no extension closes a
-        // bracket or a tag or reindents a line. The list of suggestions opens with no
-        // entry chosen, so Enter stays a line break until the person picks one.
+        // Typing writes the typed characters, and in the XML view the end tag of a
+        // new element where no text follows (endTags); no extension closes a bracket
+        // or reindents a line. The list of suggestions opens with no entry chosen,
+        // so Enter stays a line break until the person picks one.
         autocompletion({ selectOnOpen: false }),
         highlightSelectionMatches(),
         syntaxHighlighting(highlight),

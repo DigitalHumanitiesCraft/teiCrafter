@@ -79,14 +79,96 @@ async function dropFiles(page, selector, files) {
 /** Waits until the bar names a document, or gives up, so the assertion that follows reports what is shown. @param {import("playwright").Page} page @param {string} name */
 const shown = (page, name) => page.waitForFunction((n) => document.getElementById("doc-meta")?.textContent?.startsWith(n), name, { timeout: 3000 }).catch(() => {});
 
-test("TC-FID-04 typing a start tag writes exactly its characters, and the file saved holds them", async () => {
+test("TC-FID-04 a start tag typed before text on its line writes exactly its characters, and the file saved holds them", async () => {
   const app = await openLetter(browser, server.origin);
   try {
     await caretAfter(app.page, "Liebe Frau Meingast!");
+    // Home stops before the indentation's end, so the caret stands before „<lb/>Liebe …“.
+    await app.page.keyboard.press("Home");
     await typesExactly(app.page, "<persName>");
     await save(app.page, /Gespeichert in/);
-    sameWrites(await app.writes(), [utf8(typed(ORIGINAL, "<persName>"))]);
+    sameWrites(await app.writes(), [utf8(ORIGINAL.replace(LINE, `<persName>${LINE}`))]);
     assert.deepEqual(app.unexpected(), []);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+/** Puts the caret on a new line after the end tag of the paragraph that holds the salutation. @param {import("playwright").Page} page */
+async function newLineAfterParagraph(page) {
+  await caretAfter(page, "Liebe Frau Meingast!");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("End");
+  await page.keyboard.press("Enter");
+}
+
+test("TC-FID-04 a start tag typed where no text follows gets its end tag, with and without an attribute, and one undo removes only the end tag", async () => {
+  const app = await openLetter(browser, server.origin);
+  try {
+    const { page } = app;
+    await newLineAfterParagraph(page);
+    await page.keyboard.type("<p>");
+    let now = await textAndCaret(page);
+    assert.equal(now.text.slice(now.caret - 3, now.caret + 4), "<p></p>", "the end tag was not added after the caret");
+    await page.keyboard.press("Control+z");
+    now = await textAndCaret(page);
+    assert.match(now.text.slice(0, now.caret), /<\/p>\n[ ]*<p>$/, "undo did not keep the typed start tag");
+    assert.doesNotMatch(now.text.slice(now.caret), /^<\/p>/, "one undo did not remove the end tag");
+    await page.keyboard.press("End");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type('<p n="2">');
+    now = await textAndCaret(page);
+    assert.equal(now.text.slice(now.caret - 9, now.caret + 4), '<p n="2"></p>');
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("TC-FID-04 enclosing text by hand: a typed „</“ at the end of the line is completed by the end tag of the open element", async () => {
+  const app = await openLetter(browser, server.origin);
+  try {
+    const { page } = app;
+    await caretAfter(page, "Liebe Frau Meingast!");
+    await page.keyboard.press("Home");
+    await typesExactly(page, "<hi>");
+    await page.keyboard.press("End");
+    await page.keyboard.type("</");
+    assert.equal(await app.text(), ORIGINAL.replace(LINE, `<hi>${LINE}</hi>`));
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("TC-FID-04 an empty element and a tag inserted as one block get no end tag", async () => {
+  const app = await openLetter(browser, server.origin);
+  try {
+    const { page } = app;
+    await newLineAfterParagraph(page);
+    await typesExactly(page, "<lb/>");
+    // A string handed over at once arrives as a paste does, not as typing.
+    const before = await textAndCaret(page);
+    await page.keyboard.insertText("<p>");
+    const after = await textAndCaret(page);
+    assert.equal(after.text, before.text.slice(0, before.caret) + "<p>" + before.text.slice(before.caret));
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("TC-FID-04 the text view completes no end tag", async () => {
+  const app = await openLetter(browser, server.origin);
+  try {
+    const { page } = app;
+    await page.click("#view-text");
+    await page.waitForFunction(() => document.getElementById("view-text")?.getAttribute("aria-pressed") === "true", null, { timeout: 5000 });
+    await caretAfter(page, "Liebe Frau Meingast!");
+    await page.keyboard.type("<p>");
+    // The text view writes typed markup characters as references, so no tag arises that could be completed.
+    assert.equal(await app.text(), typed(ORIGINAL, "&lt;p&gt;"));
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();
@@ -106,7 +188,7 @@ test("TC-FID-04 typing brackets and quotes completes none of them", async () => 
   }
 });
 
-test("TC-FID-04 typing the start of an end tag leaves the indentation of its line as it is", async () => {
+test("TC-FID-04 typing the end tag of an element that has one leaves the typed characters and the indentation of its line as they are", async () => {
   const app = await openLetter(browser, server.origin);
   try {
     await caretAfter(app.page, "Liebe Frau Meingast!");
