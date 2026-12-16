@@ -18,11 +18,13 @@ const TEI_NS = "http://www.tei-c.org/ns/1.0";
 /**
  * Comments, CDATA sections, processing instructions and the document type
  * declaration with its internal subset, which hold no markup of the
- * transcription; an unterminated one runs to the end of the text.
+ * transcription; an unterminated one runs to the end of the text. Inside the
+ * subset a literal, a comment or a processing instruction is read whole, so
+ * a "]>" in one of them does not end it.
  * @param {string} text
  */
 function nonMarkup(text) {
-  return [...text.matchAll(/<!--[\s\S]*?(?:-->|$)|<!\[CDATA\[[\s\S]*?(?:\]\]>|$)|<\?[\s\S]*?(?:\?>|$)|<!DOCTYPE(?:"[^"]*"|'[^']*'|[^[>"'])*(?:\[[\s\S]*?(?:\]\s*>|$)|>|$)/g)].map((m) => ({
+  return [...text.matchAll(/<!--[\s\S]*?(?:-->|$)|<!\[CDATA\[[\s\S]*?(?:\]\]>|$)|<\?[\s\S]*?(?:\?>|$)|<!DOCTYPE(?:"[^"]*"|'[^']*'|[^[>"'])*(?:\[(?:"[^"]*"|'[^']*'|<!--[\s\S]*?-->|<\?[\s\S]*?\?>|[^\]"'<]|["'<])*?(?:\]\s*>|$)|>|$)/g)].map((m) => ({
     from: m.index ?? 0,
     to: (m.index ?? 0) + m[0].length,
   }));

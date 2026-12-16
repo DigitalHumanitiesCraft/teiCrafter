@@ -89,6 +89,8 @@ test("the document type declaration and its internal subset hold no open work, a
   assert.deepEqual(kinds(declared('<!DOCTYPE TEI [ <!ENTITY unsure "[?]"> ]>')), ["unsure:[?]"]);
   assert.deepEqual(kinds(declared('<!DOCTYPE TEI SYSTEM "tei[?].dtd">')), ["unsure:[?]"]);
   assert.deepEqual(kinds('<!DOCTYPE TEI [ <!ENTITY unsure "[?]">'), []);
+  // A "]>" inside a literal, a comment or a processing instruction of the subset does not end it.
+  assert.deepEqual(kinds(declared('<!DOCTYPE TEI [ <!ENTITY a "x]>y [?]"> <!ENTITY b \'x]>y [?]\'> <!-- ]> [?] --> <?pi ]> [?] ?> ]>')), ["unsure:[?]"]);
 });
 
 test("open work finds gaps with and without a length", () => {

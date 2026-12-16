@@ -6,8 +6,9 @@
 
 # Byte-exact material is exempt from any line-ending conversion: the tool's
 # core promise is byte fidelity, so committed data objects and fixtures keep
-# their bytes exactly as they are.
-docs/data/** -text
+# their bytes exactly as they are. docs/core, docs/edition and docs/data carry
+# the rule in a .gitattributes of their own, because an edition repository
+# copies these folders and does not inherit the rules of this file.
 test/editions/szd/data/** -text
 test/editions/szd/edition/actions.json -text
 test/editions/szd/edition/register/** -text

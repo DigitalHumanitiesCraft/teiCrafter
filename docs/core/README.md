@@ -8,7 +8,7 @@ An edition repository never changes this folder. It takes over a newer version b
 
 ## Provenance
 
-The code was imported with `git archive` from the editor of the first edition built on it, at commit `2db102b`, which `knowledge/derivation.md` of the teiCrafter repository names. Comments refer to knowledge documents, plan steps and decision numbers of that editor without naming its repository, among them `knowledge/annotation.md`, step `S4` of `knowledge/plan.md`, `NFR-05` and the identifiers `ADR-...`. These references mean its knowledge documents at that commit, also where the teiCrafter repository holds a document of the same name. The vendored libraries and the TEI schema carry their licences and notices in their folders under `vendor/` and `schemas/`.
+The code was imported with `git archive` from the editor of the first edition built on it, at commit `2db102b`, which `knowledge/derivation.md` of the teiCrafter repository names together with the repository it lies in. Comments refer to knowledge documents, plan steps and decision numbers of that editor without naming its repository, among them `knowledge/annotation.md`, step `S4` of `knowledge/plan.md`, `NFR-05` and the identifiers `ADR-...`. These references mean its knowledge documents at that commit, also where the teiCrafter repository holds a document of the same name. The vendored libraries and the TEI schema carry their licences and notices in their folders under `vendor/` and `schemas/`.
 
 ## Checks
 
