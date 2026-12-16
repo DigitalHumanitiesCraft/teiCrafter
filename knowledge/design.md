@@ -79,8 +79,8 @@ The operator opened a letter, marked a salutation and a date and accepted the lo
 - „"Anderes Faksimile laden" könne auch ein icon mit toolt ip sein oder so?“ The other facsimile is an icon with a tooltip in the toolbar of the facsimile. Status: done.
 - „das nimtm eigentlich viel ein. oder? das ann mn optimieren?“ One button for the font size opens a small panel with the three old controls. Status: done.
 - „udn wie funktinieren dei tastatur short cuts?“ The editor explains its keyboard shortcuts in one place, an overview opened from the footer. Status: done.
-- „ich möchte auch leere neue tei xml anlegen können. also so eien grundstruktur.“ The documents dialog creates a new document from a template of the edition. Status: open.
-- „weil ich will ja auch ein .txt reinalden könenn udn darasu ein tei xml machen.“ Opening a text file makes a new document from the template by fixed rules for lines, paragraphs and pages. This decides the open question on the starter of TC-NFR-03. Status: open, tried in a practice copy.
+- „ich möchte auch leere neue tei xml anlegen können. also so eien grundstruktur.“ The documents dialog creates a new document from a template of the edition. Status: done.
+- „weil ich will ja auch ein .txt reinalden könenn udn darasu ein tei xml machen.“ Opening a text file makes a new document from the template by fixed rules for lines, paragraphs and pages. This decides the open question on the starter of TC-NFR-03. Status: done.
 - „wenn ich ein <p> anlege soll es autoamtisch das schließende auch gleich angelegt werden?“ Decided: yes, where no text follows on the line ([TC-FID-04](specification.md)). Status: done.
 
 ## Requirements carried over from the SZD editor
