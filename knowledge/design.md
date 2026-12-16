@@ -76,6 +76,11 @@ The operator opened a letter, marked a salutation and a date and accepted the lo
 - „müsste ich nicht auch beliebige Elemente hinzufügen können?“ Beside the set of the edition, the menu offers any element of the schema and checks before writing whether it may stand there. Status: open.
 - „sowas soll in einem tool tips stehen oder mit einem (i) icon klar gemacht werden damit user:innen das immer verstehen, wie das zustande kommt. auch beim datum!“ Wherever the editor proposes or computes a value, an (i) beside it explains how. Status: open.
 - Place and date, salutation, closing formula and signature belong to the set of the SZD edition (paraphrase, the operator agreed to the proposal). Status: open.
+- „"Anderes Faksimile laden" könne auch ein icon mit toolt ip sein oder so?“ The other facsimile is an icon with a tooltip in the toolbar of the facsimile. Status: open.
+- „das nimtm eigentlich viel ein. oder? das ann mn optimieren?“ One button for the font size opens a small panel with the three old controls. Status: open.
+- „udn wie funktinieren dei tastatur short cuts?“ The editor explains its keyboard shortcuts in one place. Status: open.
+- „ich möchte auch leere neue tei xml anlegen können. also so eien grundstruktur.“ The documents dialog creates a new document from a template of the edition. Status: open.
+- „wenn ich ein <p> anlege soll es autoamtisch das schließende auch gleich angelegt werden?“ A question of the operator against the rule that typing writes only the typed characters. Status: undecided.
 
 ## Requirements carried over from the SZD editor
 
