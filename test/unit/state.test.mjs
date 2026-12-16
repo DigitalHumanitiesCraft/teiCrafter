@@ -142,6 +142,12 @@ test("marks without their reference or date value are open spots, outside the he
   assert.deepEqual(unlinked, ["Fuchs", "Verlag", "am 10."]);
 });
 
+test("the entries of a register in standOff are no open spots, like those in the header", () => {
+  const doc = `<TEI><teiHeader><title>T</title></teiHeader><text><body><p><persName>Fuchs</persName></p></body></text><standOff><listPerson><person xml:id="p1"><persName>Fuchs</persName></person></listPerson></standOff><standOff><listPerson><person xml:id="p2"><persName>Moser</persName></person></listPerson></standOff></TEI>`;
+  const unlinked = openSpots(doc, openWork).filter((s) => s.key === "unlinked").map((s) => s.from);
+  assert.deepEqual(unlinked, [doc.indexOf("Fuchs")]);
+});
+
 const WORK = { date: "2026-11-06", who: "editor-E01", note: "Bearbeitet." };
 const WORKED = '<change when="2026-11-06" who="#editor-E01">Bearbeitet.</change>';
 /** Applies the work record edits in the given order. @param {string} text */

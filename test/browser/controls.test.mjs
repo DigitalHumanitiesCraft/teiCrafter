@@ -155,7 +155,7 @@ test("the footer opens an overview of the keyboard shortcuts, with the letters o
     await page.click("#keys-button");
     assert.equal(await page.isVisible("#keys-dialog"), true);
     let rows = await shortcutRows(page);
-    for (const row of ["Strg+S = Speichern", "F8 = Nächste offene Stelle oder nächster Vorschlag", "Strg+. = Aktionsmenü an der Markierung öffnen", "Esc = Schließt Menü, Karte oder Dialog", "Strg+F = Suchen und Ersetzen", "Strg+Z = Rückgängig", "Strg+Y = Wiederholen", "Strg+Mausrad = Schriftgröße"]) {
+    for (const row of ["Strg+S = Speichern", "F8 = Nächste offene Stelle oder nächster Vorschlag", "Strg+. = Aktionsmenü an der Markierung öffnen", "Esc = Schließt Menü, Karte oder Dialog", "Strg+F = Suchen und Ersetzen", "Strg+Z = Rückgängig", "Strg+Y Strg+Umschalt+Z = Wiederholen", "Strg+Mausrad = Schriftgröße"]) {
       assert.ok(rows.includes(row), `missing: ${row}\n${rows.join("\n")}`);
     }
     const letters = await page.evaluate(() => [...document.querySelectorAll("#actions-items button[data-key]")].map((b) => /** @type {HTMLElement} */ (b).dataset.key?.toUpperCase()));

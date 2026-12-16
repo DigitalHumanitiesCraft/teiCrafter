@@ -15,7 +15,7 @@ import { parseDate } from "./dates.js";
 import { createDocumentList } from "./docs.js";
 import { createEditor } from "./editor.js";
 import { createFacsimile } from "./facsimile.js";
-import { createFiles } from "./files.js";
+import { canWriteInPlace, createFiles } from "./files.js";
 import { createMarkCard, describeMark } from "./markcard.js";
 import { createMarkDialog } from "./markdialog.js";
 import { createActionMenu } from "./menu.js";
@@ -260,6 +260,15 @@ const facsimile = createFacsimile({
   manifestFor: edition.manifestFor,
   // A document of the list has an address its images are resolved against; a file of the computer has none.
   source: () => ({ text: editor.text, base: files.path ? new URL(files.path, location.href).href : null }),
+  // The text goes to the page break of the page, with the caret behind it, so
+  // that the image does not follow the scroll back to the page above; the
+  // focus stays on the button.
+  onTurn(index) {
+    viewer.show(index);
+    const text = editor.docText();
+    const pb = [...text.matchAll(/<pb[\s/>]/g)][viewer.index];
+    if (pb?.index !== undefined) editor.showPage(text.indexOf(">", pb.index) + 1);
+  },
 });
 const { viewer } = facsimile;
 
@@ -645,6 +654,9 @@ if (!CSS.supports("position-area: block-end")) {
 $("wrap-toggle").addEventListener("click", () => {
   $("wrap-toggle").setAttribute("aria-pressed", String(editor.toggleWrap()));
 });
+// A pointer on the button leaves the focus where it was, so that closing the
+// changes gives it back there, to the text if it was in the text.
+$("diff-button").addEventListener("mousedown", (e) => e.preventDefault());
 $("diff-button").addEventListener("click", () =>
   showChanges({ before: files.savedText, after: editor.text, since: files.savedBy, jumpTo: (line) => editor.jumpTo(line, 1) }),
 );
@@ -670,6 +682,8 @@ if (requested && /^data\/[^?#%\\\0-\x1f\x7f]+\.xml$/.test(requested) && !request
     if (why && !opened) showStart(`Die Adresse nennt „${requested}“. ${why}.`);
   });
 } else showStart(requested ? `Die Adresse nennt „${requested}“. Über ?doc= öffnet der Editor nur eine XML-Datei unter data/ dieser Seite, deren Name kein „..“ und keines der Zeichen ? # % \\ enthält.` : "");
+// The start page says how saving goes in this browser.
+$(canWriteInPlace() ? "start-save-download" : "start-save-file").hidden = true;
 $("start-open").addEventListener("click", () => $("tei-open").click());
 attachTooltips();
 $("start-docs").addEventListener("click", () => $("docs-button").click());

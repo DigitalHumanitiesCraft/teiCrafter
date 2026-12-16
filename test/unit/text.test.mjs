@@ -73,28 +73,14 @@ test("a self-nesting manifest label ends instead of overflowing the stack", () =
   assert.equal(labelText({ de: ["Seite 1"] }), "Seite 1");
 });
 
-test("a facsimile address that fails once is asked once more by itself, and a second failure names the button that tries again", async () => {
+test("a facsimile address that does not answer is asked once here, and the reason comes without jargon", async () => {
   const real = globalThis.fetch;
   let asked = 0;
+  globalThis.fetch = /** @type {any} */ (async () => { asked++; throw new TypeError("Failed to fetch"); });
   try {
-    /** @param {Response[]} answers */
-    const serve = (answers) => {
-      asked = 0;
-      globalThis.fetch = /** @type {any} */ (async () => {
-        const answer = answers[asked++];
-        if (!answer) throw new TypeError("Failed to fetch");
-        return answer;
-      });
-    };
-    const image = () => new Response("x", { headers: { "Content-Type": "image/jpeg" } });
-    serve([/** @type {any} */ (undefined), image()]);
-    assert.equal((await resolveIiif("https://bilder.example.org/1.jpg", 0)).pages.length, 1);
-    serve([new Response("", { status: 503 }), image()]);
-    assert.equal((await resolveIiif("https://bilder.example.org/1.jpg", 0)).pages.length, 1);
-    assert.equal(asked, 2);
-    serve([]);
-    await assert.rejects(resolveIiif("https://bilder.example.org/1.jpg", 0), /auch nicht beim zweiten Versuch.*„Laden“ versucht es noch einmal/);
-    assert.equal(asked, 2);
+    // The further attempt belongs to facsimile.js, where it can be called off.
+    await assert.rejects(resolveIiif("https://bilder.example.org/1.jpg"), /Die Adresse ist nicht erreichbar/);
+    assert.equal(asked, 1);
   } finally {
     globalThis.fetch = real;
   }

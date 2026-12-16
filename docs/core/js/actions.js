@@ -25,7 +25,9 @@ import { attributeChange, readAttribute, readTag } from "./lib/xmlscan.js";
  *   id: string, label: string, key: string, icon?: string | null, element: string,
  *   fixed?: Record<string, string>, attributes?: ActionAttribute[], requireOne?: string[][],
  *   views: ("xml" | "text")[], suggest?: string | null, resolves?: Resolves | null, enabled: boolean,
- * }} Action
+ * }} Action `icon` names a symbol of the sprite in shell.html without its
+ * prefix i-: for marks person, place, org, date, del, add, unclear, money
+ * (a banknote) and goods (a parcel), or null for none
  * @typedef {{
  *   name: string, label: string, kind: Kind, several: boolean, closed: boolean,
  *   values: { value: string, label: string, meaning: string }[], description: string,

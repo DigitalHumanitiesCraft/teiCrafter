@@ -28,17 +28,19 @@ function nonMarkup(text) {
 }
 
 /**
- * Ranges of a text that hold no transcription: the header and whatever holds
- * no markup. Open work is looked for outside them.
+ * Ranges of a text that hold no transcription: the header, the standOff and
+ * whatever holds no markup. Open work is looked for outside them, since the
+ * entries of a register in the header or in standOff are no marks in the text.
  * @param {string} text
  */
 function quietRanges(text) {
   const ranges = nonMarkup(text);
   const markup = blank(text, ranges);
-  const header = /<teiHeader(?=[\s>])/.exec(markup);
-  if (header) {
-    const end = markup.indexOf("</teiHeader>", header.index);
-    ranges.push({ from: header.index, to: end < 0 ? text.length : end + "</teiHeader>".length });
+  for (const name of ["teiHeader", "standOff"]) {
+    for (const start of markup.matchAll(new RegExp(`<${name}(?=[\\s>])`, "g"))) {
+      const end = markup.indexOf(`</${name}>`, start.index);
+      ranges.push({ from: start.index, to: end < 0 ? text.length : end + name.length + 3 });
+    }
   }
   return ranges;
 }

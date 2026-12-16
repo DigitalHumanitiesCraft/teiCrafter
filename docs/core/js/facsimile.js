@@ -8,20 +8,34 @@ import { createTeiFacsimile } from "./pageimages.js";
 import { $, setStatus } from "./ui.js";
 import { createViewer } from "./viewer.js";
 
+/** How long a facsimile that did not load waits before its one further attempt, in milliseconds. */
+const RETRY_WAIT = 1500;
+const TEXT = {
+  retrying: "Das Faksimile ließ sich nicht laden, gleich folgt ein zweiter Versuch …",
+  failed: (/** @type {string} */ reason) => `Das Faksimile ließ sich auch im zweiten Versuch nicht laden. ${reason} Mit „Laden“ versuchst du es noch einmal.`,
+  image: "Das Bild hat sich nicht öffnen lassen.",
+};
+
 /**
- * @param {{ opened: () => number, manifestFor: (idnos: Record<string, string>) => string, source: () => { text: string, base: string | null } }} options
+ * @param {{ opened: () => number, manifestFor: (idnos: Record<string, string>) => string, source: () => { text: string, base: string | null }, onTurn: (index: number) => void }} options
  *   `opened` counts the opened documents, `manifestFor` gives the manifest
- *   the edition names for the identifiers of a header, and `source` gives
- *   the text of the open document with its absolute address, null for a file
- *   of the computer
+ *   the edition names for the identifiers of a header, `source` gives the
+ *   text of the open document with its absolute address, null for a file of
+ *   the computer, and `onTurn` turns to a page with the buttons above the
+ *   image, so that the text goes along
  */
-export function createFacsimile({ opened, manifestFor, source }) {
+export function createFacsimile({ opened, manifestFor, source, onTurn }) {
   const iiifStatus = $("iiif-status");
   const iiifInput = /** @type {HTMLInputElement} */ ($("iiif-url"));
   /** @type {string[]} */
   let pageLabels = [];
   /** The document whose facsimile was looked up, so the lookup happens once per document. */
   let facsimileOf = 0;
+  /** Counts the loads, so that a further attempt of an earlier one is dropped. */
+  let loads = 0;
+  /** Whether the first image of a loaded facsimile may still be tried once more, and whether it was. */
+  let imageRetry = false;
+  let retried = false;
 
   const viewer = createViewer($("viewer"), (index, count) => {
     const position = String(index + 1);
@@ -32,8 +46,12 @@ export function createFacsimile({ opened, manifestFor, source }) {
     const short = Object.assign(document.createElement("span"), { className: "page-short", textContent: `${position}/${count}` });
     short.setAttribute("aria-hidden", "true");
     $("page-label").replaceChildren(Object.assign(document.createElement("span"), { className: "page-long", textContent: long }), short);
+    const focused = document.activeElement;
     $("page-prev").disabled = index === 0;
     $("page-next").disabled = index === count - 1;
+    // A button that reached the first or last page hands its focus to the other one rather than to nothing.
+    if (focused === $("page-next") && $("page-next").disabled && count > 1) $("page-prev").focus();
+    if (focused === $("page-prev") && $("page-prev").disabled && count > 1) $("page-next").focus();
     teiFacsimile.onPage(index, count);
   });
   const teiFacsimile = createTeiFacsimile({
@@ -44,14 +62,40 @@ export function createFacsimile({ opened, manifestFor, source }) {
     folderInput: /** @type {HTMLInputElement} */ ($("image-folder")),
     onLoaded: (labels) => {
       pageLabels = labels;
+      loads++;
+      imageRetry = true;
       $("view-tools").hidden = false;
       toggleSource(false);
     },
   });
-  viewer.onError((message) => {
+  viewer.onError(() => {
+    // The first image of a facsimile that does not open is tried once more after a short wait, as a server may answer late.
+    if (imageRetry) {
+      imageRetry = false;
+      retried = true;
+      const load = loads;
+      setStatus(iiifStatus, "", TEXT.retrying);
+      setTimeout(() => load === loads && viewer.reopen(), RETRY_WAIT);
+      return;
+    }
     // An image the document names that does not load is said for its page; the text stays usable.
-    setStatus(iiifStatus, teiFacsimile.active ? "" : "error", teiFacsimile.failed() || message);
-    if (!teiFacsimile.active) toggleSource(true);
+    if (teiFacsimile.active) {
+      retried = false;
+      setStatus(iiifStatus, "", teiFacsimile.failed() || TEXT.image);
+      return;
+    }
+    setStatus(iiifStatus, "error", retried ? TEXT.failed(TEXT.image) : TEXT.image);
+    retried = false;
+    toggleSource(true);
+  });
+  viewer.onOpen(() => {
+    imageRetry = false;
+    if (retried) {
+      setStatus(iiifStatus, "", "");
+      // What the document says about its page stands again.
+      teiFacsimile.onPage(viewer.index, pageLabels.length);
+    }
+    retried = false;
   });
 
   /**
@@ -80,6 +124,7 @@ export function createFacsimile({ opened, manifestFor, source }) {
   }
 
   function clearFacsimile() {
+    imageRetry = retried = false;
     teiFacsimile.clear();
     pageLabels = [];
     viewer.clear();
@@ -89,26 +134,41 @@ export function createFacsimile({ opened, manifestFor, source }) {
     $("page-next").disabled = true;
   }
 
-  /** @param {string} url */
-  async function loadImages(url) {
+  /**
+   * Loads a manifest or image address. One that does not load is tried once
+   * more after a short wait, unless the person has meanwhile changed the
+   * address or loaded another; the field opens at the first failure.
+   * @param {string} url @param {boolean} [again] whether this is the further attempt
+   */
+  async function loadImages(url, again = false) {
     // A result for a document opened meanwhile is dropped.
     const openedAt = opened();
-    setStatus(iiifStatus, "", "Lade …");
+    const load = again ? loads : ++loads;
+    setStatus(iiifStatus, "", again ? TEXT.retrying : "Lade …");
     try {
       const resolved = await resolveIiif(url);
-      if (openedAt !== opened()) return;
+      if (openedAt !== opened() || load !== loads) return;
       if (!resolved.pages.length) throw new Error("Das Manifest enthält keine Bilder.");
       teiFacsimile.clear();
       pageLabels = resolved.pages.map((p) => p.label);
+      imageRetry = true;
       viewer.load(resolved.pages);
       $("view-tools").hidden = false;
       setStatus(iiifStatus, "", "");
       toggleSource(false);
     } catch (err) {
-      if (openedAt !== opened()) return;
+      if (openedAt !== opened() || load !== loads) return;
       clearFacsimile();
-      setStatus(iiifStatus, "error", err instanceof Error ? err.message : String(err));
+      const reason = err instanceof Error ? err.message : String(err);
+      if (again) {
+        setStatus(iiifStatus, "error", TEXT.failed(reason));
+        return;
+      }
+      setStatus(iiifStatus, "", TEXT.retrying);
       toggleSource(true);
+      setTimeout(() => {
+        if (load === loads && openedAt === opened() && iiifInput.value.trim() === url) loadImages(url, true);
+      }, RETRY_WAIT);
     }
   }
 
@@ -141,8 +201,12 @@ export function createFacsimile({ opened, manifestFor, source }) {
     e.preventDefault();
     loadImages(iiifInput.value.trim());
   });
-  $("page-prev").addEventListener("click", () => viewer.show(viewer.index - 1));
-  $("page-next").addEventListener("click", () => viewer.show(viewer.index + 1));
+  // A changed address calls the further attempt off, so its announcement goes.
+  iiifInput.addEventListener("input", () => {
+    if (iiifStatus.textContent === TEXT.retrying) setStatus(iiifStatus, "", "");
+  });
+  $("page-prev").addEventListener("click", () => onTurn(viewer.index - 1));
+  $("page-next").addEventListener("click", () => onTurn(viewer.index + 1));
   $("img-in").addEventListener("click", () => viewer.zoom(1.4));
   $("img-out").addEventListener("click", () => viewer.zoom(1 / 1.4));
   $("img-fit").addEventListener("click", () => viewer.fit());

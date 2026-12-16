@@ -26,7 +26,7 @@ export const endingsOf = (accept) =>
 export const hasEnding = (endings, name) => endings.some((e) => name.toLowerCase().endsWith(e));
 
 /** Whether files can be written in place; checked per call, so Node can import this module. */
-const canWriteInPlace = () => "showOpenFilePicker" in globalThis;
+export const canWriteInPlace = () => "showOpenFilePicker" in globalThis;
 
 /**
  * The encoding of a file in UTF-16 or UTF-32, as its byte order mark or the

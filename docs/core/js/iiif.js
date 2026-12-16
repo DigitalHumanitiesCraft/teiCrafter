@@ -8,18 +8,15 @@
  */
 
 /**
- * @param {string} url @param {number} [pause] milliseconds before the second request
+ * @param {string} url
  * @returns {Promise<Resolved>}
  */
-export async function resolveIiif(url, pause = 1000) {
-  const ask = () => fetch(url, { headers: { Accept: "application/ld+json, application/json, */*" } });
+export async function resolveIiif(url) {
   let response;
   try {
-    // A server that did not answer or failed once often answers the second request, so it is asked once more by itself.
-    response = await ask().catch(() => new Promise((resolve) => setTimeout(resolve, pause)).then(ask));
-    if (response.status >= 500) response = await new Promise((resolve) => setTimeout(resolve, pause)).then(ask);
+    response = await fetch(url, { headers: { Accept: "application/ld+json, application/json, */*" } });
   } catch {
-    throw new Error("Das Faksimile ließ sich nicht laden, auch nicht beim zweiten Versuch. Der Server hat nicht geantwortet oder gibt es dieser Seite nicht heraus. „Laden“ versucht es noch einmal.");
+    throw new Error("Die Adresse ist nicht erreichbar, oder ihr Server erlaubt dieser Seite den Zugriff nicht.");
   }
   if (!response.ok) throw new Error(`Der Server antwortet mit Status ${response.status}.`);
 

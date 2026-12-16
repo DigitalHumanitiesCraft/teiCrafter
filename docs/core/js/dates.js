@@ -107,8 +107,8 @@ const RULES = [
   [/(?<!\d)(\d{4})-(\d{2})-(\d{2})(?!\d)/u, (m) => when(iso(+m[1], +m[2], +m[3]))],
   // 4. Januar 1935, 4.Januar 1935, 3 Juni 1936, 29th June, 1934, 10 Juillet 1939
   [new RegExp(`${DAY_NAMED}\\s*(?:of\\s+|de\\s+)?${MONTH},?\\s*${YEAR}`, "iu"), (m) => when(iso(+m[3], month(m[2]), +m[1]))],
-  // June 6th. 1944, October 31, 1938
-  [new RegExp(`(?<![\\p{L}])${MONTH}\\s*(\\d{1,2})(?:st|nd|rd|th)?\\.?,?\\s*${YEAR}`, "iu"), (m) => when(iso(+m[3], month(m[1]), +m[2]))],
+  // June 6th. 1944, October 31, 1938, Sept. 22d 1828, September-15th-1828, Nov 10 - 1828
+  [new RegExp(`(?<![\\p{L}])${MONTH}[\\s-]*(\\d{1,2})(?:st|nd|rd|th|d)?\\.?,?\\s*(?:[-–]\\s*)?${YEAR}`, "iu"), (m) => when(iso(+m[3], month(m[1]), +m[2]))],
   // 18.VI.1930, 15. III 1940
   [new RegExp(`${DAY}\\s*${ROMAN}\\s*${YEAR}`, "iu"), (m) => when(iso(+m[3], roman(m[2]), +m[1]))],
   // 4.1.1935, 04.01.1935
