@@ -48,7 +48,7 @@ A collection is one folder under `data/` and one entry of `source.collections` w
 
 - `id`, `label`, the letter `key` and the `icon`
 - `element` and its `attributes`, each with `name`, `required` and optional value lists
-- `dialog`, one of none, person, place or date, and `lookup`, which names the register and the authority type queried
+- `dialog`, one of none, person, place or date, and `lookup`, which names the register and the authority type queried. The target replaces the dialog by a kind per attribute, `text`, `list`, `reference`, `date` or `number`, and a `reference` names its register (TC-EDT-06)
 - `views`, the views that offer it, `suggest`, a pattern that proposes it for a selection, and `enabled`
 - `resolves`, the marker it turns into its element, with `kind`, `label` and `marker`, a regular expression written as a string whose first group is the content kept on wrapping
 
@@ -62,7 +62,7 @@ An outside producer, such as an LLM agent, hands its annotations for one documen
 - `producer` or `run`, whose `kind` and `model` the card names
 - `proposals`, each with `id`, `text` as in the source, `element` and `attributes` as they belong into the opening tag, an optional `offset` or `range`, `context` with `before` and `after`, `occurrence`, `basis` as a list of `kind`, `id`, `label` and `source`, and `doubt`
 
-A proposal is placed at its offsets when the text there is unchanged, else by context, else by occurrence. A supplied state outside `proposed`, `proposed-open`, `propose` and `needs_expert`, a reviewer, an attribute `resp` or an attribute outside the action of its element refuse the proposal, and `verdict: "reject"` skips it. `core/tools/proposals-from-copy.mjs` turns an annotated working copy into the format `teicrafter-proposals/0.2` and refuses a copy whose transcription differs from the original. Whether this format becomes the declared format of the core is open in the [journal](journal.md#open).
+A proposal is placed at its offsets when the text there is unchanged, else by context, else by occurrence. A supplied state outside `proposed`, `proposed-open`, `propose` and `needs_expert`, a reviewer, an attribute `resp` or an attribute outside the action of its element refuse the proposal, and `verdict: "reject"` skips it. `core/tools/proposals-from-copy.mjs` turns an annotated working copy into this format and refuses a copy whose transcription differs from the original. `teicrafter-proposals/0.2` is the declared format of the core ([session decision](project.md#decisions-of-the-session)). The target extends it by a proposal that sets attributes on the element its anchor covers, so that a tagger can propose a corrected `@lemma` on an existing `w`, and the starting state only wraps.
 
 An accepted proposal writes its markup with `@resp` pointing to two role declarations in `titleStmt`, the producer and the review. The SZD edition declares them as `resp-agent-annotation` and `resp-editor-review` in `source.review` (TC-PRO-01).
 
@@ -78,11 +78,11 @@ The editor record names a pseudonymous editor. Each browser keeps a short code t
 
 ## Document index
 
-`data/index.json` lists per collection each document with `path`, `objectId`, `shelfmark`, `title`, `pages`, `open` (the number of open spots) and `status` (the working state as the editor reads it). `core/tools/build-document-index.mjs` builds it from the working set and the files with the same functions the editor uses, and a browser case fails when the file is stale. The editor reads it for the document list instead of every file. `objectId` and `shelfmark` are fields of the SZD edition.
+`data/index.json` lists per collection each document with `path`, `objectId`, `shelfmark`, `title`, `pages`, `open` (the number of places of open work) and `status` (the working state as the editor reads it). `core/tools/build-document-index.mjs` builds it from the working set and the files with the same functions the editor uses, and a browser case fails when the file is stale. The editor reads it for the document list instead of every file. `objectId` and `shelfmark` are fields of the SZD edition.
 
 ## Registers
 
-The SZD edition holds its person and organisation registers as prebuilt JSON under `data/register/`, built by `core/tools/build-person-index.mjs` and `core/tools/build-organisation-index.mjs` from the indexes of Stefan Zweig Digital, with the source and licence in `data/register/NOTICE.md`. Reference forms, the person index as `#SZDPER.n`, GND URIs with `http://d-nb.info/gnd/`, places as GND and GeoNames in one `@ref` and organisations as GND or index URI, are set in `source.js` and are facts of that edition. The target declares a register by prefix, pattern and the order of its fields (TC-REG-01).
+The SZD edition holds its person and organisation registers as prebuilt JSON under `data/register/`, built by `core/tools/build-person-index.mjs` and `core/tools/build-organisation-index.mjs` from the indexes of Stefan Zweig Digital, with the source and licence in `data/register/NOTICE.md`. Reference forms, the person index as `#SZDPER.n`, GND URIs with `http://d-nb.info/gnd/`, places as GND and GeoNames in one `@ref` and organisations as GND or index URI, are set in `source.js` and are facts of that edition. The target declares a register by prefix, pattern and the order of its fields (TC-REG-01), and a register may also be a list in the document's own header that the edition selects (TC-REG-02).
 
 <a id="licence-boundary"></a>
 

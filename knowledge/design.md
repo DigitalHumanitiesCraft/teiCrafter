@@ -26,6 +26,14 @@ This document describes the interface of the editor core under `core/docs/`, whi
 
 Source and facsimile are the content, and everything else is a control serving them. A state that changes what the person may do next, such as a malformed document or an outdated validation, stays visible where it applies until its cause is resolved. Each control is named after its function, and an action that cannot work in the current state is disabled with its reason. Colour supports meaning and never carries it alone. Red is kept for states that endanger the document. The visual identity is provisional, a neutral surface with a blue and orange pair for XML highlighting.
 
+Of the principles of the [frozen application](frozen/application-design.md), these hold for the core ([session decision](project.md#decisions-of-the-session)).
+
+- The person editing decides. What an outside producer proposed keeps a treatment of its own until it is decided, and a doubt is shown in words.
+- A refusal names the operation it stops and leaves the input of the person in place.
+- The tokens in `core/docs/css/app.css` are the only source of colours, spacing and type, and a component holds no raw colour value.
+- One command keeps one label across its control, tooltip, dialog and status.
+- Colour, line style or text together carry a meaning, dialogs and popovers return the focus to where they were opened, status messages reach a live region, and decorative motion respects `prefers-reduced-motion`.
+
 ## Design system
 
 - Tokens are custom properties in `core/docs/css/app.css`, inside cascade layers (reset, base, tokens, layout, components, utilities), with colours in `oklch()` and light and dark mode through `light-dark()`. Blue carries element names and the accent, orange attribute names and open work, and violet what an outside producer proposed and nobody has decided, always with a dashed outline.
@@ -40,7 +48,7 @@ Source and facsimile are the content, and everything else is a control serving t
 - The header shows one title, the title of the open document, which is also the button that switches documents. Beside it stand the open work with its count and F8, the working state as a badge with its reason, the accept button only in the ready state, and the tools for actions, proposals, the editor code and saving.
 - The text pane has the segmented control „XML | Text“, the check buttons for well-formedness and validation that show their state and lead to the error, the line comparison since the last save, font size, line wrapping and, in the text view, the layout of lines or flowing text. One status line below the editor carries messages.
 - The facsimile pane has page, zoom, rotation and hiding, and the caret moves the facsimile to the page of the preceding page break.
-- Marking text opens the action menu below the selection, also by Ctrl+. or F8, with arrow keys, Enter and Escape. Person, place and date open short dialogs with a preview of the markup.
+- Marking text opens the action menu below the selection, also by Ctrl+. or F8, with arrow keys, Enter and Escape. Person, place and date open short dialogs with a preview of the markup, which the target replaces with the value editors of the mark card ([conceptual model](architecture.md#attribute-rule-and-value-editor)).
 - The text view shows the body in a reading measure without tags. Marks of persons, places, dates, deletions, additions and uncertain readings differ in line style as well as colour, and a mark opens a card with „Ändern“ and „Entfernen“. An edit that would cut hidden markup is refused in place with a neutral message.
 - The document list is a modal dialog with a search field, a state filter, collection chips and per collection a count line, and each entry shows title, identifier and pages with its state as an icon.
 - Proposals stand over the unchanged text and are decided one by one on a card, Enter accepts, Delete rejects and „Ändern“ opens the dialog of the action.

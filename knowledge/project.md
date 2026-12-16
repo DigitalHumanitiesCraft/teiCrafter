@@ -32,7 +32,7 @@ The maintainer stated on 2026-12-16 what the core has to be general enough for. 
 
 - The core works on the structures of XML and TEI in general and makes no assumption about a genre. What the SZD edition brought as an assumption is examined as such, among them four fixed kinds of annotation, one authority service and open work recognised by the markers of handwritten text recognition.
 - Any TEI document opens as XML, is validated and is saved byte-exactly. A reading view and annotation actions that suit a genre are set up by its edition. The generality of the core therefore lies in what an edition can set, and the core does not promise a finished view for every genre.
-- Letters, an account book and a language corpus are the trial genres. They put different demands on the model: tables with amounts and units in an account book, and in a corpus files in which every word is an element, annotations on words and many texts in one file. Selections across markup, which the SZD editor refuses, are therefore a question for the core and no longer a peculiarity of the Wenzelsbibel.
+- Letters, an account book and a language corpus are the trial genres. They put different demands on the model: tables with amounts and units in an account book, and in a corpus files in which every word is an element, annotations on words and many texts in one file. The [conceptual model](architecture.md#conceptual-model) states what follows for the core, and the [decisions of the session](#decisions-of-the-session) settle what it left open.
 
 ## Completion of version 1.0
 
@@ -114,7 +114,25 @@ The maintainer took these decisions on 2026-12-14 and 2026-12-16. Their reasons 
 | Existing editions | The Wenzelsbibel editor is finished on its present code. A move of any edition to the core is agreed with its team | The Wenzelsbibel project has decided not to maintain a core shared with the SZD editor, and only its team can revise that |
 | Version 1.0 without people from the editions | Examined completely before editors work with it | Their time goes into judgement |
 | Breadth of the core (2026-12-16) | Any material that TEI can encode, see [Breadth](#breadth) | The core was too close to the SZD edition |
-| Takeover by szd-teiCrafter (2026-12-16) | After the separation in C2.1, before the release | The same editor is not accepted twice |
+| Takeover by szd-teiCrafter (2026-12-16) | After the separation (step A of the [plan](plan.md#next-steps)), before the trials and the release | The same editor is not accepted twice |
 | Public page (2026-12-16) | See [Public page](#public-page) | A real edition shows more than a constructed one |
 | Proofs of version 1.0 (2026-12-16, evening) | See [Completion of version 1.0](#completion-of-version-10) | The proofs show the breadth on real material, and repeated drawn runs and the tool comparison can follow the release |
 | Mobile phones (2026-12-16) | A reading version on small touch screens ([design](design.md#operator-feedback)) | The interface is too dense for editing on a phone |
+
+## Decisions of the session
+
+The session took these decisions on 2026-12-16 as reversible technical decisions within the breadth the maintainer set, on the evidence of the [conceptual model](architecture.md#conceptual-model) and its [report](../reports/core-model-inventory-2026-12-16.md). A trial or the maintainer can revise each.
+
+| Point | Decision | Reason |
+| --- | --- | --- |
+| Selections across markup | An action may wrap any range in which every element is complete. An edition may restrict this, and the SZD edition keeps its rule (TC-EDT-03) | A name in a corpus spans several `w` elements, and wrapping complete elements keeps the document well-formed and its text unchanged |
+| Table cells | A text role of their own with a visible separator. A grid waits for the account book trial (TC-EDT-05) | The cells of a row run together today, and only the trial shows whether checking columns against the page needs more |
+| Registers in the document | `listPerson`, `listOrg`, `taxonomy` and `unitDecl` in the document's header count as registers beside register files and authority services (TC-REG-02) | Account books keep their persons, commodities and units there |
+| Local page images | Shown from a folder the person editing opens, beside IIIF (TC-FAC-02) | An account book without IIIF cannot be compared with its pages otherwise, and the person decides which folder the page may read |
+| `teiCorpus` | One document with one working state in the corpus header, until a trial needs more (TC-EDT-10) | One state per member would need several states in one editor, which version 1.0 leaves out |
+| Runnable tree | Inside `docs/` of an edition repository as `core/`, `edition/` and `index.html`. This repository keeps the core under `core/` until the frozen application leaves `docs/` ([layout](architecture.md#layout-of-the-core)) | GitHub Pages serves a branch from its root or from `docs/`, and a tree at the root would publish `knowledge/` |
+| Schema languages | Version 1.0 validates with RELAX NG, and XSD and Schematron come when an edition or a trial uses them. Every entry of a schema set runs (TC-VAL-02) | Nothing enters version 1.0 without a use |
+| Enter | The indentation that Enter adds is a named exception of TC-FID-04, which closes milestone 1 | The person pressed the key, sees the result and can undo it |
+| Second arm of the derivation trial | Dropped. The dry run and the maintainer's trial derive from the core alone | They answer whether someone can build an editor with the core, and a comparison with other ways belongs to the work [after version 1.0](#after-version-10) |
+| Proposal format | `teicrafter-proposals/0.2` is the declared format of the core, extended by setting attributes on an existing element ([data](data.md#proposal-file)) | The SZD editor already reads it, and a tagger has to propose corrections of existing tokens |
+| Design principles | The principles of the frozen application do not bind the core as a document. Those that hold for it stand in [design](design.md#design-attitude) | They describe another interface with other tokens |

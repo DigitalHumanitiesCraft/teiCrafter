@@ -29,7 +29,7 @@ This repository holds the knowledge about an editor core for TEI editions and th
 | --- | --- |
 | [Project](project.md) | What is the core for, how broad is it, when is version 1.0 finished, who uses it and how, and which decisions are fixed? |
 | [Specification](specification.md) | Which requirements does the core meet, which check shows it, and what is not part of version 1.0? |
-| [Architecture](architecture.md) | How is the core laid out, and where do library layer, editor state, save path, edition contract, workers and trust boundaries run? |
+| [Architecture](architecture.md) | With which concepts does the core work, how is it laid out, and where do library layer, editor state, save path, edition contract, workers and trust boundaries run? |
 | [Data](data.md) | Which formats does the core read and write, from the canonical XML string to the document index? |
 | [Design](design.md) | How does the interface of the core look and behave, and what did the maintainer ask of it? |
 | [Testing](testing.md) | Which checks run today, what do they show, and where do the tests go? |
@@ -70,7 +70,7 @@ Frontmatter status describes document maturity. Consolidated reference documents
 
 Each document's `updated` date records its latest substantive change. Git identifies the complete content revision. Nested `template.version` identifies the source template and changes only when adopting a different template version. The frozen SZD contract in [converter-reference.md](converter-reference.md) retains its independently owned top-level version.
 
-The journal's `## Open` section, always present at its beginning, holds received deltas and decisions awaiting integration, and its empty state is `Nothing open.`. A journal entry records a processed delta's source, destination and outcome. Accepted requirements of the core belong in the [specification](specification.md), and its work in the [plan](plan.md). Current facts belong to their owning document, and history to the journal. Reports under `reports/` retain historical observations, and a follow-up is linked instead of rewriting an old failure as a pass. The [0.2.0 release scope](../reports/implementation-plan-0.2.0.md) belongs to the frozen application.
+The journal's `## Open` section, always present at its beginning, holds received deltas and decisions awaiting integration, and its empty state is `Nothing open.`. A journal entry records a processed delta's source, destination and outcome. Accepted requirements of the core belong in the [specification](specification.md), and its work in the [plan](plan.md). Current facts belong to their owning document, and history to the journal. The terms of the core, document, edition, presentation and text role, passage, mark, action, attribute rule and value editor, register, finding and open work, proposal, working state and acceptance, page and page image, and collection, are defined once in the [conceptual model](architecture.md#conceptual-model) and used in this sense throughout. Reports under `reports/` retain historical observations, and a follow-up is linked instead of rewriting an old failure as a pass. The [0.2.0 release scope](../reports/implementation-plan-0.2.0.md) belongs to the frozen application.
 
 ## Reading routes
 

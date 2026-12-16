@@ -23,7 +23,7 @@ Saved TEI already preserves accepted origin. The proposed export would add a ful
 - `docs/js/editor/proposal-review.js` â€” confirmation and rejection; `proposal-provenance.js` defines retained origin and acceptance
 - `docs/js/editor/tei-document.js` â€” `spliceDocument` and the raw string that stays canonical
 - `docs/js/editor/validation-view.js` â€” the checks reported against the open document
-- `knowledge/architecture.md`, `knowledge/data.md` â€” the reading contract and the formats the editor consumes
+- `knowledge/frozen/application-architecture.md`, `knowledge/frozen/application-data.md` â€” the reading contract and the formats the editor consumes
 
 ## Open before implementation
 

@@ -31,7 +31,7 @@ teiCrafter
   src/   paused source-first library
 
 Editions on the core, each in a repository of its own
-  szd-teiCrafter        takes over the core after package C2.1
+  szd-teiCrafter        takes over the core after step A of the plan
   account book          trial edition, built by the maintainer from the guide
   language corpus       trial edition
   hersch-teiCrafter     after version 1.0
@@ -48,7 +48,7 @@ What an edition misses returns to the core through ## Open of knowledge/journal.
 
 ## Setting up an edition
 
-An edition repository holds a copy of the core with its version and hash list, its own edition folder and the page that loads both ([architecture](architecture.md#layout-of-the-core)). The edition changes only its folder, and a new core version replaces the copy as a whole (TC-EDN-01, TC-EDN-06). Where the runnable tree lies inside the repository is an [open decision](specification.md#open-decisions-of-the-core).
+An edition repository holds a copy of the core with its version and hash list, its own edition folder and the page that loads both ([architecture](architecture.md#layout-of-the-core)). The edition changes only its folder, and a new core version replaces the copy as a whole (TC-EDN-01, TC-EDN-06). The runnable tree lies inside `docs/` of the edition repository ([layout](architecture.md#layout-of-the-core)).
 
 The adaptation contract gives someone who adapts the core four things.
 
@@ -72,26 +72,26 @@ A special case for one edition does not enter the core. A finding from an editio
 
 ## Trial editions
 
-An account book and a language corpus are set up as editions without rebuilding the core for them ([project](project.md#completion-of-version-10)). They put demands on the model that letters do not.
+An account book and a language corpus are set up as editions without rebuilding the core for them ([project](project.md#completion-of-version-10)). They put demands on the model that letters do not, and the [conceptual model](architecture.md#conceptual-model) is drawn with them in view. The facts below were read on 2026-12-16 ([report](../reports/core-model-inventory-2026-12-16.md#datasets)).
 
 ### Account book
 
-The maintainer builds an editor for the Laban Morey Wheaton Day Book in person, as a user with a coding agent and the guide, in an evaluation phase ([project](project.md#the-account-book-trial)). The developers of the core do not build this edition beforehand. The material comes from a local checkout of DEPCHA.
+The maintainer builds an editor for the Laban Morey Wheaton Day Book in person, as a user with a coding agent and the guide, in an evaluation phase ([project](project.md#the-account-book-trial)). The maintainer took part in the DEPCHA project (Digital Edition Publishing Cooperative for Historical Accounts), which published it, and knows its TEI. The developers of the core do not build this edition beforehand, and the packages that prepare the trial are built against small fixtures of their own and the dry-run material ([plan](plan.md#milestone-2-edition-boundary-found-by-derivation)).
 
-- The files are TEI of the order of a megabyte each. The size limits of the core are not yet measured on a named machine (TC-NFR-04).
-- Each file carries a large header with a person register, a commodity taxonomy and unit definitions.
-- The body is tables whose rows are bookings and whose cells hold a name, a date or a measure. The meaning of a row or cell stands in `@ana` with the prefix `bk:`, and commodities, units and quantities stand in `@commodity`, `@unit` and `@quantity`.
-- Persons are referenced to the register inside the same file.
-- The page images are local JPEG files, with no IIIF service, so the facsimile source is an image folder (TC-FAC-01).
-- The context file of the collection states CC BY 4.0.
+- The day book is four TEI files of the order of a megabyte each, with CRLF line endings. Each carries a large header with a person register, a commodity taxonomy and unit definitions.
+- The body is tables whose rows are bookings and whose cells hold a name, a date or a measure. The meaning of a row or cell stands in `@ana` with the prefix `bk:`, and commodities, units and quantities in `@commodity`, `@unit` and `@quantity`. Persons are referenced to the register inside the same file.
+- Some references point to nothing in the file, among them account numbers in `cell/@corresp` and a unit `_`.
+- The page images are local JPEG files, with no IIIF service.
+- The context file of the collection and the DEPCHA imprint state CC BY 4.0, and the TEI files state no licence of their own. The rights of the scans, which come from the holding library, are not stated, and the trial clarifies them before an image is shown publicly.
+- How totals relate to their rows is an open question of the trial. A naive rule that compares each amount with the money of the rows since the previous amount in the same table matched only a minority of cases, so the rule has to be established with someone who knows the source.
 
 The trial observes where the guide or the agent got stuck, which wishes became configuration, which needed a change of the core, whether saving changed only the edits, and whether the result serves the work. Each observation ends as one of the four results under [feedback into the core](#feedback-into-the-core).
 
-An earlier dry run by an uninvolved agent uses another, smaller public account book, so that the maintainer's trial stays unspoilt.
+An earlier dry run by an uninvolved agent uses `jafd_1896.xml` of the Jane Addams Financial Documents, also published by DEPCHA under CC BY 4.0, so that the maintainer's trial stays unspoilt. It follows the same encoding on a small scale, with tables, a header with persons, taxonomy and units, and `measure` for money, and it has no facsimile.
 
 ### Language corpus
 
-A public, freely licensed TEI language corpus, in whose files every word is an element, annotations sit on words and many texts share one file. It has no page images, so the facsimile check does not apply. Selections across markup are its first question for the core (TC-EDT-03).
+The ParlaMint session of the Israeli parliament of 2024-04-02 from ParlaMint 5.0, whose record and files state CC BY 4.0. Every word is a `w` with lemma, part of speech, morphology and `@join`, some `w` nest inside others, names wrap several `w`, and the text runs right to left. Its root file is a `teiCorpus` that includes its members by `xi:include`. The corpus has no page images, so the facsimile check does not apply. An English novel of the ELTeC collection, of the order of two megabytes, is the size case.
 
 ## Invariants of the observed editors
 

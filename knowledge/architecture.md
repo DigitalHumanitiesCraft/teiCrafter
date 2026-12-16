@@ -24,7 +24,93 @@ This document describes the architecture of the editor core, whose requirements 
 
 ## Conceptual model
 
-The conceptual model of the core, the terms in which documents, editions, operations and states relate, is being drafted and will stand here.
+The core works with the concepts below. Each is defined by what it guarantees, what the core owns and what an edition sets. They describe the target for letters transcribed by handwritten text recognition, account books and linguistically annotated corpora, which the core is to carry without being rebuilt ([project](project.md#breadth)). How far the present code is from them stands at the end of this section, and the evidence, with file and line, in the [report of 2026-12-16](../reports/core-model-inventory-2026-12-16.md). Several special cases of today fold into the model, the fixed dialog kinds, the rule for unlinked marks, the line-break exception for selections and the SZD page logic. A word model in which tokens are objects, several documents in one state, and dialogs or edits supplied as edition code stay out ([not part of version 1.0](specification.md#not-part-of-version-10)).
+
+```
+                 edition (one folder, edition.js fills the slots)
+                   |  labels  registers  actions  text roles  open work
+                   |  checks  image source  collection  schema set  hosts
+                   v
+ +---------------- core -----------------------------------------------+
+ |  document = raw string (canonical) -> one EditorState               |
+ |     |-- presentation: XML | text (one text role per element)       |
+ |     |-- passage  --wrapped by-->  action  --creates-->  mark        |
+ |     |                               |                    |          |
+ |     |                     attribute rules  <--edits------+          |
+ |     |                     value editor (text, list, reference,      |
+ |     |                     date, number) --reference--> register     |
+ |     |-- finding <-- check (well-formedness, schema, references,     |
+ |     |                      open work, edition checks)               |
+ |     |-- proposal (anchored by text, applies an action)              |
+ |     |-- working state -> acceptance (written into revisionDesc)     |
+ |     '-- page (pb) -> page image (from the edition's image source)   |
+ +---------------------------------------------------------------------+
+```
+
+### Document
+
+The raw string of one TEI file as it was read, edited through one editor state and saved back unchanged outside the deliberate edits ([editor state and positions](#editor-state-and-positions), [save path](#operations-and-the-save-path)). The core owns reading, the state, the undo history and saving, and an edition sets nothing here. A `teiCorpus` file is one document, whose members appear in the presentation and the findings and share one undo history, one save and one working state in the corpus header.
+
+### Edition
+
+One folder beside the core whose module `edition.js` fills named slots with data or pure functions of the document text or of facts derived from it ([edition contract](#edition-contract)). An edition holds no configuration language and changes nothing outside its folder, an absent slot switches its feature off, and a slot that no edition or trial uses does not enter version 1.0 (TC-EDN-01, TC-EDN-02).
+
+### Presentation and text role
+
+A way of showing the one document. Version 1.0 has the XML view and the text view. The text view hides markup by decoration and gives each element one text role, which the edition assigns by element name.
+
+- `block` starts a new block (p, div, row), `break` is a line or page break (lb, pb), `cell` stays on the line of its row with a visible separator, `mark` is an annotation, `hidden` is drawn as nothing and protected against removal, and an element without a role is `inline`.
+- The text view shows the `text` of every `TEI` of the document in document order, `front` and `back` included, with each member's header folded to one line. The edition may narrow this to one part.
+- A block takes its direction from `xml:lang` or `dir` and the Unicode bidirectional algorithm, and arrow keys move the caret visually.
+- The edition sets the roles, the mark styles, which child of a `choice` is shown, and whether `w` elements are joined by their `@join` value.
+
+### Passage
+
+A range of the document that an action may wrap, because every element inside it is complete, its start tag and end tag both inside the range. Empty elements such as `lb` and whole `w` elements count as complete. Wrapping a passage keeps the document well-formed and its text unchanged. The core owns the test, and an edition may restrict passages further, as the SZD edition restricts them to ranges without markup apart from `lb`.
+
+### Mark
+
+An element in the shown part whose text role is `mark`. Its kind is its element name and, where the edition says so, an attribute value such as `@ana="bk:money"`. A mark is found again from the document after every edit and has no stored identity. The core finds marks and hosts the mark card, in which the attributes of every mark are read and changed. The edition sets which elements are marks and how they look.
+
+### Action
+
+An entry of the action registry that names an element, its attribute rules and, where it applies, a text pattern that suggests it. An action wraps a passage in a new mark or sets attributes of an existing mark, and writes only its own element and attributes, in the order of the registry and escaped. The core owns the registry format, its check against the schema and the two operations, and the edition supplies the registry ([data](data.md#action-registry)).
+
+### Attribute rule and value editor
+
+An attribute rule states for one attribute of an action whether it is required and which kind of value it takes, and the kind selects the value editor in the mark card.
+
+- The kinds are `text`, `list` (one of the listed values), `reference` (a pointer into a register), `date` (every form of the TEI date datatypes) and `number` (what `teidata.numeric` accepts).
+- A value is checked against its kind before it is written.
+- The core owns the five value editors, and the edition sets the rules and the words its date parser understands.
+
+### Register
+
+A list of entries, each with an identifier, a label and a kind, that a `reference` attribute may point to. Its source is a register file beside the document, a list in the document's own header (`listPerson`, `listOrg`, `taxonomy`, `unitDecl`) read from the current text, or an authority service. The core owns search with folding by Unicode decomposition and the reference editor, and asks an authority service only when the edition names its host and the person editing asks. The edition sets the registers, their sources, the reference form and the label of an entry.
+
+### Finding
+
+A statement of a check about a place in the document, with a range, a message and a weight. A finding of weight `error` prevents acceptance, and a finding of weight `work` is open work, a place where someone still has to decide something. The core checks well-formedness, the schema set, references that point to nothing in the document, and marks that lack a required attribute. The edition adds text patterns for open work, such as the markers of handwritten text recognition, and pure functions that return findings, such as a sum check. A check changes nothing and runs in the check worker within a time limit ([workers](#workers)).
+
+### Proposal
+
+An edit suggested from outside the editor that the person editing accepts or rejects. It is anchored by text, through an offset, the text before and after, or an occurrence, and applies one action, so it wraps a passage or sets attributes of the element its anchor covers. A proposal whose anchor no longer matches cannot be placed, and accepting one is an ordinary undoable transaction. The format is `teicrafter-proposals/0.2` ([data](data.md#proposal-file)).
+
+### Working state and acceptance
+
+The working state summarises the findings and the recorded status of the document, and acceptance records that a person has checked it, both in `revisionDesc` of the document's header. Acceptance is possible only when the checks the edition requires have passed (TC-VAL-03). The core computes the state and writes the edits, and the edition sets the wording of the note and the reviewer roles ([data](data.md#editor-record-and-working-state)).
+
+### Page and page image
+
+A page is the stretch of the shown part from one `pb` to the next, counted with the scanner. Its image comes from the edition's image source, either IIIF from a manifest or an identifier pattern, or an image file named by a `graphic` in a `facsimile/surface` and tied to the `pb` through `pb/@facs` or `surface/@start`. A local image is read only from a folder the person editing has opened.
+
+### Collection
+
+The documents an edition offers in its document list, given by a file beside the core with identifiers, titles and groups that the edition sets ([data](data.md#document-index)). A `teiCorpus` file is one document in this list.
+
+### Distance of the present code
+
+The present code under `core/docs/js` is the SZD editor and reaches the model only for the document, the action that wraps, the working state, acceptance and IIIF page images. `source.js` plays the edition inside the core ([layout](#layout-of-the-core)). The text view knows no `cell` role, shows both children of a `choice`, only the first `body` and the source whitespace between `w` elements, gives no block a direction and takes its mark styles from `editor.js`. A passage may hold no tag apart from `lb`. Actions open one of five fixed dialogs (`none`, `person`, `organisation`, `place`, `date`), the mark card edits only marks whose action has a dialog, and the date check accepts `YYYY`, `YYYY-MM` and `YYYY-MM-DD` only. Registers are JSON files, the authority service is fixed to lobid-gnd, and search folding drops every letter outside `a-z0-9`. Open work for missing references is a rule for `@ref` and dates in `source.js` and the composition root, and only the first header is excluded from its search, so the headers of later members count. Proposals can only wrap. Pages are counted by a pattern in the raw text, and local page images are not shown. The acceptance note and the reviewer roles are fixed in `app.js`. The [known deviations](specification.md#known-deviations-of-the-starting-state) name the requirements this concerns, and the [plan](plan.md#milestone-2-edition-boundary-found-by-derivation) the packages that close the distance.
 
 ## Layout of the core
 
@@ -49,7 +135,7 @@ edition/                    the only place of adaptation
 index.html                  stub that carries the Content Security Policy and loads core/js/boot.js
 ```
 
-The starting state has none of this yet. The import lies under `core/docs/`, the edition is the module `source.js` inside the core, and `index.html` belongs to the edition. `app.js` imports the edition, and the check worker imports it for the detectors of open spots, where the target passes the rules in a message. The boundary therefore exists in the import graph of the page and is missing in the folders and in the worker. Flattening `core/docs/js` to `core/js` and moving `source.js` with the SZD data into `edition/` changes no behaviour, and a run against the SZD editor at commit `2db102b` shows that. Where the three top-level entries lie inside a repository is an [open decision](specification.md#open-decisions-of-the-core).
+The starting state has none of this yet. The import lies under `core/docs/`, the edition is the module `source.js` inside the core, and `index.html` belongs to the edition. `app.js` imports the edition, and the check worker imports it for the detectors of open work, where the target passes the rules in a message. The boundary therefore exists in the import graph of the page and is missing in the folders and in the worker. Flattening `core/docs/js` to `core/js` and moving `source.js` with the SZD data into `edition/` changes no behaviour, and a run against the SZD editor at commit `2db102b` shows that. In an edition repository the three top-level entries lie inside `docs/`, because GitHub Pages serves a branch from its root or from `docs/` and a tree at the root would publish `knowledge/` with it. This repository keeps the core under `core/` until the frozen application has left `docs/` ([session decision](project.md#decisions-of-the-session)).
 
 A changed core file turns the check of the hash list red. That is intended: a correction is made in this repository and reaches an edition as a new copy of the core. No update tool and no contract number exist beside the version, because the history of this repository already records what changed between two versions.
 
@@ -70,7 +156,7 @@ Of the modules below, `xmlscan.js`, `escape.js` and `worker-client.js` exist. Th
 | `operations.js` | Planning of named operations with their changes and the identifiers they declare | Action registry of the core |
 | `worker-client.js` | One client for workers with request identifiers, time limit and replacement of a worker that hangs | Written in `core/docs/js/lib/` after the Wenzelsbibel `check.js` |
 
-Several independent readers of the same XML can disagree about where an element lies, and a comment or an attribute value in a document then redirects an edit, which TC-SEC-02 excludes. Every reader that decides where the editor writes therefore becomes a caller of `xmlscan.js`. In the present code these are the role declaration, the attribute setter, the stored status, the acceptance, the withdrawal, the work record, the placing of proposals, the check of a selection and the text view, which takes the part it shows, the offsets of its marks, its references and the check of every place it writes to from the tokens of the scanner. The text view admits an exact list of user events, judges each change by what the view draws for the source it would remove, and moves a caret that lies before the first or behind the last visible text to that text. The proposal layer looks through tags for the nearest character beyond an edge, and the document list takes the answer of a check from `app.js` only for the text the file holds, without changing its entries. Every write to the status area passes one function in `app.js`. They still live in `state.js`, `proposals.js`, `actions.js`, `menu.js` and `textview.js`. The role declaration, the acceptance, the withdrawal and the work record return their edits together with a reason, and no edits with a reason means that the place to write could not be determined. The attribute setter returns the changed tag, or no tag and a reason. The placing of proposals returns a range, a reason, or nothing for a passage it cannot place, and the check of a selection returns its reason as a string. The stored status and the attribute reader of the text view return a value alone, which is empty where they find nothing or cannot read. The readers that only feed the display, the open spots and the document date, stay tolerant so that a half-typed tag does not empty them. The Lezer grammar cannot confirm the end of a document type declaration with an internal subset, so libxml2 confirms it in the tests. The scanner plans and does not examine itself. Three parsers already read the document beside it, the syntax tree of the editor, the DOM parser of the browser and libxml2 in the worker, and lxml reads it in the fidelity chain. The check before a write and the check `scanners-agree` compare the result of the scanner with one of them.
+Several independent readers of the same XML can disagree about where an element lies, and a comment or an attribute value in a document then redirects an edit, which TC-SEC-02 excludes. Every reader that decides where the editor writes therefore becomes a caller of `xmlscan.js`. In the present code these are the role declaration, the attribute setter, the stored status, the acceptance, the withdrawal, the work record, the placing of proposals, the check of a selection and the text view, which takes the part it shows, the offsets of its marks, its references and the check of every place it writes to from the tokens of the scanner. The text view admits an exact list of user events, judges each change by what the view draws for the source it would remove, and moves a caret that lies before the first or behind the last visible text to that text. The proposal layer looks through tags for the nearest character beyond an edge, and the document list takes the answer of a check from `app.js` only for the text the file holds, without changing its entries. Every write to the status area passes one function in `app.js`. They still live in `state.js`, `proposals.js`, `actions.js`, `menu.js` and `textview.js`. The role declaration, the acceptance, the withdrawal and the work record return their edits together with a reason, and no edits with a reason means that the place to write could not be determined. The attribute setter returns the changed tag, or no tag and a reason. The placing of proposals returns a range, a reason, or nothing for a passage it cannot place, and the check of a selection returns its reason as a string. The stored status and the attribute reader of the text view return a value alone, which is empty where they find nothing or cannot read. The readers that only feed the display, the open work and the document date, stay tolerant so that a half-typed tag does not empty them. The Lezer grammar cannot confirm the end of a document type declaration with an internal subset, so libxml2 confirms it in the tests. The scanner plans and does not examine itself. Three parsers already read the document beside it, the syntax tree of the editor, the DOM parser of the browser and libxml2 in the worker, and lxml reads it in the fidelity chain. The check before a write and the check `scanners-agree` compare the result of the scanner with one of them.
 
 ## Editor state and positions
 
@@ -115,17 +201,17 @@ The whole path runs inside one error handler, and a global handler shows errors 
 
 The edition folder holds a JavaScript module beside its data files, because the three editors hold small transformations beside their data: the form of an authority reference, a fallback between two fields, the joining of two addresses, the formatting of a place in the manuscript. Expressing these as data would need transformations, fallbacks and conditions in the declaration, which is a small programming language. A slot therefore takes data where data suffice and a pure function where the schema provides one.
 
-The slots are not designed beforehand. The plan derives the SZD edition, the Hersch edition and two editions from outside, an account book and a language corpus, and every place where a derivation has to change a core file becomes a slot or a correction of the core. The reviews of the starting state expect these places:
+The slots are not designed beforehand. The plan derives the SZD edition and two editions from outside, an account book and a language corpus, and every place where a derivation has to change a core file becomes a slot or a correction of the core. The reviews of the starting state and the [conceptual model](#conceptual-model) expect these places:
 
 - interface texts, which are German in most modules
 - the authority service, of which one is fixed in the code
-- the kinds of dialog an action opens, which are branches in the composition root
-- the facsimile source, as identifier pattern with address template, as image folder with an order of file endings, or as the page references of the file
-- registers and authorities, as prefix, pattern with capture group and order of fields, with the lookup switch
+- the kinds of dialog an action opens, which are branches in the composition root and become the five value editors of the core
+- the image source, as identifier pattern with address template, or as the `graphic` of a surface read from a folder the person editing opens
+- registers and authorities, as register files, lists in the document's header or authority services, with prefix, pattern and order of fields and the lookup switch
 - the roles and the template of the editor record
 - the schema set with fallback entries and the checks an acceptance requires
-- what counts as open work
-- the styles of the marks in the text view
+- what counts as open work, as text patterns and required attributes
+- the text roles and the styles of the marks in the text view
 - the hosts the page may reach
 
 ## Workers

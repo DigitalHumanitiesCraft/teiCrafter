@@ -24,27 +24,24 @@ This plan leads to version 1.0 of the editor core under [`core/`](../core/README
 
 ## State
 
-Milestone 1 is built. Every package and every autonomous defect of it was examined by an independent read-only reader, and the job `core` of the workflow runs the unit tests, the browser cases and the fidelity comparison with its planted normalisations on every push ([testing](testing.md#what-runs-today)). Only the maintainer's decision on TC-FID-04, the white space that Enter adds, remains open before milestone 1 is formally closed. The remaining defects stand in the [known deviations](specification.md#known-deviations-of-the-starting-state), and the [journal](journal.md) records what the reviews found.
+Milestone 1 is closed. Every package and every autonomous defect of it was examined by an independent read-only reader, the job `core` of the workflow runs the unit tests, the browser cases and the fidelity comparison with its planted normalisations on every push ([testing](testing.md#what-runs-today)), and the indentation that Enter adds became a named exception of TC-FID-04 on 2026-12-16 ([session decision](project.md#decisions-of-the-session)). The remaining defects stand in the [known deviations](specification.md#known-deviations-of-the-starting-state), and the [journal](journal.md) records what the reviews found.
 
 The job of the workflow that evaluates the frozen application fails in browser scenarios of that application, which its [open defects](frozen/application-plan.md#open-defects-in-the-base) name. The core does not cause it.
 
 ## Next steps
 
-1. The redesigned interface and the reading version for phones are finished and checked on branch `editor-header` (C2.10).
-2. C2.1 separates the SZD edition from the core, and the first version of the guide for building one's own editor is written with it (C2.11).
-3. szd-teiCrafter takes over the separated core, and the maintainer accepts the SZD edition there once.
-4. The account book trial, first the dry run by an uninvolved agent and then the maintainer's own trial (C2.3).
-5. The language corpus trial (C2.13).
-6. The publication conditions and the rest of milestone 2 and milestone 3, then version 1.0.
+The order of milestone 2 is the order of work, in five steps.
 
-The refactoring of the tests (C2.12) follows C2.1, and C2.4 to C2.9 take their places in the order notes under milestone 2.
+1. (A) The SZD edition leaves the core, with what the separation needs.
+2. (B) szd-teiCrafter takes over the separated core, and the maintainer accepts the SZD edition there once.
+3. (C) What an account book needs, then the dry run on the Jane Addams Financial Documents, then the maintainer's trial with the Wheaton day book.
+4. (D) What a corpus needs, then the ParlaMint trial.
+5. (E) The candidate, then milestone 3 and version 1.0.
 
 ## Decisions needed later
 
 Each with its options in the [specification](specification.md#open-decisions-of-the-core):
 
-- XSD and Schematron in the schema set of version 1.0, needed before C2.5.
-- Where the runnable tree lies in a repository, needed before C2.1.
 - A tag of the present state and the removal of `src/`, `public/` and the documents under [`frozen/`](INDEX.md#frozen-application-and-paused-library), needed before the release.
 - Whether an LLM of another family and a person from outside take part in milestone 3.
 
@@ -75,37 +72,45 @@ Version 1.0 is reached in three milestones. A work package is cut so that one co
 
 | Package | Work | Requirements | Closing evidence |
 | --- | --- | --- | --- |
-| C1.1 Checks in the workflow | A job runs the unit tests of `core/test/`, and the browser test dependency is pinned. The steps that test `src/` and `docs/` are named after them. The browser cases and the fidelity comparison run in the same job | Mandatory check | A run of the workflow on main |
-| C1.2 Scanner | `lib/xmlscan.js` with the ranges that are not markup and the sequential attribute reader, and `lib/escape.js`. The role declaration, the attribute setter and the header readers become its callers, and a parser confirms each result in the test | TC-SEC-02 | Tests with a comment that contains the end of `titleStmt`, an attribute value that contains `$` and an attribute name inside another value. Each failed before the correction |
-| C1.3 Save path | Saving an unchanged text writes nothing. The step before saving runs inside the error handling, a global handler shows errors, the check before the write runs, and the bytes are read back | TC-SAV-02 to TC-SAV-05, TC-SAV-07, TC-FID-03 | Tests with an unedited file and an initials code set, and with a lone surrogate. Each failed before the correction |
-| C1.4 No automatic completion, strict opening | The completing extensions leave the editor, invisible characters are shown, a dropped file takes the opening path, and a UTF-16 file without a byte order mark is refused. The browser check runs against local stand-ins for the image and authority services and joins the workflow | TC-FID-03, TC-FID-04, TC-FID-05 | Typing a start tag writes exactly its characters, a drop leaves the open text unchanged, and a UTF-16 file of ASCII characters without a byte order mark does not open |
-| C1.5 Line endings inside an edit | Wrapping and unwrapping write their tags as point changes | TC-FID-06 | A test with deviating line endings inside the selection |
-| C1.6 Time limits | Validation, the well-formedness check and the patterns of the registry run in a worker with a time limit, and a well-formedness check that could not run says so | TC-VAL-01, TC-VAL-04 | A test with a pattern that backtracks catastrophically, and a test in which a well-formedness check that did not answer is reported as not checked |
-| C1.8 Text view on the scanner | The text view takes its bounds and the offsets of its marks from `lib/xmlscan.js`, and text pasted into it is examined for characters that XML forbids | TC-SEC-02 | A test with a `<body>` inside the document type declaration, and one with a pasted control character. Each failed before the correction |
-| C1.7 Fidelity over a first corpus | The independent comparison in Python with lxml, bound to the core through the four functions of the [architecture](architecture.md#checks), over public TEI files whose licence is checked per file | TC-FID-01 | The run, and its failure on a planted normalisation |
+| C1.1 Checks in the workflow | Job `core` with unit tests, browser cases and fidelity comparison | Mandatory check | A run on main |
+| C1.2 Scanner | `lib/xmlscan.js` and `lib/escape.js` for every writer | TC-SEC-02 | A comment holding the end of `titleStmt`, `$` in a value, a name inside a value |
+| C1.3 Save path | Nothing written without change, checked and read back | TC-SAV-02 to 05, TC-SAV-07, TC-FID-03 | An unedited file, a lone surrogate |
+| C1.4 No completion, strict opening | No added characters, one opening path, UTF-16 refused | TC-FID-03 to 05 | A typed start tag, a drop, UTF-16 without byte order mark |
+| C1.5 Line endings inside an edit | Tags written as point changes | TC-FID-06 | Mixed line endings in a selection |
+| C1.6 Time limits | Checks in a worker with a limit | TC-VAL-01, TC-VAL-04 | A catastrophic pattern, an unanswered check |
+| C1.7 Fidelity over a first corpus | Independent comparison in Python with lxml ([architecture](architecture.md#checks)) | TC-FID-01 | Red on a planted normalisation |
+| C1.8 Text view on the scanner | Bounds and mark offsets from the scanner, pasted text examined | TC-SEC-02 | `<body>` in the document type declaration, a pasted control character |
 
 The maintainer can trigger each reproduced defect once by hand before and after its correction: drop a file on an open document, save an unedited file with an initials code set, insert a comment that contains the end of `titleStmt` and declare a role, and type a start tag. Each is one action in the browser.
 
 ### Milestone 2, edition boundary found by derivation
 
-| Package | Work | Requirements | Closing evidence |
-| --- | --- | --- | --- |
-| C2.10 Interface and reading version | The redesigned header, tooltips, icons and document list, and a reading version on small touch screens, on branch `editor-header` ([operator feedback](design.md#operator-feedback)) | TC-NFR-05 | The full browser run passes, and the maintainer has seen the interface on a desktop and on a phone |
-| C2.1 Edition out of the core | The import is flattened to `core/js`, and `source.js` with the SZD data moves to `edition/` behind `boot.js`, without a change of behaviour. `VERSION.json` and the hash list are written | TC-EDN-01, TC-EDN-06, TC-SEC-05 | The check `predecessor` returns the same bytes as the SZD editor at commit `2db102b` for the same scripted edits, and one changed byte in a core file turns the hash check red |
-| C2.11 Guide | The first version of the guide for building one's own editor, written with C2.1 and corrected after each trial | Proof 3 | An uninvolved agent sets up the dry-run account book from the guide alone |
-| Takeover by szd-teiCrafter | szd-teiCrafter replaces its editor with the separated core and its edition folder, and the maintainer accepts the SZD edition there once | Proof 1 | The acceptance of the maintainer |
-| C2.12 Test refactoring | The tests become compact in the [direction](testing.md#direction-for-the-refactoring) the maintainer set, after C2.1 has settled the modules they test. A test is removed only when another one fails for the same fault | Mandatory check | Every fault that a removed test caught turns another test red |
-| C2.3 Account book | A dry run by an uninvolved agent on a smaller public account book, then the maintainer's own trial with the Laban Morey Wheaton Day Book from the guide ([trial editions](derivation.md#account-book)) | Proofs 2 and 3 | The record of observations, each ended as a correction of the guide, a slot, a correction of the core or a recorded rejection, and saving that changes only the edits. For the dry run, the record fixed on 2026-12-14: the file opens, saving without an edit returns the same bytes, three given annotations yield their expected files, a page turn shows the right image and the core is unchanged, with the lines of own code, the places that needed a change of the core and the tool calls beside it. Whether the dry run keeps the second arm, which copies and rebuilds the SZD editor as the Hersch editor came about, is [open](journal.md#open) |
-| C2.13 Language corpus | A public, freely licensed TEI language corpus set up as an edition ([trial editions](derivation.md#language-corpus)) | Proof 2 | The record of observations as in C2.3. The corpus has no page images, so the facsimile check does not apply |
-| C2.4 Slots from the register | Each recorded place becomes a slot of the edition module or a correction of the core, among them English interface texts with overrides, the authority service, the kinds of dialog and the facsimile source | TC-EDN-02, TC-EDN-05, TC-EDN-07, TC-FAC-01, TC-REG-01, TC-EDT-02 | The trial editions are set up again without a change of a core file |
-| C2.5 Schema set and acceptance | Every entry runs, fallback entries, the checks an acceptance requires. With the maintainer's decision, XSD and Schematron from the schema runtime of the frozen application | TC-VAL-02, TC-VAL-03 | A set with two entries reports two results |
-| C2.6 Network and files beside the document | The Content Security Policy from the declared hosts, known fields of an image description, the document list under the check of the address parameter, proposals bound to their document, limits and duplicate identifiers, write permission per file | TC-SEC-01, TC-SEC-03, TC-SEC-04, TC-PRO-01 | A request of the test edition to an undeclared host fails the check |
-| C2.7 Test edition and default edition | A small neutral edition for the checks with freely licensed data and marked provenance, and the default edition without a folder | TC-EDN-03, TC-FID-02, uses 1 and 2 of the [project](project.md#users-and-uses) | The operations of the test edition yield their expected files |
-| C2.9 Public page | The page of the core with the default edition and the list of editions, which links to the published site of each and starts with Stefan Zweig Digital. It is drafted on branch `core-start-page` and goes online only with version 1.0 | [Public page](project.md#public-page) | A new entry needs a change of the list only, and every link opens the named edition |
-| C2.8 Candidate | `core/tools/check.mjs` as the one command with a run summary in which a skipped check is a failure, the listing of requirements without a check, a check for each requirement that no other package names, with a correction and its regression test where that check finds a deviation, the remaining modules of the library layer, the size measurement on a named machine, the Firefox download path, and the register in which every public statement points to its evidence | TC-NFR-01, TC-NFR-02, TC-NFR-04, TC-NFR-05, TC-EDT-01, TC-EDT-03, TC-SAV-01, TC-SAV-06, TC-TEAM-01 | The mandatory check passes without a skip |
-| C2.2 Derivation of the Hersch edition | After version 1.0 and after the account book. The Hersch edition is set up on the core in a trial copy, and every change of a core file is recorded with its reason. The tool of the edition team stays untouched | [After version 1.0](project.md#after-version-10) | The register of changes |
+The packages derive from the [conceptual model](architecture.md#conceptual-model), and the [report](../reports/core-model-inventory-2026-12-16.md#packages) names for each the place in the code and the test that fails today. C2.1 moves without a change of behaviour, so that the comparison with the SZD editor stays meaningful, and each generalisation follows in a package of its own. The packages of step C are built against small fixtures of their own and the dry-run material, and no Wheaton edition is built before the maintainer's trial.
 
-C2.10 and C2.1 come first, and C2.11 is written with C2.1. The takeover by szd-teiCrafter follows C2.1, and C2.12 follows it as well. C2.3 precedes C2.13, and C2.4 collects what both trials record. C2.5 and C2.6 do not depend on the trials. C2.9 precedes the candidate in C2.8.
+| Step | Package | Work | Requirements | Closing evidence |
+| --- | --- | --- | --- | --- |
+| A | C2.10 Interface | Header, tooltips, document list and reading version on branch `editor-header` ([design](design.md#operator-feedback)) | TC-NFR-05 | Full browser run, seen on desktop and phone |
+| A | C2.1 Edition out of the core | `core/js`, `source.js` and SZD data to `edition/`, rules reach the worker as data, `VERSION.json` and hash list | TC-EDN-01, TC-EDN-06, TC-SEC-05 | `predecessor` equals `2db102b`, no core module imports `edition/` |
+| A | C2.11 Guide | First guide for building one's own editor, corrected after each trial | Proof 3 | The dry run follows it alone |
+| A | C2.4 Slots of the separation | English labels, SZD registers and lobid host in the edition, folding by decomposition, text roles and mark styles, required attributes for open work | TC-EDN-02, TC-EDN-05, TC-EDN-07, TC-REG-01, TC-VAL-06 | Default edition without German, `Ωμηρος` found, a styled `measure`, a `measure` without `@quantity` is open work |
+| A | C2.5 Schema set and acceptance | Every entry runs, fallback, required checks, note and roles of acceptance from the edition | TC-VAL-02, TC-VAL-03 | Two entries, two results, no German note under the default edition |
+| B | Takeover | szd-teiCrafter replaces its editor with the core and its edition folder | Proof 1 | The maintainer accepts the SZD edition |
+| B | C2.12 Test refactoring | Compact tests in the [direction](testing.md#direction-for-the-refactoring) set | Mandatory check | Each fault of a removed test turns another red |
+| C | C2.14 Mark card and value editors | Five value editors replace the dialog kinds, every mark editable, all TEI dates | TC-EDT-02, TC-EDT-06, TC-EDT-07, TC-EDT-08 | `@quantity` changed in the text view, `--09-11` accepted |
+| C | C2.15 Registers in the document | Header lists as registers | TC-REG-02 | A `taxonomy` entry offered |
+| C | C2.16 Cells | `cell` role with separator, one child of `choice` | TC-EDT-05 | Cells apart in a table fixture |
+| C | C2.17 Local page images | `graphic` from an opened folder, pages counted with the scanner | TC-FAC-01, TC-FAC-02, TC-SEC-03 | Second page shows its image, a `pb` in a comment is no page |
+| C | C2.18 Size of named files | `size-check.mjs` takes a named file | TC-NFR-04 | A report for a file of the order of a megabyte |
+| C | C2.3 Account book | Dry run on the Jane Addams Financial Documents, then the maintainer's Wheaton trial ([trial editions](derivation.md#account-book)) | Proofs 2 and 3 | Record of observations, saving changes only the edits |
+| D | C2.19 Passages and token proposals | Ranges of complete elements, proposals that set attributes | TC-EDT-03, TC-PRO-01 | Two `w` wrapped in `name`, `@lemma` proposed |
+| D | C2.20 Direction and all texts | Direction per block, visual caret, `@join`, every `text` of every member | TC-EDT-09, TC-EDT-10, TC-SEC-02 | Hebrew aligned right, second member shown |
+| D | C2.13 Language corpus | The ParlaMint trial ([trial editions](derivation.md#language-corpus)) | Proof 2 | Record of observations as in C2.3 |
+| E | C2.6 Network and files | Content Security Policy, image description fields, limits, duplicates, write permission per file | TC-SEC-01, TC-SEC-03, TC-SEC-04, TC-PRO-01 | A request to an undeclared host fails |
+| E | C2.7 Test and default edition | Neutral test edition with marked provenance, default edition without folder | TC-EDN-03, TC-FID-02 | Operations yield their expected files |
+| E | C2.9 Public page | Default edition and list of editions, drafted on branch `core-start-page` ([public page](project.md#public-page)) | Public page | Every link opens its edition |
+| E | C2.8 Candidate | `core/tools/check.mjs`, a check for each requirement no other package names, the remaining library modules, Firefox download, register of public statements | TC-NFR-01, TC-NFR-02, TC-EDT-01, TC-SAV-01, TC-SAV-06, TC-TEAM-01 | The mandatory check passes without a skip |
+
+For the dry run the record fixed on 2026-12-14 holds. The file opens, saving without an edit returns the same bytes, three given annotations yield their expected files and the core is unchanged, with the lines of own code, the places that needed a change of the core and the tool calls beside it. The dry-run file has no facsimile, so the page check of that record waits for the maintainer's trial. Each observation of a trial ends as a correction of the guide, a slot, a correction of the core or a recorded rejection. The Hersch edition (C2.2) follows [after version 1.0](#after-version-10).
 
 ### Milestone 3, independent repetition and release
 
@@ -127,5 +132,5 @@ Version 1.0 is published only when a newcomer can start from it. Three condition
 
 - The derivation trial repeated on editions drawn with a seed from a public list, with the number of runs and the share that must succeed fixed before the first run. A run that needs a change of the core counts as a gap of the core.
 - The comparison with the tools an edition team would otherwise use.
-- The Hersch edition (C2.2), and hersch-teiCrafter takes over the core in its own repository, agreed with its team.
+- The Hersch edition (C2.2) is set up on the core in a trial copy, every change of a core file is recorded with its reason, and hersch-teiCrafter takes over the core in its own repository, agreed with its team.
 - A person from outside repeats the opening of a file of their own by following the README.

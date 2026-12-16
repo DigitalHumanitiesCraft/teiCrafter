@@ -24,7 +24,7 @@ This requested protocol export would sit beside the document. It must not introd
 - `docs/js/editor/proposal-review.js` â€” `confirmConstruct` and `rejectConstruct`, the human gate that types the episode
 - `docs/js/editor/ai-suggest.js` â€” the parsed proposal before it becomes an edit
 - `docs/js/services/llm.js` â€” model and prompt identity of the producing call
-- `knowledge/specification.md` â€” the LLM on-ramp and its acceptance scenarios
+- `knowledge/frozen/library-specification.md` â€” the LLM on-ramp and its acceptance scenarios
 
 ## Open before implementation
 
