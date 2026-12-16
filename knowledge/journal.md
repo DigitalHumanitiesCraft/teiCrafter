@@ -30,6 +30,14 @@ Nothing open.
 
 Entries older than the five newest are condensed below into one entry per phase, and their full text stands in the [journal archive](journal-archive.md).
 
+## 2026-12-16 | Corrected | Requirement texts and architecture follow the text view as built
+
+The code stands at commit `8969673`. This entry brings the [specification](specification.md#requirements-of-the-core) and the [architecture](architecture.md#library-layer) to it: what the text view removes, writes and refuses (TC-SEC-02), how version 1.1 is judged when a document declares entities (TC-VAL-01), what an entry of the document list counts (TC-VAL-04) and how far a proposal looks (TC-PRO-01). The deviation on the count of open spots is gone, because the count had left out pending proposals since `68539c8`, and two rows name what the readers of the last rounds reported and what was not built.
+
+Why the text view was rebuilt and not corrected case by case: in five rounds each reader had found cases of the same kind, because every key had rules of its own for markup the view does not draw. The rules are now one statement each, that a change is judged by what the view draws before and after it, and that the caret has one place per drawn spot. An emptied mark stays as a visible box that keeps its attributes, because retyping a name must not lose its link. Both are decisions of the session and can be reversed.
+
+Evidence: the unit tests hold a seeded sequence of keys, insertions, selections and undo over both layouts, whose judge reads the source without the code of the editor. The session ran the unit tests, the browser cases and the fidelity comparison on `8969673`. Not checked: input methods on a real keyboard, browsers other than Chromium, and documents with tables, verse or notes, which the corpus does not hold.
+
 ## 2026-12-16 | Corrected | Knowledge base brought to the code after the separation of the edition
 
 Step 1 of [version 0.2.0](plan.md#version-020) moved the core into `docs/core/`, the SZD edition into `test/editions/szd/` and added the slot check, the version file and the hash list, while the documents still described the edition inside the core. Each statement about the code was read against the files at `8e4b99d` and rewritten as the code is. [Architecture](architecture.md) gained the technologies and their reasons, the slots as built and the rules for changing the core, [testing](testing.md) the commands from the root, the test editions and how a test is added, [derivation](derivation.md) taking over a newer core, and the [index](INDEX.md) reading routes for developers. The [guide](../guide.md) owns the steps of a project, so derivation points to it. The places step 2 changes carry a comment `verify after step 2`.
