@@ -24,6 +24,7 @@
     <symbol id="i-facsimile" viewBox="0 0 24 24"><path d="M13 5H5a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-6"/><path d="m4 16 4.5-4.5 3.5 3.5 2-2 6 5"/><path d="M18 2.5v7M14.5 6h7"/></symbol>
     <symbol id="i-hide" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M14 4v16"/><path d="m8 10 2 2-2 2"/></symbol>
     <symbol id="i-diff" viewBox="0 0 24 24"><rect x="2.500" y="5" width="8" height="14" rx="1.500"/><rect x="13.500" y="5" width="8" height="14" rx="1.500"/><path d="M5 12h3M16 12h3M17.500 10.500v3"/></symbol>
+    <symbol id="i-new" viewBox="0 0 24 24"><path d="M14 3H7a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V7z"/><path d="M14 3v4h4"/><path d="M12 11v6M9 14h6"/></symbol>
     <symbol id="i-docs" viewBox="0 0 24 24"><path d="M8 3h9l3 3v12a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M4 7v13a1 1 0 0 0 1 1h11"/><path d="M10 9h7M10 13h7"/></symbol>
     <symbol id="i-org" viewBox="0 0 24 24"><path d="M4 20V9l8-5 8 5v11M4 20h16M9 20v-6h6v6"/></symbol>
     <symbol id="i-proposal" viewBox="0 0 24 24"><path d="M10 3.5 11.7 8.3 16.5 10l-4.8 1.7L10 16.5 8.3 11.7 3.5 10l4.8-1.7z"/><path d="M18 14l.8 2.2 2.2.8-2.2.8L18 20l-.8-2.2-2.2-.8 2.2-.8z"/><path d="M18 3v3M16.5 4.5h3"/></symbol>
@@ -34,6 +35,7 @@
     <symbol id="i-money" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.500"/><path d="M6.500 9.500v5M17.500 9.500v5"/></symbol>
     <symbol id="i-goods" viewBox="0 0 24 24"><path d="M12 3 4 7v10l8 4 8-4V7z"/><path d="m4 7 8 4 8-4M12 11v10M8 5l8 4"/></symbol>
     <symbol id="i-github" viewBox="0 0 16 16"><path fill="currentColor" stroke="none" d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/></symbol>
     <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
     <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
     <symbol id="i-del" viewBox="0 0 24 24"><path d="M16 7.500C15.500 5.600 14 4.800 12 4.800c-2.300 0-4 1.200-4 3.200 0 1.800 1.200 2.800 4 4 2.800 1.100 4.200 2.200 4.200 4.100 0 2-1.800 3.200-4.200 3.200-2.300 0-4-1-4.400-3"/><path d="M4 12h16"/></symbol>
@@ -70,7 +72,7 @@
       <button id="actions-button" class="icon-button" type="button" aria-haspopup="dialog" aria-label="Annotationsaktionen" data-tip="Annotationsaktionen einrichten">
         <svg class="icon"><use href="#i-settings"/></svg>
       </button>
-      <input id="tei-file" type="file" accept=".xml,application/xml,text/xml" hidden>
+      <input id="tei-file" type="file" accept=".xml,.txt,application/xml,text/xml,text/plain" hidden>
       <button id="proposals-button" class="word-button" type="button" data-tip="KI-Vorschläge aus einer Datei laden&#10;Du entscheidest über jeden einzeln">
         <svg class="icon" aria-hidden="true"><use href="#i-proposal"/></svg><span>KI-Vorschläge</span>
       </button>
@@ -90,14 +92,16 @@
   <section id="start" class="start-panel" aria-labelledby="start-heading" hidden>
     <h2 id="start-heading">Kein Dokument geöffnet</h2>
     <p id="start-note" class="start-note" role="status" hidden></p>
-    <p class="edit-only">Öffne eine TEI-Datei von deinem Rechner oder wähle ein Dokument aus den Sammlungen.</p>
+    <p class="edit-only">Öffne eine TEI-Datei von deinem Rechner<span class="new-only">, lege ein neues Dokument an</span> oder wähle ein Dokument aus den Sammlungen.</p>
     <p class="reading-only">Wähle ein Dokument aus den Sammlungen.</p>
     <div class="start-actions">
       <button id="start-open" type="button" class="primary edit-only"><svg class="icon"><use href="#i-open"/></svg>TEI-Datei öffnen</button>
+      <button id="start-new" type="button" class="edit-only new-only" aria-haspopup="dialog"><svg class="icon"><use href="#i-new"/></svg>Neues Dokument</button>
       <button id="start-docs" type="button"><svg class="icon"><use href="#i-docs"/></svg>Aus den Sammlungen wählen</button>
     </div>
     <p id="start-save-file" class="start-hint edit-only">Eine geöffnete Datei wird beim Speichern selbst geändert. Für ein Dokument aus der Liste fragt der Browser beim ersten Speichern, wohin es geschrieben wird: Wähle seine Datei in deiner Arbeitskopie, dann wird diese geändert.</p>
     <p id="start-save-download" class="start-hint edit-only">Dieser Browser kann keine Datei selbst ändern. Beim Speichern übergibt er das Dokument als Download, der die Datei in deiner Arbeitskopie nicht ersetzt.</p>
+    <p class="start-hint edit-only new-only">Eine Textdatei (.txt) wird beim Öffnen zu einem neuen Dokument.</p>
   </section>
 
   <main id="workspace" class="workspace">
@@ -225,7 +229,7 @@
   </div>
 
   <div id="proposal-card" class="mark-card proposal-card" role="group" aria-label="Vorschlag" hidden>
-    <p id="proposal-card-label" class="proposal-card-label">KI-Vorschlag, ungeprüft</p>
+    <div id="proposal-card-head" class="card-head"><p id="proposal-card-label" class="proposal-card-label">KI-Vorschlag, ungeprüft</p></div>
     <p id="proposal-card-title" class="mark-card-title"></p>
     <p id="proposal-card-detail" class="mark-card-detail"></p>
     <ul id="proposal-card-basis" class="proposal-card-basis"></ul>
@@ -242,7 +246,13 @@
     <form id="mark-form" method="dialog">
       <h2 id="mark-title"></h2>
       <p id="mark-text" class="mark-text"></p>
+      <div id="mark-choose" class="mark-choose" hidden>
+        <label class="field"><span class="field-label">Element suchen</span><input id="mark-element-query" type="search" autocomplete="off" placeholder="Name oder Beschreibung"></label>
+        <p id="mark-element-status" class="field-hint" role="status"></p>
+        <ul id="mark-element-results" class="results element-results" aria-label="Elemente"></ul>
+      </div>
       <div id="mark-fields" class="mark-fields"></div>
+      <label id="mark-attribute-row" class="field" hidden><span class="field-label">Attribut angeben</span><select id="mark-attribute"></select></label>
       <p id="mark-status" class="status" role="status"></p>
       <p id="mark-preview" class="preview"></p>
       <div class="toolbar dialog-actions">
@@ -258,6 +268,7 @@
       <div class="docs-head">
         <h2 id="docs-title">Dokumente</h2>
         <button id="tei-open" type="button" aria-label="Datei vom Computer öffnen" data-tip="TEI-Datei öffnen&#10;Speichern schreibt direkt in diese Datei"><svg class="icon" aria-hidden="true"><use href="#i-open"/></svg><span>Datei vom Computer</span></button>
+        <button id="new-doc" type="button" class="edit-only new-only" aria-haspopup="dialog" aria-label="Neues Dokument anlegen" data-tip="Neues Dokument&#10;Aus der Vorlage der Edition, leer oder aus einer Textdatei"><svg class="icon" aria-hidden="true"><use href="#i-new"/></svg><span>Neues Dokument</span></button>
         <button id="docs-close" class="icon-button" type="submit" aria-label="Schließen" data-tip="Schließen" data-key="Esc"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
       </div>
       <label>
@@ -278,6 +289,19 @@
       </div>
       <p id="docs-count" class="visually-hidden" role="status"></p>
       <div id="docs-list" class="docs-list"></div>
+    </form>
+  </dialog>
+
+  <dialog id="new-dialog" class="ask-dialog new-dialog" aria-labelledby="new-title" aria-describedby="new-source">
+    <form id="new-form" method="dialog" novalidate>
+      <h2 id="new-title">Neues Dokument</h2>
+      <p id="new-source" class="dialog-hint" hidden></p>
+      <div id="new-fields" class="new-fields"></div>
+      <p id="new-error" class="status" data-state="error" role="alert"></p>
+      <div class="toolbar dialog-actions">
+        <button id="new-cancel" type="button">Abbrechen</button>
+        <button id="new-create" type="submit" class="primary">Anlegen</button>
+      </div>
     </form>
   </dialog>
 

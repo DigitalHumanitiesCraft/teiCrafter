@@ -91,6 +91,10 @@ test("the document index accepts only XML files under data/", () => {
   assert.throws(() => documentPath({ objectId: "o_szd.1", collection: "werke", target: "data/../x.tei.xml" }));
   assert.throws(() => documentPath({ objectId: "o_szd.1", collection: "werke", target: "js/app.js" }));
   assert.throws(() => documentPath({ objectId: "../o", collection: "werke" }));
+  // A file name may hold spaces and letters beyond ASCII, but nothing an address reads otherwise.
+  assert.equal(documentPath({ objectId: "Brief an Ödön", collection: "briefe" }), "data/briefe/Brief an Ödön.tei.xml");
+  for (const objectId of ["a?b", "a#b", "a%20b", "a\\b", "a\tb", "..", "."]) assert.throws(() => documentPath({ objectId, collection: "briefe" }), objectId);
+  assert.throws(() => documentPath({ objectId: "o", collection: "x", target: "data/a/../b.xml" }));
 });
 
 test("the comparison jumps to the changed line of the current text", () => {

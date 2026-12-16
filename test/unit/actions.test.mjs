@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { checkAgainstSchema, loadActions, markerDetectors, serializeRegistry, stripMarker, withAttributes, wrap } from "../../docs/core/js/actions.js";
-import { dateContext, isIsoDate, parseDate } from "../../docs/core/js/dates.js";
+import { dateContext, isIsoDate, parseDate, unreadPart } from "../../docs/core/js/dates.js";
 import { schemaChecker } from "../../docs/core/js/schema.js";
 import { readable } from "../../docs/core/js/settings.js";
 import source from "../editions/szd/edition/edition.js";
@@ -20,7 +20,7 @@ test("the registry loads, and the schema knows every action", () => {
   const actions = checkAgainstSchema(loadActions(registry), problem);
   assert.deepEqual(
     actions.map((a) => `${a.id}:${a.element}:${a.refused}`),
-    ["person:persName:", "place:placeName:", "organisation:orgName:", "date:date:", "del:del:", "unclear:unclear:", "add:add:"],
+    ["person:persName:", "place:placeName:", "organisation:orgName:", "date:date:", "del:del:", "unclear:unclear:", "add:add:", "dateline:dateline:", "salutation:salute:", "greeting:salute:", "signature:signed:"],
   );
 });
 
@@ -180,4 +180,42 @@ test("the document date comes from the title, and „o. D.“ names none", () =>
 test("the settings view shows a marker pattern as a person writes the marker", () => {
   const markers = JSON.parse(readFileSync(new URL("../editions/szd/edition/actions.json", import.meta.url), "utf8")).actions.flatMap((a) => (a.resolves ? [readable(a.resolves.marker)] : []));
   assert.deepEqual(markers, ["~~…~~", "…[?]", "{…}"]);
+});
+
+test("a month range with one year and a slash year are read as ranges", () => {
+  const read = (/** @type {string} */ t) => {
+    const { at, ...value } = /** @type {any} */ (parseDate(t));
+    return value;
+  };
+  assert.deepEqual(read("Mai bis Juli 1934"), { form: "range", from: "1934-05", to: "1934-07" });
+  assert.deepEqual(read("May–July 1934"), { form: "range", from: "1934-05", to: "1934-07" });
+  assert.deepEqual(read("1934/35"), { form: "range", from: "1934", to: "1935" });
+  assert.deepEqual(read("1934/1935"), { form: "range", from: "1934", to: "1935" });
+  assert.equal(parseDate("1935/34"), null);
+});
+
+test("what a selection holds beyond the words its date was read from is named, apart from words that say nothing about a date", () => {
+  const unread = (/** @type {string} */ t) => unreadPart(t, /** @type {any} */ (parseDate(t)).at);
+  for (const [text, rest] of [
+    ["30/6/1934", "30 6"],
+    ["30 giugno 1934", "30 giugno"],
+    ["XXX. Junius 1734", "XXX Junius"],
+    ["3 Non. Iul. 1534", "3 Non Iul"],
+    ["um 1934", "um"],
+    ["Pfingsten 1934", "Pfingsten"],
+    ["am 4. Januar 1935", ""],
+    ["den 4.Januar 1935.", ""],
+    ["Mai bis Juli 1934", ""],
+    ["the 29th of June, 1934", ""],
+  ]) assert.equal(unread(text), rest, text);
+});
+
+test("an edition adds month names of a further language as data", () => {
+  const months = { giugno: 6, "lug.": 7 };
+  const { at, ...value } = /** @type {any} */ (parseDate("30 giugno 1934", null, months));
+  assert.deepEqual(value, { form: "when", when: "1934-06-30" });
+  assert.equal(/** @type {any} */ (parseDate("3 lug. 1934", null, months)).when, "1934-07-03");
+  // Without them the core reads the year alone, and its own names stay as they were.
+  assert.equal(/** @type {any} */ (parseDate("30 giugno 1934")).when, "1934");
+  assert.equal(/** @type {any} */ (parseDate("4. Juni 1934", null, months)).when, "1934-06-04");
 });

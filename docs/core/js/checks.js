@@ -145,7 +145,7 @@ export function createChecks({ editor, parser, patterns, validator, schemaReady,
   /** @type {ReturnType<typeof referenceProblems>} */
   let openingReferenceProblems = [];
   /** What opening found about the file, such as mixed line endings, with the opened text it holds for. @type {{ text: string | null, message: string }} */
-  let openingNotice = { text: null, message: "" };
+  let openingNotice = { text: /** @type {string | null} */ (null), message: "", calm: false };
   let checkTimer = 0;
   /**
    * The text a save reported on; the outcome of a check of the same text does
@@ -427,7 +427,7 @@ export function createChecks({ editor, parser, patterns, validator, schemaReady,
   }
 
   /** The notice of opening, for as long as the text is the opened one. @param {string} text */
-  const noticeMessages = (text) => (openingNotice.text === text ? [{ message: openingNotice.message, line: 0, column: 0 }] : []);
+  const noticeMessages = (text) => (openingNotice.text === text && !openingNotice.calm ? [{ message: openingNotice.message, line: 0, column: 0 }] : []);
 
   /**
    * Shows what is known about the text in the editor, which `parsed` describes;
@@ -439,8 +439,10 @@ export function createChecks({ editor, parser, patterns, validator, schemaReady,
     const text = editor.text;
     if (parsed?.text !== text) return;
     // What a save reported about this text stays until the text changes or the person asks a check again.
-    const showStatus = (/** @type {Parameters<typeof status.showMessages>} */ ...args) => {
-      if (heldFor !== text) status.showMessages(...args);
+    // A calm notice, such as what making a new document found, leads the summary instead of the list of problems.
+    const showStatus = (/** @type {Parameters<typeof status.showMessages>[0]} */ items, summary = "") => {
+      const calm = openingNotice.text === text && openingNotice.calm ? openingNotice.message : "";
+      if (heldFor !== text) status.showMessages(items, [calm, summary].filter(Boolean).join(" "));
     };
     const known = parsed;
     if (referenceCheck.text !== text) referenceCheck = { text, problems: known.state === "ok" ? referenceProblems(text) : [] };
@@ -656,9 +658,10 @@ export function createChecks({ editor, parser, patterns, validator, schemaReady,
     /**
      * Forgets what the checks knew of the previous document.
      * @param {string} notice what opening found about the file, shown above the findings of its checks until the text changes
+     * @param {"ok" | "error"} [level] "ok" for a notice that reports and warns of nothing
      */
-    opening(notice) {
-      openingNotice = { text: notice ? editor.text : null, message: notice };
+    opening(notice, level = "error") {
+      openingNotice = { text: notice ? editor.text : null, message: notice, calm: level === "ok" };
       heldFor = null;
       // The check of the new text follows; the one the edit scheduled is redundant.
       clearTimeout(checkTimer);

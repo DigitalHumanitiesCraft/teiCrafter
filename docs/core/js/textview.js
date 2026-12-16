@@ -26,9 +26,14 @@ import { Decoration, defaultKeymap, EditorSelection, EditorState, EditorView, ke
 import { decodeValue, escapeText, forbiddenAt, forbiddenCharacter } from "./lib/escape.js";
 import { readAttribute, readTag, referenceEnd, scan } from "./lib/xmlscan.js";
 
-/** Whether an element is drawn as a mark. @param {TextViewConfig} config @param {string} name */
+/**
+ * Whether an element is drawn as a mark. With `otherMarks` an element the
+ * configuration names neither as a mark nor as structure is one as well, as
+ * an element of the schema a person chose beside the edition's own.
+ * @param {TextViewConfig} config @param {string} name
+ */
 export const isMark = (config, name) =>
-  config.marks ? Object.hasOwn(config.marks, name) : name !== config.lineBreak && name !== config.pageBreak && !config.blocks.includes(name) && !isCell(config, name) && name !== config.root;
+  config.marks && !config.otherMarks ? Object.hasOwn(config.marks, name) : name !== config.lineBreak && name !== config.pageBreak && !config.blocks.includes(name) && !isCell(config, name) && name !== config.root;
 /** Whether an element is a cell of a table row. @param {TextViewConfig} config @param {string} name */
 const isCell = (config, name) => !!config.cells?.includes(name);
 /** Whether a token is a tag of a cell. @param {TextViewConfig} config @param {Token} t */
@@ -49,7 +54,7 @@ export const markName = (config, name) => config.marks?.[name] ?? name;
 /**
  * @typedef {{
  *   root: string, lineBreak: string, pageBreak: string, blocks: string[], cells?: string[],
- *   marks?: Record<string, string> | null, missing?: (name: string, attrs: string) => boolean,
+ *   marks?: Record<string, string> | null, otherMarks?: boolean, missing?: (name: string, attrs: string) => boolean,
  *   badges: { pattern: string, text: string, tip: string }[],
  *   delimiters?: { key: string, open: string, close: string }[],
  *   container?: string, header?: string, corpus?: string, member?: string,
@@ -116,6 +121,8 @@ const REFUSED_OUTSIDE = "Außerhalb des Haupttexts lässt sich in der Textansich
 const NO_TEXT = "Nichts geschrieben: Im Haupttext steht noch kein Text, hinter den sich schreiben ließe. Die XML-Ansicht zeigt den Quelltext.";
 const UNWRITABLE = "Nichts geschrieben: Hier beginnt mit „&“ kein vollständiger Zeichenverweis, darum schreibt die Textansicht hier nichts. Die XML-Ansicht zeigt den Quelltext.";
 const EMPTY_NOTE = "Der Haupttext enthält noch keinen Text. Die XML-Ansicht zeigt den Quelltext.";
+/** @param {string} name the empty block where typing begins */
+const emptyBlockNote = (name) => `Der Haupttext ist noch leer. Was du schreibst, steht im leeren Element <${name}>.`;
 const CDATA_TIP = "CDATA-Abschnitt: Die Textansicht zeigt seinen Text, bearbeitet ihn aber nicht. Die XML-Ansicht zeigt den Quelltext.";
 /** Why nothing is written at a place inside one of these. */
 const INSIDE = {
@@ -702,13 +709,23 @@ function build(state, config, hooks, layout) {
     gap.to = text.length;
     const g = gap;
     gap = null;
-    hide(g.from, g.to, new Label(EMPTY_NOTE, "tv-head"));
+    // A main text without text that holds an empty block, as a new document
+    // does, gets one place inside that block where writing begins.
+    const i = tokens.findIndex((t, k) => t.kind === "start" && config.blocks.includes(t.name) && tokens[k + 1]?.kind === "end" && tokens[k + 1].name === t.name && tokens[k + 1].from === t.to);
+    if (i >= 0) {
+      const at = tokens[i].to;
+      hide(g.from, at);
+      hide(at, g.to, new Label(emptyBlockNote(tokens[i].name), "tv-head"));
+      emptyLines.push({ from: at, to: at, at });
+    } else hide(g.from, g.to, new Label(EMPTY_NOTE, "tv-head"));
   } else hide(end, text.length);
 
   for (const m of marks) {
     if (m.closeFrom <= m.openTo) continue;
     const unlinked = !!config.missing?.(m.name, m.attrs);
-    decos.push(Decoration.mark({ class: `tv-mark tv-el-${m.name}${unlinked ? " tv-unlinked" : ""}`, attributes: { "data-el": m.name } }).range(m.openTo, m.closeFrom));
+    // A mark the configuration does not name gets the drawing of every such mark.
+    const other = config.marks && !Object.hasOwn(config.marks, m.name) ? " tv-other" : "";
+    decos.push(Decoration.mark({ class: `tv-mark tv-el-${m.name}${other}${unlinked ? " tv-unlinked" : ""}`, attributes: { "data-el": m.name } }).range(m.openTo, m.closeFrom));
   }
   // Open spots: orange, with their delimiters hidden and badges in place of
   // their marker where configured. The patterns and delimiters come from the
@@ -928,7 +945,8 @@ const emptyLineAt = (built, p) => built.emptyLines.find((e) => p >= e.from && p 
 /** The first place where text can stand: a leading empty line before the first visible text, else the first visible text. @param {Built} built @param {EditorState["doc"]} doc */
 function startPos(built, doc) {
   const first = firstText(built, doc, /** @type {{ from: number, to: number }} */ (built.root).from);
-  if (first < 0) return -1;
+  // Without text the place in an empty block is the only one, where there is one.
+  if (first < 0) return built.emptyLines[0]?.at ?? -1;
   const leading = built.emptyLines[0];
   return leading && leading.at < first ? leading.at : first;
 }

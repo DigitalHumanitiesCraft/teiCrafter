@@ -1,0 +1,58 @@
+{
+  "$comment": "Actions of the example edition, one per entry of template/example/knowledge/annotation.md. node tools/check-edition.mjs compares the two.",
+  "actions": [
+    {
+      "id": "stanza",
+      "label": "Strophe",
+      "key": "s",
+      "element": "lg",
+      "fixed": {
+        "type": "stanza"
+      },
+      "views": [
+        "xml"
+      ],
+      "enabled": true
+    },
+    {
+      "id": "line",
+      "label": "Vers",
+      "key": "v",
+      "element": "l",
+      "attributes": [
+        {
+          "name": "n",
+          "label": "Nummer",
+          "ask": true
+        }
+      ],
+      "views": [
+        "xml"
+      ],
+      "enabled": true
+    },
+    {
+      "id": "person",
+      "label": "Person",
+      "key": "p",
+      "icon": "person",
+      "element": "persName",
+      "attributes": [
+        {
+          "name": "ref",
+          "label": "Person",
+          "registers": [
+            "persons"
+          ],
+          "required": true,
+          "ask": true
+        }
+      ],
+      "views": [
+        "xml",
+        "text"
+      ],
+      "enabled": true
+    }
+  ]
+}

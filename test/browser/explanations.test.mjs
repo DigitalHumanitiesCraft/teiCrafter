@@ -1,0 +1,153 @@
+// How the editor explains what it proposes or computes: the reading of a date
+// says from which words it was read where some stayed unread, and an (i)
+// beside the reading of a date, the search of a reference, the suggestion of
+// the menu, the open spots, the check and the proposals opens a short text on
+// click, Enter or touch, closed by Escape, a click elsewhere or leaving it.
+
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
+import { SZD } from "../serve.mjs";
+import { launch, openLetter, startServer } from "./harness.mjs";
+import { selectText } from "./scenario.mjs";
+
+const LETTER = (await readFile(join(SZD, "data", "korrespondenzen", "o_szd.1207.tei.xml"), "utf8"));
+const MANIFEST = ["https://gams.uni-graz.at/o:szd.1207/sdef:IIIF/getManifest"];
+
+/** @type {Awaited<ReturnType<typeof startServer>>} */
+let server;
+/** @type {import("playwright").Browser} */
+let browser;
+before(async () => {
+  server = await startServer();
+  browser = await launch();
+});
+after(async () => {
+  await browser?.close();
+  await server?.close();
+});
+
+/**
+ * Opens the letter with its date line replaced and opens the date dialog on a selection.
+ * @param {string} dateline @param {string} selected
+ */
+async function dateDialog(dateline, selected) {
+  const bytes = Buffer.from(LETTER.replace("London, den 30.Juni 1934.", dateline), "utf8");
+  const app = await openLetter(browser, server.origin, { bytes, name: "o_szd.1207.tei.xml", expected: MANIFEST });
+  await selectText(app.page, selected);
+  await app.page.keyboard.press("Control+.");
+  await app.page.click("#actions [data-action='date']");
+  await app.page.waitForSelector("#mark-dialog[open]");
+  return app;
+}
+
+test("TC-EDT-08 a date read from part of the selection keeps its proposal and says which words it was read from", async () => {
+  const app = await dateDialog("London, um Pfingsten 1934.", "um Pfingsten 1934");
+  try {
+    assert.equal(await app.page.inputValue("#mark-when"), "1934");
+    assert.equal(await app.page.locator("#mark-date-note").innerText(), "Nur „1934“ wurde als Datum erkannt. Bitte den Wert prüfen.");
+  } finally {
+    await app.close();
+  }
+});
+
+test("TC-EDT-08 a month range with one year is proposed as a range, with no note", async () => {
+  const app = await dateDialog("London, Mai bis Juli 1934.", "Mai bis Juli 1934");
+  try {
+    assert.equal(await app.page.inputValue("#mark-from"), "1934-05");
+    assert.equal(await app.page.inputValue("#mark-to"), "1934-07");
+    assert.equal(await app.page.locator("#mark-date-note").innerText(), "");
+  } finally {
+    await app.close();
+  }
+});
+
+/** The open explanation text, or null. @param {import("playwright").Page} page */
+const openText = (page) => page.evaluate(() => document.querySelector(".explain-text:popover-open")?.textContent ?? null);
+
+test("TC-EXP-01 the (i) beside the date opens on Enter inside the dialog, closes on Escape without closing the dialog, and says from which rules the proposal comes", async () => {
+  const app = await dateDialog("London, den 30.Juni 1934.", "30.Juni 1934");
+  try {
+    const { page } = app;
+    const button = page.locator("#mark-dialog .explain-button").first();
+    assert.equal(await button.getAttribute("aria-label"), "So kommt das zustande: Datum");
+    await button.focus();
+    await page.keyboard.press("Enter");
+    const text = await openText(page);
+    assert.match(String(text), /deutsche, englische und französische/);
+    assert.match(String(text), /Datum des Dokuments ergänzt, und die Sicherheit steht dann auf „low“/, "SZD completes from the document date and records certainty");
+    await page.keyboard.press("Escape");
+    assert.equal(await openText(page), null);
+    assert.ok(await page.locator("#mark-dialog").evaluate((d) => /** @type {HTMLDialogElement} */ (d).open), "Escape closed only the text");
+    // A click elsewhere closes it too.
+    await button.click();
+    assert.notEqual(await openText(page), null);
+    await page.locator("#mark-dialog h2").first().click();
+    assert.equal(await openText(page), null);
+  } finally {
+    await app.close();
+  }
+});
+
+test("TC-EXP-02 the register and authority search explains itself with the texts of the edition", async () => {
+  const bytes = Buffer.from(LETTER, "utf8");
+  const app = await openLetter(browser, server.origin, { bytes, name: "o_szd.1207.tei.xml", expected: MANIFEST });
+  try {
+    const { page } = app;
+    await selectText(page, "Meingast");
+    await page.keyboard.press("Control+.");
+    await page.click("#actions [data-action='person']");
+    await page.locator("#mark-dialog .explain-button").first().click();
+    const text = String(await openText(page));
+    assert.match(text, /SZD-Personenindex/);
+    assert.match(text, /lobid\.org/);
+  } finally {
+    await app.close();
+  }
+});
+
+test("TC-EXP-03 at 360 px the open spots, the check and the menu suggestion explain themselves inside the window, and the suggestion's (i) shows only with a suggestion", async () => {
+  const bytes = Buffer.from(LETTER, "utf8");
+  const app = await openLetter(browser, server.origin, { bytes, name: "o_szd.1207.tei.xml", expected: MANIFEST, device: { viewport: { width: 360, height: 740 } } });
+  try {
+    const { page } = app;
+    const inside = () =>
+      page.evaluate(() => {
+        const r = /** @type {HTMLElement} */ (document.querySelector(".explain-text:popover-open")).getBoundingClientRect();
+        return r.left >= 0 && r.right <= document.documentElement.clientWidth && r.top >= 0 && r.bottom <= window.innerHeight;
+      });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "no width jump");
+    await page.locator(".doc-work .explain-button").click();
+    assert.match(String(await openText(page)), /Regeln der Edition/);
+    assert.ok(await inside());
+    await page.keyboard.press("Escape");
+    const check = page.locator("button[aria-label='So kommt das zustande: Prüfen']");
+    await check.click();
+    assert.match(String(await openText(page)), /TEI All \(P5 4\.11\.0\), das fast alles erlaubt/);
+    assert.ok(await inside());
+    await page.keyboard.press("Escape");
+    // No suggestion on a plain word: the (i) of the menu stays hidden.
+    await selectText(page, "schulde");
+    await page.keyboard.press("Control+.");
+    await page.waitForSelector("#actions:not([hidden])");
+    assert.ok(await page.locator("#actions-items .explain").isHidden());
+    await page.keyboard.press("Escape");
+    // A name is suggested as a person, and the (i) beside the menu opens the text.
+    await selectText(page, "Meingast");
+    await page.keyboard.press("Control+.");
+    await page.waitForSelector("#actions-items [data-suggested]");
+    await page.locator("#actions-items .explain-button").click();
+    assert.match(String(await openText(page)), /kein Sprachmodell/);
+    assert.ok(await inside());
+    // Escape closes the text and leaves the menu open, the second one the menu.
+    await page.keyboard.press("Escape");
+    assert.equal(await openText(page), null);
+    assert.ok(await page.isVisible("#actions"));
+    await page.keyboard.press("Escape");
+    assert.ok(await page.isHidden("#actions"));
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});

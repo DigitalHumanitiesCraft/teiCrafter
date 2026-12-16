@@ -28,8 +28,12 @@ import { openSpots, storedStatus } from "../docs/core/js/state.js";
 /** The default edition folder. */
 export const DOCS = fileURLToPath(new URL("../docs/", import.meta.url));
 
-/** An object id is a file name without folders. */
-const OBJECT_ID = /^[\w.-]+$/;
+/**
+ * One segment of a path under data/: any letters, spaces included, but no
+ * folder separator, no control character, and none of "?", "#" and "%",
+ * which an address would read as a query, a fragment or an escape.
+ */
+const SEGMENT = /^(?!\.{1,2}$)[^/\\?#%\p{Cc}]+$/u;
 
 const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
 
@@ -50,9 +54,12 @@ function titleText(/** @type {string} */ xml) {
  * @param {{ objectId: string, collection: string, target?: string }} d
  */
 export function documentPath(d) {
-  if (!OBJECT_ID.test(d.objectId) || /^\.+$/.test(d.objectId)) throw new Error(`Invalid objectId ${d.objectId}`);
+  if (typeof d.objectId !== "string" || !SEGMENT.test(d.objectId)) throw new Error(`Invalid objectId ${d.objectId}`);
   const path = d.target ?? `data/${d.collection}/${d.objectId}.tei.xml`;
-  if (!/^data\/[\w./-]+\.xml$/.test(path) || path.includes("..")) throw new Error(`Target ${path} of ${d.objectId} is not an XML file under data/`);
+  const segments = path.split("/");
+  if (segments[0] !== "data" || segments.length < 2 || !segments.slice(1).every((s) => SEGMENT.test(s)) || !path.endsWith(".xml")) {
+    throw new Error(`Target ${path} of ${d.objectId} is not an XML file under data/`);
+  }
   return path;
 }
 
@@ -86,21 +93,29 @@ function scanned(dir, only) {
 /**
  * The text the index of an edition folder must have for its files.
  * @param {string} [dir] the edition folder
- * @param {{ list?: string }} [options] a file listing the documents
+ * @param {{ list?: string, entries?: { objectId: string, collection: string, target?: string }[] }} [options]
+ *   a file listing the documents, or the listed documents themselves
  */
-export async function buildIndex(dir = DOCS, { list } = {}) {
+export async function buildIndex(dir = DOCS, { list, entries: given } = {}) {
   const source = await editionOf(dir);
   const named = !!source.collections?.length;
   const configured = named ? source.collections : [{ key: "documents", label: source.name }];
   const collections = configured.map((/** @type {{ key: string, label: string }} */ { key, label }) => ({ key, label, documents: /** @type {any[]} */ ([]) }));
-  const entries = list ? JSON.parse(await readFile(list, "utf8")).documents : scanned(dir, named ? null : "documents");
+  const entries = given ?? (list ? JSON.parse(await readFile(list, "utf8")).documents : scanned(dir, named ? null : "documents"));
   // Open work as the editor counts it, from the same action registry.
   const actions = source.actions ? loadActions(JSON.parse(await readFile(join(dir, source.actions), "utf8"))) : [];
   const openWork = openWorkFor(actions, source.openWork);
+  // The editor tells documents apart by their object id and opens them by path, so each stands once.
+  /** @type {Map<string, string>} */
+  const seen = new Map();
   for (const d of entries) {
     const collection = collections.find((c) => c.key === d.collection);
     const path = documentPath(d);
     if (!collection) throw new Error(`${path} lies in no collection of the edition (${collections.map((c) => c.key).join(", ")})`);
+    for (const key of [`objectId ${d.objectId}`, `path ${path}`]) {
+      if (seen.has(key)) throw new Error(`The ${key} stands twice, for ${seen.get(key)} and ${path}`);
+      seen.set(key, path);
+    }
     const xml = await readFile(join(dir, path), "utf8");
     // The first title, the one of titleStmt, names the document.
     const raw = /<title\b[^>]*>([\s\S]*?)<\/title>/.exec(xml)?.[1];
@@ -118,7 +133,10 @@ export async function buildIndex(dir = DOCS, { list } = {}) {
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const { values, positionals } = parseArgs({ options: { list: { type: "string" } }, allowPositionals: true });
   const dir = resolve(positionals[0] ?? DOCS);
-  const text = await buildIndex(dir, { list: values.list && resolve(values.list) });
+  const text = await buildIndex(dir, { list: values.list && resolve(values.list) }).catch((/** @type {Error} */ err) => {
+    console.error(err.message);
+    process.exit(1);
+  });
   const file = await indexFileOf(dir);
   await writeFile(file, text);
   const { collections } = JSON.parse(text);

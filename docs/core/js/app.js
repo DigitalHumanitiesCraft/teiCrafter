@@ -13,12 +13,15 @@ import { showChanges } from "./changes.js";
 import { createChecks, fitCheckLabels, patternCheck, whyUnchecked } from "./checks.js";
 import { parseDate } from "./dates.js";
 import { createDocumentList } from "./docs.js";
+import { withoutDate } from "./edition-check.js";
 import { createEditor } from "./editor.js";
 import { createFacsimile } from "./facsimile.js";
+import { explanation, WORDS } from "./explain.js";
 import { canWriteInPlace, createFiles } from "./files.js";
 import { createMarkCard, describeMark } from "./markcard.js";
 import { createMarkDialog } from "./markdialog.js";
 import { createActionMenu } from "./menu.js";
+import { createNewDocument } from "./newdoc.js";
 import { createNextSpot } from "./nextspot.js";
 import { declarationEdits, dropProposal, proposalField } from "./proposals.js";
 import { createPseudonym } from "./pseudonym.js";
@@ -28,8 +31,12 @@ import { applyChecked, createSavePath } from "./savepath.js";
 import { schemaReader } from "./schema.js";
 import { createSettings } from "./settings.js";
 import { createShortcuts } from "./shortcuts.js";
+import { escapeText } from "./lib/escape.js";
+import { scan } from "./lib/xmlscan.js";
 import { createWorkerClient } from "./lib/worker-client.js";
 import { openWorkFor } from "./openwork.js";
+import { paragraphAt, PARTS, partChanges, restoreAt } from "./parts.js";
+import { createPlacementCheck, openElementsAt, TEXT as PLACEMENT } from "./placement.js";
 import { edition } from "./slots.js";
 import { attachSplit } from "./split.js";
 import { openSpotsField, openSpotsIn, setOpenSpots } from "./spots.js";
@@ -84,6 +91,16 @@ fitCheckLabels();
 // Per-browser conveniences; blocked storage only loses the preference.
 const prefs = preferences(edition.storageKey);
 
+/**
+ * Open work as the edition sets it, with the texts of its template for new
+ * documents that a person replaces: the fixed ones and those an empty field
+ * leaves, as they stand escaped in the text.
+ */
+const openWorkRules = {
+  ...edition.openWork,
+  placeholders: edition.newDocument ? [...edition.newDocument.placeholders, ...edition.newDocument.fields.flatMap((/** @type {{ placeholder?: string }} */ f) => (f.placeholder ? [escapeText(f.placeholder)] : []))] : [],
+};
+
 // The checks off the main thread
 
 /**
@@ -114,7 +131,7 @@ const registry = {
   /** The registry as plain data, as the check worker receives it; a new object for every change of the registry. @type {any[]} */
   data: [],
   /** @type {import("./state.js").Detector[]} */
-  openWork: openWorkFor([], edition.openWork),
+  openWork: openWorkFor([], openWorkRules),
   /** The schema as read for the attribute rules and value checks; null until it is read, and when no schema loads. @type {ReturnType<typeof schemaReader> | null} */
   reader: null,
 };
@@ -125,6 +142,10 @@ const validator = createValidator(LIMITS.validation);
 const schemaReady = chooseSchema(edition.schemas);
 schemaReady.then((schema) => validator.prepare(schema.url)).catch(() => {});
 const schemaNames = edition.schemas.map((s) => s.label).join(", ");
+// The schema is read once for every edition, also one without a registry, since the choice of another element reads it too.
+schemaReady.then((schema) => (registry.reader ??= schemaReader(schema.text))).catch(() => {});
+/** Whether an element outside the registry is written only where the schema allows it. */
+const placement = createPlacementCheck({ validator, schemaReady });
 
 /** Reads data/actions.json, completes its rules from the schema and refuses the actions the schema does not allow. */
 async function loadRegistry() {
@@ -157,7 +178,7 @@ async function loadRegistry() {
 function applyActions(list) {
   registry.actions = list;
   registry.data = JSON.parse(JSON.stringify(list));
-  registry.openWork = openWorkFor(list, edition.openWork);
+  registry.openWork = openWorkFor(list, openWorkRules);
   const refused = list.filter((a) => a.refused).length;
   const on = list.filter((a) => a.enabled && !a.refused).length;
   $("actions-button").dataset.tip = `Annotationsaktionen einrichten\n${on} eingeschaltet${refused ? `, ${refused} nicht geladen` : ""}`;
@@ -202,6 +223,8 @@ let opened = 0;
 /** The text view of the edition, which draws a mark that lacks a value its registry entry requires. */
 const textViewConfig = {
   ...edition.textView,
+  // An element chosen beside the registry is drawn and opened like every mark.
+  otherMarks: edition.otherElements,
   missing: (/** @type {string} */ name, /** @type {string} */ attrs) => {
     const values = attributesOf(`<${name}${attrs}>`);
     const entry = entryOf(name, values);
@@ -302,7 +325,7 @@ const checks = createChecks({
   schemaReady,
   limits: LIMITS,
   registry,
-  rules: edition.openWork,
+  rules: openWorkRules,
   opened: () => opened,
   status,
   after: {
@@ -353,6 +376,9 @@ const files = createFiles({
   },
   holdStatus: checks.holdStatus,
   statusMark: status.mark,
+  // A plain text becomes a new document through the form, where the edition offers new documents.
+  onText: edition.newDocument && !reading ? (text, name) => newDocument?.start({ text, name }) : undefined,
+  madeNote: edition.documents ? "In der Dokumentliste erscheint es erst, wenn es im Datenordner der Edition liegt und deren Index neu erstellt ist." : "",
 });
 
 /** The registry entry a mark or proposal belongs to, by its element and fixed values. @param {string} element @param {Record<string, string>} [attrs] */
@@ -383,7 +409,10 @@ const sources = {
   fold,
   searchText: edition.searchText,
   docText: () => editor.docText(),
-  documentDate: () => edition.documentDate(editor.docText(), { parseDate }),
+  documentDate: () => edition.documentDate(editor.docText(), { parseDate: (/** @type {string} */ text, /** @type {any} */ ctx) => parseDate(text, ctx, edition.dateWords.months) }),
+  months: edition.dateWords.months,
+  /** Whether incomplete dates are completed from the date of the document, as the edition says. */
+  completes: edition.documentDate !== withoutDate,
 };
 
 /** The reason the schema refuses a value of an action's attribute, or "". @param {import("./actions.js").LoadedAction} action @param {string} name @param {string} value */
@@ -391,12 +420,83 @@ const schemaCheck = (action, name, value) => registry.reader?.field(action.eleme
 /** Why values from outside the dialog cannot be written by an action, or "", by the rules of the dialog. @param {import("./actions.js").LoadedAction} action @param {Record<string, string>} attrs */
 const valuesCheck = (action, attrs) => valuesProblem(action, attrs, sources, (name, value) => schemaCheck(action, name, value));
 
+/** The element that encloses a position of the document, as the scanner reads it. @param {number} pos */
+const parentAt = (pos) => openElementsAt(editor.docText(), pos).at(-1) ?? "";
+
+/**
+ * Writes changes once the schema allows what they write where it stands: the
+ * document is validated before and after, and a change that adds a finding is
+ * not written. Without an answer in time the person decides, and `force`
+ * writes without asking again.
+ * @param {string} element the element the changes write, named in a refusal
+ * @param {{ from: number, to: number, insert: string }[]} changes
+ * @param {any[] | undefined} effects @param {boolean} force
+ * @returns {Promise<{ state: "ok" | "refused" | "unchecked" | "stale", message: string }>}
+ */
+async function placeChecked(element, changes, effects, force) {
+  const plan = editor.plan(changes, effects);
+  if (!force) {
+    const verdict = await placement.check(editor.text, plan.text);
+    if (verdict.state === "refused") {
+      const parent = parentAt(Math.min(...changes.map((c) => c.from)));
+      // Places the document already uses come first, since they are where a person looks.
+      const used = new Set(scan(editor.docText()).tokens.map((t) => t.name));
+      const places = (registry.reader?.parentsOf(element) ?? []).sort((a, b) => Number(used.has(b)) - Number(used.has(a)));
+      return { state: "refused", message: PLACEMENT.refused(element, parent, places) };
+    }
+    if (verdict.state === "unchecked") return { state: "unchecked", message: PLACEMENT.unchecked(verdict.reason) };
+  }
+  try {
+    plan.apply();
+  } catch {
+    return { state: "stale", message: "Der markierte Text hat sich verändert, während das Schema geprüft wurde; nichts wurde geschrieben. Bitte erneut markieren." };
+  }
+  editor.focus();
+  return { state: "ok", message: "" };
+}
+
+// Parts that take the place of a paragraph (js/parts.js), written only where the schema allows them.
+
+/** The parts the registry offers in the current view. */
+const partActions = () => offered(registry.actions, views.mode).filter((a) => a.replaces);
+/** The parts as restoring reads them. */
+const partShapes = () => registry.actions.filter((a) => a.replaces && !a.refused).map((a) => ({ element: a.element, within: /** @type {string} */ (a.within) }));
+const replaced = () => [...new Set(partActions().flatMap((a) => a.replaces ?? []))];
+
+/** Writes a part over the paragraph the selection covers, or says why not. @param {import("./actions.js").LoadedAction} action */
+async function writePart(action) {
+  const { from, to } = editor.selection();
+  const text = editor.docText();
+  const at = paragraphAt(text, from, to, action.replaces ?? []);
+  if (!at || "reason" in at) return report("", at ? at.reason : PARTS.partial);
+  const within = /** @type {string} */ (action.within);
+  const result = await placeChecked(action.element, partChanges(text, at, { element: action.element, within }));
+  if (result.state === "refused") {
+    const order = partActions().filter((a) => a.within === within).map((a) => a.label);
+    report("", PARTS.refused(action.label, within, order));
+  } else if (result.state !== "ok") report("", result.message);
+}
+
+/** Turns the part around the selection back into its paragraph. */
+async function restorePart() {
+  const { from, to } = editor.selection();
+  const paragraph = replaced()[0] ?? "p";
+  const found = restoreAt(editor.docText(), from, to, partShapes(), paragraph);
+  if (!found) return;
+  if ("reason" in found) return report("", found.reason);
+  const result = await placeChecked(paragraph, found.changes);
+  if (result.state !== "ok") report("", result.state === "refused" ? `Nicht geändert: Als Absatz darf der Text hier nicht stehen, solange die Teile danach bleiben. Bitte zuerst diese wieder zu Absätzen machen. Der Text ist unverändert.` : result.message);
+}
+
 const openMarkDialog = createMarkDialog({
   editor,
   sources,
   check: schemaCheck,
   tagsOf,
   onStale: stale,
+  reader: () => registry.reader,
+  parentAt,
+  guard: (action, changes, effects, force) => placeChecked(action.element, changes, effects, force),
 });
 
 // The text view: the same document with the markup hidden (js/textview.js).
@@ -426,7 +526,21 @@ const menu = createActionMenu({
     return id && offered(registry.actions, views.mode).some((a) => a.id === id) ? id : null;
   },
   onDialog: (action, sel) => openMarkDialog(sel, action),
+  // Another element of the schema, where the edition allows one; the reading version writes nothing.
+  onOther: edition.otherElements && !reading ? (sel) => (registry.reader ? openMarkDialog.other(sel) : report("error", `Kein Schema geladen (${schemaNames}), daher lässt sich kein weiteres Element wählen.`)) : undefined,
   onNext: () => nextSpot.nextOpenSpot(),
+  // Parts write through the schema check; the reading version writes nothing.
+  parts: reading
+    ? undefined
+    : {
+        at(from, to) {
+          const text = editor.docText();
+          const fit = paragraphAt(text, from, to, replaced());
+          return { fits: !!fit && !("reason" in fit), restore: !!restoreAt(text, from, to, partShapes(), replaced()[0] ?? "p") };
+        },
+        onPart: (action) => void writePart(action),
+        onRestore: () => void restorePart(),
+      },
   // The marker and suggestion patterns of the registry run in the pattern worker under its time limit.
   async match(text, list) {
     const ids = new Set(list.map((a) => a.id));
@@ -449,6 +563,7 @@ const documentList = createDocumentList({
   index: edition.documents,
   collections: edition.collections,
   titleParts: edition.titleParts,
+  canCreate: !!edition.newDocument && !reading,
   current: () => ({ path: files.path, open: checks.spotsInText(), status: checks.statusRead ? checks.docStatus : null, ready: acceptance.updateDocState().state === "ready" }),
   async choose(path) {
     if (await files.mayDiscard()) files.load(path);
@@ -481,10 +596,11 @@ const card = createMarkCard({
     describeMark(mark, entryOfMark(mark), {
       fallbackTitle: markName(edition.textView, mark.name),
       identify: (field, value) => identify(field, value, sources),
+      other: edition.otherElements && !!registry.reader,
     }),
   onChange(mark) {
     const action = entryOfMark(mark);
-    if (!action) return;
+    if (!action && !(edition.otherElements && registry.reader)) return;
     const tag = editor.slice(mark.openFrom, mark.openTo);
     const sel = { from: mark.openTo, to: mark.closeFrom, text: editor.slice(mark.openTo, mark.closeFrom) };
     /** Sets attributes on the opening tag, if it is still where it was. @param {Record<string, string | null>} changes */
@@ -500,7 +616,8 @@ const card = createMarkCard({
       }
       editor.replace(mark.openFrom, mark.openTo, next.tag);
     };
-    openMarkDialog(sel, action, { current: attributesOf(tag), apply: change });
+    if (action) openMarkDialog(sel, action, { current: attributesOf(tag), apply: change });
+    else openMarkDialog.other(sel, { element: mark.name, current: attributesOf(tag), apply: change });
   },
 });
 
@@ -579,11 +696,23 @@ const review = createReview({
   },
 });
 
+// How the open spots, the check and the proposals come about, beside each.
+
+/** The schema the check validates against, once chosen, for its explanation. @type {{ label: string, fallback: boolean } | null} */
+let chosenSchema = null;
+schemaReady.then((schema) => (chosenSchema = { label: schema.label, fallback: !!schema.fallback })).catch(() => {});
+$("work-button").after(explanation(WORDS.openWork.topic, () => WORDS.openWork.text([...new Set(registry.openWork.map((d) => d.label))])));
+$("check-facts").after(explanation(WORDS.check.topic, () => WORDS.check.text(chosenSchema?.label ?? schemaNames, chosenSchema ? chosenSchema.fallback : edition.schemas.every((/** @type {{ fallback?: boolean }} */ s) => s.fallback))));
+$("proposal-card-head").append(explanation(WORDS.proposals.topic, WORDS.proposals.text));
+
 // Opening a document
 
-/** @param {string} notice what opening found about the file, shown above the findings of its checks until the text changes */
-function documentOpened(notice) {
-  checks.opening(notice);
+/**
+ * @param {string} notice what opening found about the file, shown above the findings of its checks until the text changes
+ * @param {"ok" | "error"} [level] "ok" for a notice that warns of nothing, such as the one of a new document
+ */
+function documentOpened(notice, level) {
+  checks.opening(notice, level);
   delete document.body.dataset.empty;
   $("start").hidden = true;
   review.reset();
@@ -633,6 +762,33 @@ function documentOpened(notice) {
       if (openedAt === opened && wanted === "text" && views.mode !== "text" && checks.wellFormedNow() === true) views.setView("text", { remember: false, layout: reading ? "flow" : undefined });
     });
 }
+
+// New documents from the template of the edition (js/newdoc.js); the reading version makes none.
+
+const newDocument =
+  edition.newDocument && !reading
+    ? createNewDocument({
+        slot: edition.newDocument,
+        lineBreak: edition.textView.lineBreak,
+        pageBreak: edition.textView.pageBreak,
+        mayDiscard: () => files.mayDiscard(),
+        create(text, name, notice, caret) {
+          // The caret waits in the empty paragraph, in the XML view and in the text view alike.
+          if (files.create(text, name, notice) && caret !== null) editor.select(caret, caret);
+        },
+        report,
+      })
+    : null;
+if (!newDocument) {
+  for (const el of document.querySelectorAll(".new-only")) /** @type {HTMLElement} */ (el).hidden = true;
+  // Without new documents a plain text is no file the editor offers to open.
+  $("tei-file").accept = ".xml,application/xml,text/xml";
+}
+$("new-doc").addEventListener("click", () => {
+  /** @type {HTMLDialogElement} */ ($("docs-dialog")).close();
+  newDocument?.start(null);
+});
+$("start-new").addEventListener("click", () => newDocument?.start(null));
 
 // Editor view
 

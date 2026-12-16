@@ -39,12 +39,14 @@ function stateOf(d) {
  *   current: () => { path: string, open: number | null | "checking", status: string | null, ready: boolean },
  *   choose: (path: string) => void,
  *   titleParts: (title: string) => { title: string, shelfmark: string },
+ *   canCreate?: boolean,
  * }} options `current` describes the open document, with `open` null when
  * its open spots were not checked and "checking" while their check runs, and
  * `status` null while no check has read it. `choose` opens another document.
- * `titleParts` takes a shelfmark out of a title.
+ * `titleParts` takes a shelfmark out of a title. `canCreate` says that the
+ * dialog offers a new document, so it opens also without collections.
  */
-export function createDocumentList({ index, collections: configured, current, choose, titleParts }) {
+export function createDocumentList({ index, collections: configured, current, choose, titleParts, canCreate = false }) {
   const dialog = /** @type {HTMLDialogElement} */ ($("docs-dialog"));
   const query = /** @type {HTMLInputElement} */ ($("docs-query"));
   /** @type {{ key: string, label: string, description: string, documents: (DocEntry & { ready?: boolean })[] }[]} */
@@ -81,7 +83,8 @@ export function createDocumentList({ index, collections: configured, current, ch
     if (d.path === currentPath) b.setAttribute("aria-current", "true");
     b.dataset.object = d.objectId;
     const { title, shelfmark } = titleParts(d.title);
-    const meta = [d.shelfmark || shelfmark || d.objectId, d.pages === 1 ? "1 Seite" : `${d.pages} Seiten`].join(", ");
+    // A document without page breaks, as a poem from print, names no count of pages.
+    const meta = [d.shelfmark || shelfmark || d.objectId, d.pages ? (d.pages === 1 ? "1 Seite" : `${d.pages} Seiten`) : ""].filter(Boolean).join(", ");
     const state = stateOf(d);
     const tag = Object.assign(document.createElement("span"), { className: "doc-state-icon" });
     tag.dataset.state = state.key;
@@ -173,13 +176,17 @@ export function createDocumentList({ index, collections: configured, current, ch
   // The title of the document is the way to another one, from the collections
   // or from the disk. Without collections only the disk is left.
   $("docs-button").addEventListener("click", () => {
-    if (answeredIndex && !collections.length) {
+    if (answeredIndex && !collections.length && !canCreate) {
       $("tei-open").click();
       return;
     }
     renderCollectionChips();
     renderDocs();
     dialog.showModal();
+    if (!collections.length) {
+      $("tei-open").focus();
+      return;
+    }
     // The last search stays and is selected, so typing replaces it.
     query.focus();
     query.select();
@@ -210,7 +217,9 @@ export function createDocumentList({ index, collections: configured, current, ch
       answeredIndex = true;
       $("start-docs").hidden = !collections.length;
       $("docs-arrow").toggleAttribute("hidden", !collections.length);
-      if (!collections.length) $("docs-button").dataset.tip = "TEI-Datei öffnen";
+      if (!collections.length) $("docs-button").dataset.tip = canCreate ? "Dokument öffnen oder anlegen" : "TEI-Datei öffnen";
+      // Without collections the dialog holds only the ways to a file, without search and filters.
+      dialog.toggleAttribute("data-files-only", !collections.length);
       if (dialog.open) {
         renderCollectionChips();
         renderDocs();

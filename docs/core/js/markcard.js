@@ -30,19 +30,23 @@ function dateLine(v) {
  * What the card says about a marked passage, from the registry entry it belongs to.
  * @param {import("./textview.js").Mark} mark
  * @param {import("./actions.js").LoadedAction | undefined} entry
- * @param {{ fallbackTitle: string, identify: (field: import("./actions.js").Field, value: string) => Promise<string> }} options
+ * @param {{ fallbackTitle: string, identify: (field: import("./actions.js").Field, value: string) => Promise<string>, other?: boolean }} options
+ *   `other` when the card changes and removes a mark of an element the
+ *   registry does not describe, with the attributes the schema gives it
  * @returns {Promise<Facts>}
  */
-export async function describeMark(mark, entry, { fallbackTitle, identify }) {
+export async function describeMark(mark, entry, { fallbackTitle, identify, other = false }) {
   const values = attributesOf(`<${mark.name}${mark.attrs}>`);
   if (!entry) {
     return {
       title: fallbackTitle,
       lines: Object.entries(values).map(([n, v]) => ({ label: `@${n}`, value: v, missing: false })),
-      note: `Für <${mark.name}> ist keine Aktion eingerichtet. Die Auszeichnung bleibt, wie sie ist; ändern lässt sie sich in der XML-Ansicht.`,
+      note: other
+        ? `<${mark.name}> gehört nicht zu den Aktionen der Edition; seine Attribute kommen aus dem Schema.`
+        : `Für <${mark.name}> ist keine Aktion eingerichtet. Die Auszeichnung bleibt, wie sie ist; ändern lässt sie sich in der XML-Ansicht.`,
       unlinked: false,
-      changeable: false,
-      removable: false,
+      changeable: other,
+      removable: other,
     };
   }
   const gaps = missing(entry, values).flat();

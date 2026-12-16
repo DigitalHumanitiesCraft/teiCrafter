@@ -165,8 +165,9 @@ docs/                       the runnable editor, served by GitHub Pages
       app.js                composition root, the only module that reads the edition
       lib/                  scanner, escaping and worker client, free of DOM and imports
       ...                   interface modules, workers
+    templates/tei.xml       template of a new document where the edition gives none
     css/  vendor/  schemas/
-  edition/edition.js        the example edition, today the default edition with TEI All
+  edition/                  the example edition, the poem with lg, l and persName against TEI All
   data/                     documents of the example edition
 test/editions/szd/          the SZD edition (edition/, data/), the larger test edition
 tools/                      hash list, structure check, fidelity comparison, SZD tools
@@ -191,6 +192,7 @@ The slots of `edition.schema.json` are the following. Its descriptions are the r
 - `editorRecord` declares the pseudonymous editor, and `review` the roles of an accepted proposal and the identifier a proposal file names.
 - `textView` sets the root of the text view, line and page break, blocks, cells, marks, linked marks, delimiters, badges and the elements that frame the root.
 - `openWork` sets the text patterns of open work, leftover marker syntax and marks without a link.
+- `newDocument` gives the template of a new document, its named fields and the placeholder texts that count as open work, and the rules by which a plain text file becomes the main text (TC-NFR-03). It is the one slot whose feature is on when the slot is absent, because every edition can start an empty document from the template of the core, `core/templates/tei.xml`, and `false` switches it off. A template is a TEI file with places `{{name}}` and one line `{{text}}` for the main text, and `template.js` fills it, escaping each value, and reports a place without a field or a field without a place as a problem of the edition.
 
 Not yet slots are the language and labels (step 3 of [version 0.2.0](plan.md#version-020)) and the hosts a page may reach (TC-SEC-01). Local page images need no slot, because the document names them.
 
@@ -271,7 +273,7 @@ Today the page carries no Content Security Policy, the files beside the document
 A change of the core is made in this repository and reaches an edition as a new copy of `docs/core/`. Its procedure, from the failing test to the fresh reader, stands in the [plan](plan.md#how-a-work-package-proceeds). These rules hold for the code.
 
 - No file under `docs/core/` names an edition, a holding or a service of one project. What one edition needs becomes a slot that more than one kind of material can use, or it stays in that edition ([feedback into the core](derivation.md#feedback-into-the-core)).
-- A new slot is added to `edition.schema.json` with a description, given a value in `withDefaults` of `edition-check.js` that switches its feature off, and read only in `app.js`. A worker receives what it needs as data.
+- A new slot is added to `edition.schema.json` with a description, given a value in `withDefaults` of `edition-check.js` that switches its feature off, and read only in `app.js`. `newDocument` is the named exception, on by default. A worker receives what it needs as data.
 - Text that decides where the editor writes is read through `lib/xmlscan.js`.
 - After the change, `node tools/core-manifest.mjs --write` renews `MANIFEST.sha256`, and the checks of [testing](testing.md) run.
 - A change of `edition.schema.json` or of the meaning of a slot changes the contract every edition relies on and is named apart from internal changes in the changelog.

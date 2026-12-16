@@ -139,7 +139,7 @@ test("the start page says how saving goes in a browser with and without writing 
     try {
       const { page } = app;
       await page.waitForSelector("#start:not([hidden])");
-      const shown = await page.locator(".start-hint:visible").allTextContents();
+      const shown = await page.locator("[id^=start-save]:visible").allTextContents();
       assert.equal(shown.length, 1, shown.join(" | "));
       if (picker) assert.match(shown[0], /fragt der Browser beim ersten Speichern, wohin es geschrieben wird/);
       else assert.match(shown[0], /übergibt er das Dokument als Download, der die Datei in deiner Arbeitskopie nicht ersetzt/);

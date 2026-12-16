@@ -8,6 +8,10 @@
 import { $, ask } from "./ui.js";
 
 const XML_TYPES = [{ description: "TEI/XML", accept: { "application/xml": [".xml"] } }];
+/** What the open picker offers: a TEI file, or a plain text from which a new document is made. */
+const OPEN_TYPES = [{ description: "TEI/XML oder Text", accept: { "application/xml": [".xml"], "text/plain": [".txt"] } }];
+/** Whether a file is a plain text, which never opens itself but becomes a new document. @param {string} name */
+const isText = (name) => /\.txt$/i.test(name);
 const BOM = "﻿";
 
 /**
@@ -319,12 +323,14 @@ export function encodeXml(text, bom) {
  *   report: (state: "ok" | "error" | "", message: string) => void,
  *   readOnly?: boolean,
  *   confirmSave?: (edited: boolean) => Promise<boolean>,
- *   onOpened: (notice: string) => void,
+ *   onOpened: (notice: string, level?: "ok" | "error") => void,
  *   planSave: (edited: boolean) => { text: string, note: string, complete: boolean, notice: boolean, commit: () => string },
  *   stateNote: (saved: string) => Promise<string>,
  *   onSaved: (overwrote: string) => void,
  *   holdStatus: (text: string) => string,
  *   statusMark: () => number,
+ *   onText?: (text: string, name: string) => void,
+ *   madeNote?: string,
  * }} options `readOnly` leaves out saving, opening from the disk and
  *   dropping a file, for the reading version. `confirmSave` may ask a question
  *   before a save starts and resolves to whether it goes on; it learns whether
@@ -344,8 +350,14 @@ export function encodeXml(text, bom) {
  *   must say besides about that text, or "".
  *   `statusMark` counts what the status area was given to show, so a report
  *   can tell whether it is still the one shown.
+ *   `onText` receives the decoded text of a plain text file chosen or dropped
+ *   instead of a TEI file, after the question about unsaved work; it makes a
+ *   new document with `create`, and the text file is never written to.
+ *   Without it a plain text is not offered and opens as any other file.
+ *   `madeNote` is added to the confirmation of the first save of a new
+ *   document, such as where it will be listed.
  */
-export function createFiles({ editor, fallbackName, report, readOnly = false, confirmSave = async () => true, onOpened, planSave, stateNote, onSaved, holdStatus, statusMark }) {
+export function createFiles({ editor, fallbackName, report, readOnly = false, confirmSave = async () => true, onOpened, planSave, stateNote, onSaved, holdStatus, statusMark, onText, madeNote = "" }) {
   let name = fallbackName;
   /**
    * What the save path reports, held against the outcome of a check that
@@ -371,6 +383,13 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
   let savedText = "";
   /** Whether savedText comes from opening or from saving, for titles and questions. */
   let savedBy = "Öffnen";
+  /**
+   * The text of a new document as it was made, which savedText holds as
+   * well, until its first save writes a file, else null. Such a document
+   * stands in no file, so it counts as unsaved and is never discarded without
+   * the question, while its first save without an edit writes no editor record.
+   */
+  let made = /** @type {string | null} */ (null);
   /** The text last handed to the browser as a download, which may never have arrived. */
   let handedOver = /** @type {string | null} */ (null);
   /** Counts opened documents, so a save that finishes later can tell whether its document is still open. */
@@ -390,9 +409,11 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
    */
   let unconfirmedWrite = /** @type {any} */ (null);
 
-  const unsaved = () => editor.text !== savedText;
-  /** A document from the list has no file until it is saved; one opened from disk has one, even where it is saved as a download. */
-  const hasFile = () => handle !== null || !path;
+  /** Whether the text was edited since opening, the last save or, for a new document, since it was made. */
+  const edited = () => editor.text !== savedText;
+  const unsaved = () => made !== null || edited();
+  /** A document from the list or a new one has no file until it is saved; one opened from disk has one, even where it is saved as a download. */
+  const hasFile = () => handle !== null || (!path && made === null);
 
   /** Shows whether the text differs from what was last opened or saved. */
   function updateMark() {
@@ -400,7 +421,9 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
     const downloaded = unsaved() && editor.text === handedOver;
     $("save-state").textContent = downloaded
       ? "Als Download übergeben, Ankunft nicht bestätigt"
-      : unsaved()
+      : made !== null
+        ? "Neu, noch nicht gespeichert"
+        : unsaved()
         ? "Ungespeicherte Änderungen"
         : dirty
           ? "Speichern nicht bestätigt"
@@ -432,6 +455,11 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
       report("error", `Nicht geöffnet: ${err instanceof Error ? err.message : err}`);
       return;
     }
+    // A text file becomes a new document; its handle is dropped, so nothing is ever written to it.
+    if (onText && isText(from.name)) {
+      onText(decoded.text, from.name);
+      return;
+    }
     generation++;
     // A list request still in flight must not replace this document.
     loading++;
@@ -442,6 +470,7 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
     bom = decoded.bom;
     handedOver = null;
     unconfirmedWrite = null;
+    made = null;
     const endings = editor.setText(decoded.text);
     savedText = editor.text;
     savedBy = "Öffnen";
@@ -460,16 +489,49 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
     if (notice) report("error", notice);
   }
 
+  /**
+   * Shows a new document that stands in no file yet. Nothing is written
+   * before its first save, which asks for the place. The question about
+   * unsaved work of the open document is the caller's, before this.
+   * @param {string} text with LF line breaks and without byte order mark
+   * @param {string} fileName proposed to the save picker and the download
+   * @param {string} notice what making it found, shown until the text changes
+   * @returns {boolean} whether the document replaced the open one
+   */
+  function create(text, fileName, notice) {
+    if (refuseWhileSaving()) return false;
+    generation++;
+    loading++;
+    name = fileName;
+    path = "";
+    handle = null;
+    diskSeen = null;
+    bom = false;
+    handedOver = null;
+    unconfirmedWrite = null;
+    editor.setText(text);
+    made = editor.text;
+    savedText = editor.text;
+    savedBy = "Anlegen";
+    updateMark();
+    onOpened(notice, "ok");
+    report("ok", notice);
+    return true;
+  }
+
   /** Asks before replacing unsaved work with another document. */
   async function mayDiscard() {
     if (refuseWhileSaving()) return false;
     if (!unsaved()) return true;
     const downloaded = editor.text === handedOver;
+    const fresh = made !== null && !downloaded;
     const choice = await ask({
       title: "Ungespeicherte Änderungen",
       text: downloaded
         ? `${name} wurde als Download übergeben, aber der Editor kann nicht prüfen, ob die Datei angekommen ist. Beim Öffnen einer anderen Datei geht der Text im Editor verloren.`
-        : `${name} enthält Änderungen, die noch nicht gespeichert sind. Beim Öffnen einer anderen Datei gehen sie verloren.`,
+        : fresh
+          ? `${name} ist neu angelegt und noch in keiner Datei gespeichert. Beim Öffnen einer anderen Datei geht der Text im Editor verloren.`
+          : `${name} enthält Änderungen, die noch nicht gespeichert sind. Beim Öffnen einer anderen Datei gehen sie verloren.`,
       choices: [
         { value: "", label: "Abbrechen" },
         { value: "discard", label: "Verwerfen und öffnen" },
@@ -536,6 +598,7 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
   function markSaved(text) {
     savedText = text;
     savedBy = "Speichern";
+    made = null;
     handedOver = null;
     updateMark();
   }
@@ -559,11 +622,11 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
    * @param {() => void} release ends the save for the editor, once its bytes are confirmed
    */
   async function saveNow(release) {
-    const edited = unsaved();
+    const changed = edited();
     // The editor record is written only together with a change of the text,
     // so an unchanged text never reaches the step before saving. A document
     // from the list has no file yet, so saving it unchanged writes one.
-    if (!edited && hasFile() && !unconfirmedWrite) {
+    if (!changed && hasFile() && !unconfirmedWrite) {
       // What the last save of this text left out still holds, so it is said again rather than replaced.
       const earlier = lastSave.generation === generation && lastSave.text === editor.text && lastSave.notes ? lastSave : null;
       reportSave(earlier ? earlier.level : "ok", [`Nichts gespeichert: ${name} ist seit dem ${savedBy} unverändert.`, earlier?.notes].filter(Boolean).join(" "));
@@ -575,7 +638,7 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
     // The edits a save adds are planned on a copy and enter the editor only
     // once the file holds them, so a save that writes nothing leaves the
     // editor, its undo history and its memory of the acceptance as they were.
-    const plan = planSave(edited);
+    const plan = planSave(changed);
     // Text and document are fixed before the first wait: what is written is
     // what the user saved, and the state below is only updated for that document.
     const { text, note } = plan;
@@ -628,6 +691,7 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
     // Opening is refused while a save runs, so the document is still the one saved; should it not be, nothing is said about it.
     if (opened !== generation) return;
     const late = plan.commit();
+    const wasMade = made !== null;
     // A document of the list is never written in place: the editor works on
     // the file the picker returned, no longer on the document of the list. That
     // file may be the repository file itself, which the editor cannot tell, so
@@ -643,7 +707,7 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
     // The confirmation says at once everything known now: the file and what the save wrote or left out.
     const level = levelOf(plan, late);
     const unseen = seen === UNSEEN ? `Den Stand von ${name} auf der Festplatte konnte der Editor nicht festhalten, daher fragt er vor dem nächsten Speichern nach.` : "";
-    const confirmation = [`Gespeichert in ${name}.`, note, late, unseen].filter(Boolean).join(" ");
+    const confirmation = [`Gespeichert in ${name}.`, note, late, unseen, wasMade && madeNote].filter(Boolean).join(" ");
     lastSave = { generation, text, level, notes: [note, late].filter(Boolean).join(" ") };
     const shown = reportSave(level, confirmation, text);
     // The bytes are confirmed, so the next save may start while the state of this one is determined.
@@ -666,7 +730,7 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
     confirming = true;
     let goOn = false;
     try {
-      goOn = await confirmSave(unsaved());
+      goOn = await confirmSave(edited());
     } finally {
       confirming = false;
     }
@@ -701,10 +765,10 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
       return;
     }
     try {
-      const [picked] = await /** @type {any} */ (window).showOpenFilePicker({ types: XML_TYPES });
+      const [picked] = await /** @type {any} */ (window).showOpenFilePicker({ types: onText ? OPEN_TYPES : XML_TYPES });
       const file = await picked.getFile();
       const bytes = await file.arrayBuffer();
-      open(bytes, { name: file.name, handle: picked, seen: await diskState(file.lastModified, new Uint8Array(bytes)) });
+      open(bytes, onText && isText(file.name) ? { name: file.name } : { name: file.name, handle: picked, seen: await diskState(file.lastModified, new Uint8Array(bytes)) });
     } catch (err) {
       if (/** @type {any} */ (err)?.name !== "AbortError") report("error", `Öffnen fehlgeschlagen: ${err}`);
     }
@@ -787,12 +851,14 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
     get path() {
       return path;
     },
+    /** The text as opened, last saved or, for a new document, made. */
     get savedText() {
       return savedText;
     },
     get savedBy() {
       return savedBy;
     },
+    create,
     load,
     mayDiscard,
     save,

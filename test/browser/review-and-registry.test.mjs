@@ -54,6 +54,10 @@ test("proposals: F8 walks to them, Delete rejects, Enter accepts with producer a
       (await page.isVisible("#proposal-card")) && (await label(page, "#proposal-card-title")) === "Ort" && (await label(page, "#proposal-card-doubt")) === "Zweifel: Test" && (await page.evaluate(() => document.activeElement?.id === "proposal-accept")),
       await label(page, "#proposal-card-title"),
     );
+    check(
+      "the card explains where proposals come from beside its label",
+      (await page.locator("#proposal-card-head button[aria-label='So kommt das zustande: KI-Vorschläge']").count()) === 1,
+    );
     await page.keyboard.press("Delete");
     await page.waitForTimeout(400);
     check(
@@ -100,7 +104,7 @@ test("the action registry: settings view, switching an action off and on, byte-s
       const root = { name: "szd-teiCrafter", getDirectoryHandle: async (n) => (n === "docs" ? docs : Promise.reject(new Error("missing"))) };
       window.showDirectoryPicker = async () => root;
     }, ACTIONS_TEXT);
-    check("the menu offers every action of the registry", (await page.locator("#actions-items button").count()) === ACTIONS.length);
+    check("the menu offers every action of the registry", (await page.locator("#actions-items button[data-action]").count()) === ACTIONS.length);
     await page.click("#actions-button");
     check("the settings list every action", (await page.locator("li.action-row").count()) === ACTIONS.length);
     check("without a change there is nothing to save, so neither saving nor the folder shows", (await page.isHidden("#actions-save")) && (await page.isHidden("#actions-folder")));

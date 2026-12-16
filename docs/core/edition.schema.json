@@ -180,6 +180,71 @@
           "icon": { "type": "string", "pattern": "^github$", "description": "A symbol of the core." }
         }
       }
+    },
+    "otherElements": {
+      "type": "boolean",
+      "description": "Whether the action menu ends with an entry for any other element of the schema beside the actions of the registry, written only where the schema allows it at that place. On when absent, like newDocument; false keeps the editor to the elements of the edition."
+    },
+    "dateWords": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Words the reading of dates understands beside the German, English and French ones of the core.",
+      "properties": {
+        "months": {
+          "type": "object",
+          "description": "Month names and their abbreviations in lower case, each with the number of its month, as { \"giugno\": 6 }.",
+          "additionalProperties": { "type": "integer", "minimum": 1, "maximum": 12 },
+          "propertyNames": { "pattern": "^[\\p{Ll}][\\p{Ll}.']*$" }
+        }
+      }
+    },
+    "newDocument": {
+      "type": ["boolean", "object"],
+      "description": "A new document from a template, empty or made from a plain text file. Unlike other slots this one is on when absent or true, with the template of the core (core/templates/tei.xml); false switches it off. The template is an XML file with UTF-8 and an XML declaration, holding {{title}}, a place {{name}} for each field, and one line {{text}} where the text goes.",
+      "additionalProperties": false,
+      "required": ["template"],
+      "properties": {
+        "template": { "type": "string", "pattern": "^(?![A-Za-z][A-Za-z0-9+.-]*:)(?!/)[^\\\\]+$", "description": "A path relative to index.html." },
+        "fields": {
+          "type": "array",
+          "description": "The fields of the form beside title and file name, each filling its places in the template.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "label"],
+            "properties": {
+              "name": { "type": "string", "pattern": "^[A-Za-z][\\w-]*$" },
+              "label": { "type": "string", "minLength": 1 },
+              "pattern": { "type": "string", "minLength": 1, "x-regex": true, "description": "The form a value must have, a regular expression with the flag u." },
+              "hint": { "type": "string", "minLength": 1, "description": "The expected form in words, shown beside the field." },
+              "placeholder": { "type": "string", "minLength": 1, "description": "Written where the field stays empty; open work until it is replaced. Absent, the field must be filled." }
+            }
+          }
+        },
+        "placeholders": {
+          "type": "array",
+          "description": "Texts of the template the person replaces, such as the description of the source. Each counts as open work, also in the header, until it is replaced.",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "text": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "How a plain text file becomes the text of the document.",
+          "properties": {
+            "lineBreaks": { "type": "boolean", "description": "Whether each line begins with the line break element of the text view. false for prose without a line structure. Absent, true." },
+            "pageMarker": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["pattern"],
+              "description": "A line that begins a page, the page number in its first group. A line of only a form feed always does. Absent, [Seite 2] or [Page 2].",
+              "properties": {
+                "pattern": { "type": "string", "minLength": 1, "x-regex": true },
+                "flags": { "type": "string", "pattern": "^[imsu]*$" }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "$defs": {
@@ -207,6 +272,7 @@
       "description": "An authority lookup: how its identifiers are typed, written and read back, and optionally its search, asked only on request.",
       "properties": {
         "label": { "type": "string", "minLength": 1 },
+        "explain": { "type": "string", "minLength": 1, "description": "How a search here comes about, at most three short sentences: where it looks and what it sends where. Shown behind the (i) beside the search of a reference." },
         "where": { "type": "string", "minLength": 1, "description": "The lookup after the word suchen, as in der Normdatei. Absent, in and the label." },
         "idExample": { "type": "string", "minLength": 1 },
         "search": { "x-function": "(query: string, type: string, helpers: { fold }) => Promise<{ id, name, dates?, info? }[]>" },
@@ -224,6 +290,7 @@
       "description": "A register: `file`, a prebuilt JSON register, or `element` and `name`, the elements of the open document with an xml:id, named by their child `name`, referenced as #id.",
       "properties": {
         "label": { "type": "string", "minLength": 1 },
+        "explain": { "type": "string", "minLength": 1, "description": "How a search here comes about, at most three short sentences: where it looks and what it sends where. Shown behind the (i) beside the search of a reference." },
         "file": { "type": "string", "minLength": 1 },
         "element": { "type": "string", "minLength": 1 },
         "name": { "type": "string", "minLength": 1 },

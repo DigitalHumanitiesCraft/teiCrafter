@@ -87,3 +87,13 @@ test("a pattern of digits in a project schema reads as a number, not as text", (
   assert.deepEqual(eltec.elementNames(), ["measure"]);
   assert.equal(eltec.problem("persName", []), "Das Schema kennt kein Element <persName>.");
 });
+
+test("the elements that may contain an element and those it may contain, read from the references of TEI All", () => {
+  const parents = teiAll.parentsOf("salute");
+  for (const name of ["opener", "closer", "div"]) assert.ok(parents.includes(name), name);
+  assert.ok(!parents.includes("p"), "<salute> stands in no paragraph");
+  const children = teiAll.childrenOf("p");
+  assert.ok(children.includes("seg") && children.includes("persName"));
+  assert.ok(!children.includes("salute"));
+  assert.deepEqual(teiAll.parentsOf("nosuchelement"), []);
+});

@@ -1,4 +1,4 @@
-// The core with the default edition under docs/, which fills only name,
+// The core with the default edition of test/editions/default, which fills only name,
 // product, storage key and schema: every other feature is off without an
 // error, a TEI file from the computer opens, validates against TEI All and
 // saves, and no request leaves the test server. An edition whose slots fail
@@ -7,14 +7,14 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { caretAfter, launch, openEditor, openLetter, sameWrites, save, startServer, status } from "./harness.mjs";
-import { DOCS } from "../serve.mjs";
+import { DEFAULT } from "../serve.mjs";
 
 /** @type {Awaited<ReturnType<typeof startServer>>} */
 let server;
 /** @type {import("playwright").Browser} */
 let browser;
 before(async () => {
-  server = await startServer(DOCS);
+  server = await startServer(DEFAULT);
   browser = await launch();
 });
 after(async () => {

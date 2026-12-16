@@ -1,5 +1,5 @@
 // The boundary of the core in its files: only js/boot.js reaches the
-// edition, only js/app.js, the composition root, reads it from js/slots.js,
+// edition, no markup or stylesheet names a file of it, only js/app.js, the composition root, reads it from js/slots.js,
 // and no file of the core names an edition, a holding or an authority
 // service of one project. Every file is searched, whatever its ending, the
 // TEI schema included; only the vendored libraries, which are third-party
@@ -14,14 +14,21 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const CORE = fileURLToPath(new URL("../docs/core/", import.meta.url));
 /**
  * Names of editions, their holdings and services that a file of the core must
- * not carry, also as part of a word, so szdObject or Zweigs are found.
+ * not carry. A name that no ordinary word contains is found also as part of a
+ * word, so szdObject or SZDPER are found. A name that is also an ordinary word
+ * or a part of one, as Zweig (branch, Verzweigung), Gams (chamois) and Hersch
+ * (Herschel), is found only in the forms a project writes: the full name, or
+ * the name standing alone or opening an identifier, an address or a path.
  */
-const PROJECTS = /szd|gams|zweig|lobid|wenzelsbibel|hersch/i;
+const PROJECTS = [/szd/i, /lobid/i, /wenzelsbibel/i, /stefan[\s_-]*zweig/i, /\bGAMS\b|\bgams(?![a-z])/, /\b[Hh]ersch(?![a-z])/, /\bzweig(?![a-z])/];
 /**
  * A string or template literal with an edition/ path segment, however it is
- * used: a static or dynamic import, a worker, a fetch.
+ * used: a static or dynamic import, a worker, a fetch, an attribute of the
+ * markup or an import of a stylesheet.
  */
 const EDITION = /["'`](?:[^"'`\n]*\/)?edition\/[^"'`\n]*["'`]/g;
+/** An address in a stylesheet without quotes, url(../../edition/logo.png). */
+const CSS_URL = /url\(\s*((?:[^)"'\s]*\/)?edition\/[^)"'\s]*)\s*\)/g;
 /** A module specifier that names boot.js, which no other module imports. */
 const BOOT = /["'`](?:[^"'`\n]*\/)?boot\.js["'`]/g;
 /** A module specifier that names slots.js, which holds the edition boot.js set. */
@@ -47,8 +54,13 @@ export function structureProblems(dir = CORE) {
   const problems = [];
   for (const file of coreFiles(dir)) {
     const text = readFileSync(join(dir, file), "utf8");
-    const named = PROJECTS.exec(text);
+    const named = PROJECTS.map((p) => p.exec(text)).find(Boolean);
     if (named) problems.push(`${file} names ${named[0]}`);
+    // The markup and the stylesheets reach the edition through an attribute or an address.
+    if (/\.(?:html|css)$/.test(file)) {
+      for (const [literal] of text.matchAll(EDITION)) problems.push(`${file} reaches ${literal.slice(1, -1)}`);
+      for (const [, path] of text.matchAll(CSS_URL)) problems.push(`${file} reaches ${path}`);
+    }
     if (!/\.m?js$/.test(file) || file === "js/boot.js") continue;
     const reached = [...text.matchAll(EDITION), ...text.matchAll(BOOT), ...(READERS.has(file) ? [] : text.matchAll(SLOTS))];
     for (const [literal] of reached) problems.push(`${file} reaches ${literal.slice(1, -1)}`);

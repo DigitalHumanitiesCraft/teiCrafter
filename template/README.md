@@ -28,7 +28,9 @@ This repository holds the editor of one TEI edition, built on the teiCrafter cor
   when its rights permit publication, with source and rights in `docs/data/NOTICE.md`.
 - Saving must change only what a person edited. A diff that shows any other change is reported to
   teiCrafter.
-- A newer core replaces `docs/core/` as a whole, followed by the check of the edition.
+- A newer core replaces `docs/core/` as a whole, followed by the check of the edition. Both run
+  from a clone of teiCrafter: `node tools/update-core.mjs PATH/TO/THIS-REPOSITORY` takes over the
+  newer core and stops on a changed core file, and `node tools/check-edition.mjs PATH/TO/THIS-REPOSITORY`
+  checks the edition and exits with 1 on a problem.
+- `docs/edition/` and `docs/data/` keep a `.gitattributes` with `* -text`, so Git converts no line ending.
 ```
-
-<!-- verify after step 2: add the commands of tools/check-edition.mjs and tools/update-core.mjs to the block once their form is fixed. -->
