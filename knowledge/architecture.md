@@ -114,6 +114,8 @@ The working state summarises the findings and the recorded status of the documen
 
 A page is the stretch of the shown part from one `pb` to the next. Its image comes from the edition's image source, either IIIF or an image file named by a `graphic` in a `facsimile/surface` and tied to the `pb` through `pb/@facs` or `surface/@start`. A local image is read only from a folder the person editing has opened, and the path of the `graphic` is resolved by the longest ending of that path that exists there. An ambiguous or missing image is stated.
 
+The sources are asked in a fixed order: an address the person enters, then the IIIF manifest of the edition where `manifestFor` returns an address, then the facsimile of the TEI file. The pages of the TEI file are counted by their `pb` exactly as the caret counts them, so page turning and following the caret need no second rule. `pb/@facs` names a surface, a graphic or the address of an image, `surface/@start` names a page break, and without any tie the surfaces are the pages in their order. For a document of the document list a relative address is resolved against the address of the document. Every address of the document is untrusted: only http and https are loaded, and the object addresses made for files of the opened folder are revoked whenever the pages are built anew or another source takes over. The folder is chosen through a file input that lists a directory, which every browser offers and which reads only, and it stays chosen across documents. `js/facsimile.js` holds the reading of the surfaces, the matching in the folder and the check of addresses as functions without DOM, and the controller that the composition root gives the viewer.
+
 ### Collection
 
 The documents an edition offers in its document list, with identifiers, titles and groups ([data](data.md#document-index)).
@@ -122,12 +124,12 @@ The documents an edition offers in its document list, with identifiers, titles a
 
 The present code reaches the model for the document, the action that wraps, the working state, acceptance and IIIF page images. The rest is missing or narrower.
 
-- The text view has no `cell` role, shows both children of a `choice`, keeps the source whitespace between elements joined by `@join`, gives no block a direction, and shows one root element (`textView.root`, by default the first `body`), so `front` and `back` are not reached.
+- The text view has no `hidden` role, shows both children of a `choice`, keeps the source whitespace between elements joined by `@join`, gives no block a direction, and shows one root element (`textView.root`, by default the first `body`), so `front` and `back` are not reached.
 - A selection that an action wraps may hold no tag apart from the line-break element.
 - An action names one of five fixed dialogs (`none`, `person`, `organisation`, `place`, `date`), an entry is matched by element name alone, the mark card edits only marks whose action has a dialog, and dates are checked only in the date dialog. <!-- verify after step 2: dialogs replaced by value editors, entries matched by element and fixed values, card for every mark -->
 - Registers are JSON files of the edition behind the `person` and `organisation` slots, beside an authority search the edition supplies. Search lowercases, writes German umlauts as two letters and drops diacritics. Lists in the document are no register. <!-- verify after step 2: registers from the document -->
 - Open work for missing references is a pattern rule of the edition (`openWork.unlinked`), with no notion of required attributes. <!-- verify after step 2: required attributes and groups as open work -->
-- Proposals can only wrap. Pages are counted by a pattern in the raw text, and local page images are not shown.
+- Proposals can only wrap. Pages are counted by a pattern in the raw text, and the edition does not choose between IIIF and the facsimile of the TEI file.
 - The interface texts are German and fixed in the modules, among them the acceptance note.
 
 The [known deviations](specification.md#known-deviations-of-the-starting-state) name the requirements this concerns.
@@ -187,10 +189,10 @@ The slots of `edition.schema.json` are the following. Its descriptions are the r
 - `elements` (completion after `<`), `actions` (path of the action registry) and `schemas` (the schema set, by default TEI All) set editing and validation.
 - `person`, `organisation`, `place` and `authoritySearch` configure the reference dialogs of these kinds. <!-- verify after step 2: these four slots give way to registers and reference attributes of the registry -->
 - `editorRecord` declares the pseudonymous editor, and `review` the roles of an accepted proposal and the identifier a proposal file names.
-- `textView` sets the root of the text view, line and page break, blocks, marks, linked marks, delimiters, badges and the elements that frame the root.
+- `textView` sets the root of the text view, line and page break, blocks, cells, marks, linked marks, delimiters, badges and the elements that frame the root.
 - `openWork` sets the text patterns of open work, leftover marker syntax and marks without a link.
 
-Not yet slots are the language and labels (step 3 of [version 0.2.0](plan.md#version-020)), the hosts a page may reach (TC-SEC-01) and local page images (TC-FAC-02).
+Not yet slots are the language and labels (step 3 of [version 0.2.0](plan.md#version-020)) and the hosts a page may reach (TC-SEC-01). Local page images need no slot, because the document names them.
 
 ## Library layer
 

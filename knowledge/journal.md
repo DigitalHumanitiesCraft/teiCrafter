@@ -30,6 +30,16 @@ Nothing open.
 
 Entries older than the five newest are condensed below into one entry per phase, and their full text stands in the [journal archive](journal-archive.md).
 
+## 2026-12-16 | Decided | Page images from the TEI file and cells of a table row
+
+The next trial edition holds plain text with page images as files in a folder, which the core could show only through IIIF, and tables, which the text view drew as marks run together. The core now reads the facsimile of the TEI file (TC-FAC-01, TC-FAC-02) and draws cells (TC-EDT-05) as general abilities without a slot. The order of the image sources is an address the person enters, then `manifestFor`, then the facsimile of the TEI file, so an edition with IIIF keeps its behaviour. Pages of the TEI file are counted by `pb` as the caret counts them, so turning and following needed no second rule. A relative address is resolved against the address of a document of the list, and for a file of the computer against a folder the person opens through a directory input, which every browser offers and which reads only. Only http and https are loaded, because the document is untrusted. Letter case counts when the folder is searched, as on a web server.
+
+For cells a row stays one line, so Enter inside a cell is refused and a line break element inside a cell is drawn as a space, and no edit of the text view removes or cuts a cell tag. The choice part of TC-EDT-05 was left open, because it needs the `hidden` role, which hides a whole element and protects it, and that is more than a small change of the text view.
+
+Corrected after review: an agent with a fresh context read the change of the text view before its commit and reproduced a crash of the view for two empty cells side by side, text typed between two comments in a row, and empty lines drawn by a line break at the edge of a cell. Each was corrected with a unit case. A table inside a cell and an older way to write between two blocks stand in the [known deviations](specification.md#known-deviations-of-the-starting-state).
+
+Evidence: `test/unit/facsimile.test.mjs`, `test/unit/table-cells.test.mjs` and `test/browser/facsimile-and-tables.test.mjs` on the test edition `test/editions/images/`, each failing on the core before the change.
+
 ## 2026-12-16 | Corrected | Knowledge base brought to the code after the separation of the edition
 
 Step 1 of [version 0.2.0](plan.md#version-020) moved the core into `docs/core/`, the SZD edition into `test/editions/szd/` and added the slot check, the version file and the hash list, while the documents still described the edition inside the core. Each statement about the code was read against the files at `8e4b99d` and rewritten as the code is. [Architecture](architecture.md) gained the technologies and their reasons, the slots as built and the rules for changing the core, [testing](testing.md) the commands from the root, the test editions and how a test is added, [derivation](derivation.md) taking over a newer core, and the [index](INDEX.md) reading routes for developers. The [guide](../guide.md) owns the steps of a project, so derivation points to it. The places step 2 changes carry a comment `verify after step 2`.
