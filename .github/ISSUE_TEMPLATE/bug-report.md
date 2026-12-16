@@ -17,10 +17,9 @@ never attach rights-restricted edition data)
 
 **Environment**
 - Browser and version:
-- Where the app ran (public Pages deployment, local server):
-- Package version or Git revision, if known:
-- Project/schema configuration and selected document view:
-- Any unfinished inline, XML or metadata input when the problem occurred:
+- Where the editor ran (public page, local server, an edition repository):
+- Version of the core (`docs/core/VERSION.json`) or Git revision:
+- Edition (the default edition, the example poem or your own `docs/edition/`):
 
-**Data safety** (did the bug change bytes you did not edit, or lose work?
+**Data safety** (did saving change bytes you did not edit, or lose work?
 This class of report is treated with priority.)

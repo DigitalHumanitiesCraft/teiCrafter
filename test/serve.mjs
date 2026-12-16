@@ -1,6 +1,6 @@
 // A static server of this machine that composes the runnable tree from the
 // core under docs/ and an edition folder chosen by the caller, so that the
-// same core runs with any edition: index.html and core/ come from docs/,
+// same core runs with any edition: editor.html and core/ come from docs/,
 // edition/ and data/ from the edition folder. The browser cases, the fidelity
 // binding and a person trying an edition use it.
 //
@@ -46,7 +46,8 @@ function fileOf(path, edition, extra) {
     { prefix: "/edition/", dir: join(edition, "edition") },
     { prefix: "/data/", dir: join(edition, "data") },
   ];
-  if (path === "/" || path === "/index.html") return join(DOCS, "index.html");
+  // The editor answers at the root, as in an edition repository.
+  if (["/", "/index.html", "/editor.html"].includes(path)) return join(DOCS, "editor.html");
   const mount = mounts.find((m) => path.startsWith(m.prefix));
   if (!mount) return null;
   const base = normalize(mount.dir).replace(/[\\/]?$/, sep);

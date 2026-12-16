@@ -30,8 +30,8 @@ Contract version `0.6.1` preserves the mappings, identifiers, geometry and delib
 omissions established at the June 2026 freeze. The source observations in section 9
 explain that frozen scope. They are historical evidence, and the milestone labels in
 that section refer to the original conversion lane. The current editor workflow is in
-[worked-examples.md](worked-examples.md#stefan-zweig-digital-conversion-workflow);
-[testing.md](testing.md) and the [report index](../reports/README.md) own current
+[worked-examples.md](frozen/application-worked-examples.md#stefan-zweig-digital-conversion-workflow);
+[testing.md](frozen/application-testing.md) and the [report index](../reports/README.md) own current
 execution evidence. Updating navigation in this document does not revise the converter contract.
 
 ## 0. Sources of truth for this document

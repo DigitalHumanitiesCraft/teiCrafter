@@ -1,12 +1,66 @@
 <!doctype html>
-<html lang="de">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>teiCrafter</title>
-  <link rel="stylesheet" href="core/css/app.css">
-  <script type="module" src="core/js/boot.js"></script>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="teiCrafter is a browser editor for TEI-XML from which an edition project builds its own editor.">
+  <title>teiCrafter, a browser editor for TEI-XML</title>
+  <link rel="icon" href="site/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="site/landing.css">
 </head>
 <body>
+  <header>
+    <span class="name"><i>&lt;</i>tei<i>Crafter</i><i>&gt;</i></span>
+    <nav aria-label="Site">
+      <a href="https://github.com/DigitalHumanitiesCraft/teiCrafter">GitHub</a>
+      <a class="pill" href="#status">Research preview</a>
+    </nav>
+  </header>
+
+  <main>
+    <h1>A browser editor for TEI-XML</h1>
+    <p class="lede">teiCrafter opens your TEI files and lets you correct the text and add TEI markup. Where a facsimile is linked, text and page image appear side by side. Your file stays on your computer, and everything you did not edit is saved unchanged.</p>
+    <p class="note" id="status"><strong>Research preview.</strong> teiCrafter is a research prototype developed with coding agents. Check your saved files before you reuse them. Feedback belongs in the <a href="https://github.com/DigitalHumanitiesCraft/teiCrafter/issues">issues of the repository</a>.</p>
+    <p class="open">
+      <a class="button" href="editor.html">Open the editor</a>
+      <a class="example" href="editor.html?doc=data/wordsworth-song.tei.xml">Open the example poem (Wordsworth, 1800)</a>
+    </p>
+
+    <figure>
+      <picture>
+        <source media="(max-width: 40rem)" srcset="site/editor-narrow.webp" width="780" height="1240">
+        <img src="site/editor-wide.webp" width="1920" height="1200" alt="The editor with a letter by Stefan Zweig from 1901. The transcribed lines of page 3 stand beside the facsimile of the handwritten page.">
+      </picture>
+      <figcaption>The editor of Stefan Zweig Digital, in German, with a letter to Max Fleischer from 1901. Letter and facsimile from Stefan Zweig Digital, Literaturarchiv Salzburg, under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. The transcription was produced by an LLM and has not been reviewed by an editor.</figcaption>
+    </figure>
+
+    <section aria-labelledby="editions">
+      <h2 id="editions">Editions built on teiCrafter</h2>
+      <!-- One li per edition the operator names; each opens on its own site. -->
+      <ul>
+        <li>
+          <h3>Stefan Zweig Digital</h3>
+          <p>For correcting and annotating the LLM transcriptions of Stefan Zweig’s papers at the Literaturarchiv Salzburg.</p>
+          <a href="https://dhcraft.org/szd-teiCrafter/">Open the Stefan Zweig Digital editor (in German)</a>
+        </li>
+      </ul>
+    </section>
+
+    <section aria-labelledby="build">
+      <h2 id="build">Build an editor for your own edition</h2>
+      <p>The editor on this site opens any TEI file and checks it against the general TEI schema. An editor for your edition offers exactly the elements you use and checks against your own schema. You describe your texts and annotation rules, and a coding agent such as Claude Code sets the editor up. You do not need to program, and the guide names the decisions you make at each step.</p>
+      <p><a href="https://github.com/DigitalHumanitiesCraft/teiCrafter/blob/main/guide.md">Read the guide</a></p>
+    </section>
+  </main>
+
+  <footer>
+    <a href="https://dhcraft.org/en/"><img src="site/dhcraft-logo.png" width="24" height="24" alt=""> Digital Humanities Craft</a>
+    <nav aria-label="Publisher">
+      <a href="https://github.com/DigitalHumanitiesCraft/teiCrafter">GitHub</a>
+      <a href="https://dhcraft.org/en/imprint/">Imprint</a>
+    </nav>
+  </footer>
 </body>
 </html>

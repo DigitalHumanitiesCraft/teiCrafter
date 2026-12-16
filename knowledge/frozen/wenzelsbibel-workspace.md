@@ -10,9 +10,9 @@ template:
   name: Vorlage Specification
   version: 0.1
   url: https://dhcraft.org/Promptotyping/promptotyping-document/specification
-status: complete
+status: archived
 created: 2026-09-11
-updated: 2026-12-14
+updated: 2026-12-16
 language: en
 topics: ["[[TEI XML]]", "[[Digital Editions]]", "[[Data Modelling]]"]
 knowledge-sources:
@@ -30,17 +30,17 @@ related: [project, specification, architecture, design, data, testing, derivatio
 
 # Wenzelsbibel Editorial Workspace
 
-This document describes the Wenzelsbibel workspace of the frozen application under `docs/`. The edition works with its own editor in wenzelsbibel-teiCrafter, which does not use this workspace ([derivation](derivation.md#wenzelsbibel-standalone-editor)).
+This document describes the Wenzelsbibel workspace of the frozen application under `docs/`. The edition works with its own editor in wenzelsbibel-teiCrafter, which does not use this workspace ([derivation](../derivation.md#wenzelsbibel-standalone-editor)).
 
 ## Scope and status
 
-The Wenzelsbibel workspace provides source-preserving authoring for transcription readings, commentary, Bible references, miniature descriptions and shared registers. Its project-specific field mappings operate through the generic editor's transactions, facsimile viewer and output gate. A manifest selects it with `workspace: "wenzelsbibel"`, or detection by TEI type or PID selects it for a file opened without a manifest. Its configuration (detection profile, default schema set, panel, staged mode and model-feature flag) comes from the workspace object in `docs/js/projects/wenzelsbibel/index.js`, which the [workspace registry](architecture.md#project-workspaces) supplies to the generic editor. This document describes the editorial models of that project folder in the frozen application.
+The Wenzelsbibel workspace provides source-preserving authoring for transcription readings, commentary, Bible references, miniature descriptions and shared registers. Its project-specific field mappings operate through the generic editor's transactions, facsimile viewer and output gate. A manifest selects it with `workspace: "wenzelsbibel"`, or detection by TEI type or PID selects it for a file opened without a manifest. Its configuration (detection profile, default schema set, panel, staged mode and model-feature flag) comes from the workspace object in `docs/js/projects/wenzelsbibel/index.js`, which the [workspace registry](application-architecture.md#project-workspaces) supplies to the generic editor. This document describes the editorial models of that project folder in the frozen application.
 
 In the local development or build preview, the start page's Wenzelsbibel example opens this workspace with a synthetic codex when the local original is absent. The sample has no original page images. Examples remain hidden on the public deployment. For edition work in either environment, use **Load** to open the local codex and attach the corresponding image annotations and registers through **Linked project documents**.
 
-The edition works with its own editor in [wenzelsbibel-teiCrafter](https://github.com/DigitalHumanitiesCraft/wenzelsbibel-teiCrafter), which started from a copy of the SZD editor and departs from these models. It sets register links inline on the words, proposed to the edition team as `rs[@type][@ref]`, instead of stand-off spans. It writes no Bible-verse spans, and the list element for peoples remains open there. Its [knowledge base](https://github.com/DigitalHumanitiesCraft/wenzelsbibel-teiCrafter/tree/main/knowledge) and the [open ratification points](https://github.com/DigitalHumanitiesCraft/wenzelsbibel-teiCrafter/blob/main/knowledge/editorial-guidelines.md#open-ratification-points) of its editorial guidelines own those decisions. [Derivation](derivation.md#wenzelsbibel-standalone-editor) registers the repository as a standalone editor that does not use the workspace described here.
+The edition works with its own editor in [wenzelsbibel-teiCrafter](https://github.com/DigitalHumanitiesCraft/wenzelsbibel-teiCrafter), which started from a copy of the SZD editor and departs from these models. It sets register links inline on the words, proposed to the edition team as `rs[@type][@ref]`, instead of stand-off spans. It writes no Bible-verse spans, and the list element for peoples remains open there. Its [knowledge base](https://github.com/DigitalHumanitiesCraft/wenzelsbibel-teiCrafter/tree/main/knowledge) and the [open ratification points](https://github.com/DigitalHumanitiesCraft/wenzelsbibel-teiCrafter/blob/main/knowledge/editorial-guidelines.md#open-ratification-points) of its editorial guidelines own those decisions. [Derivation](../derivation.md#wenzelsbibel-standalone-editor) registers the repository as a standalone editor that does not use the workspace described here.
 
-The register and verse conventions and the local editorial Schematron are implemented, teiCrafter-authored project decisions. The [editorial completion report](../reports/editorial-completion-2026-09-11.md) records technical verification against identified synthetic and local source data. Scholarly assessment of these conventions and user acceptance remain open. The edition team assesses individual readings, attributions and alignments against the cited sources.
+The register and verse conventions and the local editorial Schematron are implemented, teiCrafter-authored project decisions. The [editorial completion report](../../reports/editorial-completion-2026-09-11.md) records technical verification against identified synthetic and local source data. Scholarly assessment of these conventions and user acceptance remain open. The edition team assesses individual readings, attributions and alignments against the cited sources.
 
 Existing codex and image-annotation topology remains intact. Forms change their represented fields and preserve unrelated attributes, namespaces, apparatus categories, multilingual notes and unknown markup. A semantic no-op preserves the original XML string. Ambiguous or mixed-content fields use exact XML when a text control lacks a lossless inverse. The [source and session requirements](https://github.com/DigitalHumanitiesCraft/teiCrafter/blob/6d720a632e5ad307e98d7eae536b3d7e8a981bbd/knowledge/specification.md#document-and-session-integrity) apply to every project form.
 
@@ -164,7 +164,7 @@ The importer preserves `imageFilename` exactly. A Transkribus prefix such as `00
 
 ## Validation and editorial review
 
-The default Wenzelsbibel schema set combines the application's pinned TEI All schema with [the local Wenzelsbibel editorial profile](../docs/schemas/wenzelsbibel-editorial.sch). An explicit schema declared by the project takes precedence. The source edition refers to `Bilderfassung.sch`, whose original file was unavailable. The local `wenzelsbibel-editorial.sch` is a separately named, teiCrafter-authored draft derived from supported fields and observed data. It makes no claim to reproduce the missing rules.
+The default Wenzelsbibel schema set combines the application's pinned TEI All schema with [the local Wenzelsbibel editorial profile](../../docs/schemas/wenzelsbibel-editorial.sch). An explicit schema declared by the project takes precedence. The source edition refers to `Bilderfassung.sch`, whose original file was unavailable. The local `wenzelsbibel-editorial.sch` is a separately named, teiCrafter-authored draft derived from supported fields and observed data. It makes no claim to reproduce the missing rules.
 
 | Layer | Purpose | Effect |
 | --- | --- | --- |
@@ -178,13 +178,13 @@ The review phase checks nonempty title, short and full description, folio target
 
 **Project checks** also identifies unresolved apparatus endpoints and register references. **Keep sole reading** explicitly removes an attribute-free `choice` wrapper containing a single supported branch and retains that reading. The action creates no missing alternative. Other structures require inspection in XML source.
 
-Save, Download and Project package follow the shared [output gate](https://github.com/DigitalHumanitiesCraft/teiCrafter/blob/6d720a632e5ad307e98d7eae536b3d7e8a981bbd/knowledge/specification.md#fail-closed-multi-schema-output-gate). An identical successful vocabulary-schema result may be reused; changed XML or schema dependencies require another decision. **Cancel validation** and the package cancellation control prevent output from the pending operation. The first full validation of a large changed codex remains expensive, particularly in Firefox; measured limits are recorded in the [completion report](../reports/editorial-completion-2026-09-11.md). The explicit completeness review remains separate from the editing-phase output gate.
+Save, Download and Project package follow the shared [output gate](https://github.com/DigitalHumanitiesCraft/teiCrafter/blob/6d720a632e5ad307e98d7eae536b3d7e8a981bbd/knowledge/specification.md#fail-closed-multi-schema-output-gate). An identical successful vocabulary-schema result may be reused; changed XML or schema dependencies require another decision. **Cancel validation** and the package cancellation control prevent output from the pending operation. The first full validation of a large changed codex remains expensive, particularly in Firefox; measured limits are recorded in the [completion report](../../reports/editorial-completion-2026-09-11.md). The explicit completeness review remains separate from the editing-phase output gate.
 
 ## Applying, preserving, and reopening work
 
 Form changes remain staged until **Apply** succeeds. **Cancel** restores the represented source values. Changing records, sections, navigation units, or documents requires applying or cancelling unfinished input first. Applied changes enter the active document's undo history. A read-only session disables mutation controls.
 
-Recovery and **Working copy** retain attached project documents, their settings and images, and supported unfinished input in the active file. They carry no output authorization or filesystem permission. XML/SVG image attachments remain recoverable in Working copy; Project package refuses them because the image channel cannot provide their own XML schema decision. [Data](data.md#local-recovery-and-portable-working-copies) defines the portable representation and compatibility rules.
+Recovery and **Working copy** retain attached project documents, their settings and images, and supported unfinished input in the active file. They carry no output authorization or filesystem permission. XML/SVG image attachments remain recoverable in Working copy; Project package refuses them because the image channel cannot provide their own XML schema decision. [Data](application-data.md#local-recovery-and-portable-working-copies) defines the portable representation and compatibility rules.
 
 An editorial pass can use these operating steps:
 
@@ -198,4 +198,4 @@ An editorial pass can use these operating steps:
 
 Formal validity establishes conformity with the selected schemas for an identified output. The edition team still assesses authority identification, artist vocabulary, normalization policy, apparatus interpretation, verse numbering and the existence or scope of a miniature's text relation. An external Vulgata concordance, automatic codex fusion and concurrent-editor coordination are outside the implemented workflow. Technical test results do not settle those editorial judgments or establish user acceptance.
 
-[Architecture](architecture.md) maps the project models to the generic editor. [Testing](testing.md) distinguishes model checks, observed browser behaviour and scholarly review; the [completion report](../reports/editorial-completion-2026-09-11.md) identifies the recorded implementation and source states.
+[Architecture](../architecture.md) maps the project models to the generic editor. [Testing](application-testing.md) distinguishes model checks, observed browser behaviour and scholarly review; the [completion report](../../reports/editorial-completion-2026-09-11.md) identifies the recorded implementation and source states.

@@ -7,10 +7,12 @@ message: >-
   (the ZfdG article). To cite the software itself, use the metadata below.
 title: teiCrafter
 abstract: >-
-  A browser-based, client-only, lossless editor for arbitrary TEI-XML. The raw
-  TEI string is canonical, edits are offset splices, and serialization is
-  byte-identical outside the edit. An optional LLM on-ramp drafts initial TEI
-  from plaintext; the model assists and the human decides.
+  An editor core for TEI XML that runs in the browser as static files and saves
+  a document so that it differs from the opened file only where a person edited
+  it. An edition project builds its own editor from the core with a coding
+  agent, choosing from the TEI Guidelines the elements and attributes its texts
+  need, and adapts only its edition folder. Version 0.2.0 is a research
+  preview.
 type: software
 authors:
   - given-names: Christopher
@@ -26,10 +28,11 @@ keywords:
   - digital scholarly editing
   - text encoding
   - lossless editing
+  - editor core
   - human-in-the-loop
-# Filled in once a release is tagged and Zenodo mints the concept DOI:
-# version: 0.1.0
-# date-released: "2026-07-10"
+version: "0.2.0"
+# Filled in once the release is tagged and Zenodo mints the concept DOI:
+# date-released: "YYYY-MM-DD"
 # doi: 10.5281/zenodo.XXXXXXX
 preferred-citation:
   type: article

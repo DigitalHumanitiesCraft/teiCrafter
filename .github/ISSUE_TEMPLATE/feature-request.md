@@ -1,17 +1,18 @@
 ---
 name: Feature request
-about: Propose a capability or improvement
+about: Propose a capability, or report what your edition folder cannot express
 labels: enhancement
 ---
 
 **The editorial task this serves** (what you are trying to do with your
-edition, not only the UI change)
+edition, not only the change of the interface)
 
-**Proposed behavior**
+**TEI elements and attributes involved**, with a short TEI example from
+your material
 
-**Material it applies to** (letter, charter, legal source, dictionary entry,
-encyclopedia article, mixed token/prose TEI, plaintext or project configuration)
+**What you tried in `docs/edition/`** (the slot or registry entry, and why
+it does not suffice)
 
-**Expected result** (one concrete input/action/output example)
+**Expected result** (one concrete example of input, action and output)
 
 **Workaround today** (if any)
