@@ -270,7 +270,7 @@ export function encodeXml(text, bom) {
  *   onOpened: (notice: string) => void,
  *   planSave: (edited: boolean) => { text: string, note: string, complete: boolean, notice: boolean, commit: () => string },
  *   stateNote: (saved: string) => Promise<string>,
- *   onSaved: () => void,
+ *   onSaved: (overwrote: string) => void,
  *   holdStatus: (text: string) => string,
  *   statusMark: () => number,
  * }} options `planSave` gives the text to write, the editor's text with the
@@ -281,6 +281,8 @@ export function encodeXml(text, bom) {
  *   editor once the file holds them and returns what it could not enter, or "".
  *   `stateNote` names the working state of the saved text, or "" when the
  *   editor holds another text by now.
+ *   `onSaved` gets the repository path of the document of the list whose
+ *   file the save may have overwritten, or "".
  *   `holdStatus` keeps what a save reports in the status area while the
  *   editor holds the given text and until it changes, so a check of that
  *   text answering later does not replace it, and returns what the report
@@ -564,16 +566,18 @@ export function createFiles({ editor, fallbackName, report, onOpened, planSave, 
     // Opening is refused while a save runs, so the document is still the one saved; should it not be, nothing is said about it.
     if (opened !== generation) return;
     const late = plan.commit();
-    // A document of the list is never written in place: its file is the one
-    // the picker returned, and the repository file holds the text it held, so
-    // the editor no longer works on the document of the list.
+    // A document of the list is never written in place: the editor works on
+    // the file the picker returned, no longer on the document of the list. That
+    // file may be the repository file itself, which the editor cannot tell, so
+    // what is known about the text that file held lasts only where the names differ.
+    const overwrote = handle === null && written.handle.name === path.split("/").pop() ? path : "";
     if (handle === null) path = "";
     handle = written.handle;
     name = written.handle.name;
     diskModified = written.modified;
     unconfirmedWrite = null;
     markSaved(text);
-    onSaved();
+    onSaved(overwrote);
     // The confirmation says at once everything known now: the file and what the save wrote or left out.
     const level = levelOf(plan, late);
     const confirmation = [`Gespeichert in ${name}.`, note, late].filter(Boolean).join(" ");

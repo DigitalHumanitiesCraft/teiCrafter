@@ -4,7 +4,7 @@
 // document, and the place, organisation and date actions. Saved bytes are
 // compared with the original plus exactly the expected edits. Ported from the
 // text view run of the single script that held the browser checks before; each check keeps its name from there.
-// The complete sweep of both documents is skipped in the suite; by hand, from core/test: TEXTVIEW_LONG_SWEEP=1 node --test --test-name-pattern="complete sweep" browser/text-view.test.mjs
+// The complete sweep of both documents is not part of the suite; by hand, from core/test: TEXTVIEW_LONG_SWEEP=1 node --test --test-name-pattern="complete sweep" browser/text-view.test.mjs
 
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -771,11 +771,12 @@ const DOCUMENTS = /** @type {const} */ ([
   ["the letter", "../../docs/data/o_szd.1222.tei.xml"],
   ["its reviewed evidence file", "../../evidence/review/o_szd.1222/o_szd.1222.geprueft.tei.xml"],
 ]);
-// The complete sweep takes about a minute and a half per document and layout, too long for the suite; see the header.
-const LONG = !process.env.TEXTVIEW_LONG_SWEEP && "run by hand, see the header of this file";
-for (const [label, path] of DOCUMENTS) {
+// The complete sweep takes about a minute and a half per document and layout,
+// too long for the suite; it is registered only when run by hand (see the
+// header), so that the suite reports no skipped case.
+for (const [label, path] of process.env.TEXTVIEW_LONG_SWEEP ? DOCUMENTS : []) {
   for (const layout of /** @type {const} */ (["lines", "flow"])) {
-    test(`TC-SEC-02 complete sweep of ${label} in the ${layout} layout: every arrow press moves the caret on screen, and every deleting key at every place it reaches changes what is drawn or the source stays byte-equal, with true refusals and silence only at the ends and the start of a paragraph`, { timeout: 900000, skip: LONG }, async () => {
+    test(`TC-SEC-02 complete sweep of ${label} in the ${layout} layout: every arrow press moves the caret on screen, and every deleting key at every place it reaches changes what is drawn or the source stays byte-equal, with true refusals and silence only at the ends and the start of a paragraph`, { timeout: 900000 }, async () => {
       const doc = await readFile(new URL(path, import.meta.url), "utf8");
       const app = await openLetter(browser, server.origin);
       try {
@@ -792,3 +793,233 @@ for (const [label, path] of DOCUMENTS) {
     });
   }
 }
+
+// TC-SEC-02, fifth round: on screen, by real keys.
+const FLOW_BREAK = "Zeilenumbruch geschrieben. Im Fließtext ist er nicht zu sehen; die Ansicht „Zeilen“ zeigt ihn als neue Zeile.";
+/** The caret head in the editor. @param {import("playwright").Page} page */
+const head = async (page) => (await selection(page)).from;
+
+test("TC-SEC-02 a source line end drawn as a space is a space on screen: Backspace behind it joins the words without a message", async () => {
+  const app = await openText(probe("<p>eins\n        zwei</p>"));
+  try {
+    const { page } = app;
+    assert.ok((await shownText(page)).includes("eins zwei"), await shownText(page));
+    const before = await app.text();
+    await caretAt(page, "zwei");
+    await page.keyboard.press("Backspace");
+    const joined = before.replace("eins\n        zwei", "einszwei");
+    await textIs(page, joined);
+    assert.equal(await app.text(), joined);
+    assert.ok((await shownText(page)).includes("einszwei"));
+    assert.equal(await status(page), "");
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("TC-SEC-02 behind the end of a page the arrow key brings the caret to the text of the next page, and typing lands there, inside the paragraph", async () => {
+  const app = await openLetter(browser, server.origin);
+  try {
+    const { page } = app;
+    const before = await app.text();
+    await page.click("#view-text");
+    await page.waitForSelector(".cm-textview");
+    await caretAt(page, "restlos", "restlos".length);
+    await page.keyboard.press("ArrowRight");
+    const die = before.indexOf("die Bedingungen");
+    await page.waitForFunction(async (d) => {
+      const { EditorView } = await import("./vendor/codemirror/codemirror.js");
+      return EditorView.findFromDOM(/** @type {HTMLElement} */ (document.querySelector(".cm-editor")))?.state.selection.main.head === d;
+    }, die, { timeout: 5000 }).catch(() => {});
+    assert.equal(await head(page), die);
+    await page.keyboard.type("X");
+    const typed = `${before.slice(0, die)}X${before.slice(die)}`;
+    await textIs(page, typed);
+    assert.equal(await app.text(), typed);
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("ArrowLeft");
+    assert.equal(await head(page), before.indexOf("restlos") + "restlos".length, "two steps back: over the X and over the page");
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("TC-SEC-02 an emptied mark stays as a box in its colour with a tooltip; typing fills it with its link kept, Backspace on the empty box removes it, and an empty unlinked mark from the file shows its open spot on the box", async () => {
+  const app = await openText(probe('<p>Herr <persName ref="#r">R</persName> hat <placeName></placeName> geschrieben</p>'));
+  try {
+    const { page } = app;
+    const before = await app.text();
+    const open = page.locator(".tv-empty.tv-el-placeName");
+    assert.equal(await open.count(), 1);
+    assert.match(/** @type {string} */ (await open.getAttribute("class")), /tv-open/);
+    assert.match(/** @type {string} */ (await open.getAttribute("title")), /placeName/);
+    await caretAt(page, "R</persName>", 1);
+    await page.keyboard.press("Backspace");
+    const box = page.locator(".tv-empty.tv-el-persName");
+    await box.waitFor({ timeout: 5000 });
+    const size = await box.boundingBox();
+    assert.ok(size && size.width > 4 && size.height > 8, JSON.stringify(size));
+    assert.notEqual(await box.evaluate((el) => getComputedStyle(el).borderTopStyle), "none");
+    await page.keyboard.type("S");
+    const filled = before.replace(">R<", ">S<");
+    await textIs(page, filled);
+    assert.equal(await app.text(), filled);
+    await page.keyboard.press("Backspace");
+    await page.keyboard.press("Backspace");
+    const gone = before.replace('<persName ref="#r">R</persName>', "");
+    await textIs(page, gone);
+    assert.equal(await app.text(), gone);
+    assert.equal(await box.count(), 0);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("TC-SEC-02 Enter at the start of a line draws an empty line in the lines layout, and in the flowing text the status says that a line break was written and where it is seen", async () => {
+  const app = await openText(probe("<p>eins\n        <lb/>zwei</p>"));
+  try {
+    const { page } = app;
+    assert.ok(await pressed(page, "layout-lines"));
+    await caretAt(page, "zwei");
+    await page.keyboard.press("Enter");
+    // innerText joins empty line blocks, so the lines are read from the layout: between "eins" and "zwei" stands one line, and it has height.
+    const between = () =>
+      page.evaluate(() => {
+        const lines = [...document.querySelectorAll(".cm-content .cm-line")];
+        const a = lines.findIndex((l) => /** @type {HTMLElement} */ (l).innerText.includes("eins"));
+        const b = lines.findIndex((l) => /** @type {HTMLElement} */ (l).innerText.includes("zwei"));
+        return lines.slice(a + 1, b).map((l) => Math.round(l.getBoundingClientRect().height));
+      });
+    await page.waitForFunction(() => document.querySelectorAll(".cm-content .cm-line").length >= 3, null, { timeout: 5000 }).catch(() => {});
+    const heights = await between();
+    assert.equal(heights.length, 1, JSON.stringify({ heights, source: await app.text() }));
+    assert.ok(heights[0] > 8, JSON.stringify(heights));
+    await page.keyboard.press("Control+z");
+    await page.click("#layout-flow");
+    await page.waitForSelector(".cm-textview-flow");
+    const before = await app.text();
+    await caretAt(page, "zwei");
+    await page.keyboard.press("Enter");
+    await statusIs(page, FLOW_BREAK);
+    assert.equal(await status(page), FLOW_BREAK);
+    assert.notEqual(await app.text(), before);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("TC-SEC-02 cut across a transcription line and paste in the lines layout keeps the line break", async () => {
+  const app = await openText(probe("<p>eins zwei\n        <lb/>drei vier</p>"));
+  try {
+    const { page } = app;
+    await selectText(page, "zwei\n        <lb/>drei");
+    // Cut as the browser hands it to the editor, with the clipboard of the event.
+    const cut = await page.evaluate(() => {
+      const data = new DataTransfer();
+      /** @type {HTMLElement} */ (document.querySelector(".cm-content")).dispatchEvent(new ClipboardEvent("cut", { clipboardData: data, bubbles: true, cancelable: true }));
+      return data.getData("text/plain");
+    });
+    assert.equal(cut, "zwei\ndrei");
+    await caretAt(page, "vier", 4);
+    await paste(page, cut);
+    await page.waitForFunction(() => /vierzwei\ndrei/.test(/** @type {HTMLElement} */ (document.querySelector(".cm-content")).innerText), null, { timeout: 5000 }).catch(() => {});
+    assert.match(await shownText(page), /eins  vierzwei\ndrei/, await shownText(page));
+    assert.match(await app.text(), /<p>eins  vierzwei\n\s*<lb\/>drei<\/p>/);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+// TC-SEC-02, sixth round: on screen, by real keys and a real click.
+const BETWEEN = "Nichts geschrieben: Die Auswahl beginnt zwischen Absätzen oder Seiten, vor dem ersten oder hinter dem letzten Text, wo kein Text stehen kann. Einen markierten Seitenumbruch entfernen Rücktaste und Entf.";
+const PARAGRAPHS = '<p>\n        <lb/>eins\n      </p>\n      <pb n="2"/>\n      <p>\n        <lb/>zwei\n      </p>';
+
+test("TC-SEC-02 after Enter at the end of a paragraph the caret stands on the new line: typing goes onto it, Backspace removes it, and ArrowDown and a click reach it", async () => {
+  const app = await openText(probe(PARAGRAPHS));
+  try {
+    const { page } = app;
+    const before = await app.text();
+    const onLine = (/** @type {string} */ c) => before.replace("eins\n", `eins\n        <lb/>${c}\n`);
+    await caretAt(page, "eins", 4);
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("X");
+    await textIs(page, onLine("X"));
+    assert.equal(await app.text(), onLine("X"), "typed after Enter");
+    await page.keyboard.press("Backspace");
+    await page.keyboard.press("Backspace");
+    await textIs(page, before);
+    assert.equal(await app.text(), before, "Backspace removes the letter and then the line");
+    await caretAt(page, "eins", 4);
+    await page.keyboard.press("Enter");
+    await caretAt(page, "eins", 2);
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.type("Y");
+    await textIs(page, onLine("Y"));
+    assert.equal(await app.text(), onLine("Y"), "typed after ArrowDown");
+    await page.keyboard.press("Backspace");
+    await caretAt(page, "zwei", 2);
+    const point = await page.evaluate(() => {
+      const lines = [...document.querySelectorAll(".cm-content .cm-line")];
+      const r = lines[lines.findIndex((l) => /** @type {HTMLElement} */ (l).innerText.includes("eins")) + 1].getBoundingClientRect();
+      return { x: r.left + 30, y: r.top + r.height / 2 };
+    });
+    await page.mouse.click(point.x, point.y);
+    await page.keyboard.type("Z");
+    await textIs(page, onLine("Z"));
+    assert.equal(await app.text(), onLine("Z"), "typed after a click on the new line");
+    assert.equal(await status(page), "");
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("TC-SEC-02 in a document with CRLF line ends the caret stands right behind what Enter and a paste of several lines wrote, and typing lands there", async () => {
+  const app = await openText(Buffer.from(probe(PARAGRAPHS).toString("utf8").replace(/\n/g, "\r\n"), "utf8"));
+  try {
+    const { page } = app;
+    const before = await app.text();
+    assert.ok(before.includes("eins\r\n"));
+    await caretAt(page, "eins", 2);
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Q");
+    const entered = before.replace("eins", "ei\r\n        <lb/>Qns");
+    await textIs(page, entered);
+    assert.equal(await app.text(), entered, "typed after Enter");
+    await caretAt(page, "zwei", 2);
+    await paste(page, "a\r\nb");
+    await page.keyboard.type("R");
+    const pasted = entered.replace("zwei", "zwa\r\n        <lb/>bRei");
+    await textIs(page, pasted);
+    assert.equal(await app.text(), pasted, "typed after a paste of two lines");
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("TC-SEC-02 typing over a selected page break is refused with the reason, and Backspace on it removes it", async () => {
+  const app = await openText(probe(PARAGRAPHS));
+  try {
+    const { page } = app;
+    const before = await app.text();
+    await selectText(page, '<pb n="2"/>');
+    await page.keyboard.type("X");
+    await statusIs(page, BETWEEN);
+    assert.equal(await status(page), BETWEEN);
+    assert.equal(await app.text(), before);
+    await selectText(page, '<pb n="2"/>');
+    await page.keyboard.press("Backspace");
+    const gone = before.replace('<pb n="2"/>', "");
+    await textIs(page, gone);
+    assert.equal(await app.text(), gone);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});

@@ -36,6 +36,35 @@ const characterBefore = (text, pos) => {
 };
 
 /**
+ * The index of the first token that starts at or after a position, by
+ * bisection: the scanner reads its tokens in text order, none inside another.
+ * @param {import("./lib/xmlscan.js").Token[]} tokens @param {number} pos
+ */
+function firstFrom(tokens, pos) {
+  let lo = 0;
+  let hi = tokens.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (tokens[mid].from < pos) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/**
+ * The token a position lies inside, and the one that ends at it (start side)
+ * or begins at it (end side), each or undefined.
+ * @param {import("./lib/xmlscan.js").Scan} s @param {number} pos @param {"start" | "end"} side
+ */
+function tokensAt(s, pos, side) {
+  const i = firstFrom(s.tokens, pos);
+  const before = s.tokens[i - 1];
+  const inside = before && before.to > pos ? before : undefined;
+  const touching = side === "start" ? (before?.to === pos ? before : undefined) : s.tokens[i]?.from === pos ? s.tokens[i] : undefined;
+  return { inside, touching };
+}
+
+/**
  * The nearest character of character data beyond an edge, with the tokens of
  * the scanner skipped inside the element that holds the passage, or why there
  * is none: "edge" at the end of the text, "boundary" at the tag of that
@@ -43,8 +72,9 @@ const characterBefore = (text, pos) => {
  * bare "<" or ">", at a reference, in a CDATA section or where the scanner
  * stopped reading. `reach` is how far the walk read, exclusive: the far end of
  * what it stopped at, so an edit on this side of it can change the answer.
+ * `cut` marks a walk that met the place where the scanner stopped.
  * @param {import("./lib/xmlscan.js").Scan} s @param {number} at @param {"start" | "end"} side
- * @returns {{ c: string, at: number, reach: number } | { why: "edge" | "boundary" | "unclear", reach: number }}
+ * @returns {{ c: string, at: number, reach: number } | { why: "edge" | "boundary" | "unclear", reach: number, cut?: true }}
  */
 function beyond(s, at, side) {
   const text = s.text;
@@ -54,10 +84,9 @@ function beyond(s, at, side) {
     const stop = (/** @type {"edge" | "boundary" | "unclear"} */ why, /** @type {number} */ reach) => ({ why, reach });
     const one = back ? pos - 1 : pos + 1;
     if (back ? pos === 0 : pos === text.length) return stop("edge", one);
-    if (s.error && s.error.at <= pos) return stop("unclear", one);
-    const inside = s.tokens.find((t) => t.from < pos && pos < t.to);
+    if (s.error && s.error.at <= pos) return { why: "unclear", reach: one, cut: true };
+    const { inside, touching: t } = tokensAt(s, pos, side);
     if (inside) return stop("unclear", back ? inside.from : inside.to);
-    const t = s.tokens.find((x) => (back ? x.to === pos : x.from === pos));
     if (t) {
       const far = back ? t.from : t.to;
       const opens = back ? t.kind === "end" : t.kind === "start";
@@ -86,35 +115,60 @@ function beyond(s, at, side) {
 }
 
 /**
- * How far the judgement of an edge reads, exclusive: to the nearest character
- * beyond it, or beyond a hyphen or an apostrophe to the one after that, or to
- * whatever the walk stopped at.
- * @param {import("./lib/xmlscan.js").Scan} s @param {number} at @param {"start" | "end"} side
+ * What the judgement of one edge reads: the nearest character of character
+ * data beyond it, with the one after it where it is a hyphen or an
+ * apostrophe, or why there is none; whether a tag stands at the edge that
+ * wraps the passage; and how far the walk read, `reach`, exclusive. `firm`
+ * is false where the walk met the place where the scanner stopped, which an
+ * edit anywhere before can move.
+ * @typedef {{ c: string, further?: { c: string } | { why: string } } | { why: string }} Beside
+ * @typedef {{ beside: Beside, wraps: boolean, reach: number, firm: boolean }} Edge
  */
-function reachOf(s, at, side) {
-  const next = beyond(s, at, side);
-  if ("why" in next || !JOINER.test(next.c)) return next.reach;
-  return beyond(s, side === "start" ? next.at : next.at + next.c.length, side).reach;
-}
 
 /**
- * The same as `reachOf` where the characters beside the edge are plain text,
- * read from the document without a scan, which typing elsewhere then never
- * needs; null where one of them may be markup or a reference, or the text
- * ends, so only the scanner can tell.
+ * The edge read from the document without a scan, where the characters beside
+ * it are plain text: no token begins with anything but "<" nor ends with
+ * anything but ">", so none stands there. Null where one of them may be markup
+ * or a reference, or the text ends, so only the scanner can tell.
  * @param {import("../vendor/codemirror/codemirror.js").Text} doc @param {number} at @param {"start" | "end"} side
+ * @returns {Edge | null}
  */
-function plainReach(doc, at, side) {
+function plainEdge(doc, at, side) {
+  const chars = [];
   let pos = at;
   for (let step = 0; step < 2; step++) {
     const near = side === "start" ? doc.sliceString(Math.max(0, pos - 2), pos) : doc.sliceString(pos, pos + 2);
     if (!near) return null;
     const c = side === "start" ? characterBefore(near, near.length) : characterAt(near, 0);
     if (MARKUP.test(c)) return null;
+    chars.push(c);
     pos = side === "start" ? pos - c.length : pos + c.length;
-    if (!JOINER.test(c)) return pos;
+    if (!JOINER.test(c)) break;
   }
-  return pos;
+  const [c, after] = chars;
+  return { beside: after === undefined ? { c } : { c, further: { c: after } }, wraps: false, reach: pos, firm: true };
+}
+
+/**
+ * The edge as the judgement reads it, from the scan of the text, made once,
+ * or, to tell only how far it reads, from the document where the characters
+ * beside it are plain text. Judging needs the scan even then: where the
+ * scanner stopped before the edge, the neighbour cannot be classified.
+ * @param {import("../vendor/codemirror/codemirror.js").Text} doc @param {() => import("./lib/xmlscan.js").Scan} scanned
+ * @param {number} at @param {"start" | "end"} side @param {boolean} judged
+ * @returns {Edge}
+ */
+function measure(doc, scanned, at, side, judged) {
+  const plain = judged ? null : plainEdge(doc, at, side);
+  if (plain) return plain;
+  const s = scanned();
+  const tag = tokensAt(s, at, side).touching;
+  // The tag rule: only a start tag after the passage or an end tag before it may stand at an edge.
+  const wraps = !!tag && (side === "start" ? tag.kind !== "end" : tag.kind !== "start");
+  const next = beyond(s, at, side);
+  if ("why" in next || !JOINER.test(next.c)) return { beside: "why" in next ? { why: next.why } : { c: next.c }, wraps, reach: next.reach, firm: !("cut" in next) };
+  const further = beyond(s, side === "start" ? next.at : next.at + next.c.length, side);
+  return { beside: { c: next.c, further: "why" in further ? { why: further.why } : { c: further.c } }, wraps, reach: further.reach, firm: !("cut" in further) };
 }
 
 /**
@@ -125,36 +179,39 @@ function plainReach(doc, at, side) {
  * become part of a word: its character at the edge and the nearest character
  * of character data beyond it, tags skipped, may not both be letters, digits
  * or marks, nor be joined by a hyphen or an apostrophe with a letter beyond.
- * @param {import("./lib/xmlscan.js").Scan} s the scan of the new text
- * @param {number} at the edge in the new text @param {"start" | "end"} side
- * @param {string} own the character of the passage at that edge
+ * @param {Edge} edge the edge in the new text @param {string} own the character of the passage at that edge
  */
-function edgeHolds(s, at, side, own) {
-  const next = beyond(s, at, side);
-  if ("why" in next && next.why === "unclear") return false;
-  const tag = s.tokens.find((t) => (side === "start" ? t.to === at : t.from === at));
-  if (tag && (side === "start" ? tag.kind !== "end" : tag.kind !== "start")) return false;
-  if ("why" in next || !WORD.test(own)) return true;
-  if (WORD.test(next.c)) return false;
-  if (!JOINER.test(next.c)) return true;
-  const further = beyond(s, side === "start" ? next.at : next.at + next.c.length, side);
-  if ("why" in further) return further.why !== "unclear";
-  return !/^\p{L}$/u.test(further.c);
+function edgeHolds({ beside, wraps }, own) {
+  if ("why" in beside && beside.why === "unclear") return false;
+  if (wraps) return false;
+  if ("why" in beside || !WORD.test(own)) return true;
+  if (WORD.test(beside.c)) return false;
+  if (!beside.further) return true;
+  if ("why" in beside.further) return beside.further.why !== "unclear";
+  return !/^\p{L}$/u.test(beside.further.c);
 }
 
 /**
- * The nearest character beyond an edge, with the one beyond it where it is a
- * hyphen or an apostrophe, or null where there is none: what `edgeHolds`
- * judges, to tell whether an edit changed it.
- * @param {import("./lib/xmlscan.js").Scan} s @param {number} at @param {"start" | "end"} side
+ * What `edgeHolds` judges beyond an edge as one string, or null where there is
+ * no character: to tell whether an edit changed it.
+ * @param {Edge} edge
  */
-const neighbourAt = (s, at, side) => {
-  const next = beyond(s, at, side);
-  if ("why" in next) return null;
-  if (!JOINER.test(next.c)) return next.c;
-  const further = beyond(s, side === "start" ? next.at : next.at + next.c.length, side);
-  return next.c + ("why" in further ? `[${further.why}]` : further.c);
+const neighbour = ({ beside }) => {
+  if ("why" in beside) return null;
+  if (!beside.further) return beside.c;
+  return beside.c + ("why" in beside.further ? `[${beside.further.why}]` : beside.further.c);
 };
+
+/** Characters whose insertion or removal can move where a token of the scanner begins or ends: those of "<", ">", "-->", "?>", "]]>", the brackets of a doctype and the quotes of an attribute value. */
+const RETOKENISES = /[<>?\-[\]"']/;
+
+/**
+ * What the judgement of each edge of a pending list read, in the text that
+ * list belongs to, by index. Kept beside the list, which other parts read as
+ * plain proposals, and valid for it alone, since every update makes a new one.
+ * @type {WeakMap<Proposal[], { start: Edge, end: Edge }[]>}
+ */
+const measured = new WeakMap();
 
 /**
  * The pending proposals of the open document. Positions follow the edits. An
@@ -166,57 +223,88 @@ const neighbourAt = (s, at, side) => {
  * edge by hand withdraw it, „Alle ersetzen“ on the spaces around it leaves it,
  * and „Graz“ turned into „Grazer“, „Nizza“ joined to a word through a tag, a
  * hyphen or an apostrophe withdraw it.
+ *
+ * Typing stays cheap with many proposals: what each edge read is kept, and an
+ * edge is read again only where an edit lies within what it read, where the
+ * scanner stopped in it, or where the edit can move tokens. The text is then
+ * scanned at most once for all of them, and only where such an edge has
+ * markup beside it or an edit comes near an edge and is judged.
  */
 export const proposalField = StateField.define({
   create: () => /** @type {Proposal[]} */ ([]),
   update(list, tr) {
     let next = list;
+    let edges = measured.get(list);
+    /** @type {import("./lib/xmlscan.js").Scan | null} */
+    let after = null;
+    const scanned = () => (after ??= scan(tr.newDoc.toString()));
     if (tr.docChanged) {
-      /** @type {import("./lib/xmlscan.js").Scan | null} */
-      let after = null;
-      /** @type {import("./lib/xmlscan.js").Scan | null} */
-      let before = null;
-      // Read and scanned only when an edit comes near an edge, which is rare while typing.
-      const scanAfter = () => (after ??= scan(tr.newDoc.toString()));
-      const scanBefore = () => (before ??= scan(tr.startState.doc.toString()));
-      next = list.flatMap((p) => {
+      let retokenises = false;
+      tr.changes.iterChanges((fromA, toA, _fromB, _toB, inserted) => {
+        if (!retokenises) retokenises = RETOKENISES.test(inserted.toString()) || RETOKENISES.test(tr.startState.doc.sliceString(fromA, toA));
+      });
+      /** @type {Proposal[]} */
+      const kept = [];
+      /** @type {{ start: Edge, end: Edge }[]} */
+      const keptEdges = [];
+      list.forEach((p, i) => {
         let inside = false;
         tr.changes.iterChanges((fromA, toA) => {
           if (fromA < p.to && toA > p.from) inside = true;
         });
-        if (inside) return [];
+        if (inside) return;
         const from = tr.changes.mapPos(p.from, 1);
         const to = tr.changes.mapPos(p.to, -1);
+        const was = edges?.[i];
+        // An edge is read again where an edit may have changed what its judgement
+        // reads: within it, before it where the scanner stopped in it, and
+        // wherever the edit can move tokens, which also moves those behind the passage.
+        let againStart = !was || retokenises;
+        let againEnd = !was || retokenises;
+        tr.changes.iterChanges((fromA, toA) => {
+          if (toA <= p.from && (!was?.start.firm || toA > was.start.reach)) againStart = true;
+          if (fromA >= p.to && (!was?.end.firm || fromA < was.end.reach)) againEnd = true;
+        });
+        // A kept reach is the position of the character the walk ended at, which an edit outside the walk only moves.
+        let start = againStart ? measure(tr.newDoc, scanned, from, "start", false) : { ...was.start, reach: tr.changes.mapPos(was.start.reach, 1) };
+        let end = againEnd ? measure(tr.newDoc, scanned, to, "end", false) : { ...was.end, reach: tr.changes.mapPos(was.end.reach, -1) };
         // An edit is near an edge when it lies within what the judgement of that edge reads in the new text.
-        /** @type {number | null} */
-        let startReach = null;
-        /** @type {number | null} */
-        let endReach = null;
         let nearStart = false;
         let nearEnd = false;
-        tr.changes.iterChanges((_fromA, _toA, fromB, toB) => {
-          if (toB <= from && !nearStart) {
-            startReach ??= plainReach(tr.newDoc, from, "start") ?? reachOf(scanAfter(), from, "start");
-            if (toB > startReach) nearStart = true;
-          }
-          if (fromB >= to && !nearEnd) {
-            endReach ??= plainReach(tr.newDoc, to, "end") ?? reachOf(scanAfter(), to, "end");
-            if (fromB < endReach) nearEnd = true;
-          }
-        });
-        const holds = (/** @type {number} */ at, /** @type {number} */ old, /** @type {"start" | "end"} */ side) => {
-          const now = neighbourAt(scanAfter(), at, side);
-          if (now !== null && now === neighbourAt(scanBefore(), old, side)) return true;
-          return edgeHolds(scanAfter(), at, side, side === "start" ? characterAt(p.text, 0) : characterBefore(p.text, p.text.length));
+        if (againStart || againEnd) {
+          tr.changes.iterChanges((_fromA, _toA, fromB, toB) => {
+            if (againStart && toB <= from && toB > start.reach) nearStart = true;
+            if (againEnd && fromB >= to && fromB < end.reach) nearEnd = true;
+          });
+        }
+        const holds = (/** @type {Edge} */ now, /** @type {Edge | undefined} */ before, /** @type {string} */ own) => {
+          const beside = neighbour(now);
+          if (beside !== null && before && beside === neighbour(before)) return true;
+          return edgeHolds(now, own);
         };
-        if ((nearStart && !holds(from, p.from, "start")) || (nearEnd && !holds(to, p.to, "end"))) return [];
-        return [{ ...p, from, to }];
+        if (nearStart) start = measure(tr.newDoc, scanned, from, "start", true);
+        if (nearEnd) end = measure(tr.newDoc, scanned, to, "end", true);
+        if (nearStart && !holds(start, was?.start, characterAt(p.text, 0))) return;
+        if (nearEnd && !holds(end, was?.end, characterBefore(p.text, p.text.length))) return;
+        kept.push({ ...p, from, to });
+        keptEdges.push({ start, end });
       });
+      next = kept;
+      edges = keptEdges;
     }
     for (const e of tr.effects) {
-      if (e.is(setProposals)) next = /** @type {Proposal[]} */ (e.value);
-      if (e.is(dropProposal)) next = next.filter((p) => p.id !== e.value);
+      if (e.is(setProposals)) {
+        // A list of its own, so what is kept beside it belongs to this text alone.
+        next = [.../** @type {Proposal[]} */ (e.value)];
+        edges = next.map((p) => ({ start: measure(tr.newDoc, scanned, p.from, "start", false), end: measure(tr.newDoc, scanned, p.to, "end", false) }));
+      }
+      if (e.is(dropProposal)) {
+        const keep = next.map((p) => p.id !== e.value);
+        next = next.filter((_, i) => keep[i]);
+        edges = edges?.filter((_, i) => keep[i]);
+      }
     }
+    if (next !== list && edges) measured.set(next, edges);
     return next;
   },
   provide: (field) =>

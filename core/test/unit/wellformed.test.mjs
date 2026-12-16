@@ -81,9 +81,11 @@ test("TC-VAL-01 every limit the vendored libxml2 has is not checked, by its code
 
 const V11 = '<?xml version="1.1"?>\n';
 const of11 = async (/** @type {string} */ body) => /** @type {any} */ (await verdict(V11 + body));
-// The sentence of the one case the check cannot decide under 1.1.
-const DEPENDS = (/** @type {number} */ line) =>
-  `Die Prüfung liest XML nur nach den Regeln der Version 1.0. Das Dokument erklärt die Version 1.1 und verweist auf Zeichen, die XML 1.1 erlaubt und XML 1.0 nicht. Die Prüfung setzt dafür Zeichen ein, die beide Versionen erlauben, und in Zeile ${line} hängt ihr Ergebnis davon ab, welches sie einsetzt. Deshalb kann sie nicht bestätigen, dass das Dokument nach 1.1 wohlgeformt ist.`;
+// The sentence of the case the check does not decide under 1.1: a fault in a document whose internal subset declares entities.
+const ENTITIES = (/** @type {string} */ named, /** @type {number} */ line) =>
+  `Die Prüfung liest XML nur nach den Regeln der Version 1.0. Das Dokument erklärt die Version 1.1 und deklariert ${named}. Der Text, den eine Entität einsetzt, kann Zeichen enthalten, die XML 1.1 erlaubt und XML 1.0 nicht, und die Prüfung kann ihn nicht nach 1.1 lesen. Deshalb kann sie den Fehler, den sie in Zeile ${line} findet, nach 1.1 weder bestätigen noch ausschließen.`;
+// The sentence for a reference to a character neither version allows, which the editor finds in the text itself.
+const NEITHER = (/** @type {string} */ what) => `Der Zeichenverweis verweist ${what}, und das ist in XML nicht erlaubt, weder in Version 1.0 noch in 1.1.`;
 
 test("TC-VAL-01 under a declared version 1.1 a reference to a character 1.1 allows and 1.0 does not is well-formed in every place a reference is recognised, whatever libxml2 calls it", async () => {
   // 1.1 §2.2 [2] Char contains #x1 to #x1F, 1.0 [2] Char lacks all but #x9, #xA and #xD, and §4.1 WFC Legal Character asks only Char of a reference.
@@ -118,29 +120,82 @@ test("TC-VAL-01 under a declared version 1.1 a reference to a character 1.1 allo
   assert.equal((await verdict('<!-- <?xml version="1.1"?> --><a>&#1;</a>')).state, "error");
 });
 
-test("TC-VAL-01 under a declared version 1.1 a reference whose entity brings the character into a tag is not checked, with a sentence that says why, and a fault in the same entity is the fault", async () => {
+test("TC-VAL-01 under a declared version 1.1 a fault in a document whose internal subset declares an entity is not checked, with a sentence that names the entities, since what an entity puts in is read by the rules of 1.0", async () => {
   // §4.4.5 and §4.3.2: the replacement text is parsed as [43] content, so the character stands in [40] STag, where 1.1 [3] S, [4] and [4a] do not allow it and 1.0 [3] S allows the tab.
   for (const ref of ["&#1;", "&#x1F;"]) {
     const v = await of11(`<!DOCTYPE a [<!ENTITY e "<x${ref}/>">]>\n<a>&e;</a>`);
-    assert.deepEqual([v.state, v.why], ["unchecked", DEPENDS(3)], ref);
+    assert.deepEqual([v.state, v.why], ["unchecked", ENTITIES("die Entität e", 3)], ref);
   }
-  // Inside an attribute value of a tag of the replacement text 1.1 allows it, [10] AttValue.
+  // [9] EntityValue includes a character reference at once (§4.4.5 Included), so "&#38;#1;" puts the reference "&#1;" into the replacement text, which 1.1 [2] Char allows and libxml2 refuses by 1.0 [2] Char.
+  for (const [body, named, line] of [
+    ['<!DOCTYPE a [<!ENTITY e "&#38;#1;">]>\n<a>&e;</a>', "die Entität e"],
+    ['<!DOCTYPE a [<!ENTITY e "&#x26;#x1;">]>\n<a>&e;</a>', "die Entität e"],
+    // [10] AttValue inside a tag of the replacement text.
+    ["<!DOCTYPE a [<!ENTITY e \"<x y='&#38;#1;'/>\">]>\n<a>&e;</a>", "die Entität e"],
+    // A parameter entity [72] whose replacement text declares the general entity; only the parameter entity stands in the internal subset as written, and libxml2 names the line of the declaration it expanded.
+    ["<!DOCTYPE a [<!ENTITY % p \"<!ENTITY e '&#38;#1;'>\">%p;]>\n<a>&e;</a>", "die Entität %p", 2],
+    // Several entities are named, up to three, and the rest counted.
+    ['<!DOCTYPE a [<!ENTITY e "&#38;#1;"><!ENTITY f "x">]>\n<a>&e;</a>', "die Entitäten e und f"],
+    ['<!DOCTYPE a [<!ENTITY a "1"><!ENTITY b "2"><!ENTITY c "3"><!ENTITY d "4"><!ENTITY e "&#38;#1;">]>\n<a>&e;</a>', "die Entitäten a, b, c und 2 weitere"],
+  ]) {
+    const v = await of11(body);
+    assert.deepEqual([v.state, v.why], ["unchecked", ENTITIES(/** @type {string} */ (named), /** @type {number} */ (line ?? 3))], body);
+  }
+  // Inside an attribute value of a tag of the replacement text 1.1 allows the character itself, [10] AttValue.
   assert.equal((await of11("<!DOCTYPE a [<!ENTITY e \"<x y='&#1;'/>\">]><a>&e;</a>")).state, "ok");
-  // A tag broken by more than the character is the fault, whatever the character.
-  assert.equal((await of11('<!DOCTYPE a [<!ENTITY e "<x&#1;">]><a>&e;</a>')).state, "error");
+  // Any other fault of such a document is not decided either: the check does not expand entities to tell them apart.
+  assert.deepEqual(Object.values(await of11('<!DOCTYPE a [<!ENTITY e "<x&#1;">]>\n<a>&e;</a>')), ["unchecked", ENTITIES("die Entität e", 3)]);
+  assert.deepEqual(Object.values(await of11('<!DOCTYPE a [<!ENTITY e "x">]>\n<a>\n</b>')), ["unchecked", ENTITIES("die Entität e", 4)]);
+  // A fault the editor finds in the text itself stays the fault, wherever libxml2 reports its first error.
+  for (const [body, message] of [
+    ['<!DOCTYPE a [<!ENTITY e "&#38;#1;">]><a>&e;</a>\n<b>&#0;</b>', NEITHER("auf U+0000")],
+    ['<!DOCTYPE a [<!ENTITY e "&#38;#1;">]><a>&e;</a>\n<b>\u0001</b>', "Das Zeichen U+0001 darf in einem Dokument der Version 1.1 nicht unmittelbar stehen, nur als Zeichenverweis wie &#x1;."],
+  ]) {
+    const v = await of11(body);
+    assert.deepEqual([v.state, v.error?.message, v.error?.line], ["error", message, 3], JSON.stringify(body));
+  }
+  // A limit of libxml2 stays a limit, and a document without a declared entity keeps its fault.
+  assert.match((await of11(`<!DOCTYPE a [<!ENTITY e "x">]><r>${deep(300)}</r>`)).why, /Verschachtelungstiefe/);
+  assert.equal((await of11("<a>\n</b>")).state, "error");
+  // Under 1.0 libxml2 reads by the version declared, so its fault is the fault.
+  assert.equal((await verdict('<?xml version="1.0"?>\n<!DOCTYPE a [<!ENTITY e "&#38;#1;">]><a>&e;</a>')).state, "error");
 });
 
-test("TC-VAL-01 under a declared version 1.1 a reference to a character neither version allows is a fault with its line in every place a reference is recognised", async () => {
+test("TC-VAL-01 a reference to a character neither version allows is a fault the editor finds in the text, in words, with its line and column, in every place a reference is recognised and in no other", async () => {
   // 1.1 [2] Char and 1.0 [2] Char both exclude #x0, the surrogates, #xFFFE and #xFFFF and every number beyond #x10FFFF (§4.1 WFC Legal Character).
-  for (const ref of ["&#0;", "&#xD800;", "&#xFFFE;", "&#x110000;", "&#99999999999;"]) {
-    // [43] content, [10] AttValue, [9] EntityValue of a general and of a parameter entity, [60] DefaultDecl.
-    for (const body of [`<a>${ref}</a>`, `<a b="${ref}"/>`, `<!DOCTYPE a [<!ENTITY e "${ref}">]><a/>`, `<!DOCTYPE a [<!ENTITY % p "${ref}">]><a/>`, `<!DOCTYPE a [<!ATTLIST a b CDATA "${ref}">]><a/>`]) {
-      const v = await of11(body);
-      assert.deepEqual([v.state, v.error?.line], ["error", 2], body);
+  for (const [ref, what] of [
+    ["&#0;", "auf U+0000"],
+    ["&#xD800;", "auf U+D800"],
+    ["&#xFFFE;", "auf U+FFFE"],
+    ["&#x110000;", "auf eine Zahl jenseits von Unicode"],
+    ["&#99999999999;", "auf eine Zahl jenseits von Unicode"],
+  ]) {
+    for (const [declaration, line] of [[V11, 2], ['<?xml version="1.0"?>\n', 2], ["", 1]]) {
+      // [43] content, [10] AttValue, [9] EntityValue of a general and of a parameter entity, [60] DefaultDecl.
+      for (const [body, column] of [
+        [`<a>${ref}</a>`, 4],
+        [`<a b="${ref}"/>`, 7],
+        [`<!DOCTYPE a [<!ENTITY e "${ref}">]><a/>`, 26],
+        [`<!DOCTYPE a [<!ENTITY % p "${ref}">]><a/>`, 28],
+        [`<!DOCTYPE a [<!ATTLIST a b CDATA "${ref}">]><a/>`, 35],
+      ]) {
+        const v = /** @type {any} */ (await verdict(declaration + body));
+        assert.deepEqual([v.state, v.error?.message, v.error?.line, v.error?.column], ["error", NEITHER(what), line, column], declaration + body);
+      }
+      // In [15] Comment, [16] PI and [20] CData it is text, since §4.1 recognises no reference there, nor in [11] SystemLiteral and [12] PubidLiteral.
+      for (const body of [
+        `<a><!--${ref}--></a>`,
+        `<a><?p ${ref}?></a>`,
+        `<a><![CDATA[${ref}]]></a>`,
+        `<!DOCTYPE a SYSTEM "x${ref}"><a/>`,
+        `<!DOCTYPE a PUBLIC "p" "s${ref}"><a/>`,
+        `<!DOCTYPE a [<!-- ${ref} --><?p ${ref}?>]><a/>`,
+      ]) assert.equal((await verdict(declaration + body)).state, "ok", declaration + body);
     }
-    // In [15] Comment, [16] PI and [20] CData it is text, since §4.1 recognises no reference there.
-    for (const body of [`<a><!--${ref}--></a>`, `<a><?p ${ref}?></a>`, `<a><![CDATA[${ref}]]></a>`]) assert.equal((await of11(body)).state, "ok", body);
   }
+  // The first fault of the text is the one shown: a fault libxml2 finds before the reference, or the reference before a later fault.
+  const [earlier, later] = [await of11("<a></b>\n&#0;</a>"), await of11("<a>&#0;\n</b>")];
+  assert.deepEqual([earlier.error.message, earlier.error.line, later.error.message, later.error.line], ["Opening and ending tag mismatch: a line 2 and b", 2, NEITHER("auf U+0000"), 2]);
 });
 
 test("TC-VAL-01 under a declared version 1.1 a written character is judged by the productions in every place", async () => {

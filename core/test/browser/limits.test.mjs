@@ -995,15 +995,16 @@ for (const listOpened of [false, true]) {
   });
 }
 
-for (const answeredFirst of [true, false]) {
-  test(`TC-VAL-04 a document of the list saved into another file is no longer the document of the list: its entry keeps the answer for the text its file holds, never the one for the saved copy, ${answeredFirst ? "after" : "before"} the check of the saved text answered`, { timeout: 120000 }, async () => {
+for (const [answeredFirst, picked] of /** @type {const} */ ([[true, "o_szd.1207-kopie.xml"], [false, "o_szd.1207-kopie.xml"], [true, "o_szd.1207.tei.xml"]])) {
+  const own = picked === "o_szd.1207.tei.xml";
+  test(`TC-VAL-04 a document of the list saved into ${own ? "a file of the name of its own file" : "another file"} is no longer the document of the list: its entry ${own ? "drops the answer for the text its file held, since the editor cannot tell whether the save overwrote that file, and shows the index" : "keeps the answer for the text its file holds, never the one for the saved copy"}, ${answeredFirst ? "after" : "before"} the check of the saved text answered`, { timeout: 120000 }, async () => {
     // The index says o_szd.1207 holds no open spot, its file holds 3, the saved copy 4.
     const index = structuredClone(INDEX);
     index.collections.flatMap((/** @type {any} */ c) => c.documents).find((/** @type {any} */ d) => d.objectId === "o_szd.1207").open = 0;
     const app = await openEditor(browser, server.origin, {
       path: "/?doc=data/korrespondenzen/o_szd.1207.tei.xml",
       // The file the save picker returns.
-      name: "o_szd.1207-kopie.xml",
+      name: picked,
       expected: ["https://gams.uni-graz.at/o:szd.1207/sdef:IIIF/getManifest", "https://gams.uni-graz.at/o:szd.1437/sdef:IIIF/getManifest"],
       prepare: async (context) => {
         await answered("data/index.json", JSON.stringify(index), "application/json")(context);
@@ -1031,8 +1032,8 @@ for (const answeredFirst of [true, false]) {
       await page.click("#tei-save");
       await page.waitForFunction(() => /^Gespeichert in/.test(document.getElementById("xml-status")?.innerText ?? ""), null, { timeout: 10000 });
       // The header and the confirmation name the file the editor now works on, and no entry of the list is the open document.
-      assert.match((await status(page)).trim(), /^Gespeichert in o_szd\.1207-kopie\.xml\./);
-      assert.equal(await labelOf(page, "doc-meta"), "o_szd.1207-kopie.xml | Stefan Zweig Digital");
+      assert.ok((await status(page)).trim().startsWith(`Gespeichert in ${picked}.`));
+      assert.equal(await labelOf(page, "doc-meta"), `${picked} | Stefan Zweig Digital`);
       await page.click("#docs-button");
       assert.equal(await page.locator(".doc-item[aria-current='true']").count(), 0);
       await page.keyboard.press("Escape");
@@ -1045,7 +1046,9 @@ for (const answeredFirst of [true, false]) {
       await page.click("#docs-button");
       const count = await page.locator(".doc-item").filter({ has: page.locator("span", { hasText: /^o_szd\.1207 \|/ }) }).locator(".doc-open-count").allTextContents();
       const seen = await entryUnderFilters(page, "o_szd.1207");
-      assert.deepEqual({ all: seen.all, open: seen.open, count }, { all: "open", open: "open", count: ["3"] });
+      // A file of the same name may be the file of the entry with the saved text in it, or a file elsewhere: only the index is known then.
+      assert.deepEqual({ open: seen.open, count }, own ? { open: "hidden", count: [] } : { open: "open", count: ["3"] });
+      if (!own) assert.equal(seen.all, "open");
       assert.deepEqual(app.errors, []);
     } finally {
       await app.close();
@@ -1421,8 +1424,8 @@ test("TC-VAL-01 the verdict shown comes from libxml2 in the worker: a save insid
     await page.keyboard.type("a");
     await page.keyboard.press("Control+s");
   };
-  // XML 1.1 with an entity whose value refers to U+0001 inside a tag: 1.1 [2] Char allows the reference, and whether the
-  // character breaks the tag cannot be read by the rules of 1.0, a limit of the check and no finding about the text.
+  // XML 1.1 with an entity whose value refers to U+0001 inside a tag: 1.1 [2] Char allows the reference, and what an
+  // entity puts in libxml2 reads by the rules of 1.0, a limit of the check and no finding about the text.
   const version11 = ORIGINAL.replace('<?xml version="1.0"', '<?xml version="1.1"').replace("<TEI ", '<!DOCTYPE TEI [<!ENTITY e "<x&#x1;/>">]>\n<TEI ').replace("Liebe Frau Meingast!", "Liebe Frau Meingast!&e;");
   assert.equal(version11.slice(0, version11.indexOf("&e;")).split("\n").length, 40);
   let app = await openLetter(browser, server.origin, { bytes: Buffer.from(version11, "utf8") });
@@ -1430,7 +1433,7 @@ test("TC-VAL-01 the verdict shown comes from libxml2 in the worker: a save insid
     const { page } = app;
     await reads(page, "wf-label", "Nicht geprüft");
     assert.equal(await labelOf(page, "wf-label"), "Nicht geprüft");
-    const reason = "Wohlgeformtheit nicht geprüft: Die Prüfung liest XML nur nach den Regeln der Version 1.0. Das Dokument erklärt die Version 1.1 und verweist auf Zeichen, die XML 1.1 erlaubt und XML 1.0 nicht. Die Prüfung setzt dafür Zeichen ein, die beide Versionen erlauben, und in Zeile 40 hängt ihr Ergebnis davon ab, welches sie einsetzt. Deshalb kann sie nicht bestätigen, dass das Dokument nach 1.1 wohlgeformt ist. Der Text gilt weder als wohlgeformt noch als fehlerhaft.";
+    const reason = "Wohlgeformtheit nicht geprüft: Die Prüfung liest XML nur nach den Regeln der Version 1.0. Das Dokument erklärt die Version 1.1 und deklariert die Entität e. Der Text, den eine Entität einsetzt, kann Zeichen enthalten, die XML 1.1 erlaubt und XML 1.0 nicht, und die Prüfung kann ihn nicht nach 1.1 lesen. Deshalb kann sie den Fehler, den sie in Zeile 40 findet, nach 1.1 weder bestätigen noch ausschließen. Der Text gilt weder als wohlgeformt noch als fehlerhaft.";
     assert.equal((await status(page)).trim(), reason);
     const labels = await wellFormedLabels(page, () => quickSave(page), 2500);
     assert.deepEqual(labels.filter((l) => l !== "Nicht geprüft" && l !== "Prüfe …"), [], "another verdict was shown");
@@ -1493,6 +1496,9 @@ test("TC-VAL-01 a limit of libxml2 makes a text not checked only when it is the 
     // The name of an option of libxml2 is text of the document, never a sign of a limit.
     { name: "an entity named like an option of libxml2", text: ORIGINAL.replace("Liebe Frau Meingast!", "Liebe Frau Meingast!&XML_PARSE_HUGE;"), fault: /^Zeile \d+ Nicht wohlgeformt: Entity 'XML_PARSE_HUGE' not defined$/, part: "&XML_PARSE_HUGE;" },
     { name: "a version beyond 1.x", text: ORIGINAL.replace('<?xml version="1.0"', '<?xml version="2.0"'), fault: /^Zeile \d+ Nicht wohlgeformt: Unsupported version '2\.0'$/, part: "<?xml" },
+    // A reference to a character neither version allows, found by the editor in the text and named in words, also under 1.1.
+    { name: "XML 1.1 with a reference to U+0000", text: ORIGINAL.replace('<?xml version="1.0"', '<?xml version="1.1"').replace("Liebe Frau Meingast!", "Liebe Frau Meingast!&#0;"), fault: /^Zeile \d+ Nicht wohlgeformt: Der Zeichenverweis verweist auf U\+0000, und das ist in XML nicht erlaubt, weder in Version 1\.0 noch in 1\.1\.$/, part: "&#0;" },
+    { name: "a reference beyond Unicode", text: ORIGINAL.replace("Liebe Frau Meingast!", "Liebe Frau Meingast!&#x110000;"), fault: /^Zeile \d+ Nicht wohlgeformt: Der Zeichenverweis verweist auf eine Zahl jenseits von Unicode, und das ist in XML nicht erlaubt, weder in Version 1\.0 noch in 1\.1\.$/, part: "&#x110000;" },
   ];
   for (const c of cases) {
     assert.notEqual(c.text, ORIGINAL, c.name);

@@ -119,6 +119,23 @@ const chrome = EditorView.theme({
     backgroundColor: "color-mix(in oklch, var(--orange) 10%, transparent)",
   },
   ".tv-open-remark": { fontStyle: "italic" },
+  // An empty mark: a narrow empty box in the colour of its mark, so that it is
+  // seen; grey and dashed while not linked, orange while open.
+  ".tv-empty": {
+    display: "inline-block",
+    width: "0.55em",
+    height: "1.05em",
+    verticalAlign: "-0.2em",
+    marginInline: "1px",
+    border: "2px solid var(--blue)",
+    borderRadius: "2px",
+    textDecorationLine: "none",
+    position: "static",
+  },
+  ".tv-empty.tv-el-date": { borderColor: "var(--muted)" },
+  ".tv-empty.tv-el-del, .tv-empty.tv-el-add, .tv-empty.tv-el-unclear": { borderColor: "var(--text)" },
+  ".tv-empty.tv-unlinked": { borderColor: "var(--muted)", borderStyle: "dashed" },
+  ".tv-empty.tv-open": { borderColor: "var(--orange)", backgroundColor: "color-mix(in oklch, var(--orange) 10%, transparent)" },
   // A proposal of an outside producer, not yet decided (js/proposals.js):
   // violet and dashed with a framed outline, in both views, so it reads as
   // proposed without relying on colour.

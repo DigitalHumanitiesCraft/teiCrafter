@@ -656,8 +656,12 @@ const files = createFiles({
     const facts = updateDocState();
     return `Stand: ${facts.label}${facts.detail ? `, ${facts.detail}` : ""}.`;
   },
-  // A save writes a file of its own, never the one of a document of the list, so no entry of the list speaks of the saved text.
-  onSaved: showMeta,
+  // A save writes the file the picker returns, so no entry of the list speaks of the saved text. Where that file
+  // has the name of the entry's file it may be that file, so the answer for the text it held is dropped and the entry shows the index.
+  onSaved(overwrote) {
+    if (overwrote) fileAnswers.delete(overwrote);
+    showMeta();
+  },
   // A report about a text the editor no longer holds is never held, also not when an undo returns to that text.
   holdStatus: (text) => {
     heldFor = editor.text === text ? text : null;

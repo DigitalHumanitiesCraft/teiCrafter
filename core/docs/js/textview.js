@@ -46,13 +46,21 @@ import { readAttribute, readTag, referenceEnd, scan } from "./lib/xmlscan.js";
  * `onNote` takes a calm note that is no refusal, and without it `onRefuse` does
  * @typedef {{ name: string, attrs: string, openFrom: number, openTo: number, closeFrom: number, closeTo: number }} Mark
  * A marked passage: the element, its attribute text and the positions of its tags.
- * @typedef {{ from: number, to: number, kind: "markup" | "reference" | "badge" | "cdata", shows: string }} Hidden a
+ * @typedef {{ from: number, to: number, kind: "markup" | "reference" | "badge" | "cdata", shows: string, element?: { from: number, to: number } }} Hidden a
  * range drawn hidden or as a widget; every kind but markup stands for text;
- * `shows` is what it puts on screen, "" where it is drawn as nothing
+ * `shows` is what it puts on screen, "" where it is drawn as nothing;
+ * `element` is set on the box of an empty mark and spans the whole element
+ * @typedef {{ from: number, to: number, tags: Token[], wall: boolean, end?: boolean }} Gap a run of
+ * hidden things between two pieces of visible text, or at the end of the shown
+ * part; a wall holds a block or a page break, so that its inside lies in
+ * elements without text of their own
+ * @typedef {{ from: number, to: number, at: number }} EmptyLine a drawn empty
+ * line of a line break inside a wall or at the end of the shown part, where
+ * text can stand at `at`
  * @typedef {{ from: number, to: number, closed: boolean }} Blocked an "&" that starts no
  * complete reference, up to the next ";" (closed) or white space or "<"
  * @typedef {import("./lib/xmlscan.js").Token} Token
- * @typedef {{ deco: import("../vendor/codemirror/codemirror.js").DecorationSet, atomic: RangeSet<any>, hidden: Hidden[], marks: Mark[], root: { from: number, to: number } | null, tokens: Token[], blocked: Blocked[], starts: number[] }} Built
+ * @typedef {{ deco: import("../vendor/codemirror/codemirror.js").DecorationSet, atomic: RangeSet<any>, hidden: Hidden[], marks: Mark[], root: { from: number, to: number } | null, tokens: Token[], blocked: Blocked[], starts: number[], gaps: Gap[], emptyLines: EmptyLine[] }} Built
  * tokens is the markup inside the shown part as the scanner reads it; starts
  * are the places where a drawn line opens a block or a page, ascending
  */
@@ -113,15 +121,20 @@ const hitsOutside = (outside, all) => {
   if (outside < all) return `Nichts ersetzt: ${outside} von ${all} Treffern ${outside === 1 ? "liegt" : "liegen"} ${where}`;
   return `Nichts ersetzt: ${all === 1 ? "Der Treffer liegt" : `Alle ${all} Treffer liegen`} ${where}`;
 };
+const INDENTATION = "Nichts geschrieben: Hier beginnt eine Zeile des Quelltexts, und Leerraum an ihrem Anfang wäre Einrückung, die die Textansicht nicht zeigt. Die XML-Ansicht zeigt den Quelltext.";
+const BETWEEN = "Nichts geschrieben: Die Auswahl beginnt zwischen Absätzen oder Seiten, vor dem ersten oder hinter dem letzten Text, wo kein Text stehen kann. Einen markierten Seitenumbruch entfernen Rücktaste und Entf.";
+const FLOW_BREAK ="Zeilenumbruch geschrieben. Im Fließtext ist er nicht zu sehen; die Ansicht „Zeilen“ zeigt ihn als neue Zeile.";
 const UNDONE = "Rückgängig gemacht: eine Änderung am Quelltext, die die Textansicht nicht zeigt. Die XML-Ansicht zeigt sie.";
 const REDONE = "Wiederhergestellt: eine Änderung am Quelltext, die die Textansicht nicht zeigt. Die XML-Ansicht zeigt sie.";
 
 /** How the text an edit brings was given, for the refusal of a character. */
 const GIVEN = /** @type {const} */ ([["input.paste", "eingefügte"], ["input.drop", "abgelegte"], ["move.drop", "abgelegte"]]);
 
-// A whitespace run holding a line break is layout of the source, not text.
-// It runs on character data only, the text between the scanner's tokens.
-const LAYOUT = /[ \t\r\n]*\n[ \t\r\n]*/g;
+// A line end of the source with the indentation after it is layout, not
+// text; spaces before it or between it and the text are drawn, so that a
+// typed space is seen. It runs on character data only, the text between the
+// scanner's tokens.
+const LAYOUT = /(?:\r?\n[ \t]*)+/g;
 const NAMED = /** @type {Record<string, string>} */ ({ amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" });
 
 class Label extends WidgetType {
@@ -342,10 +355,14 @@ function build(state, config, hooks, layout) {
   const blocked = [];
   /** @type {number[]} */
   const starts = [];
-  const hide = (/** @type {number} */ from, /** @type {number} */ to, /** @type {Label | null} */ widget = null, /** @type {Hidden["kind"]} */ kind = "markup") => {
+  /** @type {Gap[]} */
+  const gaps = [];
+  /** @type {EmptyLine[]} */
+  const emptyLines = [];
+  const hide = (/** @type {number} */ from, /** @type {number} */ to, /** @type {Label | null} */ widget = null, /** @type {Hidden["kind"]} */ kind = "markup", /** @type {Hidden["element"]} */ element = undefined) => {
     if (to <= from && !widget) return;
     decos.push(Decoration.replace(widget ? { widget } : {}).range(from, to));
-    hidden.push({ from, to, kind, shows: widget ? widget.shows : "" });
+    hidden.push({ from, to, kind, shows: widget ? widget.shows : "", ...(element ? { element } : {}) });
   };
   const lineClass = (/** @type {number} */ pos, /** @type {string} */ cls) => decos.push(Decoration.line({ class: cls }).range(pos));
 
@@ -354,7 +371,7 @@ function build(state, config, hooks, layout) {
   if (!("from" in part)) {
     // Without bounds the scanner confirms, nothing is shown and every edit is refused.
     hide(0, text.length, new Label(part.why, "tv-head"));
-    return finish(decos, hidden, marks, null, [], blocked, starts);
+    return finish(decos, hidden, marks, null, [], blocked, starts, gaps, emptyLines);
   }
   const { from: start, to: end } = part;
   const tokens = s.tokens.slice(part.first, part.last);
@@ -369,21 +386,42 @@ function build(state, config, hooks, layout) {
   /** @type {{ name: string, attrs: string, openFrom: number, openTo: number }[]} */
   const stack = [];
 
-  /** Keeps a source line break inside a gap; the rest of the gap is hidden. */
-  const flush = (/** @type {boolean} */ atStart) => {
+  /**
+   * Keeps a source line break inside a gap; the rest of the gap is hidden.
+   * The gap at the end of the shown part draws its pages and, in the lines
+   * layout, its line breaks, but no line of a block, since no text follows.
+   */
+  const flush = (/** @type {boolean} */ atStart, atEnd = false) => {
     if (!gap) return;
     const g = gap;
     gap = null;
     const { newlines } = g;
     const pages = g.tags.filter((t) => t.name === config.pageBreak && t.kind !== "end");
-    const block = atStart || g.tags.some((t) => config.blocks.includes(t.name));
+    const block = !atEnd && (atStart || g.tags.some((t) => config.blocks.includes(t.name)));
     const lb = g.tags.some((t) => t.name === config.lineBreak && t.kind !== "end");
     /** @type {{ at: number, line: string }[]} kept line breaks with the class of the line after them */
     const keep = [];
     /** @type {{ from: number, to: number, widget: Label }[]} */
     const widgets = [];
+    // In the lines layout every line break element is a line of its own, so
+    // two in a row draw an empty line; one at the start of a paragraph or page
+    // shares the line that starts it, one before its end does not.
+    const breaks = layout === "lines" ? g.tags.filter((t) => t.name === config.lineBreak && t.kind !== "end") : [];
+    let cursor = g.from;
+    /** One line for each anchor: the last source line end before it is kept, or a line widget stands on the anchor. @param {{ t: Token, line: string }[]} anchors */
+    const lines = (anchors) => {
+      for (const { t, line } of anchors) {
+        const before = newlines.filter((n) => n >= cursor && n < t.from).at(-1);
+        if (before !== undefined) keep.push({ at: before, line });
+        else widgets.push({ from: t.from, to: t.to, widget: new Label("", "tv-break") });
+        cursor = t.to;
+      }
+    };
+    const lastBlock = g.tags.findLast((t) => config.blocks.includes(t.name));
+    const beforeBlock = lastBlock && !pages.length ? breaks.filter((t) => t.from < lastBlock.from) : [];
     if (pages.length) {
-      let cursor = g.from;
+      // A line break before the first page break is a line of its own.
+      lines(breaks.filter((t) => t.from < pages[0].from).map((t) => ({ t, line: "" })));
       for (const pb of pages) {
         const at = pb.from;
         const before = newlines.filter((n) => n >= cursor && n < at).at(-1);
@@ -392,8 +430,23 @@ function build(state, config, hooks, layout) {
         widgets.push({ from: at, to: pb.to, widget: new Label(n ? `Seite ${n}` : "Seite", "tv-page", "Seitenumbruch. Klick zeigt die Seite im Faksimile; die Attribute stehen in der XML-Ansicht.", () => hooks.onPage(at)) });
         cursor = pb.to;
       }
-      const after = newlines.filter((n) => n >= cursor).at(-1);
-      if (after !== undefined) keep.push({ at: after, line: "tv-block-start" });
+      const following = breaks.filter((t) => t.from >= cursor);
+      if (atEnd) lines(following.map((t) => ({ t, line: "" })));
+      else if (following.length > 1) lines(following.map((t, i) => ({ t, line: i ? "" : "tv-block-start" })));
+      else {
+        const after = newlines.filter((n) => n >= cursor).at(-1);
+        if (after !== undefined) keep.push({ at: after, line: "tv-block-start" });
+      }
+    } else if (atEnd) {
+      lines(breaks.map((t) => ({ t, line: "" })));
+    } else if (beforeBlock.length || breaks.length > 1) {
+      const after = breaks.filter((t) => !beforeBlock.includes(t));
+      const anchor = after[0] ?? lastBlock;
+      lines([
+        ...beforeBlock.map((t) => ({ t, line: "" })),
+        ...(block && anchor ? [{ t: anchor, line: "tv-block-start" }] : []),
+        ...(block ? after.slice(1) : after).map((t) => ({ t, line: "" })),
+      ]);
     } else if (block || (lb && layout === "lines")) {
       const last = newlines.at(-1);
       if (last !== undefined) keep.push({ at: last, line: block ? "tv-block-start" : "" });
@@ -412,13 +465,33 @@ function build(state, config, hooks, layout) {
     }
     // Hide everything in the gap except the kept breaks, with widgets in their place.
     const cuts = [...keep.map((k) => ({ from: k.at, to: k.at + 1, widget: null })), ...widgets].sort((a, b) => a.from - b.from);
+    const wall = pages.length > 0 || g.tags.some((t) => config.blocks.includes(t.name));
+    /** @type {Token[]} */
+    const editable = [];
+    if (!atStart && layout === "lines" && (atEnd || wall)) {
+      let inBlock = true;
+      for (const t of g.tags) {
+        if (config.blocks.includes(t.name)) inBlock = t.kind === "start";
+        else if (inBlock && t.name === config.lineBreak && t.kind !== "end") editable.push(t);
+      }
+      // The last line break before visible text without a block or page tag after it starts that text's line, not an empty one.
+      const last = editable.at(-1);
+      if (!atEnd && last && !g.tags.some((t) => (t.name === config.pageBreak || config.blocks.includes(t.name)) && t.from > last.from)) editable.pop();
+      for (const t of editable) {
+        const prevCut = cuts.findLast((c) => (!c.widget || c.widget.cls === "tv-break") && c.to <= t.to);
+        const nextCut = cuts.find((c) => c.from >= t.to);
+        if (prevCut) emptyLines.push({ from: prevCut.to, to: nextCut ? nextCut.from : g.to, at: t.to });
+      }
+    }
+    const splits = [...cuts, ...editable.map((t) => ({ from: t.to, to: t.to, widget: null }))].sort((a, b) => a.from - b.from || a.to - b.to);
     let at = g.from;
-    for (const c of cuts) {
+    for (const c of splits) {
       if (c.from > at) hide(at, c.from);
       if (c.widget) hide(c.from, c.to, c.widget);
       at = Math.max(at, c.to);
     }
     if (g.to > at) hide(at, g.to);
+    if (!atStart) gaps.push({ from: g.from, to: g.to, tags: g.tags, wall: atEnd || wall, ...(atEnd ? { end: true } : {}) });
     for (const k of keep) {
       if (!k.line) continue;
       lineClass(k.at + 1, k.line);
@@ -474,10 +547,31 @@ function build(state, config, hooks, layout) {
     if (to > at) visible(at, to);
   };
 
+  const spots = hooks.openWork(text, state);
   let at = start;
-  for (const t of tokens) {
+  for (const [i, t] of tokens.entries()) {
+    // The end tag of an empty mark was drawn with its start tag.
+    if (t.from < at) continue;
     if (t.from > at) characters(at, t.from);
     at = t.to;
+    const next = tokens[i + 1];
+    if (t.kind === "start" && Object.hasOwn(config.marks, t.name) && next?.kind === "end" && next.name === t.name && next.from === t.to) {
+      // An empty mark is drawn as a narrow box in its colour in place of its
+      // end tag, so that it is seen and the caret before the box stands in it.
+      hidePiece(t.from, t.to, t);
+      flush(first);
+      first = false;
+      const attrs = text.slice(t.from + 1 + t.name.length, t.to - 1);
+      const unlinked = config.linked.includes(t.name) && !attributeOf(attrs, "ref");
+      const open = spots.some((s) => s.from >= t.to && s.to <= next.from);
+      const tip = `Leere Auszeichnung „${config.marks[t.name]}“ (<${t.name}>) ohne Text${open ? ", noch offen" : ""}. Getippter Text kommt hinein; Rücktaste oder Entf entfernt sie.`;
+      const cls = `tv-empty tv-el-${t.name}${unlinked ? " tv-unlinked" : ""}${open ? " tv-open" : ""}`;
+      hide(next.from, next.to, new Label("", cls, tip), "markup", { from: t.from, to: next.to });
+      marks.push({ name: t.name, attrs, openFrom: t.from, openTo: t.to, closeFrom: next.from, closeTo: next.to });
+      lastVisible = "";
+      at = next.to;
+      continue;
+    }
     if (t.kind === "cdata") {
       // Its text is text a parser reads, so it is shown where it stands, as a passage this view does not edit.
       flush(first);
@@ -503,11 +597,15 @@ function build(state, config, hooks, layout) {
   if (end > at) characters(at, end);
   // The end of the shown part to the end of the document; where nothing was
   // shown at all, the note says that the main text holds no text yet.
-  if (gap) {
+  if (gap && !first) {
+    gap.to = end;
+    flush(false, true);
+    hide(end, text.length);
+  } else if (gap) {
     gap.to = text.length;
     const g = gap;
     gap = null;
-    hide(g.from, g.to, first ? new Label(EMPTY_NOTE, "tv-head") : null);
+    hide(g.from, g.to, new Label(EMPTY_NOTE, "tv-head"));
   } else hide(end, text.length);
 
   for (const m of marks) {
@@ -520,7 +618,7 @@ function build(state, config, hooks, layout) {
   // badge stands for text, so it never moves an edit.
   const badges = config.badges.map((b) => ({ ...b, re: new RegExp(b.pattern, "g") }));
   const isHidden = (/** @type {number} */ a, /** @type {number} */ b) => hidden.some((h) => h.from < b && h.to > a);
-  for (const spot of hooks.openWork(text, state)) {
+  for (const spot of spots) {
     // A spot over an element whose text was deleted is empty and has nothing
     // to colour; CodeMirror refuses an empty mark, and the view would fail.
     if (spot.from < start || spot.to > end || spot.to <= spot.from) continue;
@@ -532,11 +630,11 @@ function build(state, config, hooks, layout) {
       }
     }
   }
-  return finish(decos, hidden, marks, { from: start, to: end }, tokens, blocked, starts);
+  return finish(decos, hidden, marks, { from: start, to: end }, tokens, blocked, starts, gaps, emptyLines);
 }
 
-/** @param {any[]} decos @param {Hidden[]} hidden @param {Mark[]} marks @param {{ from: number, to: number } | null} root @param {Token[]} tokens @param {Blocked[]} blocked @param {number[]} starts */
-function finish(decos, hidden, marks, root, tokens, blocked, starts) {
+/** @param {any[]} decos @param {Hidden[]} hidden @param {Mark[]} marks @param {{ from: number, to: number } | null} root @param {Token[]} tokens @param {Blocked[]} blocked @param {number[]} starts @param {Gap[]} gaps @param {EmptyLine[]} emptyLines */
+function finish(decos, hidden, marks, root, tokens, blocked, starts, gaps, emptyLines) {
   const replaced = hidden.filter((h) => h.to > h.from).sort((a, b) => a.from - b.from);
   return {
     deco: Decoration.set(decos, true),
@@ -547,6 +645,8 @@ function finish(decos, hidden, marks, root, tokens, blocked, starts) {
     tokens,
     blocked,
     starts,
+    gaps,
+    emptyLines,
   };
 }
 
@@ -629,9 +729,38 @@ function visibleIn(built, from, to) {
   let hiddenLength = 0;
   for (let i = firstEndingAfter(built.hidden, from); i < built.hidden.length && built.hidden[i].from < to; i++) {
     const h = built.hidden[i];
-    if (h.kind === "markup") hiddenLength += Math.min(h.to, to) - Math.max(h.from, from);
+    // What is drawn as a space, a line or a box is seen.
+    if (h.kind === "markup" && !h.shows) hiddenLength += Math.min(h.to, to) - Math.max(h.from, from);
   }
   return hiddenLength < to - from;
+}
+
+/** What the view draws for [a, b), as drawnText reads it. @param {Built} built @param {EditorState["doc"]} doc @param {number} a @param {number} b */
+function drawnBetween(built, doc, a, b) {
+  let out = "";
+  let at = a;
+  for (let i = firstEndingAfter(built.hidden, a); i < built.hidden.length && built.hidden[i].from < b; i++) {
+    const h = built.hidden[i];
+    if (h.from > at) out += doc.sliceString(at, h.from);
+    out += h.shows;
+    at = Math.max(at, h.to);
+  }
+  return b > at ? out + doc.sliceString(at, b) : out;
+}
+
+/**
+ * Where text can stand for a place `p` inside a wall, the run between two
+ * paragraphs or around a page break, whose inside lies in elements without
+ * text of their own: on the line of the text before the wall, its end; on a
+ * line the wall draws, the text next to it in reading direction, after the
+ * wall or for `dir` < 0 before it. -1 where `p` lies in no wall.
+ * @param {Built} built @param {EditorState["doc"]} doc @param {number} p @param {number} dir
+ */
+function wallPlace(built, doc, p, dir) {
+  const g = around(built.gaps, p);
+  if (!g?.wall) return -1;
+  if (dir < 0 || !/[\n]/.test(drawnBetween(built, doc, g.from, p))) return g.from;
+  return g.to;
 }
 
 /** A tag as it is named in a refusal. @param {Token} t */
@@ -682,24 +811,41 @@ function opensLine(built, doc, a) {
   return h ? h.shows === "\n" : doc.sliceString(a - 1, a) === "\n";
 }
 
+/** The drawn empty line that contains `p`, or null. @param {Built} built @param {number} p */
+const emptyLineAt = (built, p) => built.emptyLines.find((e) => p >= e.from && p <= e.to) ?? null;
+
+/** The last place where text can stand: the end of the last visible text, or a trailing empty line behind it. @param {Built} built @param {EditorState["doc"]} doc */
+function endPos(built, doc) {
+  const last = lastText(built, doc);
+  const trailing = built.emptyLines.at(-1);
+  return trailing && trailing.at > last ? trailing.at : last;
+}
+
 /**
  * The one place the caret rests on for the spot of `p`: at the first visible
  * text anywhere before it and at the end of the last one anywhere behind it;
  * behind the hidden source at the start of a drawn line, where typing starts
  * the line and Backspace takes its line break; in front of it everywhere
- * else, where Backspace takes the character drawn before.
- * @param {Built} built @param {EditorState["doc"]} doc @param {number} p
+ * else, where Backspace takes the character drawn before. Inside a wall it
+ * rests where text can stand (wallPlace), on a drawn empty line right behind
+ * its line break, and before the box of an empty mark inside the mark.
+ * @param {Built} built @param {EditorState["doc"]} doc @param {number} p @param {number} [dir]
  */
-function restPlace(built, doc, p) {
+function restPlace(built, doc, p, dir = 1) {
   const root = built.root;
   if (!root) return p;
   const first = firstText(built, doc, root.from);
   if (first < 0) return p;
   if (p <= first) return first;
-  const last = lastText(built, doc);
+  const empty = emptyLineAt(built, p);
+  if (empty) return empty.at;
+  const last = endPos(built, doc);
   if (p >= last) return last;
+  const wall = wallPlace(built, doc, p, dir);
+  if (wall >= 0) return wall;
   const h = around(built.hidden, p);
   const { a, b } = spotAround(built, h ? (h.shows ? h.to : h.from) : p);
+  if (startingAt(built.hidden, b)?.element) return b;
   return a !== b && opensLine(built, doc, a) ? b : a;
 }
 
@@ -716,18 +862,27 @@ function beyond(built, doc, pos, dir) {
   if (!root) return pos;
   const first = firstText(built, doc, root.from);
   if (first < 0) return pos;
-  const last = lastText(built, doc);
+  const last = endPos(built, doc);
   const { a, b } = spotAround(built, pos);
   if (dir < 0) {
     if (a <= first) return first;
     const q = pairAt(doc, a - 1) ? a - 2 : a - 1;
+    const empty = emptyLineAt(built, q);
+    if (empty) return empty.at;
+    // A wall is passed in one step, from the text after it to the text before it.
+    const wall = around(built.gaps, q);
+    if (wall?.wall) return wall.from;
     const h = around(built.hidden, q);
-    return restPlace(built, doc, h ? h.from : q);
+    return restPlace(built, doc, h ? h.from : q, dir);
   }
   if (b >= last) return last;
   const q = pairAt(doc, b + 1) ? b + 2 : b + 1;
+  const empty = emptyLineAt(built, q);
+  if (empty) return empty.at;
+  const wall = around(built.gaps, q);
+  if (wall?.wall) return wall.end ? last : wall.to;
   const h = around(built.hidden, q);
-  return restPlace(built, doc, h ? h.to : q);
+  return restPlace(built, doc, h ? h.to : q, dir);
 }
 
 /** Whether the spot of `p` opens a paragraph, a block or a page on screen. @param {Built} built @param {number} p */
@@ -746,8 +901,9 @@ function opensBlock(built, p) {
 
 /**
  * The source of a drawn line break around [from, to): the line break elements
- * of the hidden run it stands in, each with the source indentation hidden
- * with it alone, or null where the run has none, as between two blocks.
+ * of the hidden run it stands in, each with the source line end and
+ * indentation directly before it, or null where the run has none, as between
+ * two blocks.
  * @param {Built} built @param {TextViewConfig} config @param {EditorState["doc"]} doc @param {number} from @param {number} to
  */
 function lineBreakAt(built, config, doc, from, to) {
@@ -757,29 +913,80 @@ function lineBreakAt(built, config, doc, from, to) {
   for (let i = firstEndingAfter(built.tokens, start); i < built.tokens.length && built.tokens[i].from < end; i++) {
     const t = built.tokens[i];
     if (t.kind !== "empty" || t.name !== config.lineBreak || t.from < start || t.to > end) continue;
-    const h = built.hidden[firstEndingAfter(built.hidden, t.from)];
-    const alone = h && h.from <= t.from && t.to <= h.to && !/\S/.test(doc.sliceString(h.from, t.from) + doc.sliceString(t.to, h.to));
-    found.push(alone ? { from: h.from, to: h.to } : { from: t.from, to: t.to });
+    // With the source line end before it, so that no drawn space after it turns into indentation.
+    const before = /(?:\r?\n[ \t]*)+$/.exec(doc.sliceString(Math.max(start, t.from - 200), t.from))?.[0] ?? "";
+    found.push({ from: t.from - before.length, to: t.to });
   }
   return found.length ? found : null;
 }
 
 /**
+ * The source a key removes for a space or a line drawn for the gap around
+ * `x` between two pieces of text: its line ends, indentation and line break
+ * elements, with any other tag in it kept, so that the two pieces join; in
+ * the lines layout with several line breaks, the one beside the caret with
+ * the white space before it. In a wall, where a paragraph or page starts,
+ * only the line break beside the caret with the line end before it, and
+ * null where it holds none there.
+ * @param {Built} built @param {TextViewConfig} config @param {EditorState["doc"]} doc @param {number} x @param {number} head @param {boolean} back @param {"lines" | "flow"} layout
+ */
+function breakSource(built, config, doc, x, head, back, layout) {
+  const g = built.gaps[firstEndingAfter(built.gaps, x)];
+  if (!g || g.from > x) return null;
+  const breaks = g.tags.filter((t) => t.name === config.lineBreak && t.kind !== "end");
+  if (g.wall) {
+    // Beside a paragraph or a page the line break next to the caret goes, with the source line end before it, never across a block or page tag.
+    const t = back ? breaks.findLast((b) => b.to <= head) : breaks.find((b) => b.from >= head);
+    if (!t) return null;
+    const lo = back ? t.to : head;
+    const hi = back ? head : t.from;
+    if (g.tags.some((tag) => (tag.name === config.pageBreak || config.blocks.includes(tag.name)) && tag.from >= lo && tag.to <= hi)) return null;
+    const before = /(?:\r?\n[ \t]*)+$/.exec(doc.sliceString(Math.max(g.from, t.from - 200), t.from))?.[0] ?? "";
+    return [{ from: t.from - before.length, to: t.to }];
+  }
+  let from = g.from;
+  let to = g.to;
+  if (layout === "lines" && breaks.length > 1) {
+    let i = back ? breaks.findLastIndex((t) => t.to <= head) : breaks.findIndex((t) => t.from >= head);
+    if (i < 0) i = back ? 0 : breaks.length - 1;
+    from = i > 0 ? breaks[i - 1].to : g.from;
+    to = breaks[i].to;
+  }
+  const ranges = [];
+  let at = from;
+  for (const t of g.tags) {
+    if (t.name === config.lineBreak || t.from < from || t.to > to) continue;
+    if (t.from > at) ranges.push({ from: at, to: t.from });
+    at = t.to;
+  }
+  if (to > at) ranges.push({ from: at, to });
+  return ranges;
+}
+
+/**
  * The thing drawn beside the caret at `head` on the side Backspace (`back`)
  * or Delete works on, past the hidden source of its spot, and the source a
- * key removes for it: a character, a widget with its source, or for a drawn
- * line break its line break elements, none where it has none.
- * @param {Built} built @param {TextViewConfig} config @param {EditorState["doc"]} doc @param {number} head @param {boolean} back
+ * key removes for it: a character, a widget with its source, an empty mark
+ * whole, or for a drawn line break or space the source it stands for
+ * (breakSource), none where it has none.
+ * @param {Built} built @param {TextViewConfig} config @param {EditorState["doc"]} doc @param {number} head @param {boolean} back @param {"lines" | "flow"} layout
  * @returns {{ lineBreak: boolean, ranges: { from: number, to: number }[] | null }}
  */
-function drawnBeside(built, config, doc, head, back) {
+function drawnBeside(built, config, doc, head, back, layout) {
+  // In the box of an empty mark both keys remove the mark.
+  const box = startingAt(built.hidden, head);
+  if (box?.element) return { lineBreak: true, ranges: [box.element] };
   const { a, b } = spotAround(built, head);
   const p = back ? a : b;
   const h = back ? endingAt(built.hidden, p) : startingAt(built.hidden, p);
-  if (h) return h.shows === "\n" ? { lineBreak: true, ranges: lineBreakAt(built, config, doc, h.from, h.to) } : { lineBreak: false, ranges: [{ from: h.from, to: h.to }] };
+  if (h?.element) return { lineBreak: true, ranges: [h.element] };
+  if (h && h.kind === "markup" && (h.shows === "\n" || h.shows === " ")) {
+    return { lineBreak: true, ranges: breakSource(built, config, doc, h.from, head, back, layout) ?? (h.shows === "\n" ? lineBreakAt(built, config, doc, h.from, h.to) : [{ from: h.from, to: h.to }]) };
+  }
+  if (h) return { lineBreak: false, ranges: [{ from: h.from, to: h.to }] };
   if (back ? p <= 0 : p >= doc.length) return { lineBreak: false, ranges: null };
   const at = back ? p - 1 : p;
-  if (doc.sliceString(at, at + 1) === "\n") return { lineBreak: true, ranges: lineBreakAt(built, config, doc, at, at + 1) };
+  if (doc.sliceString(at, at + 1) === "\n") return { lineBreak: true, ranges: breakSource(built, config, doc, at, head, back, layout) ?? lineBreakAt(built, config, doc, at, at + 1) };
   return { lineBreak: false, ranges: [back ? { from: pairAt(doc, p - 1) ? p - 2 : p - 1, to: p } : { from: p, to: pairAt(doc, p + 1) ? p + 2 : p + 1 }] };
 }
 
@@ -837,14 +1044,31 @@ function placeFor(built, doc, p) {
   const first = firstText(built, doc, root.from);
   if (first < 0) return NO_TEXT;
   if (p < root.from) return p;
-  const last = lastText(built, doc);
+  const empty = emptyLineAt(built, p);
+  if (empty) return empty.at;
+  const last = endPos(built, doc);
+  // An insertion never goes into an element that holds no text of its own.
+  const wall = wallPlace(built, doc, p, 1);
+  if (wall >= 0) return wall;
   let at = p;
   if (doc.lineAt(p).from === p) at = behindMarkup(built, p);
   else if (doc.sliceString(p, p + 1) === "\n") {
     const h = endingAt(built.hidden, p);
-    if (h?.kind === "markup") at = h.from;
+    // Not on a line the hidden markup fills alone, such as an empty line of an <lb/>.
+    if (h?.kind === "markup" && doc.lineAt(p).from < h.from) at = h.from;
   }
   return Math.min(Math.max(at, first), last);
+}
+
+/** Whether text can stand at `p`: between the first and last text and not inside a wall except on a drawn empty line. @param {Built} built @param {EditorState["doc"]} doc @param {number} p */
+function canWriteAt(built, doc, p) {
+  const root = built.root;
+  if (!root) return false;
+  const first = firstText(built, doc, root.from);
+  if (first < 0) return false;
+  if (p < first || p > endPos(built, doc)) return false;
+  if (emptyLineAt(built, p)) return true;
+  return wallPlace(built, doc, p, 1) < 0;
 }
 
 /**
@@ -879,7 +1103,7 @@ function placeProblem(built, config, p) {
  * @param {Built} built @param {TextViewConfig} config @param {EditorState["doc"]} doc
  * @param {number} from @param {number} to @param {"gelöscht" | "geschrieben"} verb @param {boolean | null} back
  */
-function rangeProblem(built, config, doc, from, to, verb, back) {
+function rangeProblem(built, config, doc, from, to, verb, back, own = false) {
   const root = built.root;
   if (!root || from < root.from || to > root.to) return REFUSED_OUTSIDE;
   // What a keystroke beside the caret says, and whether the arrow key passes it there.
@@ -923,11 +1147,15 @@ function rangeProblem(built, config, doc, from, to, verb, back) {
     return back === null ? markupHere(verb, tagName(t)) : beside(`Auszeichnung, die die Textansicht nicht zeigt (${tagName(t)})`);
   }
   // An end in hidden source that is no tag: indentation, a reference, a badge.
-  if (around(built.hidden, from) || around(built.hidden, to)) {
+  // The view's own reading of a key (`own`) ends where its white space ends
+  // and never cuts a reference or badge, so it is exempt.
+  if (!own && (around(built.hidden, from) || around(built.hidden, to))) {
     return back === null ? `Nichts ${verb}: Die Auswahl endet in Quelltext, den die Textansicht nicht zeigt.${SOURCE}` : sourceHere(verb);
   }
   const drawn = (/** @type {{ start: Token, end: Token }} */ e) =>
-    e.start.name === config.lineBreak || e.start.name === config.pageBreak || (e.start !== e.end && visibleIn(built, e.start.to, e.end.from));
+    e.start.name === config.lineBreak ||
+    e.start.name === config.pageBreak ||
+    (e.start !== e.end && (visibleIn(built, e.start.to, e.end.from) || (e.start.to === e.end.from && Object.hasOwn(config.marks, e.start.name))));
   const unseen = elements.find((e) => !drawn(e));
   if (unseen) return elementLost(verb, unseen.start.name);
   if (!elements.length && !visibleIn(built, from, to)) {
@@ -1003,8 +1231,9 @@ export function textView(config, hooks, layout) {
     const start = tr.startState.selection.main;
     if (!sel.empty && !arrow) return tr;
     const { doc } = tr.startState;
-    let head = restPlace(built, doc, sel.head);
-    if (arrow && (start.empty || !sel.empty) && sel.head !== start.head && head === restPlace(built, doc, start.head)) head = beyond(built, doc, start.head, arrow);
+    const dir = arrow < 0 ? -1 : 1;
+    let head = restPlace(built, doc, sel.head, dir);
+    if (arrow && (start.empty || !sel.empty) && sel.head !== start.head && head === restPlace(built, doc, start.head, dir)) head = beyond(built, doc, start.head, arrow);
     if (head === sel.head) return tr;
     return [tr, { selection: sel.empty ? EditorSelection.cursor(head) : EditorSelection.range(sel.anchor, head), sequential: true }];
   };
@@ -1048,13 +1277,25 @@ export function textView(config, hooks, layout) {
         }
         at = place;
       } else {
-        refusal = rangeProblem(built, config, doc, fromA, toA, raw ? "geschrieben" : "gelöscht", back);
+        if (raw && built.root && fromA >= built.root.from && toA <= built.root.to && !canWriteAt(built, doc, fromA)) {
+          refusal = BETWEEN;
+          break;
+        }
+        refusal = rangeProblem(built, config, doc, fromA, toA, raw ? "geschrieben" : "gelöscht", back, caret !== null);
         if (refusal) break;
       }
       // Every place written to is checked after it was moved, against the tokens of the scanner.
       if (raw) refusal = placeProblem(built, config, at);
+      // White space written right behind a line end of the source would be its indentation, which is not drawn.
+      if (!refusal && /^[ \t]/.test(raw) && !tr.isUserEvent("input.linebreak") && /\n[ \t]*$/.test(doc.sliceString(Math.max(0, at - 200), at))) refusal = INDENTATION;
       if (refusal) break;
-      const safe = tr.isUserEvent("input.linebreak") ? raw : escapeText(raw);
+      let safe = tr.isUserEvent("input.linebreak") ? raw : escapeText(raw);
+      // A line break in pasted or dropped text is in the lines layout what Enter
+      // writes; in the flowing text it stays a line end of the source, a space.
+      if (layout === "lines" && (tr.isUserEvent("input.paste") || tr.isUserEvent("input.drop")) && safe.includes("\n")) {
+        const indent = /^[ \t]*/.exec(doc.lineAt(at).text)?.[0] ?? "";
+        safe = safe.replace(/\r?\n/g, `${tr.startState.lineBreak}${indent}<${config.lineBreak}/>`);
+      }
       if (safe !== raw || at !== fromA) rewritten = true;
       changes.push({ from: at, to: at === fromA ? toA : at, insert: safe, raw, nth });
     }
@@ -1066,9 +1307,10 @@ export function textView(config, hooks, layout) {
       const next = tr.startState.changes(changes.map(({ from, to, insert }) => ({ from, to, insert }))).apply(doc);
       let shift = 0;
       for (const c of changes) {
+        const len = tr.startState.toText(c.insert).length;
         const a = c.from + shift;
-        const b = a + c.insert.length;
-        shift += c.insert.length - (c.to - c.from);
+        const b = a + len;
+        shift += len - (c.to - c.from);
         for (let i = Math.max(0, a - 1); i < Math.min(next.length, b + 1) && !refusal; i++) {
           if (!loneHalf(next, i)) continue;
           const code = codeOf(next.sliceString(i, i + 1).charCodeAt(0));
@@ -1102,10 +1344,8 @@ export function textView(config, hooks, layout) {
     const set = tr.startState.changes(specs);
     if (caret !== null) return { out: { changes: set, selection: EditorSelection.cursor(set.mapPos(caret, -1)), userEvent: back ? "delete.backward" : "delete.forward", scrollIntoView: true } };
     // The caret goes after the last insertion, counted in the new document.
-    let shift = 0;
-    for (const c of changes.slice(0, -1)) shift += c.insert.length - (c.to - c.from);
     const last = /** @type {{ from: number, to: number, insert: string }} */ (changes.at(-1));
-    return { out: { changes: specs, selection: EditorSelection.cursor(last.from + shift + last.insert.length), userEvent: "input.type", scrollIntoView: true } };
+    return { out: { changes: set, selection: EditorSelection.cursor(set.mapPos(last.to, 1)), userEvent: "input.type", scrollIntoView: true } };
   };
 
   // Only edits on an allow-list reach the document: the application's own
@@ -1150,14 +1390,15 @@ export function textView(config, hooks, layout) {
     if (atCaret && root) {
       // At the two ends of the main text the keys do nothing, as in any editor.
       const first = firstText(built, doc, root.from);
-      if (first >= 0 && (back ? head <= first : head >= lastText(built, doc))) return [];
+      if (first >= 0 && (back ? head <= first : head >= endPos(built, doc))) return [];
     }
     // A key works on what is drawn beside the caret. Beside a drawn line break
-    // it removes the break's line break elements, never the source break alone,
-    // which would only turn source indentation into text. Elsewhere it removes
-    // what the editor chose, and where that is hidden source that may not go,
-    // the thing drawn beside the caret instead.
-    const beside = atCaret ? drawnBeside(built, config, doc, head, back) : null;
+    // or space it removes the source that stands for it, line break elements and
+    // source line ends together (drawnBeside), so that the two sides join and no
+    // indentation turns into text; beside the box of an empty mark the mark.
+    // Elsewhere it removes what the editor chose, and where that is hidden
+    // source that may not go, the thing drawn beside the caret instead.
+    const beside = atCaret ? drawnBeside(built, config, doc, head, back, layout) : null;
     const instead = beside?.ranges ? () => examine(tr, built, /** @type {{ from: number, to: number }[]} */ (beside.ranges).map((r) => ({ ...r, raw: "" })), back, head) : null;
     const asAsked = () => examine(tr, built, asked, keyed ? back : null, null);
     let result;
@@ -1176,6 +1417,13 @@ export function textView(config, hooks, layout) {
       }
     }
     if ("refusal" in result) return atCaret && back && opensBlock(built, head) ? [] : refuse(result.refusal);
+    // In the flowing text a line break is drawn as a space, so an Enter that
+    // changes nothing on screen says what it wrote and where it is seen.
+    if (layout === "flow" && tr.isUserEvent("input.linebreak")) {
+      const next = result.out === tr ? tr.state : tr.startState.update({ ...result.out, filter: false }).state;
+      const after = info(next);
+      if (after && drawnText(after, next.doc) === drawnText(built, doc)) queueMicrotask(() => (hooks.onNote ?? hooks.onRefuse)(FLOW_BREAK));
+    }
     return result.out;
   });
 
@@ -1202,8 +1450,14 @@ export function textView(config, hooks, layout) {
     }
     const line = state.doc.lineAt(sel.from);
     const indent = /^[ \t]*/.exec(line.text)?.[0] ?? "";
-    const insert = `${state.lineBreak}${indent}<${config.lineBreak}/>`;
-    view.dispatch({ changes: { from: sel.from, to: sel.to, insert }, selection: { anchor: sel.from + insert.length }, userEvent: "input.linebreak", scrollIntoView: true });
+    const one = `${state.lineBreak}${indent}<${config.lineBreak}/>`;
+    const built = info(state);
+    const gap = layout === "lines" && sel.empty && built && opensBlock(built, sel.from) ? built.gaps.find((g) => g.to === sel.from) : null;
+    const lastWall = gap?.tags.findLast((t) => t.name === config.pageBreak || config.blocks.includes(t.name));
+    const double = Boolean(lastWall && !gap?.tags.some((t) => t.name === config.lineBreak && t.kind !== "end" && t.from >= lastWall.to));
+    const insert = double ? `${one}${one}` : one;
+    const inserted = state.toText(insert);
+    view.dispatch({ changes: { from: sel.from, to: sel.to, insert: inserted }, selection: { anchor: sel.from + inserted.length }, userEvent: "input.linebreak", scrollIntoView: true });
     return true;
   };
 

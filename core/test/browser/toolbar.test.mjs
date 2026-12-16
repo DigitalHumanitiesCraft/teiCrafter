@@ -6,7 +6,8 @@
 // target and its content, the tooltip of a check button carries the full
 // words of a label the bar may cut, and a label shows at least its first three
 // characters and the ellipsis or none of it. Beside the chosen sizes the cases
-// step through every window width from 320 to 1800 px. They run with the font of this
+// step through every window width from 320 to 1800 px, and the last of these
+// also holds when a label changes while the width stays. They run with the font of this
 // machine and with a wider font and letter spacing, as a system whose
 // interface font is wider than the one here sets the labels.
 
@@ -161,6 +162,100 @@ for (const wide of [false, true]) {
       await check("a running check of the open spots");
       await page.waitForFunction(() => document.getElementById("work-label")?.textContent === "Offene Stellen nicht geprüft", null, { timeout: 10000 });
       await check("a check of the open spots without a result");
+      assert.deepEqual(failures, []);
+      assert.deepEqual(app.errors, []);
+    } finally {
+      await app.close();
+    }
+  });
+
+  test(`TC-NFR-05 a label that changes while the window keeps its width still shows at least its first three characters and the ellipsis or none of it, with ${wide ? "a wide font" : "the font of this machine"}`, { timeout: 180000 }, async () => {
+    const app = await openLetter(browser, server.origin);
+    try {
+      const { page } = app;
+      if (wide) await page.addStyleTag({ content: WIDE });
+      await page.waitForFunction(() => document.getElementById("work-label")?.textContent === "7 offene Stellen", null, { timeout: 10000 });
+      // Every label the check buttons show (app.js, setCheck). A label's box does not follow its words, so only a
+      // change to words whose first three characters are wider can leave a box too narrow: per button, the
+      // narrowest of them is fitted by the window width, then the widest put in while the width stays.
+      const words = {
+        "wf-button": ["Prüfe …", "Nicht geprüft", "Fehler Zeile 39", "Nicht wohlgeformt", "Wohlgeformt", "Git-Konflikt Zeile 1"],
+        "valid-button": ["12 Schemafehler", "TEI-konform", "Neu validieren", "Validieren", "Prüfe …", "Nicht prüfbar", "Nicht geprüft", "Prüfung fehlgeschlagen"],
+        "work-button": ["Offene Stellen nicht geprüft", "Offene Stellen werden geprüft", "1 offene Stelle", "7 offene Stellen", "Keine offenen Stellen"],
+      };
+      // The words are written as setCheck writes them, label and tooltip, which is all a change of a check does to the bar.
+      const pairs = await page.evaluate((words) => {
+        const ruler = document.body.appendChild(document.createElement("span"));
+        ruler.style.cssText = "position: absolute; visibility: hidden; white-space: nowrap;";
+        /** @type {Record<string, [string, string]>} */
+        const chosen = {};
+        for (const [id, list] of Object.entries(words)) {
+          const style = getComputedStyle(/** @type {HTMLElement} */ (document.querySelector(`#${id} .label`)));
+          ruler.style.font = style.font;
+          ruler.style.letterSpacing = style.letterSpacing;
+          const least = list.map((w) => {
+            ruler.textContent = `${[...w].slice(0, 3).join("")}…`;
+            return { w, px: ruler.getBoundingClientRect().width };
+          });
+          least.sort((a, b) => a.px - b.px);
+          chosen[id] = [least[0].w, least[least.length - 1].w];
+        }
+        ruler.remove();
+        return chosen;
+      }, words);
+      const put = (/** @type {Record<string, string>} */ which) =>
+        page.evaluate((which) => {
+          for (const [id, w] of Object.entries(which)) {
+            const button = /** @type {HTMLElement} */ (document.getElementById(id));
+            /** @type {HTMLElement} */ (button.querySelector(".label")).textContent = w;
+            button.dataset.tip = w;
+          }
+        }, which);
+      const narrowest = Object.fromEntries(Object.entries(pairs).map(([id, [a]]) => [id, a]));
+      await put(narrowest);
+      // Two frames, so observers that react to a change have run and laid the bar out.
+      const settled = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+      /** @type {string[]} */
+      const failures = [];
+      let tried = 0;
+      for (const view of ["xml", "text"]) {
+        await page.click(`#view-${view}`);
+        await page.waitForFunction((v) => document.getElementById(`view-${v}`)?.getAttribute("aria-pressed") === "true", view, { timeout: 5000 });
+        // Switching the view may let a check answer, so the narrowest words are written again.
+        await put(narrowest);
+        for (let width = 320; width <= 1800; width += 2) {
+          await page.setViewportSize({ width, height: 900 });
+          await settled();
+          // The buttons whose label shows and whose box is too narrow for the first three characters of the widest words.
+          const tight = await page.evaluate((pairs) => {
+            const ruler = document.body.appendChild(document.createElement("span"));
+            ruler.style.cssText = "position: absolute; visibility: hidden; white-space: nowrap;";
+            const found = [];
+            for (const [id, [, wide]] of Object.entries(pairs)) {
+              const label = /** @type {HTMLElement} */ (document.querySelector(`#${id} .label`));
+              const box = label.getBoundingClientRect().width;
+              if (!label.checkVisibility() || box <= 1.5) continue;
+              const style = getComputedStyle(label);
+              ruler.style.font = style.font;
+              ruler.style.letterSpacing = style.letterSpacing;
+              ruler.textContent = `${[...wide].slice(0, 3).join("")}…`;
+              if (box < ruler.getBoundingClientRect().width - 0.5) found.push(id);
+            }
+            ruler.remove();
+            return found;
+          }, pairs);
+          for (const id of tight) {
+            tried++;
+            await put({ [id]: pairs[id][1] });
+            await settled();
+            for (const f of await faults(page, false)) failures.push(`${view} view, ${width} px, ${id} changed to „${pairs[id][1]}“: ${f}`);
+            await put({ [id]: pairs[id][0] });
+            await settled();
+          }
+        }
+      }
+      // Without such a width the case would prove nothing.
+      assert.ok(tried > 0, "no width leaves a label room for its narrowest words and too little for its widest");
       assert.deepEqual(failures, []);
       assert.deepEqual(app.errors, []);
     } finally {

@@ -9,9 +9,10 @@ import { sameLineBreaks } from "../../docs/js/editor.js";
 import { openWorkFor, source } from "../../docs/js/source.js";
 import { openSpots } from "../../docs/js/state.js";
 import { hasLineBreaks, plainText, REFUSED, textView } from "../../docs/js/textview.js";
+import { escapeText } from "../../docs/js/lib/escape.js";
 import { TEI_NS, wellFormed, withDocument } from "./parsers.mjs";
 import { referenceEnd } from "../../docs/js/lib/xmlscan.js";
-import { defaultKeymap, EditorSelection, EditorState, EditorView, history, historyKeymap } from "../../docs/vendor/codemirror/codemirror.js";
+import { defaultKeymap, EditorSelection, EditorState, EditorView, history, historyKeymap, keymap } from "../../docs/vendor/codemirror/codemirror.js";
 
 const LETTER = readFileSync(new URL("../../docs/data/o_szd.1222.tei.xml", import.meta.url), "utf8");
 const EVIDENCE = readFileSync(new URL("../../evidence/review/o_szd.1222/o_szd.1222.geprueft.tei.xml", import.meta.url), "utf8");
@@ -511,16 +512,17 @@ test("TC-SEC-02 a <body> without an end tag is named with the line of its start 
   assert.equal(labelOf(state, tv), "Die Textansicht kann die Grenzen von <body> nicht bestimmen, weil das <body> aus Zeile 2 kein End-Tag hat. Die XML-Ansicht zeigt den Quelltext.");
 });
 
-test("TC-SEC-02 a line break inside a tag, a comment or a CDATA section is no line of the view, and nothing is written there", async () => {
-  for (const [body, why] of [['<p>Erste Zeile.</p><p\n      rend="x">Zweite</p>', "Nichts geschrieben: Hier steht Auszeichnung, die die Textansicht nicht zeigt (<p>). Die XML-Ansicht zeigt den Quelltext."], ["<p>Erste.</p><p><!-- a\nb -->Zweite</p>", IN_COMMENT]]) {
+test("TC-SEC-02 a line break inside a tag, a comment or a CDATA section is no line of the view, and nothing is written inside it", async () => {
+  // Between two paragraphs the insertion goes to the next text, which starts the paragraph the caret is drawn in.
+  for (const [body, written, why] of [['<p>Erste Zeile.</p><p\n      rend="x">Zweite</p>', '<p>Erste Zeile.</p><p\n      rend="x">XZweite</p>', null], ["<p>Erste.</p><p><!-- a\nb -->Zweite</p>", "<p>Erste.</p><p><!-- a\nb -->XZweite</p>", null], ["<p>Erste. <!-- a\nb -->Zweite</p>", null, IN_COMMENT]]) {
     const doc = teiDoc(body);
     assert.ok(wellFormed(doc));
     const { state, tv } = stateWith(doc);
     const nl = doc.indexOf("\n", doc.indexOf("Erste"));
     assert.ok(/** @type {any} */ (tv.info(state)).hidden.some((/** @type {any} */ h) => h.from <= nl && nl < h.to), "the line break inside the token is hidden");
     refusals.length = 0;
-    for (const event of ["input.type", "input.drop", "input.paste"]) assert.equal(edited(state, nl + 1, nl + 1, "X", event), doc, event);
-    assert.deepEqual(await reported(), [why, why, why]);
+    for (const event of ["input.type", "input.drop", "input.paste"]) assert.equal(edited(state, nl + 1, nl + 1, "X", event), written ? teiDoc(written) : doc, event);
+    assert.deepEqual(await reported(), why ? [why, why, why] : []);
   }
   const doc = teiDoc("<p>Erste.</p><p><![CDATA[a\nb]]>Zweite</p>");
   const { state } = stateWith(doc);
@@ -693,6 +695,10 @@ function drawnOf(state, tv, to = state.doc.length, lines = false) {
   }
   return out + state.doc.sliceString(at, to);
 }
+/** The number of lines the view draws before `p`. @param {EditorState} state @param {ReturnType<typeof textView>} tv @param {number} p */
+const drawnLines = (state, tv, p) => (drawnOf(state, tv, p).match(/\n/g) ?? []).length;
+/** The number of lines the reading holds before `r`. @param {string} text @param {number} r */
+const readLines = (text, r) => (text.slice(0, r).match(/\n/g) ?? []).length;
 const unchanged = (/** @type {string} */ verb, /** @type {string} */ what) => `Nichts ${verb}: Dabei ginge ${what} verloren, und die Textansicht sähe danach genauso aus.${SOURCE_NOTE}`;
 const dragged = (/** @type {string} */ what) => `Nichts verschoben: Die gezogene Passage enthält ${what}. Ziehen verschiebt in der Textansicht nur Text ohne Auszeichnung und ohne Zeichenverweise.${SOURCE_NOTE}`;
 
@@ -730,10 +736,10 @@ test("TC-SEC-02 a deletion removes an element where the view draws it: a marked 
   assert.equal(edited(state, mark[0], mark[1], "", "delete.selection"), doc.slice(0, mark[0]) + doc.slice(mark[1]));
   const hi = [doc.indexOf('<hi rend="i">'), doc.indexOf("</hi>") + 5];
   assert.equal(edited(state, hi[0], hi[1], "", "delete.selection"), doc.slice(0, hi[0]) + doc.slice(hi[1]));
-  // Backspace at the start of a transcription line inside a paragraph removes its line break element with the indentation before it.
+  // Backspace at the start of a transcription line inside a paragraph removes its line break element with the source line end before it, so the lines join.
   const lb = doc.indexOf("<lb/>di Savoia");
-  const lineStart = doc.lastIndexOf("\n", lb) + 1;
-  assert.equal(pressKey(caretTo(state, lb + 5), KEYS.Backspace).sliceDoc(), doc.slice(0, lineStart) + doc.slice(lb + 5));
+  const lineEnd = doc.lastIndexOf("\n", lb);
+  assert.equal(pressKey(caretTo(state, lb + 5), KEYS.Backspace).sliceDoc(), doc.slice(0, lineEnd) + doc.slice(lb + 5));
   // Backspace behind a page break removes it; the page divider goes with it.
   const paged = teiDoc('<p>eins <pb n="2" facs="#f2"/>zwei</p>');
   const p = stateWith(paged);
@@ -828,16 +834,17 @@ test("TC-SEC-02 a deletion passes only where what the view draws changes: at the
   assert.deepEqual(await reported(), [unchanged("gelöscht", "das Element <lb/>")]);
 });
 
-test("TC-SEC-02 Backspace at the start of a transcription line and Delete at its end join the lines by removing the <lb/>, wherever it stands in the source", () => {
-  for (const [body, source] of [["<p>eins<lb/>\n      zwei</p>", "<lb/>"], ["<p>eins\n      <lb/>zwei</p>", "      <lb/>"]]) {
+test("TC-SEC-02 Backspace at the start of a transcription line and Delete at its end join the lines by removing the <lb/> with the source line end beside it, wherever it stands in the source", () => {
+  for (const [body, source] of [["<p>eins<lb/>\n      zwei</p>", "<lb/>\n      "], ["<p>eins\n      <lb/>zwei</p>", "\n      <lb/>"], ["<p>eins \n      <lb/>zwei</p>", "\n      <lb/>"]]) {
     const doc = teiDoc(body);
     const { state } = stateWith(doc);
     const joined = doc.replace(source, "");
     const back = pressKey(caretTo(state, doc.indexOf("zwei")), KEYS.Backspace).sliceDoc();
-    const forward = pressKey(caretTo(state, doc.indexOf("eins") + 4), KEYS.Delete).sliceDoc();
+    const forward = pressKey(caretTo(state, doc.indexOf("eins") + (body.includes("eins ") ? 5 : 4)), KEYS.Delete).sliceDoc();
     for (const out of [back, forward]) {
       assert.equal(string(out, "count(//t:lb)"), "0", body);
-      assert.match(string(out, "//t:p"), /^eins\s+zwei$/, body);
+      // A space typed before the line end stays, since it is drawn.
+      assert.equal(string(out, "//t:p"), body.includes("eins ") ? "eins zwei" : "einszwei", body);
     }
     assert.equal(back, joined, body);
     assert.equal(forward, joined, body);
@@ -963,36 +970,78 @@ const DELETING = /** @type {[string, (view: any) => boolean][]} */ ([
 const MARKS = new RegExp(`</?(${Object.keys(source.textView.marks).join("|")})[\\s/>]`);
 
 /**
- * The text of the main text as libxml2 reads it, which shares no code with
- * the view: text with its white space as spaces and CDATA, a line end at every element that breaks a line in
- * the layout, and each badge pattern of the edition as its badge. Its lines
- * without white space are what the view draws, labels of its own aside.
+ * The gap between two pieces of text as both readings count it, and what it
+ * draws: a page on a line of its own; in the lines layout each <lb/> before
+ * the last block tag a line, then the block's line, then each further <lb/>
+ * after its first; in the flow layout a block a line and an <lb/> or a line
+ * end of the source a space, none after a hyphen.
+ */
+const newGap = () => ({ lbs: 0, before: 0, block: false, pages: 0, layout: false });
+/** @param {ReturnType<typeof newGap>} gap @param {string} name */
+function countTag(gap, name) {
+  const cfg = source.textView;
+  if (name === cfg.lineBreak) gap.lbs++;
+  else if (name === cfg.pageBreak) Object.assign(gap, { pages: gap.pages + 1, lbs: 0, before: gap.pages ? gap.before : gap.before + gap.lbs });
+  // After a page every further <lb/> is a line after it, block tags or not.
+  else if (cfg.blocks.includes(name)) Object.assign(gap, gap.pages ? { block: true } : { block: true, before: gap.before + gap.lbs, lbs: 0 });
+}
+/** What the gap at the end of the main text draws: its pages, and in the lines layout its line breaks. @param {ReturnType<typeof newGap>} gap @param {"lines" | "flow"} layout */
+function endText(gap, layout) {
+  const lines = layout === "lines";
+  if (gap.pages) return `\n${lines ? "\n".repeat(gap.before) : ""}${Array(gap.pages).fill("⎘").join("\n")}${lines ? "\n".repeat(gap.lbs) : ""}`;
+  return lines ? "\n".repeat(gap.before + gap.lbs) : "";
+}
+/** @param {ReturnType<typeof newGap>} gap @param {string} out @param {"lines" | "flow"} layout */
+function gapText(gap, out, layout) {
+  const lines = layout === "lines";
+  if (gap.pages) return `${out ? "\n" : ""}${lines && out ? "\n".repeat(gap.before) : ""}${Array(gap.pages).fill("⎘").join("\n")}\n${lines ? "\n".repeat(Math.max(gap.lbs - 1, 0)) : ""}`;
+  if (gap.block) return lines ? "\n".repeat(gap.before + Math.max(gap.lbs, 1)) : "\n";
+  if (gap.lbs && lines) return "\n".repeat(gap.lbs);
+  if (gap.lbs || gap.layout) return gap.lbs && /[-¬]$/.test(out) ? "" : " ";
+  return "";
+}
+
+/**
+ * The main text as libxml2 reads it, in the notation of readSource below and
+ * by the same rules, but from the parsed tree, so that the two readings share
+ * neither code nor parser: a line end with the indentation after it as one
+ * space, a page on a line of its own, a block as a line, an <lb/> as a line
+ * or in the flow layout as a space (none after a hyphen), an empty mark as □.
  * @param {string} text @param {"lines" | "flow"} layout
  */
 function readByLibxml2(text, layout) {
   const cfg = source.textView;
-  const breaks = new Set([cfg.pageBreak, ...cfg.blocks, ...(layout === "lines" ? [cfg.lineBreak] : [])]);
-  const read = withDocument(text, (doc) => {
+  return withDocument(text, (doc) => {
     let out = "";
+    /** @type {ReturnType<typeof newGap> | null} */
+    let gap = null;
+    const open = () => (gap ??= newGap());
+    const put = (/** @type {string} */ s) => {
+      if (gap && (out || gap.pages)) out += gapText(gap, out, layout);
+      gap = null;
+      out += s;
+    };
     const walk = (/** @type {any} */ node) => {
       for (let c = node.firstChild; c; c = c.next) {
         const kind = c.constructor.name;
-        // White space of the source, line ends included, is layout; lines come from the elements alone.
-        if (kind === "XmlText") out += c.content.replace(/\s+/g, " ");
-        else if (kind === "XmlCData") out += c.content;
+        if (kind === "XmlText") {
+          for (const part of c.content.split(/((?:\n[ \t]*)+)/)) {
+            if (/^\n/.test(part)) open().layout = true;
+            else if (part) put(part);
+          }
+        } else if (kind === "XmlCData") put(c.content);
         else if (kind === "XmlElement") {
-          if (breaks.has(c.name)) out += "\n";
-          walk(c);
+          if (c.name === cfg.lineBreak || c.name === cfg.pageBreak || cfg.blocks.includes(c.name)) countTag(open(), c.name);
+          if (!c.firstChild && Object.hasOwn(cfg.marks, c.name)) put("□");
+          else walk(c);
+          if (cfg.blocks.includes(c.name)) countTag(open(), c.name);
         }
       }
     };
     walk(doc.find("//t:text/t:body", NS)[0]);
-    return out;
+    return gap && out ? out + endText(gap, layout) : out;
   });
-  return cfg.badges.reduce((s, b) => s.replace(new RegExp(b.pattern, "g"), b.text), read);
 }
-/** Lines without white space and without empty lines. @param {string} s */
-const inkLines = (s) => s.split("\n").map((l) => l.replace(/\s+/g, "")).filter(Boolean);
 
 /**
  * Where the reviewed evidence file differs from the letter: its marks, which
@@ -1007,6 +1056,164 @@ const nearEvidence = (doc) => {
   const at = [...doc.matchAll(new RegExp(`</?(${Object.keys(source.textView.marks).join("|")})[\\s>]|<pb\\b|\\[\\?\\]|[{}]`, "g"))].map((m) => m.index ?? 0);
   return (/** @type {number} */ h) => at.some((p) => Math.abs(p - h) <= 40);
 };
+/**
+ * The main text as a reader sees it, read from the source by the rules the
+ * view is to follow and written apart from the view, so that its expectation
+ * does not come from the code under test. Text stands as text, a reference as
+ * its character, a line end of the source with the indentation after it as
+ * one space; at a page break the page stands on a line of its own (⎘), a
+ * paragraph or another block starts a line, and in the lines layout every
+ * <lb/> starts one, two of them an empty line; in the flow layout an <lb/>
+ * is a space, none after a hyphen. An empty mark stands as a box (□).
+ * Comments and processing instructions stand as nothing. For each source
+ * offset, lo and hi bound where a caret there is drawn in the reading.
+ * @param {string} doc @param {"lines" | "flow"} layout
+ */
+function readSource(doc, layout) {
+  const cfg = source.textView;
+  const start = doc.indexOf(">", doc.indexOf("<body", doc.indexOf("<text"))) + 1;
+  const end = doc.lastIndexOf("</body>");
+  const lo = new Int32Array(doc.length + 1);
+  const hi = new Int32Array(doc.length + 1);
+  let out = "";
+  /** @type {ReturnType<typeof newGap> | null} */
+  let gap = null;
+  let started = false;
+  /** @type {number[]} */
+  const pending = [];
+  const open = () => (gap ??= newGap());
+  const flush = () => {
+    const before = out.length;
+    if (gap && (started || gap.pages)) out += gapText(gap, out, layout);
+    // A caret at the start of the gap stands behind the text before it, one at its end before the text after it.
+    pending.forEach((p, i) => ([lo[p], hi[p]] = [i === pending.length - 1 ? out.length : before, i === 0 ? before : out.length]));
+    pending.length = 0;
+    gap = null;
+  };
+  const hidden = (/** @type {number} */ a, /** @type {number} */ b) => {
+    open();
+    for (let q = a; q < b; q++) pending.push(q);
+  };
+  const shown = (/** @type {number} */ q, /** @type {string} */ ch, /** @type {number} */ to = q + 1) => {
+    if (gap) {
+      pending.push(q);
+      flush();
+    } else [lo[q], hi[q]] = [out.length, out.length];
+    for (let r = q + 1; r < to; r++) [lo[r], hi[r]] = [out.length, out.length + ch.length];
+    started = true;
+    out += ch;
+  };
+  const characters = (/** @type {number} */ a, /** @type {number} */ b) => {
+    for (let q = a; q < b; ) {
+      const layoutRun = /^(?:\r?\n[ \t]*)+/.exec(doc.slice(q, b));
+      if (layoutRun) {
+        hidden(q, q + layoutRun[0].length);
+        /** @type {any} */ (gap).layout = true;
+        q += layoutRun[0].length;
+      } else {
+        shown(q, doc[q]);
+        q++;
+      }
+    }
+  };
+  const TOKEN = /<!--[^]*?-->|<\?[^]*?\?>|<!\[CDATA\[([^]*?)\]\]>|<(\/?)([A-Za-z_][\w.:-]*)[^>]*?(\/?)>|&(#x[0-9a-fA-F]+|#[0-9]+|[A-Za-z]+);/g;
+  const NAMED = /** @type {Record<string, string>} */ ({ amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" });
+  for (let q = 0; q < start; q++) [lo[q], hi[q]] = [0, 0];
+  let at = start;
+  TOKEN.lastIndex = start;
+  for (let m = TOKEN.exec(doc); m && m.index < end; m = TOKEN.exec(doc)) {
+    characters(at, m.index);
+    const to = m.index + m[0].length;
+    at = to;
+    if (m[5]) {
+      const ref = m[5];
+      shown(m.index, ref[0] === "#" ? String.fromCodePoint(ref[1] === "x" ? Number.parseInt(ref.slice(2), 16) : Number(ref.slice(1))) : (NAMED[ref] ?? m[0]), to);
+      continue;
+    }
+    if (m[1] !== undefined) {
+      for (let q = 0; q < m[1].length; q++) shown(m.index + 9 + q, m[1][q], q === 0 ? m.index + 10 : m.index + 10 + q);
+      hidden(to - 3, to);
+      continue;
+    }
+    const name = m[3];
+    if (!name) {
+      hidden(m.index, to);
+      continue;
+    }
+    const closing = m[2] === "/";
+    const empty = m[4] === "/";
+    if (((name === cfg.lineBreak || name === cfg.pageBreak) && !closing) || cfg.blocks.includes(name)) countTag(open(), name);
+    if (!closing && !empty && Object.hasOwn(cfg.marks, name) && doc.startsWith(`</${name}>`, to)) {
+      // An empty mark: its box stands between the two tags, and the caret in it before the box.
+      hidden(m.index, to);
+      flush();
+      [lo[to], hi[to]] = [out.length, out.length + 1];
+      started = true;
+      out += "□";
+      const close = to + name.length + 3;
+      hidden(to + 1, close);
+      at = close;
+      TOKEN.lastIndex = close;
+      continue;
+    }
+    hidden(m.index, to);
+  }
+  characters(at, end);
+  const last = out.length;
+  if (gap && started) out += endText(gap, layout);
+  // A caret in the run at the end stands behind the last text or on a line it draws.
+  pending.forEach((p, i) => ([lo[p], hi[p]] = [last, i ? out.length : last]));
+  for (let q = end; q <= doc.length; q++) [lo[q], hi[q]] = [out.length, out.length];
+  return { text: out, lo, hi };
+}
+
+/** One drawn unit: a character, a pair of halves, a short run of white space, page and box signs, or the marker a badge stands for. */
+const UNIT = new RegExp(`^(?:[^]|[\\uD800-\\uDBFF][\\uDC00-\\uDFFF]|[\\s⎘□]{1,3}|${source.textView.badges.map((b) => b.pattern).join("|")})$`);
+/**
+ * Whether reading `after` is reading `before` changed as a key says, at a place
+ * in [lo, hi]: `insert` put in (also in place of an empty mark's box), or one
+ * drawn unit removed before (`back`) or behind the place. In the flowing text
+ * a hyphen hides the line break after it; removing the hyphen shows that line
+ * break as the space it is drawn as there.
+ * @param {string} before @param {string} after @param {number} lo @param {number} hi
+ * @param {{ insert: string } | { back: boolean }} key
+ * @returns {{ at: number, plain: boolean } | null} the reading offset where it changed, and whether as the key says without a named exception
+ */
+function changedAt(before, after, lo, hi, key) {
+  for (let r = lo; r <= hi; r++) {
+    if ("insert" in key) {
+      // Typed behind such a hyphen the line break shows; a typed hyphen before one hides it.
+      if (/[-¬]$/.test(before.slice(0, r)) && after === `${before.slice(0, r)}${key.insert} ${before.slice(r)}`) return { at: r, plain: false };
+      if (/[-¬]$/.test(key.insert) && before[r] === " " && after === before.slice(0, r) + key.insert + before.slice(r + 1)) return { at: r, plain: false };
+      continue;
+    }
+    const [a, b] = key.back ? [r - 1, r] : [r, r + 1];
+    if (/^[-¬]$/.test(before.slice(a, b)) && after === `${before.slice(0, a)} ${before.slice(b)}`) return { at: r, plain: false };
+    // A unit removed behind a hyphen leaves the hyphen before the line break, which it then hides.
+    if (/[-¬]/.test(before[a - 1] ?? "") && UNIT.test(before.slice(a, b)) && before[b] === " " && after === before.slice(0, a) + before.slice(b + 1)) return { at: r, plain: false };
+    // A unit that stood alone between two drawn white spaces, such as the last
+    // letter of a line, leaves one run of source white space behind, drawn once.
+    for (let k = 1; k <= 2; k++) {
+      const [c, d] = key.back ? [r - k, r] : [r, r + k];
+      // The end of the text counts as a line end.
+      if (c < 1 || !UNIT.test(before.slice(c, d)) || !/[ \n]/.test(before[c - 1]) || !/[ \n]/.test(before[d] ?? "\n")) continue;
+      if (after === before.slice(0, c - 1) + before.slice(d) || after === before.slice(0, c) + before.slice(d + 1)) return { at: r, plain: false };
+    }
+  }
+  for (let r = lo; r <= hi; r++) {
+    if ("insert" in key) {
+      if (after === before.slice(0, r) + key.insert + before.slice(r)) return { at: r, plain: true };
+      if (before[r] === "□" && after === before.slice(0, r) + key.insert + before.slice(r + 1)) return { at: r, plain: true };
+      continue;
+    }
+    for (let k = 1; k <= 3; k++) {
+      const [a, b] = key.back ? [r - k, r] : [r, r + k];
+      if (a >= 0 && UNIT.test(before.slice(a, b)) && after === before.slice(0, a) + before.slice(b)) return { at: r, plain: true };
+    }
+  }
+  return null;
+}
+
 const SWEPT = /** @type {[string, string, ((h: number) => boolean) | null][]} */ ([
   ["the letter at every place", LETTER, null],
   ["its reviewed evidence file near its marks, page breaks, badges and remarks", EVIDENCE, nearEvidence(EVIDENCE)],
@@ -1015,11 +1222,8 @@ for (const [label, doc, chosen] of SWEPT) {
   for (const layout of /** @type {const} */ (["lines", "flow"])) {
     test(`TC-SEC-02 sweep of ${label} in the ${layout} layout: every deleting key at every caret place changes what the view draws or leaves the source as it was, with true refusals and silence only at the ends of the main text and the start of a paragraph`, { timeout: 300000 }, async () => {
       const { state, tv } = stateWith(doc, layout);
-      const before = tv.drawn(state);
-      // The drawn text the guard compares is first checked against libxml2.
-      const badges = new Set(source.textView.badges.map((b) => b.text));
-      const own = before.replace(/([^]*)/g, (_m, l) => (badges.has(l) ? l : ""));
-      assert.deepEqual(inkLines(own), inkLines(readByLibxml2(doc, layout)));
+      // The reading that judges every step is first checked against libxml2.
+      assert.equal(readSource(doc, layout).text, readByLibxml2(doc, layout));
       const root = /** @type {any} */ (tv.info(state)).root;
       // Every place the caret can rest on: what the arrow keys reach, which the browser sweep walks.
       const places = new Set();
@@ -1036,6 +1240,7 @@ for (const [label, doc, chosen] of SWEPT) {
         const at = caretTo(state, h);
         const where = JSON.stringify(`${doc.slice(h - 15, h)}|${doc.slice(h, h + 15)}`);
         const startOfLine = /\{tv-(block-start|page-line)\}$/.test(drawnOf(state, tv, h, true));
+        const read = readSource(doc, layout);
         for (const [key, run] of DELETING) {
           let next = at;
           try {
@@ -1050,7 +1255,10 @@ for (const [label, doc, chosen] of SWEPT) {
           const back = key.includes("Backspace");
           if (out !== doc) {
             removals++;
-            if (tv.drawn(next) === before) problems.push(`${key} at ${where} changed the source and nothing drawn`);
+            const now = readSource(out, layout).text;
+            if (now === read.text) problems.push(`${key} at ${where} changed the source and nothing a reader sees`);
+            else if ((key === "Backspace" || key === "Delete") && !changedAt(read.text, now, read.lo[h], read.hi[h], { back }))
+              problems.push(`${key} at ${where} changed what a reader sees other than by one unit at the caret: ${JSON.stringify(read.text.slice(read.lo[h] - 12, read.hi[h] + 12))} became ${JSON.stringify(now.slice(read.lo[h] - 12, read.hi[h] + 12))}`);
             if (!wellFormed(out)) problems.push(`${key} at ${where} left a document libxml2 does not read`);
             continue;
           }
@@ -1147,3 +1355,370 @@ test("TC-SEC-02 a CDATA section stands for text: typing at the start of a body t
   assert.equal(out, lineEnd.slice(0, end) + "X" + lineEnd.slice(end));
   assert.equal(string(out, "//t:p"), "vor a<bX\n      weiter");
 });
+
+test("TC-SEC-02 the independent reading puts a space, a line and a page where the view draws them, in both layouts", () => {
+  for (const layout of /** @type {const} */ (["lines", "flow"])) {
+    const { state, tv } = stateWith(LETTER, layout);
+    const read = readSource(LETTER, layout).text;
+    const drawn = tv.drawn(state).replace(/Kopfdaten[^]*/, "").replace(/Seite \d+/g, "⎘").replace(/([^]*)/g, "$1");
+    // Badges stand for their marker; the reader keeps the marker.
+    assert.equal(drawn.replace(/[ \t]*\n[ \t]*/g, "\n").trim(), read.replace(/\[\?\]/g, "?").replace(/[ \t]*\n[ \t]*/g, "\n").trim(), layout);
+  }
+});
+
+test("TC-SEC-02 a source line end without <lb/> is drawn as a space and is a space: Backspace behind it, Delete before it and Ctrl+Backspace remove the white space it stands for", async () => {
+  for (const layout of /** @type {const} */ (["lines", "flow"])) {
+    for (const [body, kept] of [["<p>eins\n      zwei</p>", "<p>einszwei</p>"], ['<p>eins\n      <hi rend="b">zwei</hi></p>', '<p>eins<hi rend="b">zwei</hi></p>']]) {
+      const doc = teiDoc(body);
+      const { state, tv } = stateWith(doc, layout);
+      assert.ok(readSource(doc, layout).text.includes("eins zwei"), layout);
+      const zwei = caretTo(state, doc.indexOf("zwei"));
+      const eins = caretTo(state, doc.indexOf("eins") + 4);
+      for (const [at, key] of /** @type {const} */ ([[zwei, "Backspace"], [eins, "Delete"], [zwei, "Ctrl+Backspace"]])) {
+        let next = at;
+        /** @type {any} */ (DELETING.find(([k]) => k === key))[1](commandView(at, tv, (/** @type {any} */ tr) => { next = tr.state; }));
+        const out = next.sliceDoc();
+        assert.deepEqual(await reported(), [], `${layout} ${key} ${body}`);
+        if (key === "Ctrl+Backspace") assert.notEqual(out, doc, `${layout} ${key} ${body}`);
+        else assert.equal(out, teiDoc(kept), `${layout} ${key} ${body}`);
+      }
+    }
+  }
+});
+
+test("TC-SEC-02 on the line of a page divider the caret rests at the next text, and typing there lands in the paragraph, never as character data of <div>", () => {
+  for (const layout of /** @type {const} */ (["lines", "flow"])) {
+    const { state, tv } = stateWith(LETTER, layout);
+    const pb = LETTER.indexOf('<pb n="2"');
+    const pbEnd = LETTER.indexOf("/>", pb) + 2;
+    const die = LETTER.indexOf("die Bedingungen");
+    for (const p of [pbEnd, pb, LETTER.indexOf("\n", pbEnd) + 3]) {
+      assert.equal(tv.visiblePos(state, p), die, `${layout} at ${p}`);
+      const out = edited(state, p, p, "X");
+      assert.ok(out.includes("<lb/>Xdie Bedingungen"), `${layout} at ${p}`);
+      assert.equal(string(out, "count(//t:div/text()[contains(., 'X')])"), "0");
+    }
+    // Behind the end tag of the paragraph before, still on its line, the caret rests at the end of its text.
+    const after = LETTER.lastIndexOf("</p>", pb) + 4;
+    const restlos = LETTER.indexOf("restlos") + "restlos".length;
+    assert.equal(tv.visiblePos(state, after), restlos, layout);
+    assert.ok(edited(state, after, after, "X").includes("restlosX\n"), layout);
+  }
+});
+
+test("TC-SEC-02 an empty mark is drawn as a box: the caret stands in it after its last letter is deleted, typing goes into it with its link, and Backspace once more removes the element", async () => {
+  const doc = teiDoc('<p>Herr <persName ref="#r">R</persName> hat</p>');
+  const { state, tv } = stateWith(doc, "lines");
+  const r = doc.indexOf("R<");
+  const emptied = pressKey(caretTo(state, r + 1), KEYS.Backspace);
+  assert.equal(emptied.sliceDoc(), doc.replace(">R<", "><"));
+  assert.equal(emptied.selection.main.head, r);
+  const box = /** @type {any} */ (tv.info(emptied)).hidden.find((/** @type {any} */ h) => h.from === r);
+  assert.ok(box && //.test(box.shows), "the end tag is drawn as a box");
+  const decos = [];
+  for (const c = /** @type {any} */ (tv.info(emptied)).deco.iter(); c.value; c.next()) if (c.value.spec.widget) decos.push(c.value.spec.widget);
+  const widget = decos.find((w) => /tv-empty/.test(w.cls));
+  assert.ok(widget && /tv-el-persName/.test(widget.cls) && /persName/.test(widget.tip), "the box has the colour of its mark and names it");
+  assert.equal(tv.visiblePos(emptied, r), r, "the caret rests in the box");
+  const typed = emptied.update({ changes: { from: r, insert: "S" }, selection: EditorSelection.cursor(r + 1), userEvent: "input.type" }).state;
+  assert.equal(string(typed.sliceDoc(), "string(//t:persName)"), "S");
+  assert.equal(string(typed.sliceDoc(), "string(//t:persName/@ref)"), "#r");
+  for (const key of /** @type {const} */ (["Backspace", "Delete"])) {
+    const gone = pressKey(caretTo(emptied, r), KEYS[key]).sliceDoc();
+    assert.equal(string(gone, "count(//t:persName)"), "0", key);
+    assert.equal(string(gone, "string(//t:p)"), "Herr  hat", key);
+  }
+  assert.deepEqual(await reported(), []);
+  // An empty unlinked mark found in a file is drawn the same way, with its open spot on the box.
+  const unlinked = teiDoc("<p>Herr <persName></persName> hat</p>");
+  const u = stateWith(unlinked, "lines");
+  const ws = [];
+  for (const c = /** @type {any} */ (u.tv.info(u.state)).deco.iter(); c.value; c.next()) if (c.value.spec.widget) ws.push(c.value.spec.widget.cls);
+  assert.ok(ws.some((c) => /tv-empty/.test(c) && /tv-open/.test(c)), ws.join(" | "));
+});
+
+const NOT_SEEN = "Nichts geschrieben: Das Eingegebene wäre in der Textansicht nicht zu sehen. Die XML-Ansicht zeigt den Quelltext.";
+const FLOW_BREAK = "Zeilenumbruch geschrieben. Im Fließtext ist er nicht zu sehen; die Ansicht „Zeilen“ zeigt ihn als neue Zeile.";
+/** The state after the view's own Enter with the caret at `at`, and the caret where it puts it. @param {EditorState} state @param {number} at */
+const pressEnter = (state, at) => {
+  const enter = /** @type {any} */ (state.facet(keymap).flat().find((b) => b.key === "Enter")).run;
+  const from = state.update({ selection: EditorSelection.cursor(at), filter: false }).state;
+  let next = from;
+  enter({ state: from, dispatch: (/** @type {any} */ t) => { next = "startState" in t ? t.state : from.update(t).state; } });
+  return next;
+};
+
+test("TC-SEC-02 typed input is seen: Enter at a line start draws an empty line, a space at a line end or start is drawn, and an Enter the flowing text does not show says so", async () => {
+  const doc = teiDoc("<p>eins\n      <lb/>zwei</p>");
+  const lines = stateWith(doc, "lines");
+  const zwei = caretTo(lines.state, doc.indexOf("zwei")).selection.main.head;
+  const entered = pressEnter(lines.state, zwei);
+  assert.notEqual(entered.sliceDoc(), doc);
+  assert.ok(readSource(entered.sliceDoc(), "lines").text.includes("eins\n\nzwei"));
+  assert.ok(lines.tv.drawn(entered).includes("eins\n\nzwei"), JSON.stringify(lines.tv.drawn(entered).slice(-40)));
+  for (const p of [doc.indexOf("eins") + 4, zwei]) {
+    const spaced = lines.state.update({ changes: { from: p, insert: " " }, selection: EditorSelection.cursor(p + 1), userEvent: "input.type" }).state;
+    assert.notEqual(spaced.sliceDoc(), doc, `space at ${p}`);
+    assert.notEqual(lines.tv.drawn(spaced), lines.tv.drawn(lines.state), `space at ${p}`);
+    assert.notEqual(readSource(spaced.sliceDoc(), "lines").text, readSource(doc, "lines").text, `space at ${p}`);
+  }
+  assert.deepEqual(await reported(), []);
+  const flow = stateWith(doc, "flow");
+  const flowEntered = pressEnter(flow.state, doc.indexOf("eins") + 4);
+  assert.equal(string(flowEntered.sliceDoc(), "count(//t:lb)"), "2");
+  assert.deepEqual(await reported(), [FLOW_BREAK]);
+  // Enter after the last text of the main text draws a line too, and a page break after it its divider.
+  for (const tail of ["", '\n    <pb n="2"/>']) {
+    const last = teiDoc(`<p>eins</p>${tail}`);
+    const s = stateWith(last, "lines");
+    const end = pressEnter(s.state, last.indexOf("eins") + 4);
+    assert.notEqual(s.tv.drawn(end), s.tv.drawn(s.state), tail);
+    assert.ok(s.tv.drawn(end).endsWith(`eins\n${tail ? "\nSeite 2" : ""}`), JSON.stringify(s.tv.drawn(end).slice(-30)));
+    assert.equal(readSource(end.sliceDoc(), "lines").text, `eins\n${tail ? "\n⎘" : ""}`);
+  }
+});
+
+test("TC-SEC-02 a line break in pasted text becomes in the lines layout what Enter writes, and stays a line end of the source in the flowing text", async () => {
+  const doc = teiDoc("<p>eins zwei</p>");
+  const at = doc.indexOf("zwei");
+  const pasted = (/** @type {"lines" | "flow"} */ layout) => stateWith(doc, layout).state.update({ changes: { from: at, insert: "a\nb" }, userEvent: "input.paste" }).state.sliceDoc();
+  assert.equal(pasted("lines"), doc.replace("eins zwei", "eins a\n    <lb/>bzwei"));
+  assert.equal(pasted("flow"), doc.replace("eins zwei", "eins a\nbzwei"));
+  assert.ok(readSource(pasted("flow"), "flow").text.includes("eins a bzwei"));
+  assert.deepEqual(await reported(), []);
+});
+
+test("TC-SEC-02 a drawn line is a line: after Enter at the end of a paragraph or page the caret rests on the new line, a click on it reaches it, typing goes onto it inside the paragraph, Backspace removes it and a second Enter adds another one", async () => {
+  for (const [word, next] of [["Liebe Frau Meingast!", "Vor allem"], ["restlos", "die Bedingungen"], ["Mit besten Grüssen Ihr", "Stefan"]]) {
+    const { state, tv } = stateWith(LETTER, "lines");
+    const at = LETTER.indexOf(word) + word.length;
+    const entered = pressEnter(state, at);
+    const h = entered.selection.main.head;
+    const src = entered.sliceDoc();
+    assert.equal(src.slice(h - 5, h), "<lb/>", word);
+    assert.equal(tv.visiblePos(entered, h), h, `${word}: the caret rests on the new line`);
+    const line = drawnLines(entered, tv, h);
+    assert.equal(line, drawnLines(entered, tv, at) + 1, `${word}: the caret is drawn on the line after the text`);
+    for (let p = at + 1; p < src.indexOf(next, h); p++) if (drawnLines(entered, tv, p) === line) assert.equal(tv.visiblePos(entered, p), h, `${word}: a click at ${p} on the new line`);
+    const typed = entered.update({ changes: { from: h, insert: "Q" }, selection: EditorSelection.cursor(h + 1), userEvent: "input.type" }).state.sliceDoc();
+    assert.equal(typed, `${src.slice(0, h)}Q${src.slice(h)}`, word);
+    assert.ok(readSource(typed, "lines").text.includes(`${word}\nQ\n`), word);
+    assert.equal(pressKey(entered, KEYS.Backspace).sliceDoc(), LETTER, `${word}: Backspace on the new line removes it`);
+    const twice = pressEnter(entered, h);
+    const h2 = twice.selection.main.head;
+    assert.equal(tv.visiblePos(twice, h2), h2, `${word}: the caret rests on the second new line`);
+    assert.ok(readSource(twice.sliceDoc(), "lines").text.includes(`${word}\n\n\n`), word);
+    const typed2 = twice.update({ changes: { from: h2, insert: "Q" }, selection: EditorSelection.cursor(h2 + 1), userEvent: "input.type" }).state.sliceDoc();
+    assert.ok(readSource(typed2, "lines").text.includes(`${word}\n\nQ\n`), word);
+  }
+  assert.deepEqual(await reported(), []);
+});
+
+test("TC-SEC-02 in a document with CRLF line ends the caret stands right behind what Enter and a paste of several lines wrote", async () => {
+  const crlf = LETTER.replace(/\n/g, "\r\n");
+  const typed = (/** @type {EditorState} */ s) => {
+    const h = s.selection.main.head;
+    return s.update({ changes: { from: h, insert: "Q" }, selection: EditorSelection.cursor(h + 1), userEvent: "input.type" }).state;
+  };
+  for (const layout of /** @type {const} */ (["lines", "flow"])) {
+    const { state } = stateWith(crlf, layout, "\r\n");
+    const at = state.doc.toString().indexOf("Vor allem") + "Vor al".length;
+    const entered = typed(pressEnter(state, at));
+    assert.ok(entered.sliceDoc().includes("Vor al\r\n        <lb/>Qlem"), `${layout} Enter: ${JSON.stringify(entered.doc.toString().slice(at - 6, at + 24))}`);
+    const pasted = typed(state.update({ changes: { from: at, insert: state.toText("a\r\nb") }, selection: EditorSelection.cursor(at + 3), userEvent: "input.paste" }).state);
+    const want = layout === "lines" ? "Vor ala\r\n        <lb/>bQlem" : "Vor ala\r\nbQlem";
+    assert.ok(pasted.sliceDoc().includes(want), `${layout} paste: ${JSON.stringify(pasted.doc.toString().slice(at - 6, at + 24))}`);
+  }
+  assert.deepEqual(await reported(), []);
+});
+
+const BETWEEN = "Nichts geschrieben: Die Auswahl beginnt zwischen Absätzen oder Seiten, vor dem ersten oder hinter dem letzten Text, wo kein Text stehen kann. Einen markierten Seitenumbruch entfernen Rücktaste und Entf.";
+
+test("TC-SEC-02 typing or pasting over a selection between blocks or pages is refused with the reason, and Backspace on a selected page break removes it", async () => {
+  const paper = readFileSync(new URL("../../docs/data/aufsatzablage/o_szd.2412.tei.xml", import.meta.url), "utf8");
+  const card = readFileSync(new URL("../../docs/data/lebensdokumente/o_szd.153.tei.xml", import.meta.url), "utf8");
+  const pb3 = paper.indexOf('<pb n="3"');
+  const pb3End = paper.indexOf("/>", pb3) + 2;
+  const div = card.indexOf(">", card.indexOf("<div")) + 1;
+  const last = card.indexOf("/>", card.indexOf('<pb n="2"')) + 2;
+  /** @type {[string, number, number][]} */
+  const cases = [[paper, pb3, pb3End], [card, div, card.indexOf('<pb n="1"')], [card, last, card.indexOf('<pb n="3"')]];
+  for (const [doc, from, to] of cases) {
+    for (const layout of /** @type {const} */ (["lines", "flow"])) {
+      const { state } = stateWith(doc, layout);
+      for (const userEvent of ["input.type", "input.paste"]) {
+        const out = state.update({ changes: { from, to, insert: "X" }, selection: EditorSelection.cursor(from + 1), userEvent }).state.sliceDoc();
+        assert.equal(out, doc, `${layout} ${userEvent} over ${JSON.stringify(doc.slice(from, to))}`);
+        assert.deepEqual(await reported(), [BETWEEN], `${layout} ${userEvent} over ${JSON.stringify(doc.slice(from, to))}`);
+      }
+    }
+  }
+  const { state } = stateWith(paper, "lines");
+  const gone = state.update({ changes: { from: pb3, to: pb3End }, selection: EditorSelection.cursor(pb3), userEvent: "delete.selection" }).state.sliceDoc();
+  assert.equal(gone, paper.slice(0, pb3) + paper.slice(pb3End));
+  assert.deepEqual(await reported(), []);
+});
+
+/** A seeded generator of numbers in [0, 1). @param {number} seed */
+function seeded(seed) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = s;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Text standing directly in an element of the letter that holds none of its own, where the view draws none. */
+const NO_TEXT_THERE = "count(//t:body/text()[normalize-space()] | //t:div/text()[normalize-space()])";
+
+for (const [layout, seed, separator] of /** @type {const} */ ([["lines", 1222, "\n"], ["flow", 2026, "\n"], ["lines", 2412, "\r\n"]])) {
+  const crlf = separator === "\r\n";
+  const start = crlf ? LETTER.replace(/\n/g, "\r\n") : LETTER;
+  test(`TC-SEC-02 seeded sequence of ordinary work on the letter${crlf ? " with CRLF line ends" : ""} in the ${layout} layout: typing, Enter also at the end of paragraphs and pages, the deleting keys, clicks and selections also between blocks, cut, paste of words and lines, undo and redo keep the document well-formed, put typed text on the line where the caret is drawn and the caret behind it, change what a reader sees as each key says at the caret or leave the source as it was, and undo leads back to the bytes of the start`, { timeout: 120000 }, async () => {
+    const tv = textView(source.textView, hooks, layout);
+    // Every step its own undo step, kept, so that undo can lead back to the start.
+    let state = EditorState.create({ doc: start, extensions: [EditorState.lineSeparator.of(separator), sameLineBreaks, history({ minDepth: 1e6, newGroupDelay: 0 }), tv.extension] });
+    const random = seeded(seed);
+    const pick = (/** @type {number} */ n) => Math.floor(random() * n);
+    const root = /** @type {any} */ (tv.info(state)).root;
+    const somewhere = () => tv.visiblePos(state, root.from + pick(state.doc.length - root.from - 30));
+    /** A run where text cannot stand: between blocks or pages, before the first text or behind the last. */
+    const between = () => {
+      const built = /** @type {any} */ (tv.info(state));
+      const runs = [...built.gaps.filter((/** @type {any} */ g) => g.wall && !g.end), { from: built.root.from, to: tv.visiblePos(state, 0) }, { from: tv.visiblePos(state, state.doc.length), to: built.root.to }];
+      return runs[pick(runs.length)];
+    };
+    /** The end of the text of a paragraph or a page, where Enter starts a line at its end. */
+    const blockEnd = () => {
+      const walls = /** @type {any} */ (tv.info(state)).gaps.filter((/** @type {any} */ g) => g.wall && !g.end);
+      return walls.length && random() < 0.85 ? walls[pick(walls.length)].from : tv.visiblePos(state, state.doc.length);
+    };
+    state = caretTo(state, somewhere());
+    /** @type {string[]} */
+    const steps = [];
+    let clipboard = "fern";
+    let context = "";
+    /** @type {number[]} steps that follow a placed one, such as typing after Enter */
+    const forced = [];
+    const fail = (/** @type {string} */ why) => assert.fail(`seed ${seed}, step ${steps.at(-1)?.split(":")[0]}: ${why}\n${context}\n${steps.slice(-25).join("\n")}`);
+    refusals.length = 0;
+    for (let i = 0; i < 4000; i++) {
+      // Offsets count a line end as one, as the editor does, also where the bytes hold CRLF.
+      const doc = state.doc.toString();
+      const bytes = state.sliceDoc();
+      const wasForced = forced.length > 0;
+      let roll = forced.shift() ?? pick(18);
+      let aim = "";
+      if (roll < 14 && !wasForced && random() < 0.3) state = caretTo(state, somewhere());
+      if (roll === 14) {
+        // Enter at the end of a paragraph or page, then typing and Backspace on the new line.
+        state = caretTo(state, blockEnd());
+        aim = "at a block end, ";
+        roll = 4;
+        forced.push(...(random() < 0.5 ? [0, 5, 5] : [4, 0, 5]));
+      } else if (roll === 15) {
+        // A paste of several lines, then typing behind it.
+        clipboard = `${["fern", "nah", "weit"][pick(3)]}\n${["hin", "her", "ab"][pick(3)]}`;
+        roll = 11;
+        forced.push(0);
+      } else if (roll === 16) {
+        // A click that ends in the run between blocks, then typing.
+        const g = between();
+        state = caretTo(state, g.from + pick(g.to - g.from + 1));
+        aim = "after a click between blocks, ";
+        roll = 0;
+      }
+      const head = state.selection.main.head;
+      const before = state;
+      const read = readSource(doc, layout);
+      const where = `${JSON.stringify(doc.slice(head - 12, head))}|${JSON.stringify(doc.slice(head, head + 12))}`;
+      /** @type {{ insert: string } | { back: boolean } | null} */
+      let expect = null;
+      let name = "";
+      if (roll <= 3) {
+        const c = "aeinrstuäß "[pick(11)];
+        name = `type ${JSON.stringify(c)}`;
+        state = state.update({ changes: { from: head, insert: c }, selection: EditorSelection.cursor(head + 1), userEvent: "input.type" }).state;
+        expect = { insert: c };
+      } else if (roll === 4) {
+        if (tv.markAt(state, head)) continue;
+        name = "Enter";
+        state = pressEnter(state, head);
+        expect = { insert: layout === "lines" ? "\n" : " " };
+      } else if (roll <= 8) {
+        const [key, run] = DELETING[[0, 1, 0, 1, 2, 3][roll - 5] ?? pick(DELETING.length)];
+        name = key;
+        let next = state;
+        run(commandView(state, tv, (/** @type {any} */ tr) => { next = tr.state; }));
+        state = next;
+        if (key === "Backspace" || key === "Delete") expect = { back: key === "Backspace" };
+      } else if (roll <= 10 || roll === 17) {
+        // Selections stay short, so that the document keeps the size of a letter over thousands of steps.
+        let a = somewhere();
+        let b = tv.visiblePos(state, Math.min(a + 1 + pick(60), state.doc.length));
+        if (roll === 17) {
+          // One that lies in the run between blocks, such as a page break alone.
+          const g = between();
+          const pages = /** @type {any} */ (tv.info(state)).tokens.filter((/** @type {any} */ t) => t.name === "pb" && t.from >= g.from && t.to <= g.to);
+          const pb = pages.length && random() < 0.5 ? pages[pick(pages.length)] : null;
+          a = pb ? pb.from : g.from + pick(g.to - g.from);
+          b = pb ? pb.to : a + 1 + pick(g.to - a);
+        }
+        if (b <= a) continue;
+        const kind = roll === 17 ? 1 + pick(2) * 2 : pick(3);
+        name = `${["delete", "type over", "cut", "paste over"][kind]} ${a}..${b}`;
+        if (kind === 2) clipboard = [...(plainText(doc.slice(a, b)) || clipboard)].slice(0, 40).join("");
+        const insert = kind === 1 ? "Q" : kind === 3 ? state.toText(clipboard.replace(/\n/g, state.lineBreak)) : "";
+        state = state.update({ changes: { from: a, to: b, insert }, selection: EditorSelection.cursor(a + insert.length), userEvent: ["delete.selection", "input.type", "delete.cut", "input.paste"][kind] }).state;
+      } else if (roll === 11) {
+        name = `paste ${JSON.stringify(clipboard.slice(0, 20))}`;
+        // As the editor pastes: the line ends of the document, and the caret behind the pasted text.
+        const pasted = state.toText(clipboard.replace(/\n/g, state.lineBreak));
+        state = state.update({ changes: { from: head, insert: pasted }, selection: EditorSelection.cursor(head + pasted.length), userEvent: "input.paste" }).state;
+        // Words and lines of words are judged; a clipboard cut from the letter may hold white space the reading joins.
+        if (/^[^\s]+(\n[^\s]+)*$/.test(clipboard)) expect = { insert: layout === "lines" ? clipboard : clipboard.replace(/\n/g, " ") };
+      } else {
+        name = roll === 12 ? "undo" : "redo";
+        state = pressKey(state, roll === 12 ? UNDO : REDO);
+        // The caret undo leaves is not judged; the next step starts where the view lets it stand.
+        state = caretTo(state, state.selection.main.head);
+      }
+      steps.push(`${i}: ${aim}${name} at ${head} ${where}`);
+      const out = state.sliceDoc();
+      const said = await reported();
+      if (out === bytes) continue;
+      const now = state.doc.toString();
+      let d = 0;
+      while (d < doc.length && doc[d] === now[d]) d++;
+      context = `source before ${JSON.stringify(doc.slice(d - 40, d + 40))}\nsource after  ${JSON.stringify(now.slice(d - 40, d + 40))}`;
+      if (!wellFormed(out)) fail("libxml2 does not read the document");
+      if (string(out, NO_TEXT_THERE) !== "0") fail("text was written where the view draws none, directly in <body> or <div>");
+      const reading = readSource(now, layout);
+      if (name === "Enter" && layout === "flow" && reading.text === read.text && said.includes(FLOW_BREAK)) continue;
+      // Undo and redo repeat earlier steps; one the view does not show is named by its note, which needs a page.
+      if (reading.text === read.text && (name === "undo" || name === "redo")) continue;
+      // Without any text the view shows its note that the main text holds none, with no page or line.
+      if (reading.text === "" && [...read.text.replace(/[\s⎘]/g, "")].length === 1) continue;
+      if (reading.text === read.text) fail(`the source changed and nothing a reader sees (${said.join(" / ")})`);
+      if (!expect) continue;
+      const found = changedAt(read.text, reading.text, read.lo[head], read.hi[head], expect);
+      if (!found) fail(`what a reader sees changed other than by the key at the caret: ${JSON.stringify(read.text.slice(read.lo[head] - 15, read.hi[head] + 15))} became ${JSON.stringify(reading.text.slice(read.lo[head] - 15, read.hi[head] + 16))}`);
+      if (!("insert" in expect) || !found?.plain) continue;
+      // Typed text stands on the line the caret was drawn on, counted from the first text.
+      const first = tv.visiblePos(before, 0);
+      const drawnLine = drawnLines(before, tv, head) - drawnLines(before, tv, first);
+      const readLine = readLines(read.text, found.at) - readLines(read.text, read.lo[first]);
+      // A caret a cut or deletion left before the first text is drawn before it, and typing goes to that text (placeFor); it is not judged here.
+      if (name !== "Enter" && head >= first && drawnLine !== readLine) fail(`typed on drawn line ${drawnLine}, written on line ${readLine} of the reading: ${JSON.stringify(reading.text.slice(found.at - 20, found.at + 20))}`);
+      // And the caret stands right behind what was written.
+      const behind = found.at + expect.insert.length;
+      const h = state.selection.main.head;
+      if (reading.lo[h] > behind || reading.hi[h] < behind) fail(`the caret stands at ${h}, drawn at ${reading.lo[h]}..${reading.hi[h]} of the reading, not behind what was written at ${behind}: ${JSON.stringify(now.slice(h - 20, h))}|${JSON.stringify(now.slice(h, h + 20))}`);
+    }
+    for (let n = 0; n < 1e5 && pressKey(state, UNDO) !== state; n++) state = pressKey(state, UNDO);
+    assert.equal(state.sliceDoc(), start, `seed ${seed}: undo leads back to the start`);
+  });
+}

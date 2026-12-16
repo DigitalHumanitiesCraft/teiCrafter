@@ -222,6 +222,26 @@ test("TC-PRO-01 the look through tags walks the tokens of the scanner, so a comm
   }
 });
 
+test("TC-PRO-01 what the judgement of an edge read is kept between edits only while it holds: an edit that moves tokens, and one that ends the place where the scanner stopped, make it read again", () => {
+  const placed = (/** @type {string} */ doc) => {
+    const from = doc.indexOf("Nizza", doc.indexOf("<body"));
+    return EditorState.create({ doc, extensions: [proposalField] }).update({ effects: setProposals.of([{ ...onBody("n", "Nizza"), from, to: from + 5 }]) }).state;
+  };
+  // A bare „>“ before the passage, so its judgement reads one character. „<!--“ typed apart from it makes the text up to the passage a comment, which then stands at its start and is judged by the tag rule; a whole comment typed there moves no token behind it.
+  const bare = LETTER.replace(" Nizza, den", " Wort Ort -->Nizza, den");
+  const word = bare.indexOf("Wort Ort") + 4;
+  assert.deepEqual(pendingIn(placed(bare)), ["n:Nizza"]);
+  assert.deepEqual(pendingIn(placed(bare).update({ changes: { from: word, insert: "<!--" } }).state), []);
+  assert.deepEqual(pendingIn(placed(bare).update({ changes: { from: word, insert: "<!-- x -->" } }).state), ["n:Nizza"]);
+  // A processing instruction without a target stops the scanner before the passage, so its judgement cannot read past it. A letter typed there, which moves no token, lets the scanner read on, and the space deleted before the comment at the start of the passage is then judged.
+  const stopped = LETTER.replace(" Nizza, den", " <? x?>Wort <!--c-->Nizza, den");
+  let s = placed(stopped);
+  s = s.update({ changes: { from: stopped.indexOf("<? x?>") + 2, insert: "p" } }).state;
+  assert.deepEqual(pendingIn(s), ["n:Nizza"]);
+  const space = s.doc.toString().indexOf("Wort <!--c-->") + 4;
+  assert.deepEqual(pendingIn(s.update({ changes: { from: space, to: space + 1 } }).state), []);
+});
+
 test("TC-PRO-01 an empty element directly at an edge withdraws the proposal: it is neither the start tag nor the end tag the tag rule allows, and whether a line break divides a word depends on its @break, which the rule does not read", () => {
   const conte = onBody("c", "Conte");
   const line = LETTER.slice(conte.to, LETTER.indexOf("<lb/>", conte.to) + 5);
@@ -274,4 +294,52 @@ test("an edit inside a proposal withdraws it, an edit elsewhere moves it", () =>
   assert.deepEqual(state.field(proposalField).map((x) => x.id), ["b"]);
   state = state.update({ effects: dropProposal.of("b") }).state;
   assert.deepEqual(state.field(proposalField), []);
+});
+
+test("TC-PRO-01 typing with two hundred pending proposals behind line breaks scans the text at most once per key, and not at all where no edit comes near an edge whose neighbour is markup", (t) => {
+  // The longest work of the repository, with a proposal on the word after two hundred of its line breaks, spread over the whole body.
+  const text = readFileSync(new URL("../../docs/data/werke/o_szd.273.tei.xml", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  const lb = /<lb\/>(\p{L}{4,})/gu;
+  lb.lastIndex = text.indexOf("<body");
+  const words = [...text.matchAll(lb)].filter((m) => /** @type {number} */ (m.index) > text.indexOf("<body"));
+  const proposals = Array.from({ length: 200 }, (_, i) => {
+    const m = words[Math.floor((i * words.length) / 200)];
+    const from = /** @type {number} */ (m.index) + 5;
+    return { id: `p${i}`, from, to: from + m[1].length, element: "persName", attributes: {}, text: m[1], basis: [], doubt: "" };
+  });
+  assert.equal(proposals.length, 200);
+  // The field hands the scanner the whole new text as a string, and nothing else here asks for it, so the strings made of the whole text are the scans. A count does not depend on the load of the machine.
+  const whole = Object.getPrototypeOf(Object.getPrototypeOf(EditorState.create({ doc: text }).doc));
+  const toString = whole.toString;
+  let scans = 0;
+  whole.toString = /** @this {{ length: number }} */ function () {
+    if (this.length >= text.length) scans += 1;
+    return toString.call(this);
+  };
+  t.after(() => {
+    whole.toString = toString;
+  });
+  let state = EditorState.create({ doc: text, extensions: [proposalField] }).update({ effects: setProposals.of(proposals) }).state;
+  assert.equal(scans, 1, "loading the proposals scans once for all of them, which also shows that the count sees a scan");
+  /** Scans for each of twenty keys typed from a position on. @param {() => number} where @param {string} key */
+  const perKey = (where, key) =>
+    Array.from({ length: 20 }, () => {
+      const before = scans;
+      state = state.update({ changes: { from: where(), insert: key } }).state;
+      return scans - before;
+    });
+  const each = (/** @type {number} */ n) => Array(20).fill(n);
+  const far = text.indexOf("einige wenige") + 7;
+  assert.ok(far > proposals[0].to && far < proposals[199].from && !/[<>]/.test(text.slice(far - 10, far + 10)), "the far place lies in plain text between proposals");
+  assert.ok(proposals.every((p) => p.to <= far || p.from >= far + 10), "no proposal lies at the far place");
+  // Letters typed far from every edge: no scan at all.
+  assert.deepEqual(perKey(() => far, "x"), each(0), "letters far from every edge");
+  // A hyphen may close a comment and so move every token behind it, which only a scan can tell: one scan, shared by all four hundred edges.
+  assert.deepEqual(perKey(() => far, "-"), each(1), "hyphens far from every edge");
+  // Spaces typed just before the line break of a proposal: the empty element is a boundary the judgement stops at, so no scan.
+  assert.deepEqual(perKey(() => state.field(proposalField)[100].from - 5, " "), each(0), "spaces before the line break of a proposal");
+  assert.equal(state.field(proposalField).length, 200);
+  // A letter typed onto the word of a proposal is judged, and withdraws it: one scan for that edge.
+  assert.deepEqual(perKey(() => state.field(proposalField)[0].to, "x"), each(1), "a letter judged at an edge");
+  assert.equal(state.field(proposalField).length, 180);
 });
