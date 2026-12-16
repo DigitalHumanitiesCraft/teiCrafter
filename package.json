@@ -10,7 +10,8 @@
     "browser": "node --test --test-concurrency=1 \"test/browser/*.test.mjs\"",
     "fidelity": "python tools/fidelity/fidelity.py && python -m unittest discover -s tools/fidelity -p \"test_*.py\"",
     "check": "npm run unit && npm run browser && npm run fidelity",
-    "size": "node test/size-check.mjs"
+    "size": "node test/size-check.mjs",
+    "edition": "node tools/check-edition.mjs . --annotation template/example/knowledge/annotation.md --require-annotation"
   },
   "devDependencies": {
     "playwright": "1.64.1"

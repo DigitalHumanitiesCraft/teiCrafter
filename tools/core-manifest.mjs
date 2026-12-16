@@ -20,7 +20,7 @@ export const CORE = fileURLToPath(new URL("../docs/core/", import.meta.url));
 const NAME = "MANIFEST.sha256";
 
 /** Every file below `dir` as a path relative to it with forward slashes, sorted. @param {string} dir */
-function files(dir) {
+export function files(dir) {
   /** @param {string} at @returns {string[]} */
   const walk = (at) => readdirSync(at, { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? walk(join(at, d.name)) : [join(at, d.name)]));
   return walk(dir)
@@ -51,6 +51,17 @@ export function manifestProblems(dir = CORE) {
   }
   // A list with CRLF was converted on checkout, and so probably was every text file of the core.
   if (recorded.includes("\r\n")) return [`${NAME} has CRLF line endings: Git converted the core on checkout. docs/core/.gitattributes must be committed with it`];
+  return differences(dir, recorded);
+}
+
+/**
+ * What differs between a core folder and a hash list given as text, one line
+ * per file: a file the list names that is missing or changed, and a file the
+ * list does not name. The list of the folder itself is never compared.
+ * @param {string} dir @param {string} recorded the text of a MANIFEST.sha256
+ * @returns {string[]}
+ */
+export function differences(dir, recorded) {
   /** @param {string} text */
   const parse = (text) => new Map(text.split("\n").filter(Boolean).map((line) => [line.slice(66), line.slice(0, 64)]));
   const want = parse(recorded);

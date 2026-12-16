@@ -93,14 +93,15 @@ function scanned(dir, only) {
 /**
  * The text the index of an edition folder must have for its files.
  * @param {string} [dir] the edition folder
- * @param {{ list?: string }} [options] a file listing the documents
+ * @param {{ list?: string, entries?: { objectId: string, collection: string, target?: string }[] }} [options]
+ *   a file listing the documents, or the listed documents themselves
  */
-export async function buildIndex(dir = DOCS, { list } = {}) {
+export async function buildIndex(dir = DOCS, { list, entries: given } = {}) {
   const source = await editionOf(dir);
   const named = !!source.collections?.length;
   const configured = named ? source.collections : [{ key: "documents", label: source.name }];
   const collections = configured.map((/** @type {{ key: string, label: string }} */ { key, label }) => ({ key, label, documents: /** @type {any[]} */ ([]) }));
-  const entries = list ? JSON.parse(await readFile(list, "utf8")).documents : scanned(dir, named ? null : "documents");
+  const entries = given ?? (list ? JSON.parse(await readFile(list, "utf8")).documents : scanned(dir, named ? null : "documents"));
   // Open work as the editor counts it, from the same action registry.
   const actions = source.actions ? loadActions(JSON.parse(await readFile(join(dir, source.actions), "utf8"))) : [];
   const openWork = openWorkFor(actions, source.openWork);
