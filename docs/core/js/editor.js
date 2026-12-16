@@ -149,8 +149,22 @@ const chrome = EditorView.theme({
   ".tv-empty.tv-unlinked": { borderColor: "var(--muted)", borderStyle: "dashed" },
   ".tv-empty.tv-open": { borderColor: "var(--orange)", backgroundColor: "color-mix(in oklch, var(--orange) 10%, transparent)" },
   // The border between two cells of a table row, and an empty cell as a dotted
-  // box of a cell's width, so that the columns of a row can be counted.
-  ".tv-cell": { color: "var(--muted)", paddingInline: "0.45em", fontWeight: "400" },
+  // box of a cell's width, so that the columns of a row can be counted. The
+  // border is a box with a background colour: the glyph it stands for keeps
+  // its place in the text the view reads, unseen, because a glyph with
+  // subpixel smoothing draws coloured fringes at a pixel ratio of 1.
+  ".tv-cell": {
+    display: "inline-block",
+    width: "1px",
+    height: "1.1em",
+    marginInline: "0.45em",
+    verticalAlign: "-0.2em",
+    backgroundColor: "var(--muted)",
+    color: "transparent",
+    overflow: "hidden",
+  },
+  // A closed empty cell after a border draws its box beside the line, inside the room its margin keeps.
+  ".tv-cell.tv-cell-closed": { position: "relative", overflow: "visible", marginInlineEnd: "calc(0.9em + 1.6em + 2px)" },
   ".tv-cell-empty": {
     display: "inline-block",
     width: "1.6em",
@@ -161,11 +175,11 @@ const chrome = EditorView.theme({
   },
   ".tv-cell-closed::after": {
     content: '""',
-    display: "inline-block",
+    position: "absolute",
+    insetInlineStart: "calc(1px + 0.45em)",
+    insetBlockStart: "0.025em",
     width: "1.6em",
     height: "1.05em",
-    verticalAlign: "-0.2em",
-    marginInlineStart: "0.45em",
     border: "1px dotted var(--muted)",
     borderRadius: "2px",
   },
@@ -512,14 +526,18 @@ export function createEditor(parent, { elements, keys, onChange, onCaret, onZoom
       view.dispatch({ selection: { anchor: to, head: from }, effects: EditorView.scrollIntoView(from, { y: "center", x: "nearest", xMargin: 48 }) });
       view.focus();
     },
-    /** Screen rectangle of the selection start, or null when it is scrolled out. */
+    /** Screen rectangle of the selection start, or null when it is scrolled out of the editor or the window. */
     selectionCoords() {
       const { from, to } = view.state.selection.main;
       const start = view.coordsAtPos(from);
       const end = view.coordsAtPos(to) ?? start;
       const box = view.scrollDOM.getBoundingClientRect();
-      if (!start || start.bottom < box.top || start.top > box.bottom) return null;
+      if (!start || start.bottom < Math.max(box.top, 0) || start.top > Math.min(box.bottom, window.innerHeight)) return null;
       return { left: start.left, top: start.top, bottom: end.bottom };
+    },
+    /** Scrolls the start of the selection into view, the editor and the page around it, without moving the selection. */
+    revealSelection() {
+      view.dispatch({ effects: EditorView.scrollIntoView(view.state.selection.main.from, { y: "center" }) });
     },
     /**
      * Shows another document in a fresh state: undo cannot bring back the

@@ -251,3 +251,35 @@ test("a 360 px desktop window stays a full editor", async () => {
     await app.close();
   }
 });
+
+test("at 360 px Ctrl+. opens the menu for a selection whose start is scrolled above the view: the start comes into view and the menu stands there with the focus", async () => {
+  const app = await openEditor(browser, server.origin, { path: DOC, device: { viewport: { width: 360, height: 740 } } });
+  try {
+    const { page } = app;
+    await page.waitForFunction(() => document.getElementById("wf-label")?.textContent === "Wohlgeformt", null, { timeout: 15000 });
+    // A selection from the salutation to far below it, then the editor scrolled so that its start lies above the view.
+    const scrolled = await page.evaluate(async () => {
+      const { EditorView } = await import("./core/vendor/codemirror/codemirror.js");
+      const view = /** @type {any} */ (EditorView.findFromDOM(/** @type {HTMLElement} */ (document.querySelector(".cm-editor"))));
+      const text = view.state.sliceDoc();
+      const from = text.indexOf("Liebe Frau Meingast!");
+      view.dispatch({ selection: { anchor: from, head: from + "Liebe Frau Meingast!".length } });
+      view.focus();
+      view.scrollDOM.scrollTop = view.scrollDOM.scrollHeight;
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const start = view.coordsAtPos(from);
+      return !start || start.bottom < view.scrollDOM.getBoundingClientRect().top;
+    });
+    assert.equal(scrolled, true, "the start of the selection is not scrolled out");
+    await page.keyboard.press("Control+.");
+    await page.waitForFunction(() => !document.getElementById("actions")?.hidden && document.getElementById("actions")?.contains(document.activeElement), null, { timeout: 5000 });
+    const placed = await page.evaluate(() => {
+      const r = /** @type {HTMLElement} */ (document.getElementById("actions")).getBoundingClientRect();
+      return r.top >= 0 && r.bottom <= innerHeight;
+    });
+    assert.equal(placed, true, "the menu stands inside the window");
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});

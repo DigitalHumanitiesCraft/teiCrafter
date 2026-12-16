@@ -154,17 +154,19 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
   /** Whether an action waits for its pattern, so a second key does not run another. */
   let running = false;
 
+  /** Places the menu at the start of the selection; false, with the menu hidden, where that start is out of view. */
   function position() {
     const at = editor.selectionCoords();
     if (!at) {
       menu.hidden = true;
-      return;
+      return false;
     }
     const width = menu.offsetWidth || 320;
     menu.style.left = `${Math.max(8, Math.min(at.left, window.innerWidth - width - 8))}px`;
     // Below the selected line, or above it when there is no room below.
     const below = at.bottom + 6;
     menu.style.top = `${below + menu.offsetHeight < window.innerHeight - 8 ? below : Math.max(8, at.top - menu.offsetHeight - 6)}px`;
+    return true;
   }
 
   /**
@@ -204,12 +206,31 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
     const known = note ? null : spotAction();
     suggest(known);
     menu.hidden = false;
-    position();
     // Without a suggestion Enter must not apply an arbitrary action, so the
     // menu itself takes the focus; the arrow keys still reach every item. That
     // also holds until the patterns have answered.
-    if (withFocus) /** @type {HTMLElement} */ ((known && items[0]) || menu).focus();
-    showLetters();
+    const focus = () => {
+      if (withFocus) /** @type {HTMLElement} */ ((known && items[0]) || menu).focus();
+      showLetters();
+    };
+    if (position()) focus();
+    else if (withFocus) {
+      // A request from the keyboard for a selection whose start is scrolled
+      // out, as on a narrow screen, brings that start into view, and the menu
+      // follows once the editor has scrolled.
+      editor.revealSelection();
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          if (mine !== opening) return;
+          menu.hidden = false;
+          if (position()) {
+            focus();
+            // An answer of the patterns that came while the menu was hidden is shown now.
+            if (matched?.answer) show(matched.answer);
+          } else report("Das Menü steht am Anfang der Markierung, der nicht in die Ansicht gebracht werden konnte. Bitte dorthin scrollen und Strg+. erneut drücken.");
+        }),
+      );
+    }
     /** @param {Matched} answer */
     const show = (answer) => {
       if (mine !== opening || menu.hidden || editor.selection().text !== text) return;

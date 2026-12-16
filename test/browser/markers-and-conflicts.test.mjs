@@ -51,9 +51,19 @@ for (const view of ["xml", "text"]) {
       await page.locator(".cm-content").click();
       await page.keyboard.press("Control+Home");
       let steps = 0;
+      /** The source each F8 selected, in order. @type {string[]} */
+      const picked = [];
       while ((await label(page, "#work-label")) !== "Keine offenen Stellen" && steps < 20) {
         await page.keyboard.press("F8");
         await page.waitForTimeout(150);
+        picked.push(
+          await page.evaluate(async () => {
+            const { EditorView } = await import("./core/vendor/codemirror/codemirror.js");
+            const view = /** @type {any} */ (EditorView.findFromDOM(/** @type {HTMLElement} */ (document.querySelector(".cm-editor"))));
+            const { from, to } = view.state.selection.main;
+            return view.state.sliceDoc(from, to);
+          }),
+        );
         if (steps === 0) {
           const suggested = await page.evaluate(() => document.activeElement?.dataset.action);
           check("F8 selects a marker and focuses its suggested action", ["del", "unclear", "add"].includes(suggested), suggested);
@@ -72,6 +82,9 @@ for (const view of ["xml", "text"]) {
         steps++;
       }
       check("all open spots resolved by F8 and Enter", (await label(page, "#work-label")) === "Keine offenen Stellen", `${initial}, ${steps} steps`);
+      // The uncertain reading wraps the deletion marker in it, which the next F8 then resolves inside the new mark.
+      const outer = picked.indexOf("H~~amb~~[?]");
+      check("after resolving a marker F8 goes to the marker left inside it", outer >= 0 && picked[outer + 1] === "~~amb~~", picked.join(" | "));
       await page.keyboard.press("F8");
       await page.waitForTimeout(200);
       check("F8 without open spots says so", (await label(page, "#xml-status")) === "Keine offenen Stellen mehr.");

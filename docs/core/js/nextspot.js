@@ -54,7 +54,13 @@ export function createNextSpot({ editor, checks, registry, views, menu, card, re
       return true;
     }
     const { from } = editor.selection();
-    const next = spots.find((s) => s.from > from) ?? spots[0];
+    // A spot that ends right before the end tags in front of the caret lies
+    // inside the mark just written, as the deletion in „H~~amb~~[?]“ after the
+    // action of the uncertain reading wrapped it, and comes next; else the
+    // caret behind the end tag would pass it.
+    const text = editor.docText();
+    const inner = spots.filter((s) => s.to < from && /^(?:<\/[^<>]+>)+$/.test(text.slice(s.to, from))).at(-1);
+    const next = inner ?? spots.find((s) => s.from > from) ?? spots[0];
     editor.select(next.from, next.to);
     const kind = registry.openWork.find((d) => d.key === next.key);
     if (next.key === "proposal") {

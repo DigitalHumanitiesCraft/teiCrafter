@@ -115,6 +115,12 @@ test("TC-EDT-05 in the text view each row is a line, its cells stand apart by a 
     await page.waitForSelector(".cm-textview .tv-cell");
     assert.equal(await page.locator(".cm-textview .tv-cell").count(), 6);
     assert.equal(await page.locator(".cm-textview .tv-cell-empty").count(), 2);
+    // The border is a box with a background colour and no visible glyph, which would show coloured fringes at a pixel ratio of 1.
+    const border = await page.locator(".cm-textview .tv-cell").first().evaluate((el) => {
+      const style = getComputedStyle(el);
+      return { glyph: style.color, fill: style.backgroundColor, width: el.getBoundingClientRect().width };
+    });
+    assert.deepEqual([border.glyph, border.fill !== "rgba(0, 0, 0, 0)", border.width], ["rgba(0, 0, 0, 0)", true, 1], JSON.stringify(border));
     const row = await page.locator(".cm-line", { hasText: "Holz für den Ofen" }).innerText();
     assert.equal(row.trim(), "3. Mai│Holz für den Ofen│12");
     await caretAt(page, "Holz");
