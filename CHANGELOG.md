@@ -14,6 +14,9 @@ The first working state from which a project builds the editor of its edition wi
 - A slot that is absent switches its feature off. A slot takes data where data suffice and a pure function where a transformation is needed.
 - The default edition in `docs/edition/` opens any TEI file from the computer, validates it against TEI All and fills no slot beyond name, product, storage key and schema set.
 
+- The slot `textView` takes `cells`, the elements drawn as cells of a table row, by default `cell`. Rows and tables are blocks by default, so an edition needs no setting for tables. An edition that lists `cell` among its `blocks` or `marks` keeps its own drawing.
+- An edition whose `manifestFor` returns no address shows the page images the document names in its own `facsimile`, where it names any.
+
 <!-- To be completed after step 2: the registry form of actions.json (element, fixed attribute values, attributes with kind, registers, values, required, ask, requireOne), value kinds taken from the RELAX NG of the edition, and the general value editors that replace the person, place, organisation and date dialogs together with the slots person, organisation and place. -->
 <!-- To be completed after step 3: the slot that names the language of the interface, and optional labels of the edition. -->
 <!-- To be completed after step 4: the poem edition in docs/edition/. -->
@@ -30,6 +33,8 @@ The first working state from which a project builds the editor of its edition wi
 - The interface was redesigned, with a reading version for small touch screens.
 - Another facsimile is loaded through an icon button in the facsimile toolbar, and the font size of the editor through one button whose panel holds the three former controls. An overview of the keyboard shortcuts opens from the footer and takes its rows from the keys the editor binds and the actions switched on.
 - The actions dialog says when only the fallback schema checks the actions, and its button names the download of the registry file while no folder is chosen. A save whose bytes are confirmed stays saved when the digest of the file fails afterwards, and the next save of that file asks before it overwrites.
+- The facsimile shows the images a document names in `facsimile/surface/graphic`, tied to its page breaks by `pb/@facs` or `surface/@start`. A relative address is resolved against the address of a document of the document list. For a file of the computer the person opens the image folder, and each image is found by the longest ending of its path in that folder. Only http and https addresses are loaded, a page without an image says why, and page turning and following the caret work as with IIIF.
+- In the text view the cells of a table row stay on its line, apart by a drawn border, and an empty cell is drawn as a box. Typing, deleting and wrapping across the border of a cell, and Enter inside a cell, are refused with a message, and text in a cell is edited and marked as elsewhere.
 - The frozen application, the paused library and their tooling left the repository. They stay in Git history, last whole at commit `0c0922a`, and their documents under `knowledge/frozen/`.
 
 ### Checked

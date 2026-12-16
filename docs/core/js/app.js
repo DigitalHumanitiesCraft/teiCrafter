@@ -36,7 +36,7 @@ import { openSpotsField, openSpotsIn, setOpenSpots } from "./spots.js";
 import { scannedFacts } from "./state.js";
 import { createStatus, reportUnhandled } from "./status.js";
 import { documentFacts, pageAtOffset, parseXml } from "./tei.js";
-import { markName } from "./textview.js";
+import { CELL_SELECTION, crossesCell, markName } from "./textview.js";
 import { attachTooltips } from "./tooltip.js";
 import { $, icon, preferences } from "./ui.js";
 import { identify, valuesProblem } from "./valueeditors.js";
@@ -255,7 +255,12 @@ const editor = createEditor($("editor"), {
   },
 });
 
-const facsimile = createFacsimile({ opened: () => opened, manifestFor: edition.manifestFor });
+const facsimile = createFacsimile({
+  opened: () => opened,
+  manifestFor: edition.manifestFor,
+  // A document of the list has an address its images are resolved against; a file of the computer has none.
+  source: () => ({ text: editor.text, base: files.path ? new URL(files.path, location.href).href : null }),
+});
 const { viewer } = facsimile;
 
 attachSplit({ workspace: $("workspace"), splitter: $("splitter"), hide: $("facs-hide"), show: $("facs-show"), storageKey: `${edition.storageKey}:split` });
@@ -408,7 +413,9 @@ const menu = createActionMenu({
   // A selection that cannot be annotated endangers nothing, so the tone is neutral.
   report: (message) => report("", message),
   markupNote: () =>
-    views.mode === "text"
+    views.mode === "text" && crossesCell(editor.docText(), editor.selection().from, editor.selection().to, textViewConfig)
+      ? CELL_SELECTION
+      : views.mode === "text"
       ? "Die Auswahl reicht über einen Absatz oder eine Auszeichnung hinaus. Bitte innerhalb eines Absatzes und außerhalb bestehender Auszeichnungen markieren."
       : "Die Markierung enthält Markup. Nur Text und Zeilenumbrüche markieren.",
 });

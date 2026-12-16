@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TEI xmlns="http://www.tei-c.org/ns/1.0">
+  <teiHeader>
+    <fileDesc>
+      <titleStmt>
+        <title>Kassaheft einer Werkstatt, erfunden für die Tests</title>
+      </titleStmt>
+      <publicationStmt>
+        <p>Testdaten von teiCrafter, CC BY 4.0.</p>
+      </publicationStmt>
+      <sourceDesc>
+        <p>Erfunden.</p>
+      </sourceDesc>
+    </fileDesc>
+  </teiHeader>
+  <facsimile>
+    <surface xml:id="f1">
+      <graphic url="bilder/seite-1.jpg"/>
+    </surface>
+    <surface xml:id="f2" start="#p2">
+      <graphic url="bilder/seite-2.jpg"/>
+    </surface>
+    <surface xml:id="f3">
+      <graphic url="bilder/seite-3.jpg"/>
+    </surface>
+  </facsimile>
+  <text>
+    <body>
+      <pb n="1" facs="#f1"/>
+      <p>Einnahmen und Ausgaben im Mai</p>
+      <table>
+        <row>
+          <cell>3. Mai</cell>
+          <cell>Holz für den Ofen</cell>
+          <cell>12</cell>
+        </row>
+        <row>
+          <cell>9. Mai</cell>
+          <cell></cell>
+          <cell/>
+        </row>
+      </table>
+      <pb n="2" xml:id="p2"/>
+      <p>Übertrag auf die nächste Seite</p>
+      <table>
+        <row>
+          <cell>14. Mai</cell>
+          <cell>Leim und Nägel</cell>
+          <cell>3</cell>
+        </row>
+      </table>
+      <pb n="3" facs="#f3"/>
+      <p>Summe des Monats</p>
+    </body>
+  </text>
+</TEI>

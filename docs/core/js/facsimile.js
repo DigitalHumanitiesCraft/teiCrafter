@@ -1,17 +1,21 @@
-// The facsimile beside the text: the viewer, its page controls, and the IIIF
-// manifest it loads, named by the edition from the header of the document or
-// entered by hand.
+// The facsimile beside the text: the viewer, its page controls, and where its
+// images come from. An address entered by hand comes first, then the IIIF
+// manifest the edition names for the header of the document, then the images
+// the document names in its own facsimile (js/pageimages.js).
 
 import { resolveIiif } from "./iiif.js";
+import { createTeiFacsimile } from "./pageimages.js";
 import { $, setStatus } from "./ui.js";
 import { createViewer } from "./viewer.js";
 
 /**
- * @param {{ opened: () => number, manifestFor: (idnos: Record<string, string>) => string }} options
- *   `opened` counts the opened documents, and `manifestFor` gives the manifest
- *   the edition names for the identifiers of a header
+ * @param {{ opened: () => number, manifestFor: (idnos: Record<string, string>) => string, source: () => { text: string, base: string | null } }} options
+ *   `opened` counts the opened documents, `manifestFor` gives the manifest
+ *   the edition names for the identifiers of a header, and `source` gives
+ *   the text of the open document with its absolute address, null for a file
+ *   of the computer
  */
-export function createFacsimile({ opened, manifestFor }) {
+export function createFacsimile({ opened, manifestFor, source }) {
   const iiifStatus = $("iiif-status");
   const iiifInput = /** @type {HTMLInputElement} */ ($("iiif-url"));
   /** @type {string[]} */
@@ -27,30 +31,52 @@ export function createFacsimile({ opened, manifestFor }) {
     $("page-label").replaceChildren(Object.assign(document.createElement("span"), { className: "page-long", textContent: `Seite ${label} von ${count}` }), short);
     $("page-prev").disabled = index === 0;
     $("page-next").disabled = index === count - 1;
+    teiFacsimile.onPage(index, count);
+  });
+  const teiFacsimile = createTeiFacsimile({
+    viewer,
+    element: $("viewer"),
+    status: (state, message) => setStatus(iiifStatus, state, message),
+    folderButton: /** @type {HTMLButtonElement} */ ($("image-folder-open")),
+    folderInput: /** @type {HTMLInputElement} */ ($("image-folder")),
+    onLoaded: (labels) => {
+      pageLabels = labels;
+      $("view-tools").hidden = false;
+      toggleSource(false);
+    },
   });
   viewer.onError((message) => {
-    setStatus(iiifStatus, "error", message);
-    toggleSource(true);
+    // An image the document names that does not load is said for its page; the text stays usable.
+    setStatus(iiifStatus, teiFacsimile.active ? "" : "error", teiFacsimile.failed() || message);
+    if (!teiFacsimile.active) toggleSource(true);
   });
 
   /**
    * Loads the facsimile the header facts of the open document name, once per
    * document and only while nobody has entered a manifest by hand: with the
    * first answer of the check that has the facts, also when the opening check
-   * ended without them.
+   * ended without them. After that the images the document names are built
+   * again where an edit changed them.
    * @param {import("./checks.js").HeaderFacts} facts
    */
   function showFacsimile(facts) {
-    if (facsimileOf === opened() || iiifInput.value) return;
+    if (facsimileOf === opened() || iiifInput.value) {
+      teiFacsimile.refresh(source().text);
+      return;
+    }
     facsimileOf = opened();
     const manifest = manifestFor(facts.idnos);
     if (manifest) {
       iiifInput.value = manifest;
       loadImages(manifest);
-    } else toggleSource(true);
+    } else {
+      const { text, base } = source();
+      if (!teiFacsimile.show(text, base)) toggleSource(true);
+    }
   }
 
   function clearFacsimile() {
+    teiFacsimile.clear();
     pageLabels = [];
     viewer.clear();
     $("view-tools").hidden = true;
@@ -68,6 +94,7 @@ export function createFacsimile({ opened, manifestFor }) {
       const resolved = await resolveIiif(url);
       if (openedAt !== opened()) return;
       if (!resolved.pages.length) throw new Error("Das Manifest enthält keine Bilder.");
+      teiFacsimile.clear();
       pageLabels = resolved.pages.map((p) => p.label);
       viewer.load(resolved.pages);
       $("view-tools").hidden = false;

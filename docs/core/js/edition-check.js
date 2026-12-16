@@ -115,6 +115,7 @@ const TEXT_VIEW = {
   lineBreak: "lb",
   pageBreak: "pb",
   blocks: ["div", "p", "head", "ab", "lg", "l", "list", "item", "opener", "closer", "dateline", "salute", "signed", "postscript", "note", "table", "row", "fw"],
+  cells: ["cell"],
   marks: null,
   delimiters: [],
   badges: [],
