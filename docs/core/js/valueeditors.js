@@ -6,7 +6,7 @@
 // schema and writes it. Every text an editor shows is built here, in one
 // place per editor, so that the interface texts can later move to labels.
 
-import { dateContext, isIsoDate, parseDate } from "./dates.js";
+import { dateContext, isIsoDate, parseDate, unreadPart } from "./dates.js";
 import { cleanQuery, documentEntries, registerEntry, searchEntries, searchRegister } from "./register.js";
 import { arrowNavigation, renderResults, setStatus } from "./ui.js";
 
@@ -27,10 +27,11 @@ import { arrowNavigation, renderResults, setStatus } from "./ui.js";
  * @typedef {{
  *   registers: Record<string, Register>, authorities: Record<string, Authority>,
  *   fold: (s: string) => string, searchText: (text: string) => string,
- *   docText: () => string, documentDate: () => string | null,
+ *   docText: () => string, documentDate: () => string | null, months?: Record<string, number>,
  * }} Sources what the editors read beyond the field: the registers and
  *   authorities of the edition, the folding of searches, the marked text as a
- *   query, the document and its date
+ *   query, the document and its date, and the month names the edition adds
+ *   to the reading of dates
  * @typedef {{
  *   names: string[], element: HTMLElement,
  *   read: () => { attrs: Record<string, string>, error: string },
@@ -198,7 +199,7 @@ function dateEditor(fields, ctx) {
     form = (ctx.current.from || ctx.current.to ? "range" : ctx.current.notBefore || ctx.current.notAfter ? "span" : "when");
     trimRow.hidden = true;
   } else {
-    const parsed = parseDate(ctx.sel.text, dateContext(ctx.sources.documentDate()));
+    const parsed = parseDate(ctx.sel.text, dateContext(ctx.sources.documentDate()), ctx.sources.months);
     part = parsed ? parsed.at : part;
     if (parsed?.form === "range" && inputs.from) {
       inputs.from.value = parsed.from;
@@ -219,7 +220,9 @@ function dateEditor(fields, ctx) {
     trimRow.hidden = !around;
     partText.textContent = parsed ? ctx.sel.text.slice(part.from, part.to) : "";
     trim.checked = around && !partial;
-    note.textContent = partial ? `Nur „${ctx.sel.text.slice(part.from, part.to)}“ wurde als Datum erkannt. Bitte den Wert prüfen.` : "";
+    // Words or digits the rules did not read may change the date, as „um 1934“
+    // or „Pfingsten 1934“ read as 1934: the proposal stays and says what it was read from.
+    note.textContent = parsed && unreadPart(ctx.sel.text, part) ? `Nur „${ctx.sel.text.slice(part.from, part.to)}“ wurde als Datum erkannt. Bitte den Wert prüfen.` : "";
   }
   for (const g of groups) g.radio.checked = g.form.key === form;
   if (!groups.some((g) => g.radio.checked) && groups[0]) groups[0].radio.checked = true;

@@ -378,7 +378,8 @@ const sources = {
   fold,
   searchText: edition.searchText,
   docText: () => editor.docText(),
-  documentDate: () => edition.documentDate(editor.docText(), { parseDate }),
+  documentDate: () => edition.documentDate(editor.docText(), { parseDate: (/** @type {string} */ text, /** @type {any} */ ctx) => parseDate(text, ctx, edition.dateWords.months) }),
+  months: edition.dateWords.months,
 };
 
 /** The reason the schema refuses a value of an action's attribute, or "". @param {import("./actions.js").LoadedAction} action @param {string} name @param {string} value */
