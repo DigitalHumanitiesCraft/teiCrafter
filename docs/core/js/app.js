@@ -35,6 +35,7 @@ import { escapeText } from "./lib/escape.js";
 import { scan } from "./lib/xmlscan.js";
 import { createWorkerClient } from "./lib/worker-client.js";
 import { openWorkFor } from "./openwork.js";
+import { paragraphAt, PARTS, partChanges, restoreAt } from "./parts.js";
 import { createPlacementCheck, openElementsAt, TEXT as PLACEMENT } from "./placement.js";
 import { edition } from "./slots.js";
 import { attachSplit } from "./split.js";
@@ -426,6 +427,39 @@ async function placeChecked(element, changes, effects, force) {
   return { state: "ok", message: "" };
 }
 
+// Parts that take the place of a paragraph (js/parts.js), written only where the schema allows them.
+
+/** The parts the registry offers in the current view. */
+const partActions = () => offered(registry.actions, views.mode).filter((a) => a.replaces);
+/** The parts as restoring reads them. */
+const partShapes = () => registry.actions.filter((a) => a.replaces && !a.refused).map((a) => ({ element: a.element, within: /** @type {string} */ (a.within) }));
+const replaced = () => [...new Set(partActions().flatMap((a) => a.replaces ?? []))];
+
+/** Writes a part over the paragraph the selection covers, or says why not. @param {import("./actions.js").LoadedAction} action */
+async function writePart(action) {
+  const { from, to } = editor.selection();
+  const text = editor.docText();
+  const at = paragraphAt(text, from, to, action.replaces ?? []);
+  if (!at || "reason" in at) return report("", at ? at.reason : PARTS.partial);
+  const within = /** @type {string} */ (action.within);
+  const result = await placeChecked(action.element, partChanges(text, at, { element: action.element, within }));
+  if (result.state === "refused") {
+    const order = partActions().filter((a) => a.within === within).map((a) => a.label);
+    report("", PARTS.refused(action.label, within, order));
+  } else if (result.state !== "ok") report("", result.message);
+}
+
+/** Turns the part around the selection back into its paragraph. */
+async function restorePart() {
+  const { from, to } = editor.selection();
+  const paragraph = replaced()[0] ?? "p";
+  const found = restoreAt(editor.docText(), from, to, partShapes(), paragraph);
+  if (!found) return;
+  if ("reason" in found) return report("", found.reason);
+  const result = await placeChecked(paragraph, found.changes);
+  if (result.state !== "ok") report("", result.state === "refused" ? `Nicht geändert: Als Absatz darf der Text hier nicht stehen, solange die Teile danach bleiben. Bitte zuerst diese wieder zu Absätzen machen. Der Text ist unverändert.` : result.message);
+}
+
 const openMarkDialog = createMarkDialog({
   editor,
   sources,
@@ -467,6 +501,18 @@ const menu = createActionMenu({
   // Another element of the schema, where the edition allows one; the reading version writes nothing.
   onOther: edition.otherElements && !reading ? (sel) => (registry.reader ? openMarkDialog.other(sel) : report("error", `Kein Schema geladen (${schemaNames}), daher lässt sich kein weiteres Element wählen.`)) : undefined,
   onNext: () => nextSpot.nextOpenSpot(),
+  // Parts write through the schema check; the reading version writes nothing.
+  parts: reading
+    ? undefined
+    : {
+        at(from, to) {
+          const text = editor.docText();
+          const fit = paragraphAt(text, from, to, replaced());
+          return { fits: !!fit && !("reason" in fit), restore: !!restoreAt(text, from, to, partShapes(), replaced()[0] ?? "p") };
+        },
+        onPart: (action) => void writePart(action),
+        onRestore: () => void restorePart(),
+      },
   // The marker and suggestion patterns of the registry run in the pattern worker under its time limit.
   async match(text, list) {
     const ids = new Set(list.map((a) => a.id));

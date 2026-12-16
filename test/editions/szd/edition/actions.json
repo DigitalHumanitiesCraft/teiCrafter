@@ -237,6 +237,78 @@
         "marker": "\\{([^{}\\n<>]+)\\}"
       },
       "enabled": true
+    },
+    {
+      "id": "dateline",
+      "label": "Ort und Datum",
+      "key": "l",
+      "icon": null,
+      "element": "dateline",
+      "replaces": [
+        "p"
+      ],
+      "within": "opener",
+      "views": [
+        "xml",
+        "text"
+      ],
+      "suggest": null,
+      "resolves": null,
+      "enabled": true
+    },
+    {
+      "id": "salutation",
+      "label": "Anrede",
+      "key": "a",
+      "icon": null,
+      "element": "salute",
+      "replaces": [
+        "p"
+      ],
+      "within": "opener",
+      "views": [
+        "xml",
+        "text"
+      ],
+      "suggest": null,
+      "resolves": null,
+      "enabled": true
+    },
+    {
+      "id": "greeting",
+      "label": "Gruß",
+      "key": "r",
+      "icon": null,
+      "element": "salute",
+      "replaces": [
+        "p"
+      ],
+      "within": "closer",
+      "views": [
+        "xml",
+        "text"
+      ],
+      "suggest": null,
+      "resolves": null,
+      "enabled": true
+    },
+    {
+      "id": "signature",
+      "label": "Unterschrift",
+      "key": "i",
+      "icon": null,
+      "element": "signed",
+      "replaces": [
+        "p"
+      ],
+      "within": "closer",
+      "views": [
+        "xml",
+        "text"
+      ],
+      "suggest": null,
+      "resolves": null,
+      "enabled": true
     }
   ]
 }

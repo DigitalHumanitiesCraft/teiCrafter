@@ -624,6 +624,8 @@
   .segmented-icons button { gap: 0.3rem; }
 
   .actions-items { display: flex; flex-wrap: wrap; gap: 2px; }
+  /* The parts of a text, apart from the passages before them. */
+  .actions-group { display: flex; flex-wrap: wrap; gap: 2px; padding-inline-start: var(--space-1); border-inline-start: 1px solid var(--line); }
 
   /* An (i) beside what it explains, and its text as a popover placed by js/explain.js. */
   .explain { display: inline-flex; flex: none; align-items: center; }

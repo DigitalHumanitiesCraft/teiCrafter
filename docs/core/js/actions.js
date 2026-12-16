@@ -25,7 +25,11 @@ import { attributeChange, readAttribute, readTag } from "./lib/xmlscan.js";
  *   id: string, label: string, key: string, icon?: string | null, element: string,
  *   fixed?: Record<string, string>, attributes?: ActionAttribute[], requireOne?: string[][],
  *   views: ("xml" | "text")[], suggest?: string | null, resolves?: Resolves | null, enabled: boolean,
- * }} Action
+ *   replaces?: string[], within?: string,
+ * }} Action `replaces` makes the entry a part that takes the place of a whole
+ * element of one of these names, as a paragraph, inside a parent named by
+ * `within` (js/parts.js); `within` alone restricts the marks the entry
+ * describes to those inside that parent
  * @typedef {{
  *   name: string, label: string, kind: Kind, several: boolean, closed: boolean,
  *   values: { value: string, label: string, meaning: string }[], description: string,
@@ -40,7 +44,7 @@ const NAME = /^[A-Za-z_][\w.:-]*$/;
 const VIEWS = ["xml", "text"];
 const KINDS = ["text", "list", "reference", "date", "number"];
 /** Keys of an entry the core reads; any other is refused, so a misspelt key does not silently switch a rule off. */
-const ENTRY_KEYS = new Set(["id", "label", "key", "icon", "element", "fixed", "attributes", "requireOne", "views", "suggest", "resolves", "enabled"]);
+const ENTRY_KEYS = new Set(["id", "label", "key", "icon", "element", "fixed", "attributes", "requireOne", "views", "suggest", "resolves", "enabled", "replaces", "within"]);
 const ATTRIBUTE_KEYS = new Set(["name", "label", "kind", "registers", "authorities", "values", "required", "ask"]);
 
 const plainValue = (/** @type {unknown} */ v) => typeof v === "string" && !/[<>&"]/.test(v);
@@ -94,6 +98,12 @@ export function actionProblem(a) {
   }
   if (!Array.isArray(a.views) || !a.views.length || !a.views.every((v) => VIEWS.includes(v))) return "Die Ansichten (views) müssen xml, text oder beide sein.";
   if (typeof a.enabled !== "boolean") return "Der Schalter (enabled) muss true oder false sein.";
+  if (a.within !== undefined && (typeof a.within !== "string" || !NAME.test(a.within))) return "Das Elternelement (within) ist kein XML-Name.";
+  if (a.replaces !== undefined) {
+    if (!Array.isArray(a.replaces) || !a.replaces.length || !a.replaces.every((n) => typeof n === "string" && NAME.test(n))) return "replaces braucht eine Liste von Elementnamen.";
+    if (a.within === undefined) return "Ein Teil, der ein Element ersetzt (replaces), braucht sein Elternelement (within).";
+    if (a.resolves || a.attributes?.length || a.fixed) return "Ein Teil (replaces) schreibt nur seine Tags, ohne Attribute und ohne Marker.";
+  }
   if (a.suggest !== null && a.suggest !== undefined && !compiles(a.suggest, "u")) return "Das Vorschlagsmuster (suggest) ist kein gültiger regulärer Ausdruck.";
   if (a.resolves) {
     const r = a.resolves;
@@ -115,8 +125,9 @@ function compiles(pattern, flags) {
 }
 
 /** Whether two entries for the same element can match the same mark: no fixed attribute of one contradicts the other. @param {Action} a @param {Action} b */
-const overlap = (a, b) => Object.entries(a.fixed ?? {}).every(([n, v]) => !b.fixed || !Object.hasOwn(b.fixed, n) || b.fixed[n] === v);
-const weight = (/** @type {Action} */ a) => Object.keys(a.fixed ?? {}).length;
+const overlap = (a, b) => (!a.within || !b.within || a.within === b.within) && Object.entries(a.fixed ?? {}).every(([n, v]) => !b.fixed || !Object.hasOwn(b.fixed, n) || b.fixed[n] === v);
+/** How precisely an entry describes its marks: its fixed values, and its parent where it names one. @param {Action} a */
+const weight = (a) => Object.keys(a.fixed ?? {}).length + (a.within ? 1 : 0);
 
 /**
  * The attribute rules of an entry as editors read them, before the schema is
@@ -225,16 +236,20 @@ export const KIND_NAMES = { text: "Text", list: "eine Werteliste", reference: "e
 
 /**
  * The entry a mark belongs to: of the loaded entries for its element whose
- * fixed values it carries, the one with the most fixed values. Entries that
- * were refused do not count.
+ * fixed values it carries and whose parent, where it names one, is the
+ * parent of the mark, the most precise one. Entries that were refused do not
+ * count. Without a parent, as where a caller does not know it, the parent of
+ * an entry is not asked.
  * @template {Action & { refused?: string }} A
  * @param {A[]} actions @param {string} element @param {Record<string, string>} attrs the values of the mark
+ * @param {string} [parent] the element the mark stands in
  * @returns {A | undefined}
  */
-export function entryFor(actions, element, attrs) {
+export function entryFor(actions, element, attrs, parent = undefined) {
   let best;
   for (const a of actions) {
     if (a.refused || a.element !== element) continue;
+    if (a.within && parent !== undefined && a.within !== parent) continue;
     if (!Object.entries(a.fixed ?? {}).every(([n, v]) => attrs[n] === v)) continue;
     if (!best || weight(a) > weight(best)) best = a;
   }

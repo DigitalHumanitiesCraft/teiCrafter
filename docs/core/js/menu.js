@@ -9,6 +9,7 @@ import { scan, textProblem } from "./lib/xmlscan.js";
 import { unreadable } from "./state.js";
 import { drawnQuote } from "./textview.js";
 import { explanation, WORDS } from "./explain.js";
+import { PARTS } from "./parts.js";
 import { $, icon } from "./ui.js";
 
 /**
@@ -58,6 +59,7 @@ const MENU = {
  *   match: (text: string, actions: import("./actions.js").LoadedAction[]) => Promise<Matched>,
  *   spotAction?: () => string | null,
  *   onOther?: (sel: { from: number, to: number, text: string }) => void,
+ *   parts?: { at: (from: number, to: number) => { fits: boolean, restore: boolean }, onPart: (action: import("./actions.js").LoadedAction) => void, onRestore: () => void },
  * }} options `onDialog` opens the annotation dialog of an action, `onNext` selects
  * the next open spot, `report` names a refusal in a calm tone, `markupNote`
  * says in the words of the current view why a selection with markup cannot
@@ -67,9 +69,12 @@ const MENU = {
  * main thread under a time limit and may end without a result, `spotAction`
  * names the action of the open spot the selection is, known at once,
  * `onOther` opens the choice of an element outside the registry, offered as
- * the last entry when given
+ * the last entry when given, `parts` says whether the selection is a whole
+ * paragraph a part may replace or lies in a part, and writes or restores one;
+ * the parts of the registry form a group of their own after the passages,
+ * shown only while it applies
  */
-export function createActionMenu({ editor, onDialog, onNext, report, markupNote, lineBreak, match, spotAction = () => null, onOther }) {
+export function createActionMenu({ editor, onDialog, onNext, report, markupNote, lineBreak, match, spotAction = () => null, onOther, parts }) {
   const menu = $("actions");
   const box = $("actions-items");
   /** @type {import("./actions.js").LoadedAction[]} */
@@ -83,12 +88,22 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
     other.dataset.other = "";
     other.dataset.tip = MENU.otherTip;
   }
+  /** The parts of the registry, with the entry that turns a part back into its paragraph. @type {HTMLButtonElement[]} */
+  let partItems = [];
+  const restore = Object.assign(document.createElement("button"), { type: "button", textContent: PARTS.restore, hidden: true });
+  restore.setAttribute("role", "menuitem");
+  restore.dataset.restore = "";
+  restore.dataset.tip = PARTS.restoreTip;
+  const partGroup = Object.assign(document.createElement("span"), { className: "actions-group", hidden: true });
+  partGroup.setAttribute("role", "group");
+  partGroup.setAttribute("aria-label", PARTS.group);
   /** Every entry in the order of the arrow keys. */
-  const entries = () => (other ? [...items, other] : items);
+  const entries = () => [...items, ...partItems, restore, ...(other ? [other] : [])].filter((b) => !b.hidden);
   /** How the suggestion comes about, shown while an entry is suggested; Tab reaches it, the arrow keys pass it. */
   const why = explanation(WORDS.suggestion.topic, WORDS.suggestion.text);
   const draw = () => {
-    box.replaceChildren(...entries(), why);
+    partGroup.replaceChildren(...partItems, restore);
+    box.replaceChildren(...items, partGroup, ...(other ? [other] : []), why);
     marked();
   };
   const marked = () => {
@@ -121,7 +136,7 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
    */
   function setActions(list) {
     actions = list;
-    items = list.map((a) => {
+    const button = (/** @type {import("./actions.js").LoadedAction} */ a) => {
       const b = Object.assign(document.createElement("button"), { type: "button" });
       b.setAttribute("role", "menuitem");
       b.dataset.action = a.id;
@@ -130,7 +145,9 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
       b.append(a.label);
       b.dataset.tip = `${a.label}\nTaste ${a.key.toUpperCase()}, wenn das Menü den Fokus hat (Strg+.)`;
       return b;
-    });
+    };
+    items = list.filter((a) => !a.replaces).map(button);
+    partItems = parts ? list.filter((a) => a.replaces).map(button) : [];
     draw();
     $("actions-empty").hidden = entries().length > 0;
     showLetters();
@@ -205,7 +222,15 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
     // A late pointer event must not reopen a menu the keyboard is working in,
     // which would drop its note and suggestion.
     if (!withFocus && !menu.hidden && menu.contains(document.activeElement)) return true;
-    const problem = refusal();
+    const { from: selFrom, to: selTo } = editor.selection();
+    const place = parts && (partItems.length || restore) ? parts.at(selFrom, selTo) : { fits: false, restore: false };
+    for (const b of partItems) b.hidden = !place.fits;
+    restore.hidden = !place.restore;
+    partGroup.hidden = !place.fits && !place.restore;
+    // A whole paragraph may hold marks and breaks a passage may not, and a part
+    // is restored from the caret; the parts stay offered and only the passages follow the rule for marks.
+    const passages = refusal();
+    const problem = place.fits || place.restore ? "" : passages;
     // A pointer selection across markup is ordinary while reading; the menu
     // stays closed without a message, which only an explicit request gets.
     if (problem === "empty" || (problem && !withFocus)) {
@@ -218,10 +243,12 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
     // replacing the selected text.
     if (problem) note = problem;
     for (const b of entries()) b.disabled = !!problem;
+    // Where a part applies, the passages follow the rule for marks as before.
+    if (place.fits || place.restore) for (const b of items) b.disabled = !!passages;
     // The marked text is quoted in the menu, so the judgement is made on what is
     // actually selected even where the menu covers part of the line.
     const { from, to, text } = editor.selection();
-    const matched = note ? null : ask(text);
+    const matched = note || !text.trim() ? null : ask(text);
     const mine = ++opening;
     enterWaits = false;
     // The text view quotes what it draws, without markers; the XML view the source.
@@ -280,6 +307,13 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
   /** @param {string} id */
   async function run(id) {
     if (running) return;
+    const part = partItems.find((b) => b.dataset.action === id);
+
+    if (part && parts) {
+      close(false);
+      parts.onPart(/** @type {import("./actions.js").LoadedAction} */ (actions.find((a) => a.id === id)));
+      return;
+    }
     // The selection may have changed since the menu opened (typing, undo), so
     // the rule that kept markup out of an annotation is applied again here.
     const problem = refusal();
@@ -337,6 +371,10 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
   menu.addEventListener("click", (/** @type {MouseEvent} */ e) => {
     const b = /** @type {HTMLElement} */ (e.target).closest("button");
     if (b?.dataset.action) run(b.dataset.action);
+    else if (b && b === restore && parts) {
+      close(false);
+      parts.onRestore();
+    }
     else if (b && b === other) runOther();
   });
   menu.addEventListener("keydown", (/** @type {KeyboardEvent} */ e) => {

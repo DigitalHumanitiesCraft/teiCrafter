@@ -20,7 +20,7 @@ test("the registry loads, and the schema knows every action", () => {
   const actions = checkAgainstSchema(loadActions(registry), problem);
   assert.deepEqual(
     actions.map((a) => `${a.id}:${a.element}:${a.refused}`),
-    ["person:persName:", "place:placeName:", "organisation:orgName:", "date:date:", "del:del:", "unclear:unclear:", "add:add:"],
+    ["person:persName:", "place:placeName:", "organisation:orgName:", "date:date:", "del:del:", "unclear:unclear:", "add:add:", "dateline:dateline:", "salutation:salute:", "greeting:salute:", "signature:signed:"],
   );
 });
 
