@@ -3,7 +3,8 @@
 // test with a subtest per check, a page opener with the heartbeat and console collection the checks
 // rely on, and the helpers the runs use. Every context a run opens gets the
 // stand-ins of services.mjs, so a run needs no network, and the run fails on
-// a request outside the test server that no stand-in answered.
+// a request outside the test server that no stand-in answered. The cases
+// written as single tests use harness.mjs, whose docState returns a pair.
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -126,8 +127,8 @@ export const paste = (page, text) =>
 
 export const bareLf = (/** @type {string} */ text) => (text.match(/(^|[^\r])\n/g) ?? []).length;
 
-/** The badge's words as read: label, then the detail after the separator that css/app.css draws. @param {Page} page */
-export const docState = (page) =>
+/** The badge's words as one string: label, then the detail after the separator that css/app.css draws. @param {Page} page */
+export const docStateText = (page) =>
   page.evaluate(() => [document.getElementById("doc-state-label")?.textContent, document.getElementById("doc-state-detail")?.textContent].filter(Boolean).join(" | "));
 
 /** @param {Page} page */

@@ -7,7 +7,7 @@ import { after, before, test } from "node:test";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { launch, started, startServer } from "./harness.mjs";
-import { ORIGINAL, REICHNER_URL, checkSelection, docState, doubleClickWord, editorText, label, scenario, unsavedDot } from "./scenario.mjs";
+import { ORIGINAL, REICHNER_URL, checkSelection, docStateText, doubleClickWord, editorText, label, scenario, unsavedDot } from "./scenario.mjs";
 
 /** @type {Awaited<ReturnType<typeof startServer>>} */
 let server;
@@ -62,7 +62,7 @@ test("download path without the File System Access API: annotating persons, vali
     check("no unsaved mark at start", (await label(page, "#save-state")) === "");
     const caretLine = await page.locator(".cm-activeLine").textContent();
     check("caret starts at the first page break", caretLine.trim().startsWith("<pb "), caretLine.trim());
-    check("working state names the open spots", (await docState(page)) === "In Bearbeitung | 7 offene Stellen", await docState(page));
+    check("working state names the open spots", (await docStateText(page)) === "In Bearbeitung | 7 offene Stellen", await docStateText(page));
     check("action menu hidden without selection", await page.isHidden("#actions"));
     check("open spots counted", /^\d+ offene Stellen?$/.test(await label(page, "#work-label")), await label(page, "#work-label"));
     const rowHeight = async (sel) => (await page.locator(sel).first().boundingBox()).height;

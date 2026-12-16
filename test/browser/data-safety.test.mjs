@@ -7,7 +7,7 @@
 import { after, before, test } from "node:test";
 import { readFileSync } from "node:fs";
 import { launch, startServer, openFromDisk } from "./harness.mjs";
-import { ALL_DOCS, ORIGINAL, REICHNER, REICHNER_TEXT, bareLf, chooseDocument, docState, editorText, label, paste, scenario, validate } from "./scenario.mjs";
+import { ALL_DOCS, ORIGINAL, REICHNER, REICHNER_TEXT, bareLf, chooseDocument, docStateText, editorText, label, paste, scenario, validate } from "./scenario.mjs";
 
 /** @type {Awaited<ReturnType<typeof startServer>>} */
 let server;
@@ -183,12 +183,12 @@ test("saving while another document is chosen, undo across a switch, permission 
 
     // Title and state of an accepted document do not survive a malformed one.
     await openFile("approved");
-    check("the approved fixture opens as accepted", (await docState(page)) === "Abgenommen", await docState(page));
+    check("the approved fixture opens as accepted", (await docStateText(page)) === "Abgenommen", await docStateText(page));
     await openFile("broken");
     check(
       "a malformed document after an accepted one shows its own name and state",
-      (await label(page, "#doc-title")) === "kaputt.tei.xml" && (await docState(page)) === "In Bearbeitung | nicht wohlgeformt",
-      `${await label(page, "#doc-title")}, ${await docState(page)}`,
+      (await label(page, "#doc-title")) === "kaputt.tei.xml" && (await docStateText(page)) === "In Bearbeitung | nicht wohlgeformt",
+      `${await label(page, "#doc-title")}, ${await docStateText(page)}`,
     );
     check(
       "nor does the facsimile of the previous document",
