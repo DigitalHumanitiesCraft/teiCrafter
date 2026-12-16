@@ -4,7 +4,7 @@ A browser editor for creating, reading and editing TEI XML with exact source pre
 
 [Open the published editor](https://digitalhumanitiescraft.github.io/teiCrafter/) | [Open an edition project](#open-an-edition-project) | [Project knowledge](knowledge/INDEX.md)
 
-teiCrafter is a research preview developed with coding agents. It is not a finished or supported product, and its results need checking before any reuse. Feedback belongs in the [issues of the repository](https://github.com/DigitalHumanitiesCraft/teiCrafter/issues). This repository is being re-formed. Since 2026-12-14 the editor is developed as an editor core under `core/`, formed from the Stefan Zweig Digital editor and not yet published ([plan](knowledge/plan.md#milestones-of-version-10)). The repository holds the knowledge about the software and the code of that core, from which the tool of an edition is derived, while each edition keeps its tool in a repository of its own. The published editor is the earlier application under `docs/`, which stays online and unchanged until version 1.0 of the core replaces it at the public address. The sections below describe that published application, and the [verification reports](reports/README.md) state what has been tested in it.
+teiCrafter is a research preview developed with coding agents. It is not a finished or supported product, and its results need checking before any reuse. Feedback belongs in the [issues of the repository](https://github.com/DigitalHumanitiesCraft/teiCrafter/issues). This repository is being re-formed. Since 2026-12-14 the editor is developed as an editor core under `core/`, formed from the Stefan Zweig Digital editor and not yet published ([project](knowledge/project.md), [plan](knowledge/plan.md#milestones-of-version-10)). The repository holds the knowledge about the software and the code of that core, from which the tool of an edition is derived, while each edition keeps its tool in a repository of its own. The published editor is the earlier application under `docs/`, which stays online and unchanged until version 1.0 of the core replaces it at the public address. The sections below describe that published application, and the [verification reports](reports/README.md) state what has been tested in it.
 
 ## What editors can do
 
@@ -43,7 +43,7 @@ Open the codex or Bildannotationen.xml. Its project identifier selects the Wenze
 
 Attach the companion codex, image annotations or registers under **Linked project documents** for word-range selection, image-zone lookup and reference checks. **Project checks** reports cross-file problems and editorial completeness. **Import PAGE XML** converts selected Transkribus PAGE files, with optional METS ordering, into a separate TEI draft. Switching documents retains their edited source and settings in recovery and Working copy. Reattach a companion when its external source file changes.
 
-The bundled image Schematron is an explicitly authored editorial profile. Its editing phase permits unfinished records; its review phase checks completeness. The original Bilderfassung.sch was unavailable. The [Wenzelsbibel contract and walkthrough](knowledge/wenzelsbibel.md) explains the encodings, sources and practical boundaries of the workspace in this repository.
+The bundled image Schematron is an explicitly authored editorial profile. Its editing phase permits unfinished records; its review phase checks completeness. The original Bilderfassung.sch was unavailable. The [Wenzelsbibel contract and walkthrough](knowledge/frozen/wenzelsbibel-workspace.md) explains the encodings, sources and practical boundaries of the workspace in this repository.
 
 ## Preservation and support boundaries
 
@@ -61,11 +61,11 @@ Review records retain their history and identify the reviewed source scope. A la
 
 Use the existing project manifest with the generic editor in `docs/`. This workflow requires no code changes or fork.
 
-1. Keep `teicrafter.project.json` at the root of the local edition folder. Keep the TEI and any local resources it references under that root. The [sample letter](docs/data/editor/hsa-7711/README.md) provides a reproducible first project. The [manifest reference](knowledge/data.md#project-manifest) documents the available settings.
+1. Keep `teicrafter.project.json` at the root of the local edition folder. Keep the TEI and any local resources it references under that root. The [sample letter](docs/data/editor/hsa-7711/README.md) provides a reproducible first project. The [manifest reference](knowledge/frozen/application-data.md#project-manifest) documents the available settings.
 2. In a Chromium-based browser with File System Access, choose Load... > Open project folder... and grant access to that folder. Open a document in the Project panel and check its document type and effective schemas before editing.
 3. Use Save or Download for schema-checked TEI and Working copy to preserve unfinished edits. Without directory access, use Load... > Open TEI or text... for individual files and Download for output. Opening a file on its own does not load the folder's manifest or its local schema dependencies.
 
-If the manifest cannot express a required interaction, see the [derivation notes](knowledge/derivation.md#forms-of-derivation) for the two observed code adaptations. An upstream merge is an explicit Git operation. A standalone editor maintains its own implementation.
+If the manifest cannot express a required interaction, see the [derivation notes](knowledge/frozen/application-derivation.md#forms-of-derivation) for the two observed code adaptations. An upstream merge is an explicit Git operation. A standalone editor maintains its own implementation.
 
 ## Optional model assistance and data handling
 
@@ -92,15 +92,15 @@ npx playwright install chromium firefox
 npm run test:e2e
 ```
 
-The required gate runs Node proofs, the Python harness, JavaScript checking, Biome, Vite and the deployment-asset contract. Playwright tests the built artifact in Chromium and Firefox with the configured Axe checks. Optional real-corpus sweeps use `npm run verify:full-corpus` and require their source material. See [test commands](test/README.md), [evidence policy](knowledge/testing.md) and [manual acceptance](test/acceptance/BROWSER-CHECKS.md).
+The required gate runs Node proofs, the Python harness, JavaScript checking, Biome, Vite and the deployment-asset contract. Playwright tests the built artifact in Chromium and Firefox with the configured Axe checks. Optional real-corpus sweeps use `npm run verify:full-corpus` and require their source material. See [test commands](test/README.md), [evidence policy](knowledge/frozen/application-testing.md) and [manual acceptance](test/acceptance/BROWSER-CHECKS.md).
 
 ## Documentation and project history
 
 The local [SZD mapping view](docs/szd-mapping.html) compares recorded rule and Jev proposals against source text and scans. It edits role assignments and exact spans, then opens a page-level draft in the existing editor. Prepare the local files with the [fixture instructions](docs/data/editor/szd-mapping-local/README.md), run `npm run dev`, and open `/szd-mapping.html` on that server. It makes no live model requests and is not included in the production build. GitHub Pages serves it from `docs/` without its local dataset. The [mapping report](reports/szd-mapping-closeout-2026-09-19.md) states the verification and scholarly limits.
 
-Start at the [knowledge index](knowledge/INDEX.md) or follow the [worked examples](knowledge/worked-examples.md). The [project plan](knowledge/plan.md) orders the work on the editor core and keeps the open points of the published application. The paused library in `src/` has no application shell and is not required to run `docs/`.
+Start at the [knowledge index](knowledge/INDEX.md) or follow the [worked examples](knowledge/frozen/application-worked-examples.md). The [project plan](knowledge/plan.md) orders the work on the editor core, and the [application plan](knowledge/frozen/application-plan.md) keeps the open points of the published application. The paused library in `src/` has no application shell and is not required to run `docs/`.
 
-The original prototype was developed in 2023 and presented at FORGE using Hugo Schuchardt correspondence. Digital Humanities Craft maintains the current open-source tool for editorial projects using the Promptotyping method. Project manifests support configuration; the knowledge base supports deeper adaptations through ordinary development or a coding agent. See [project identity and history](knowledge/project.md).
+The original prototype was developed in 2023 and presented at FORGE using Hugo Schuchardt correspondence. Digital Humanities Craft maintains the current open-source tool for editorial projects using the Promptotyping method. Project manifests support configuration; the knowledge base supports deeper adaptations through ordinary development or a coding agent. See [project identity and history](knowledge/frozen/application-project.md).
 
 ## Contributing
 
@@ -118,6 +118,6 @@ The original prototype and idea:
 
 ## Licence
 
-Code is [MIT licensed](LICENSE). Vendored libraries, TEI schemas, guidelines and reference material retain their own notices. [knowledge/data.md](knowledge/data.md) records the source and rights boundaries; rights-local editions are not automatically redistributable.
+Code is [MIT licensed](LICENSE). Vendored libraries, TEI schemas, guidelines and reference material retain their own notices. [Application data](knowledge/frozen/application-data.md#source-material-and-rights) records the source and rights boundaries of the published application, and [data](knowledge/data.md#source-material-and-rights) those of the core; rights-local editions are not automatically redistributable.
 
 This research preview requires editorial verification before scholarly use. Technical tests do not certify the correctness, completeness or fitness of model-generated or manually edited scholarly content.

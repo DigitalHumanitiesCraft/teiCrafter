@@ -10,9 +10,9 @@ template:
   name: Vorlage Worked Example
   version: 0.1
   url: https://dhcraft.org/Promptotyping/promptotyping-document/worked-example
-status: complete
+status: archived
 created: 2026-06-08
-updated: 2026-12-14
+updated: 2026-12-16
 language: en
 topics: ["[[Worked Example]]", "[[TEI XML]]", "[[Source Profiles]]", "[[Digital Scholarly Editing]]"]
 related: [project, specification, testing, integration, wenzelsbibel, converter-reference]
@@ -20,7 +20,7 @@ related: [project, specification, testing, integration, wenzelsbibel, converter-
 
 # teiCrafter Worked Examples
 
-This document describes the frozen application under `docs/`. The contracts of the editor core under `core/` stand in the [specification](specification.md) and [architecture](architecture.md).
+This document describes the frozen application under `docs/`. The contracts of the editor core under `core/` stand in the [specification](../specification.md) and [architecture](../architecture.md).
 
 ## How to read the examples
 
@@ -38,13 +38,13 @@ These recipes use invented sample content unless a named local source is explici
 | Read an unfamiliar TEI | Open it and enable read-only mode; navigate, inspect metadata/source and select explicit witness readings where encoded | Editing controls cannot mutate the document; missing witness attribution does not imply agreement with the base text |
 | Edit a legal source's metadata and indices | Inspect every header field, apply supported scalar edits, use XML for structured fields, edit existing entities and follow occurrences | An entity index is not a complete project-wide legal vocabulary or cross-document reference manager |
 | Preserve interrupted work | Leave an inline, XML, metadata or specialized form edit unfinished; reload and restore its checkpoint, or export/reopen Working copy | Invalid staged XML survives as staged input; attached project documents retain their source and settings |
-| Deliver an attached project | Choose Project package after editing attached documents and resolving visible input | Every XML file must pass its own schemas and the collection must pass [reference checks](architecture.md#output-and-file-operations) before one ZIP is requested; native Save remains scoped to the active file |
+| Deliver an attached project | Choose Project package after editing attached documents and resolving visible input | Every XML file must pass its own schemas and the collection must pass [reference checks](application-architecture.md#output-and-file-operations) before one ZIP is requested; native Save remains scoped to the active file |
 
-Actual menu labels and fixture assertions are exercised by the browser suite. The [editorial completion report](../reports/editorial-completion-2026-09-11.md) owns the current full local and CI evidence. [Testing](testing.md) defines reproduction, omissions and failure criteria.
+Actual menu labels and fixture assertions are exercised by the browser suite. The [editorial completion report](../../reports/editorial-completion-2026-09-11.md) owns the current full local and CI evidence. [Testing](application-testing.md) defines reproduction, omissions and failure criteria.
 
 ## Entry collection workflow
 
-The original synthetic fixtures [dictionary entries](../test/fixtures-synthetic/entries-30-dictionary.xml) and [encyclopedia articles](../test/fixtures-synthetic/entries-30-articles.xml) contain varying completeness, internal and cross-entry references, mixed content and foreign example markup. Their descriptions are software-test material and make no historical claims. The collection size follows the acceptance scenario in [specification](https://github.com/DigitalHumanitiesCraft/teiCrafter/blob/6d720a632e5ad307e98d7eae536b3d7e8a981bbd/knowledge/specification.md#deterministic-creation).
+The original synthetic fixtures [dictionary entries](../../test/fixtures-synthetic/entries-30-dictionary.xml) and [encyclopedia articles](../../test/fixtures-synthetic/entries-30-articles.xml) contain varying completeness, internal and cross-entry references, mixed content and foreign example markup. Their descriptions are software-test material and make no historical claims. The collection size follows the acceptance scenario in [specification](https://github.com/DigitalHumanitiesCraft/teiCrafter/blob/6d720a632e5ad307e98d7eae536b3d7e8a981bbd/knowledge/specification.md#deterministic-creation).
 
 1. Open either file and inspect Entries. Search by headword, text or XML ID; use Incomplete entries only to locate absent definitions. Display sorting leaves the source order unchanged.
 2. Select an entry and edit an unambiguous heading or definition. Structured fields remain disabled in the scalar form and accessible through Edit entry XML. Apply a no-op to verify that the original source is retained.
@@ -61,7 +61,7 @@ Open a critical edition with local witness definitions and `app` alternatives. I
 
 Use New witness to supply an identifier and description. Edit a scalar description directly or use exact witness XML for a structured or bibliographic record. Referenced identifiers and descendants cannot be removed or renamed through those operations. Edit witness attribution selects local witnesses or groups for one reading while preserving its content and other attributes. Read-only mode keeps reading selection and inspection available; unfinished source edits retain their ownership when the context pane refreshes.
 
-The focused witness fixtures exercise these declared local semantics. External witness resolution and arbitrary apparatus-location schemes require separate project contracts. [Testing](testing.md) and the dated reports distinguish those focused checks from the full browser suite and scholarly acceptance.
+The focused witness fixtures exercise these declared local semantics. External witness resolution and arbitrary apparatus-location schemes require separate project contracts. [Testing](application-testing.md) and the dated reports distinguish those focused checks from the full browser suite and scholarly acceptance.
 
 ## Compositional Source Profile examples
 
@@ -128,7 +128,7 @@ This engine evidence establishes that the complete real object can pass through 
 
 The final real-source run opens the complete codex, changes a normalized reading, compares all unaffected bytes and reverses the edit. The original codex contains a schema-invalid sole `choice/sic` wrapper; the test applies an explicit repair to its working copy before requesting validated output. It checks the exact downloaded XML and a project ZIP containing that codex and the original image-annotation document. Captured source hashes establish that the local originals remained unchanged.
 
-These observations establish the exercised editing, validation and delivery path. They do not establish that every scholarly annotation has been reviewed. The [completion report](../reports/editorial-completion-2026-09-11.md) owns the revision, source fingerprints, timings and skipped UFBAS scenarios. The complete first schema validation remains a substantial operation on this source.
+These observations establish the exercised editing, validation and delivery path. They do not establish that every scholarly annotation has been reviewed. The [completion report](../../reports/editorial-completion-2026-09-11.md) owns the revision, source fingerprints, timings and skipped UFBAS scenarios. The complete first schema validation remains a substantial operation on this source.
 
 ### Browser path through the structural twin
 
@@ -144,7 +144,7 @@ Open Bildannotationen.xml and attach the codex under Linked project documents. S
 
 New shared registers creates a separate TEI document for persons, places and peoples. Open companions for editing to move between files; the project retains each edited source, encoding and schema settings. A restored checkpoint or reopened Working copy recreates the attached collection. Refresh an attachment explicitly after an external file change.
 
-Choose Project package to validate each XML document and request one ZIP containing the collection and eligible loaded images. An invalid member, cancellation or a changed captured state blocks the whole package. Working copy remains the preservation route for unfinished data, and native Save still affects one active file. [The Wenzelsbibel contract](wenzelsbibel.md) supplies the detailed encodings and walkthrough.
+Choose Project package to validate each XML document and request one ZIP containing the collection and eligible loaded images. An invalid member, cancellation or a changed captured state blocks the whole package. Working copy remains the preservation route for unfinished data, and native Save still affects one active file. [The Wenzelsbibel contract](wenzelsbibel-workspace.md) supplies the detailed encodings and walkthrough.
 
 In Import PAGE XML, select the PAGE files and their METS ordering evidence when available. Create the separate TEI draft, inspect its import notices, and review the transferred text and geometry. Retain the original export as source evidence. The importer does not merge the draft into the codex or infer scholarly Bible mappings.
 
@@ -170,11 +170,11 @@ Inline GND cannot encode a mention that crosses XML structures, overlaps an exis
 
 ### Source boundary
 
-The SZD lane combines catalogue TEI with Page-JSON from handwriting recognition. Page-JSON requires a deterministic conversion before it becomes editable TEI. The converter's frozen behaviour is documented in [converter-reference](converter-reference.md).
+The SZD lane combines catalogue TEI with Page-JSON from handwriting recognition. Page-JSON requires a deterministic conversion before it becomes editable TEI. The converter's frozen behaviour is documented in [converter-reference](../converter-reference.md).
 
 ### Editorial path
 
-1. Convert Page-JSON into minimal TEI using the [reference generator](../test/generators/szd-pagejson-to-tei.mjs) or the local [Python port](../pipeline/export_tei.py) under the frozen converter contract.
+1. Convert Page-JSON into minimal TEI using the [reference generator](../../test/generators/szd-pagejson-to-tei.mjs) or the local [Python port](../../pipeline/export_tei.py) under the frozen converter contract.
 2. Open the result with its project manifest when project-specific type, markup, image, schema, or LLM policy is needed.
 3. Let Source Profile derive navigation and local cell behaviour from the converted TEI.
 4. Correct text and metadata through exact projections.

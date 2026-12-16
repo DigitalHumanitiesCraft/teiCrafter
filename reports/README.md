@@ -6,6 +6,7 @@ Use [knowledge/INDEX.md](../knowledge/INDEX.md) for current product and technica
 
 | Document | Role |
 | --- | --- |
+| [Conceptual model of the editor core](core-model-inventory-2026-12-16.md) | Assumptions of the core code, account book and corpus datasets, a measurement of the unchanged core with them, walk-throughs and derived packages, as evidence for the conceptual model in the architecture. |
 | [HEDIT demo protocol run](hedit-demo-run-2026-10-02.md) | SZD conversion, editor output gate and recorded role proposals checked as workshop demo material; public-deployment limits of the examples. |
 | [Local SZD mapping closeout](szd-mapping-closeout-2026-09-19.md) | Recorded proposals, exact source mapping, page-level TEI drafts and local editor handoff; bounded technical checks and remaining scholarly review. |
 | [Editorial completion and evaluation](editorial-completion-2026-09-11.md) | Follow-up implementation of witnesses, entries, batch changes and persistent project packages; September evaluation. See the [letter and page index](../test/README.md#letter-and-page-index) for later regression checks. |
