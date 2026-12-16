@@ -29,8 +29,9 @@ Run from the root after `npm ci`. Python with lxml 5.4.0 is needed for the fidel
 | `npm run check` | The three above in order |
 | `node tools/core-manifest.mjs [DIR \| --write]` | Checks a core folder against its hash list, or writes the list |
 | `node test/serve.mjs [--edition DIR] [--port N]` | Serves the core with the edition in `DIR` (default `docs/`) on `127.0.0.1:8000` |
-
-<!-- verify after step 2: add tools/check-edition.mjs and tools/update-core.mjs with their arguments. -->
+| `node tools/check-edition.mjs [DIR] [--annotation FILE] [--require-annotation]` | Checks an edition repository or folder: core, slots, registry against schema and annotation document, document index. Exit code 1 on a problem |
+| `npm run edition` | The same check for the example edition under `docs/` with `template/example/knowledge/annotation.md` |
+| `node tools/update-core.mjs TARGET [--dry-run]` | Replaces `docs/core/` of an edition repository by this core, and stops on a changed, missing or added core file |
 
 ## Rules
 

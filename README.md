@@ -27,9 +27,7 @@ With [Node.js](https://nodejs.org/) installed, run from the root of a clone
 node test/serve.mjs
 ```
 
-and open `http://127.0.0.1:8000/` in a Chromium-based browser. The editor starts with the edition in `docs/edition/`. Open a TEI file of your own or the example poem `docs/data/wordsworth-song.tei.xml`.
-
-<!-- verify after step 4: the poem edition in docs/edition/ lists the poem in the document list; until then the default edition opens files from the computer only. -->
+and open `http://127.0.0.1:8000/` in a Chromium-based browser. The editor starts with the example edition in `docs/edition/`, whose document list offers the poem `docs/data/wordsworth-song.tei.xml`. It marks stanzas, verse lines and personal names and offers nothing else. A TEI file of your own opens from the computer and is checked against TEI All.
 
 Saving in place needs a Chromium-based browser, such as Chrome or Edge, and the page served over https or from localhost. In other browsers the code opens a file through the file dialog and saves it as a download that does not replace the original. That path is not yet tested in any browser other than Chromium and is to be confirmed.
 

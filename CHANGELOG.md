@@ -12,13 +12,12 @@ The first working state from which a project builds the editor of its edition wi
 
 - An edition is the folder `docs/edition/` with `edition.js`, whose default export fills named slots, beside its documents in `docs/data/`. `docs/core/js/boot.js` is the only module that imports it and checks it against the new `docs/core/edition.schema.json`. A problem is shown with slot, reason and hint, and the editor does not start.
 - A slot that is absent switches its feature off. A slot takes data where data suffice and a pure function where a transformation is needed.
-- The default edition in `docs/edition/` opens any TEI file from the computer, validates it against TEI All and fills no slot beyond name, product, storage key and schema set.
+- The example edition in `docs/edition/` is set up from `template/example/knowledge/annotation.md`. It offers stanzas (`lg` with `@type="stanza"`), verse lines (`l` with `@n`) and personal names (`persName`, whose `@ref` points into the `listPerson` of the document) and nothing else, lists the poem in its document index, and switches further elements and new documents off. A TEI file of a visitor opens from the computer and is checked against TEI All. The edition that fills no slot beyond name, product, storage key and schema set moved to `test/editions/default/`, where the browser cases test it.
 
 - The new slot `newDocument` gives the template of a new document with named fields, the placeholder texts that count as open work, and how a plain text file becomes the main text (`text.lineBreaks`, `text.pageMarker`). Unlike every other slot it is on when absent and takes the template of the core, and `false` switches it off. An edition whose template names a place without a field, or a field without a place, does not start.
 
 <!-- To be completed after step 2: the registry form of actions.json (element, fixed attribute values, attributes with kind, registers, values, required, ask, requireOne), value kinds taken from the RELAX NG of the edition, and the general value editors that replace the person, place, organisation and date dialogs together with the slots person, organisation and place. -->
 <!-- To be completed after step 3: the slot that names the language of the interface, and optional labels of the edition. -->
-<!-- To be completed after step 4: the poem edition in docs/edition/. -->
 
 ### Changes
 
@@ -33,6 +32,10 @@ The first working state from which a project builds the editor of its edition wi
 - Another facsimile is loaded through an icon button in the facsimile toolbar, and the font size of the editor through one button whose panel holds the three former controls. An overview of the keyboard shortcuts opens from the footer and takes its rows from the keys the editor binds and the actions switched on.
 - The actions dialog says when only the fallback schema checks the actions, and its button names the download of the registry file while no folder is chosen. A save whose bytes are confirmed stays saved when the digest of the file fails afterwards, and the next save of that file asks before it overwrites.
 - A new document is created from the template of the edition, empty or from a plain text file, through the documents dialog or the start page. A text file opened or dropped goes through the same form and is never written to, and nothing is written before the first save, which asks for the place.
+- `node tools/check-edition.mjs DIR` checks an edition repository with one command and exits with 1 on a problem: the core against its hash list and boundary, the slots, the registry against the schema and against the annotation document of the project in both directions, and the document index. `node tools/update-core.mjs TARGET` replaces `docs/core/` of an edition repository and stops on a changed, missing or added core file, comparing the copy with the states its version had in the Git history of the teiCrafter clone.
+- A name in a `standOff` is the entry of a register and no longer counts as a mark that lacks its reference, in the editor and in the document index.
+- `docs/edition/` and `docs/data/` carry their own `.gitattributes`, so an edition repository that copies them keeps the bytes of its registry and documents. The unit tests run outside a Git checkout as well.
+- The structure check also finds a path into the edition in `shell.html` and the stylesheets, and it allows ordinary words that contain a project name. A `]>` inside a literal or comment of an internal subset no longer ends the document type declaration for open work. The document index takes file names with spaces and letters beyond ASCII and refuses an object identifier that stands twice.
 - The frozen application, the paused library and their tooling left the repository. They stay in Git history, last whole at commit `0c0922a`, and their documents under `knowledge/frozen/`.
 
 ### Checked

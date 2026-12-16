@@ -165,7 +165,7 @@ docs/                       the runnable editor, served by GitHub Pages
       ...                   interface modules, workers
     templates/tei.xml       template of a new document where the edition gives none
     css/  vendor/  schemas/
-  edition/edition.js        the example edition, today the default edition with TEI All
+  edition/                  the example edition, the poem with lg, l and persName against TEI All
   data/                     documents of the example edition
 test/editions/szd/          the SZD edition (edition/, data/), the larger test edition
 tools/                      hash list, structure check, fidelity comparison, SZD tools

@@ -58,6 +58,7 @@ The agent copies `docs/core/` from teiCrafter unchanged, copies `docs/editor.htm
 - `actions.json` holds one entry per chosen element, with the attributes the editor asks for. Kind of value, allowed values and their descriptions come from the schema, so the entry repeats only what the edition decides differently.
 - Registers, such as a list of persons, are files in `docs/edition/` or lists with `xml:id` in the documents themselves.
 - The documents go into `docs/data/` with a `NOTICE.md` that names source and rights.
+- `docs/edition/` and `docs/data/` each hold a `.gitattributes` with the line `* -text`, as `docs/core/` does, so that Git converts no line ending of a document, of the registry or of a register. The editor writes these files byte for byte, and a conversion would change every line of a file nobody edited.
 
 <!-- verify after step 2: the registry form in docs/edition/actions.json (keys id, label, key, element, fixed, attributes with kind, registers, values, required, ask; requireOne) matches the code and the poem edition. -->
 <!-- verify after step 3: the slot that names the language of the interface, and optional labels in docs/edition/. -->
@@ -72,9 +73,9 @@ The agent runs one command that checks the edition and reports in plain sentence
 node tools/check-edition.mjs PATH/TO/EDITION-REPOSITORY
 ```
 
-<!-- verify after step 2: name, arguments and output of tools/check-edition.mjs; whether it runs from a teiCrafter clone or from the edition repository; that it compares knowledge/annotation.md with the registry, checks the slots and the hash list of docs/core, and exits with 1 on a problem. -->
+The agent runs it from a clone of teiCrafter. The check compares the copy of the core with its hash list and its boundary, checks the slots of `edition.js`, checks the registry against the schema of the edition, and compares `knowledge/annotation.md` with the registry in both directions, by key, attribute, allowed value and register. It also checks that the document index is in step with the documents. Each line of the report starts with `ok`, `problem` or `skipped`, and the command ends with exit code 1 when one problem is found. `--annotation FILE` names an annotation document at another place.
 
-The check compares the copy of the core with its hash list, checks the slots of `edition.js` and compares `knowledge/annotation.md` with the registry, so an element that stands in only one of the two is reported. You recognise a right result when the command reports no problem. If it reports one, the agent corrects the edition folder or the annotation document and runs the command again.
+You recognise a right result when the command reports no problem. If it reports one, the agent corrects the edition folder or the annotation document and runs the command again.
 
 ## 7. Try one document
 
@@ -110,6 +111,6 @@ A new version of teiCrafter reaches the edition as a new copy of `docs/core/` as
 node tools/update-core.mjs PATH/TO/EDITION-REPOSITORY
 ```
 
-<!-- verify after step 2: name and arguments of tools/update-core.mjs; that it stops on a changed core file in the edition repository instead of overwriting it. -->
+The agent runs it from a clone of the newer teiCrafter. The tool compares `docs/core/` of the edition with the states the version it claims had in the Git history of that clone, then replaces the folder and checks the result against its hash list. A changed, missing or added core file stops it before it writes anything. Without a Git history it compares the copy with its own hash list and says that this comparison is weaker, because a changed copy can rewrite its own list. `--dry-run` reports what would change.
 
 You recognise a right result when the edition opens and saves your test document as before and the check passes. If the tool stops because a file of `docs/core/` was changed in the edition repository, that change belongs to teiCrafter as an issue first.

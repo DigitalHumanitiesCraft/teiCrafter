@@ -170,7 +170,7 @@ The present code under `docs/core/` deviates from the requirements above as foll
 | --- | --- |
 | TC-EDT-03 | Only a selection without markup apart from the line-break element is admitted (reproduced) |
 | TC-EDT-05 to TC-EDT-10, TC-VAL-06, TC-FAC-02, TC-REG-02, TC-EDN-08 | Not met. The [distance of the present code](architecture.md#distance-of-the-present-code) names what is missing |
-| TC-EDN-03 | The default edition opens a file of the computer, validates it against TEI All and offers no action, register or network service (browser case). No code reports an inclusion of another file as not resolved |
+| TC-EDN-03 | The default edition, a test edition under `test/editions/default/`, opens a file of the computer, validates it against TEI All and offers no action, register or network service (browser case). No code reports an inclusion of another file as not resolved |
 | TC-EDN-05 | The slot `authoritySearch` takes a function that queries a service over the network and returns a promise |
 | TC-EDN-06 | `VERSION.json` names the version and not the commit the core was built from |
 | TC-EDN-07 | The interface texts are German and fixed in the modules of the core. No labels ship, and the edition names no language |
