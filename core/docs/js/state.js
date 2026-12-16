@@ -2,8 +2,10 @@
 // well-formed through open spots and validation to accepted. Pure functions on
 // text, so the document list tool and the browser check can use them as well.
 
-import { decodeValue } from "./lib/escape.js";
-import { attributeChange, elementAttribute, findElement, readAttribute, scan } from "./lib/xmlscan.js";
+import { decodeValue, escapeAttribute, escapeText, forbiddenCharacter } from "./lib/escape.js";
+import { attributeChange, readAttribute, readTag, scan } from "./lib/xmlscan.js";
+
+const TEI_NS = "http://www.tei-c.org/ns/1.0";
 
 /**
  * @typedef {{ key: string, label: string, find: (text: string) => { from: number, to: number }[], action?: string }} Detector
@@ -128,6 +130,15 @@ export function unreadable(text, at) {
   return `Der Text lässt sich ab Zeile ${line} nicht eindeutig lesen`;
 }
 
+/** The first forbidden XML 1.0 character in any of `values`, as a refusal reason, or "". @param {string[]} values */
+function forbiddenReason(values) {
+  for (const v of values) {
+    const bad = forbiddenCharacter(v);
+    if (bad) return `Der Eintrag enthält das in XML 1.0 nicht erlaubte Zeichen ${bad}`;
+  }
+  return "";
+}
+
 /**
  * Text edits recording an acceptance: revisionDesc/@status="approved" and a
  * change with the date, either in the existing revisionDesc (inside its
@@ -140,10 +151,14 @@ export function unreadable(text, at) {
  * @returns {Edits}
  */
 export function acceptanceEdits(text, { date, note, who }) {
-  const by = who ? ` who="#${who}"` : "";
+  const bad = forbiddenReason([date, who ?? "", note]);
+  if (bad) return { edits: [], reason: bad };
   const s = scan(text);
   const place = changePlace(s);
-  return "reason" in place ? { edits: [], reason: place.reason } : changeEdits(s, place, `<change when="${date}" status="approved"${by}>${note}</change>`, "approved");
+  if ("reason" in place) return { edits: [], reason: place.reason };
+  const pfx = place.prefix;
+  const by = who ? ` who="#${escapeAttribute(who, '"')}"` : "";
+  return changeEdits(s, place, `<${pfx}change when="${escapeAttribute(date, '"')}" status="approved"${by}>${escapeText(note)}</${pfx}change>`, "approved");
 }
 
 /**
@@ -156,65 +171,156 @@ export function acceptanceEdits(text, { date, note, who }) {
  * @returns {Edits}
  */
 export function workChangeEdits(text, { date, who, note }) {
+  const bad = forbiddenReason([date, who, note]);
+  if (bad) return { edits: [], reason: bad };
   const s = scan(text);
   const place = changePlace(s);
   if ("reason" in place) return { edits: [], reason: place.reason };
   const value = (/** @type {number} */ at, /** @type {string} */ name) => {
     const { attribute } = readAttribute(text, at, name);
-    return attribute && text.slice(attribute.valueFrom, attribute.valueTo);
+    return attribute ? decodeValue(text.slice(attribute.valueFrom, attribute.valueTo)) : null;
   };
-  for (const t of place.inside) {
-    if (t.name === "change" && t.kind !== "end" && value(t.from, "when") === date && value(t.from, "who") === `#${who}`) return { edits: [], reason: "" };
+  for (const entry of place.inside) {
+    if (entry.local === "change" && entry.ns === TEI_NS && entry.token.kind !== "end" && value(entry.token.from, "when") === date && value(entry.token.from, "who") === `#${who}`) {
+      return { edits: [], reason: "" };
+    }
   }
-  return changeEdits(s, place, `<change when="${date}" who="#${who}">${note}</change>`, null);
+  const pfx = place.prefix;
+  return changeEdits(s, place, `<${pfx}change when="${escapeAttribute(date, '"')}" who="#${escapeAttribute(who, '"')}">${escapeText(note)}</${pfx}change>`, null);
 }
 
 /**
- * Where a change goes: the revisionDesc of the header with the markup inside
- * it, else the end tag of the header. Only the header is read, so a construct
- * the scanner cannot read in the body does not stop the record.
+ * @typedef {{ start: import("./lib/xmlscan.js").Token, end: import("./lib/xmlscan.js").Token | null, index: number, prefix: string, defaultNs: string }} NsElement
+ * @typedef {{ token: import("./lib/xmlscan.js").Token, local: string, ns: string }} NsToken
+ */
+
+/**
+ * Finds the first teiHeader in the TEI namespace and its direct revisionDesc
+ * child in the TEI namespace, tracking default and prefixed namespace
+ * declarations. Stops as soon as that header closes, so constructs after it
+ * (including member headers in a teiCorpus or errors in the body) never
+ * affect the header read.
+ * @param {string | import("./lib/xmlscan.js").Scan} source
+ * @returns {{ header: NsElement | null, desc: NsElement | null, inside: NsToken[], reason: string, at: number }}
+ */
+function findHeaderRevision(source) {
+  const s = typeof source === "string" ? scan(source) : source;
+  /** @type {{ name: string, local: string, ns: string, defaultNs: string, prefixes: Map<string, string> }[]} */
+  const open = [];
+  /** @type {NsElement | null} */
+  let header = null;
+  let headerDepth = -1;
+  /** @type {NsElement | null} */
+  let desc = null;
+  let descDepth = -1;
+  /** @type {NsToken[]} */
+  const inside = [];
+  for (let i = 0; i < s.tokens.length; i++) {
+    const t = s.tokens[i];
+    if (t.kind === "end") {
+      const top = open.pop();
+      if (!top || top.name !== t.name) return { header, desc, inside, reason: unreadable(s.text, t.from), at: t.from };
+      if (desc && !desc.end) {
+        inside.push({ token: t, local: top.local, ns: top.ns });
+        if (open.length === descDepth) desc.end = t;
+      }
+      if (header && !header.end && open.length === headerDepth) {
+        header.end = t;
+        break;
+      }
+      continue;
+    }
+    if (t.kind !== "start" && t.kind !== "empty") continue;
+    const parent = open.at(-1);
+    let defaultNs = parent?.defaultNs ?? "";
+    let prefixes = parent?.prefixes ?? new Map();
+    if (s.text.slice(t.from, t.to).includes("xmlns")) {
+      const { tag } = readTag(s.text, t.from);
+      if (tag) {
+        let cloned = false;
+        for (const a of tag.attributes) {
+          const val = decodeValue(s.text.slice(a.valueFrom, a.valueTo));
+          if (a.name === "xmlns") defaultNs = val;
+          else if (a.name.startsWith("xmlns:")) {
+            if (!cloned) {
+              prefixes = new Map(prefixes);
+              cloned = true;
+            }
+            prefixes.set(a.name.slice(6), val);
+          }
+        }
+      }
+    }
+    const colon = t.name.indexOf(":");
+    const prefix = colon > 0 ? t.name.slice(0, colon) : "";
+    const local = colon > 0 ? t.name.slice(colon + 1) : t.name;
+    const ns = prefix ? (prefixes.get(prefix) ?? "") : defaultNs;
+    if (!header && local === "teiHeader" && ns === TEI_NS) {
+      header = { start: t, end: t.kind === "empty" ? t : null, index: i, prefix, defaultNs };
+      headerDepth = open.length;
+      if (t.kind === "empty") break;
+    } else if (header && !header.end && !desc && open.length === headerDepth + 1 && local === "revisionDesc" && ns === TEI_NS) {
+      desc = { start: t, end: t.kind === "empty" ? t : null, index: i, prefix, defaultNs };
+      descDepth = open.length;
+      inside.push({ token: t, local, ns });
+    } else if (desc && !desc.end) {
+      inside.push({ token: t, local, ns });
+    }
+    if (t.kind === "start") open.push({ name: t.name, local, ns, defaultNs, prefixes });
+  }
+  if (header?.end) return { header, desc, inside, reason: "", at: -1 };
+  if (s.error) return { header, desc, inside, reason: unreadable(s.text, s.error.at), at: s.error.at };
+  if (header) return { header, desc, inside, reason: unreadable(s.text, header.start.from), at: header.start.from };
+  return { header: null, desc: null, inside: [], reason: "", at: -1 };
+}
+
+/**
+ * Where a change goes: the revisionDesc of the first TEI teiHeader with the
+ * markup inside it, else the end tag of that header. Only the header is read,
+ * so a construct the scanner cannot read in the body does not stop the record.
  * @param {import("./lib/xmlscan.js").Scan} s
- * @returns {{ reason: string } | { desc: import("./lib/xmlscan.js").Element | null, inside: import("./lib/xmlscan.js").Token[], headerEnd: import("./lib/xmlscan.js").Token }}
+ * @returns {{ reason: string } | { desc: NsElement | null, inside: NsToken[], headerEnd: import("./lib/xmlscan.js").Token, prefix: string }}
  */
 function changePlace(s) {
-  const header = findElement(s, ["teiHeader"]);
-  if (!header.element) return { reason: header.reason ? unreadable(s.text, header.at) : "Das Dokument hat keinen teiHeader, in dem der Eintrag stehen könnte" };
-  const headerEnd = header.element.end;
-  if (!headerEnd) return { reason: unreadable(s.text, header.at) };
+  const { header, desc, inside, reason, at } = findHeaderRevision(s);
+  if (!header) return { reason: reason || "Das Dokument hat keinen teiHeader, in dem der Eintrag stehen könnte" };
+  const headerEnd = header.end;
+  if (!headerEnd) return { reason: reason || unreadable(s.text, at >= 0 ? at : header.start.from) };
   if (headerEnd.kind !== "end") return { reason: "Der teiHeader ist leer geschrieben, daher hat der Eintrag keinen Platz" };
-  const last = s.tokens.indexOf(headerEnd, header.element.index);
-  const own = { text: s.text, tokens: s.tokens.slice(header.element.index, last + 1), error: null };
-  const { element: desc, reason, at } = findElement(own, ["teiHeader", "revisionDesc"]);
-  if (reason) return { reason: unreadable(s.text, at) };
-  const inside = desc?.end ? own.tokens.slice(desc.index, own.tokens.indexOf(desc.end, desc.index) + 1) : [];
-  return { desc, inside, headerEnd };
+  if (desc && !desc.end) return { reason: reason || unreadable(s.text, at >= 0 ? at : desc.start.from) };
+  const host = desc ?? header;
+  const prefix = host.defaultNs === TEI_NS ? "" : host.prefix ? `${host.prefix}:` : "";
+  return { desc, inside, headerEnd, prefix };
 }
 
 /**
  * Inserts one change element into the revisionDesc, creating it at the end of
  * the header when it is missing, and sets its status when one is given.
  * @param {import("./lib/xmlscan.js").Scan} s
- * @param {{ desc: import("./lib/xmlscan.js").Element | null, inside: import("./lib/xmlscan.js").Token[], headerEnd: import("./lib/xmlscan.js").Token }} place
+ * @param {{ desc: NsElement | null, inside: NsToken[], headerEnd: import("./lib/xmlscan.js").Token, prefix: string }} place
  * @param {string} change @param {string | null} status
  * @returns {Edits}
  */
-function changeEdits(s, { desc, inside, headerEnd }, change, status) {
+function changeEdits(s, { desc, inside, headerEnd, prefix }, change, status) {
   const { text } = s;
   if (desc?.end) {
     const tag = text.slice(desc.start.from, desc.start.to);
     let open = tag;
     if (status !== null) {
-      const set = attributeChange(tag, 0, "status", () => status);
-      if (!set.change) return { edits: [], reason: unreadable(text, desc.start.from) };
-      open = tag.slice(0, set.change.from) + set.change.insert + tag.slice(set.change.to);
+      const existing = readAttribute(tag, 0, "status");
+      if (!existing.attribute || decodeValue(tag.slice(existing.attribute.valueFrom, existing.attribute.valueTo)) !== status) {
+        const set = attributeChange(tag, 0, "status", () => status);
+        if (!set.change) return { edits: [], reason: unreadable(text, desc.start.from) };
+        open = tag.slice(0, set.change.from) + set.change.insert + tag.slice(set.change.to);
+      }
     }
     const indent = indentBefore(text, desc.start.from);
     // An empty <revisionDesc/> becomes an element holding the change.
     if (desc.start.kind === "empty") {
-      return { edits: [{ from: desc.start.from, to: desc.start.to, insert: `${open.slice(0, -2)}>\n${indent}  ${change}\n${indent}</revisionDesc>` }], reason: "" };
+      return { edits: [{ from: desc.start.from, to: desc.start.to, insert: `${open.slice(0, -2)}>\n${indent}  ${change}\n${indent}</${desc.start.name}>` }], reason: "" };
     }
     let at = desc.end.from;
-    for (const t of inside) if (t.kind === "end" && t.name === "listChange") at = t.from;
+    for (const entry of inside) if (entry.token.kind === "end" && entry.local === "listChange" && entry.ns === TEI_NS) at = entry.token.from;
     const before = indentBefore(text, at);
     const edits = [{ from: at, to: at, insert: `  ${change}\n${before}` }];
     if (open !== tag) edits.push({ from: desc.start.from, to: desc.start.to, insert: open });
@@ -223,7 +329,7 @@ function changeEdits(s, { desc, inside, headerEnd }, change, status) {
   const end = headerEnd.from;
   const lineStart = text.lastIndexOf("\n", end) + 1;
   const indent = /^[ \t]*/.exec(text.slice(lineStart))?.[0] ?? "";
-  const element = `<revisionDesc${status === null ? "" : ` status="${status}"`}>\n${indent}    ${change}\n${indent}  </revisionDesc>`;
+  const element = `<${prefix}revisionDesc${status === null ? "" : ` status="${status}"`}>\n${indent}    ${change}\n${indent}  </${prefix}revisionDesc>`;
   // revisionDesc is the last child of the header, so it goes right before the
   // closing tag, on a line of its own when that tag shares its line with content.
   if (/^[ \t]*$/.test(text.slice(lineStart, end))) return { edits: [{ from: lineStart, to: lineStart, insert: `${indent}  ${element}\n` }], reason: "" };
@@ -262,7 +368,7 @@ export function scannedFacts(text) {
     const id = decodeValue(text.slice(attribute.valueFrom, attribute.valueTo));
     ids.set(id, (ids.get(id) ?? 0) + 1);
   }
-  return { wellFormed: false, ids, status: decodeValue(storedStatus(s)) };
+  return { wellFormed: false, ids, status: storedStatus(s) };
 }
 
 /**
@@ -291,28 +397,34 @@ export function writeProblem(facts, { wasWellFormed, pointers = [], status }) {
 }
 
 /**
- * The stored working state, revisionDesc/@status, read as the editor reads it:
- * comments do not count and either quote works; "" without one. The document
- * index tool uses it, so the list and the editor agree.
+ * The stored working state, revisionDesc/@status of the first TEI teiHeader,
+ * read as the editor and the check worker read it: comments do not count,
+ * either quote works, and prefixes bound to the TEI namespace match; ""
+ * without one. The document index tool uses it, so the list and the editor
+ * agree.
  * @param {string | import("./lib/xmlscan.js").Scan} text
  */
 export function storedStatus(text) {
-  return elementAttribute(text, ["revisionDesc"], "status").value ?? "";
+  const s = typeof text === "string" ? scan(text) : text;
+  const { desc } = findHeaderRevision(s);
+  if (!desc) return "";
+  const { attribute } = readAttribute(s.text, desc.start.from, "status");
+  return attribute ? decodeValue(s.text.slice(attribute.valueFrom, attribute.valueTo)) : "";
 }
 
 /**
- * The edit that withdraws an acceptance by setting revisionDesc/@status to
- * "draft", so a file changed after its acceptance never claims it. No edit
- * when the stored status is not "approved", and a reason when the text
- * cannot be read as far as the revisionDesc.
+ * The edit that withdraws an acceptance by setting revisionDesc/@status of
+ * the first TEI teiHeader to "draft", so a file changed after its acceptance
+ * never claims it. No edit when the stored status is not "approved", and a
+ * reason when the text cannot be read as far as the revisionDesc.
  * @param {string} text
  * @returns {Edits}
  */
 export function withdrawalEdits(text) {
-  const { element, reason, at } = findElement(text, ["revisionDesc"]);
-  if (!element) return { edits: [], reason: reason ? unreadable(text, at) : "" };
-  const read = readAttribute(text, element.start.from, "status");
-  if (read.reason) return { edits: [], reason: unreadable(text, element.start.from) };
+  const { desc, reason } = findHeaderRevision(text);
+  if (!desc) return { edits: [], reason };
+  const read = readAttribute(text, desc.start.from, "status");
+  if (read.reason) return { edits: [], reason: unreadable(text, desc.start.from) };
   const status = read.attribute;
   // Compared as a parser reads it, so an acceptance written through a character reference is withdrawn as well.
   if (!status || decodeValue(text.slice(status.valueFrom, status.valueTo)) !== "approved") return { edits: [], reason: "" };

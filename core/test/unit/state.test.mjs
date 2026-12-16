@@ -7,7 +7,9 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { loadActions } from "../../docs/js/actions.js";
 import { openWorkFor } from "../../docs/js/source.js";
-import { acceptanceEdits, openSpots, storedStatus, withdrawalEdits, workChangeEdits, workingState } from "../../docs/js/state.js";
+import { acceptanceEdits, openSpots, scannedFacts, storedStatus, withdrawalEdits, workChangeEdits, workingState } from "../../docs/js/state.js";
+import { readXml, verdictOf } from "../../docs/js/wellformed.js";
+import { withDocument } from "./parsers.mjs";
 
 const CHANGE = { date: "2026-10-30", note: "ok" };
 const APPROVING = '<change when="2026-10-30" status="approved">ok</change>';
@@ -18,7 +20,7 @@ function accept(text) {
   for (const e of acceptanceEdits(text, CHANGE).edits) out = `${out.slice(0, e.from)}${e.insert}${out.slice(e.to)}`;
   return out;
 }
-const header = (/** @type {string} */ inner) => `<TEI>\n  <teiHeader>\n${inner}  </teiHeader>\n  <text/>\n</TEI>`;
+const header = (/** @type {string} */ inner) => `<TEI xmlns="http://www.tei-c.org/ns/1.0">\n  <teiHeader>\n${inner}  </teiHeader>\n  <text/>\n</TEI>`;
 
 test("acceptance fills an empty revisionDesc", () => {
   assert.equal(
@@ -97,27 +99,28 @@ test("open work leaves supplied letters, numbers, the header and comments alone"
 });
 
 test("acceptance puts a new revisionDesc after content sharing the line of </teiHeader>", () => {
-  const out = accept("<TEI><teiHeader><fileDesc/>\n    <profileDesc/></teiHeader><text/></TEI>");
+  const out = accept('<TEI xmlns="http://www.tei-c.org/ns/1.0"><teiHeader><fileDesc/>\n    <profileDesc/></teiHeader><text/></TEI>');
   assert.ok(out.indexOf("<profileDesc/>") < out.indexOf("<revisionDesc"), "revisionDesc stays the last child");
   assert.ok(out.includes(`${APPROVING}`));
   assert.ok(out.includes("</revisionDesc>\n    </teiHeader>"));
 });
 
 test("the stored status is read as the editor reads it", () => {
-  assert.equal(storedStatus('<revisionDesc status="approved">'), "approved");
-  assert.equal(storedStatus("<revisionDesc status='approved'>"), "approved");
-  assert.equal(storedStatus('<!-- <revisionDesc status="approved"> --><revisionDesc status="draft">'), "draft");
-  assert.equal(storedStatus('<revisionDesc n="a>b" status="approved">'), "approved");
-  assert.equal(storedStatus("<TEI/>"), "");
+  const wrap = (/** @type {string} */ inner) => `<TEI xmlns="http://www.tei-c.org/ns/1.0"><teiHeader>${inner}</teiHeader></TEI>`;
+  assert.equal(storedStatus(wrap('<revisionDesc status="approved"/>')), "approved");
+  assert.equal(storedStatus(wrap("<revisionDesc status='approved'/>")), "approved");
+  assert.equal(storedStatus(wrap('<!-- <revisionDesc status="approved"/> --><revisionDesc status="draft"/>')), "draft");
+  assert.equal(storedStatus(wrap('<revisionDesc n="a>b" status="approved"/>')), "approved");
+  assert.equal(storedStatus('<TEI xmlns="http://www.tei-c.org/ns/1.0"/>'), "");
 });
 
 test("withdrawing an acceptance sets the status to draft and nothing else", () => {
-  const text = '<teiHeader><revisionDesc status="approved"><change/></revisionDesc></teiHeader>';
+  const text = '<TEI xmlns="http://www.tei-c.org/ns/1.0"><teiHeader><revisionDesc status="approved"><change/></revisionDesc></teiHeader></TEI>';
   let out = text;
   for (const e of withdrawalEdits(text).edits) out = `${out.slice(0, e.from)}${e.insert}${out.slice(e.to)}`;
-  assert.equal(out, '<teiHeader><revisionDesc status="draft"><change/></revisionDesc></teiHeader>');
-  assert.deepEqual(withdrawalEdits('<revisionDesc status="draft">').edits, []);
-  assert.deepEqual(withdrawalEdits("<TEI/>").edits, []);
+  assert.equal(out, '<TEI xmlns="http://www.tei-c.org/ns/1.0"><teiHeader><revisionDesc status="draft"><change/></revisionDesc></teiHeader></TEI>');
+  assert.deepEqual(withdrawalEdits('<TEI xmlns="http://www.tei-c.org/ns/1.0"><teiHeader><revisionDesc status="draft"/></teiHeader></TEI>').edits, []);
+  assert.deepEqual(withdrawalEdits('<TEI xmlns="http://www.tei-c.org/ns/1.0"/>').edits, []);
 });
 
 test("open work counts marker syntax that runs over a line break", () => {
@@ -200,4 +203,102 @@ test("TC-VAL-04 the open spots name each detector before it runs, so a check tha
   const detector = (/** @type {string} */ key) => ({ key, label: `Detektor ${key}`, find: () => (order.push(`find ${key}`), []) });
   openSpots("<TEI><text><body><p>a</p></body></text></TEI>", [detector("a"), detector("b")], (d) => order.push(`step ${d.label}`));
   assert.deepEqual(order, ["step Detektor a", "find a", "step Detektor b", "find b"]);
+});
+
+const TEI_NS = "http://www.tei-c.org/ns/1.0";
+const NS = { t: TEI_NS };
+/** Applies edits in reverse offset order. @param {string} text @param {{ from: number, to: number, insert: string }[]} edits */
+function applyEdits(text, edits) {
+  let out = text;
+  for (const e of [...edits].sort((a, b) => b.from - a.from)) out = `${out.slice(0, e.from)}${e.insert}${out.slice(e.to)}`;
+  return out;
+}
+
+test("TC-SEC-02 TC-SAV-04 stored status, withdrawal and acceptance read only the revisionDesc child of the first TEI teiHeader: teiCorpus, foreign namespace, outside header, and prefixed TEI", async () => {
+  const workerStatus = async (/** @type {string} */ xml) => {
+    const v = verdictOf(await readXml(xml));
+    return v.state === "ok" ? v.facts.status : null;
+  };
+  // 1. teiCorpus whose corpus header has no revisionDesc while a member TEI has one.
+  const corpus = `<teiCorpus xmlns="${TEI_NS}"><teiHeader><fileDesc/></teiHeader><TEI><teiHeader><revisionDesc status="approved"/></teiHeader><text><body><p>a</p></body></text></TEI></teiCorpus>`;
+  assert.equal(await workerStatus(corpus), "");
+  assert.equal(storedStatus(corpus), "");
+  assert.equal(scannedFacts(corpus).status, "");
+  assert.deepEqual(withdrawalEdits(corpus), { edits: [], reason: "" });
+  const acceptedCorpus = applyEdits(corpus, acceptanceEdits(corpus, CHANGE).edits);
+  assert.equal(await workerStatus(acceptedCorpus), "approved");
+  assert.equal(storedStatus(acceptedCorpus), "approved");
+
+  // 2. revisionDesc outside teiHeader or in another namespace (or empty namespace).
+  const outside = `<TEI xmlns="${TEI_NS}"><teiHeader><fileDesc/><x:revisionDesc xmlns:x="urn:x" status="approved"/><revisionDesc xmlns="" status="approved"/></teiHeader><text><body><revisionDesc status="approved"/></body></text></TEI>`;
+  assert.equal(await workerStatus(outside), "");
+  assert.equal(storedStatus(outside), "");
+  assert.equal(scannedFacts(outside).status, "");
+  assert.deepEqual(withdrawalEdits(outside), { edits: [], reason: "" });
+
+  // 3. Prefixed tei:teiHeader and tei:revisionDesc in the TEI namespace.
+  const prefixed = `<tei:TEI xmlns:tei="${TEI_NS}"><tei:teiHeader><tei:fileDesc/><tei:revisionDesc status="approved"/></tei:teiHeader><tei:text/></tei:TEI>`;
+  assert.equal(await workerStatus(prefixed), "approved");
+  assert.equal(storedStatus(prefixed), "approved");
+  assert.equal(scannedFacts(prefixed).status, "approved");
+  const w = withdrawalEdits(prefixed);
+  assert.equal(w.reason, "");
+  assert.equal(w.edits.length, 1);
+  const withdrawn = applyEdits(prefixed, w.edits);
+  assert.equal(await workerStatus(withdrawn), "draft");
+  assert.equal(storedStatus(withdrawn), "draft");
+  const acceptedPrefixed = applyEdits(withdrawn, acceptanceEdits(withdrawn, CHANGE).edits);
+  assert.equal(await workerStatus(acceptedPrefixed), "approved");
+  withDocument(acceptedPrefixed, (d) => assert.equal(d.find("/t:TEI/t:teiHeader/t:revisionDesc/t:change", NS).length, 1));
+});
+
+test("TC-SEC-02 acceptanceEdits and workChangeEdits escape XML special characters in date, who and note, and refuse forbidden XML characters", () => {
+  const base = `<TEI xmlns="${TEI_NS}">\n  <teiHeader>\n    <fileDesc/>\n  </teiHeader>\n  <text/>\n</TEI>`;
+  const special = { date: '2026-12-16"a&<b\'c>', who: 'ed&"1<2\'3>', note: 'Prüfung <ok> & "gut" \'ja\' ]]> Ende' };
+  const acc = acceptanceEdits(base, special);
+  assert.equal(acc.reason, "");
+  const accepted = applyEdits(base, acc.edits);
+  withDocument(accepted, (d) => {
+    const ch = d.get("/t:TEI/t:teiHeader/t:revisionDesc/t:change", NS);
+    assert.ok(ch);
+    assert.equal(ch.attr("when")?.value, special.date);
+    assert.equal(ch.attr("who")?.value, `#${special.who}`);
+    assert.equal(ch.content, special.note);
+  });
+
+  const wrk = workChangeEdits(base, special);
+  assert.equal(wrk.reason, "");
+  const worked = applyEdits(base, wrk.edits);
+  withDocument(worked, (d) => {
+    const ch = d.get("/t:TEI/t:teiHeader/t:revisionDesc/t:change", NS);
+    assert.ok(ch);
+    assert.equal(ch.attr("when")?.value, special.date);
+    assert.equal(ch.attr("who")?.value, `#${special.who}`);
+    assert.equal(ch.content, special.note);
+  });
+  // A second workChangeEdits with the same special date and who recognizes the decoded attributes and adds nothing.
+  assert.deepEqual(workChangeEdits(worked, special), { edits: [], reason: "" });
+
+  for (const [bad, code] of [["\u0000", "U+0000"], ["\u000B", "U+000B"], ["\uFFFE", "U+FFFE"], ["\uD800", "U+D800"]]) {
+    for (const field of ["date", "who", "note"]) {
+      const input = { date: "2026-12-16", who: "editor-E01", note: "ok", [field]: `a${bad}b` };
+      for (const fn of [acceptanceEdits, workChangeEdits]) {
+        const res = fn(base, input);
+        assert.deepEqual(res.edits, [], `${fn.name} ${field} ${code}`);
+        assert.match(res.reason, new RegExp(code.replace("+", "\\+")), `${fn.name} ${field} ${code}`);
+      }
+    }
+  }
+});
+
+test("TC-SEC-02 TC-FID-02 scannedFacts does not double-decode status and acceptanceEdits keeps status bytes when decoded value is unchanged", () => {
+  const doubleEncoded = `<TEI xmlns="${TEI_NS}"><teiHeader><revisionDesc status="&amp;#97;pproved"/></teiHeader><text><body><p>unclosed</body></text></TEI>`;
+  assert.equal(storedStatus(doubleEncoded), "&#97;pproved");
+  assert.equal(scannedFacts(doubleEncoded).status, "&#97;pproved");
+
+  const alreadyApproved = `<TEI xmlns="${TEI_NS}"><teiHeader><revisionDesc status="&#97;pproved">\n      <change when="2026-01-01"/>\n    </revisionDesc></teiHeader><text><body><p>A</p></body></text></TEI>`;
+  const acc = acceptanceEdits(alreadyApproved, CHANGE);
+  assert.equal(acc.reason, "");
+  assert.equal(acc.edits.length, 1, "only the new <change> is inserted; status keeps its bytes");
+  assert.ok(applyEdits(alreadyApproved, acc.edits).includes('<revisionDesc status="&#97;pproved">'));
 });

@@ -503,6 +503,7 @@ function workRecordEdits(/** @type {string} */ text) {
 }
 
 const XML_NS = "http://www.w3.org/XML/1998/namespace";
+const TEI_NS = "http://www.tei-c.org/ns/1.0";
 
 /**
  * What a reader that did not plan the programmatic edits finds in a text: the
@@ -521,7 +522,9 @@ function factsOf(text) {
     const id = el.getAttributeNS(XML_NS, "id");
     if (id !== null) ids.set(id, (ids.get(id) ?? 0) + 1);
   }
-  return { wellFormed: true, ids, status: doc.getElementsByTagNameNS("*", "revisionDesc")[0]?.getAttribute("status") ?? "" };
+  const header = doc.getElementsByTagNameNS(TEI_NS, "teiHeader")[0];
+  const desc = header ? [...header.children].find((el) => el.localName === "revisionDesc" && el.namespaceURI === TEI_NS) : null;
+  return { wellFormed: true, ids, status: desc?.getAttribute("status") ?? "" };
 }
 
 /**

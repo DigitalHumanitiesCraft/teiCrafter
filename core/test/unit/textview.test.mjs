@@ -1709,8 +1709,10 @@ for (const [layout, seed, separator] of /** @type {const} */ ([["lines", 1222, "
       if (!("insert" in expect) || !found?.plain) continue;
       // Typed text stands on the line the caret was drawn on, counted from the first text.
       const first = tv.visiblePos(before, 0);
-      const drawnLine = drawnLines(before, tv, head) - drawnLines(before, tv, first);
-      const readLine = readLines(read.text, found.at) - readLines(read.text, read.lo[first]);
+      let anchor = first;
+      while (anchor < doc.length && read.lo[anchor] !== read.hi[anchor]) anchor++;
+      const drawnLine = drawnLines(before, tv, head) - drawnLines(before, tv, anchor);
+      const readLine = readLines(read.text, found.at) - readLines(read.text, read.lo[anchor]);
       // A caret a cut or deletion left before the first text is drawn before it, and typing goes to that text (placeFor); it is not judged here.
       if (name !== "Enter" && head >= first && drawnLine !== readLine) fail(`typed on drawn line ${drawnLine}, written on line ${readLine} of the reading: ${JSON.stringify(reading.text.slice(found.at - 20, found.at + 20))}`);
       // And the caret stands right behind what was written.
@@ -1722,3 +1724,36 @@ for (const [layout, seed, separator] of /** @type {const} */ ([["lines", 1222, "
     assert.equal(state.sliceDoc(), start, `seed ${seed}: undo leads back to the start`);
   });
 }
+
+test("TC-SEC-02 an empty mark at the start, at the end or as the sole content of <body> is reachable and receives typed text", async () => {
+  refusals.length = 0;
+  for (const [label, body, want] of [
+    ["sole", "<p><persName></persName></p>", "<p><persName>A</persName></p>"],
+    ["start", "<p><persName></persName> world</p>", "<p><persName>A</persName> world</p>"],
+    ["end", "<p>Hello <persName></persName></p>", "<p>Hello <persName>A</persName></p>"],
+  ]) {
+    const doc = teiDoc(body);
+    const inside = doc.indexOf("</persName>");
+    const { state, tv } = stateWith(doc, "lines");
+    assert.equal(tv.visiblePos(state, inside), inside, `${label}: caret rests inside empty mark`);
+    const typed = state.update({ changes: { from: inside, insert: "A" }, selection: EditorSelection.cursor(inside + 1), userEvent: "input.type" }).state.sliceDoc();
+    assert.equal(typed, teiDoc(want), `${label}: typing enters empty mark`);
+  }
+  assert.deepEqual(await reported(), []);
+});
+
+test("TC-SEC-02 TC-FID-02 a drawn empty line before the first text is editable, and Enter at the start of the first paragraph draws a new line", async () => {
+  refusals.length = 0;
+  const plain = `<TEI xmlns="${TEI_NS}"><text><body>\n  <p>First</p>\n  <p>Second</p>\n</body></text></TEI>`;
+  const p = stateWith(plain, "lines");
+  const atFirst = plain.indexOf("First");
+  const entered = pressEnter(p.state, atFirst);
+  assert.notEqual(p.tv.drawn(entered), p.tv.drawn(p.state), "Enter at start of first paragraph changes what is drawn");
+  const withEmpty = `<TEI xmlns="${TEI_NS}"><text><body>\n  <p>\n  <lb/>\n  <lb/>First</p>\n</body></text></TEI>`;
+  const e = stateWith(withEmpty, "lines");
+  const afterFirstLb = withEmpty.indexOf("<lb/>") + 5;
+  assert.equal(e.tv.visiblePos(e.state, afterFirstLb), afterFirstLb, "caret rests on leading empty line");
+  const typed = e.state.update({ changes: { from: afterFirstLb, insert: "X" }, selection: EditorSelection.cursor(afterFirstLb + 1), userEvent: "input.type" }).state.sliceDoc();
+  assert.equal(typed, withEmpty.slice(0, afterFirstLb) + "X" + withEmpty.slice(afterFirstLb));
+  assert.deepEqual(await reported(), []);
+});

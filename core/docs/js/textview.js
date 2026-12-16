@@ -468,8 +468,8 @@ function build(state, config, hooks, layout) {
     const wall = pages.length > 0 || g.tags.some((t) => config.blocks.includes(t.name));
     /** @type {Token[]} */
     const editable = [];
-    if (!atStart && layout === "lines" && (atEnd || wall)) {
-      let inBlock = true;
+    if (layout === "lines" && (atStart || atEnd || wall)) {
+      let inBlock = !atStart;
       for (const t of g.tags) {
         if (config.blocks.includes(t.name)) inBlock = t.kind === "start";
         else if (inBlock && t.name === config.lineBreak && t.kind !== "end") editable.push(t);
@@ -696,7 +696,7 @@ function firstText(built, doc, p) {
   for (;;) {
     // Where the shown part holds no text at all, one hidden range runs over it.
     const h = startingAt(built.hidden, at) ?? around(built.hidden, at);
-    if (h?.kind === "markup") at = h.to;
+    if (h?.kind === "markup" && !h.element) at = h.to;
     else if (!h && at < root.to && doc.sliceString(at, at + 1) === "\n") at++;
     else break;
   }
@@ -713,7 +713,8 @@ function lastText(built, doc) {
   let at = root.to;
   for (;;) {
     const h = endingAt(built.hidden, at) ?? around(built.hidden, at);
-    if (h?.kind === "markup") at = h.from;
+    if (h?.kind === "markup" && !h.element) at = h.from;
+    else if (h?.element) return h.from;
     else if (!h && at > root.from && doc.sliceString(at - 1, at) === "\n") at--;
     else break;
   }
@@ -814,6 +815,14 @@ function opensLine(built, doc, a) {
 /** The drawn empty line that contains `p`, or null. @param {Built} built @param {number} p */
 const emptyLineAt = (built, p) => built.emptyLines.find((e) => p >= e.from && p <= e.to) ?? null;
 
+/** The first place where text can stand: a leading empty line before the first visible text, else the first visible text. @param {Built} built @param {EditorState["doc"]} doc */
+function startPos(built, doc) {
+  const first = firstText(built, doc, /** @type {{ from: number, to: number }} */ (built.root).from);
+  if (first < 0) return -1;
+  const leading = built.emptyLines[0];
+  return leading && leading.at < first ? leading.at : first;
+}
+
 /** The last place where text can stand: the end of the last visible text, or a trailing empty line behind it. @param {Built} built @param {EditorState["doc"]} doc */
 function endPos(built, doc) {
   const last = lastText(built, doc);
@@ -834,11 +843,11 @@ function endPos(built, doc) {
 function restPlace(built, doc, p, dir = 1) {
   const root = built.root;
   if (!root) return p;
-  const first = firstText(built, doc, root.from);
+  const first = startPos(built, doc);
   if (first < 0) return p;
-  if (p <= first) return first;
   const empty = emptyLineAt(built, p);
   if (empty) return empty.at;
+  if (p <= first) return first;
   const last = endPos(built, doc);
   if (p >= last) return last;
   const wall = wallPlace(built, doc, p, dir);
@@ -860,7 +869,7 @@ const pairAt = (doc, i) => /^[\uD800-\uDBFF][\uDC00-\uDFFF]$/.test(doc.sliceStri
 function beyond(built, doc, pos, dir) {
   const root = built.root;
   if (!root) return pos;
-  const first = firstText(built, doc, root.from);
+  const first = startPos(built, doc);
   if (first < 0) return pos;
   const last = endPos(built, doc);
   const { a, b } = spotAround(built, pos);
@@ -1041,7 +1050,7 @@ function removedSource(built, ranges) {
 function placeFor(built, doc, p) {
   const root = built.root;
   if (!root) return p;
-  const first = firstText(built, doc, root.from);
+  const first = startPos(built, doc);
   if (first < 0) return NO_TEXT;
   if (p < root.from) return p;
   const empty = emptyLineAt(built, p);
@@ -1064,7 +1073,7 @@ function placeFor(built, doc, p) {
 function canWriteAt(built, doc, p) {
   const root = built.root;
   if (!root) return false;
-  const first = firstText(built, doc, root.from);
+  const first = startPos(built, doc);
   if (first < 0) return false;
   if (p < first || p > endPos(built, doc)) return false;
   if (emptyLineAt(built, p)) return true;
@@ -1389,7 +1398,7 @@ export function textView(config, hooks, layout) {
     const atCaret = keyed && asked.length === 1 && !asked[0].raw && (back ? asked[0].to === head : asked[0].from === head);
     if (atCaret && root) {
       // At the two ends of the main text the keys do nothing, as in any editor.
-      const first = firstText(built, doc, root.from);
+      const first = startPos(built, doc);
       if (first >= 0 && (back ? head <= first : head >= endPos(built, doc))) return [];
     }
     // A key works on what is drawn beside the caret. Beside a drawn line break
@@ -1452,9 +1461,11 @@ export function textView(config, hooks, layout) {
     const indent = /^[ \t]*/.exec(line.text)?.[0] ?? "";
     const one = `${state.lineBreak}${indent}<${config.lineBreak}/>`;
     const built = info(state);
-    const gap = layout === "lines" && sel.empty && built && opensBlock(built, sel.from) ? built.gaps.find((g) => g.to === sel.from) : null;
-    const lastWall = gap?.tags.findLast((t) => t.name === config.pageBreak || config.blocks.includes(t.name));
-    const double = Boolean(lastWall && !gap?.tags.some((t) => t.name === config.lineBreak && t.kind !== "end" && t.from >= lastWall.to));
+    let double = false;
+    if (layout === "lines" && sel.empty && built && opensBlock(built, sel.from)) {
+      const prevWall = built.tokens.findLast((t) => (t.name === config.pageBreak || config.blocks.includes(t.name)) && t.to <= sel.from);
+      if (prevWall && !built.tokens.some((t) => t.name === config.lineBreak && t.kind !== "end" && t.from >= prevWall.to && t.to <= sel.from)) double = true;
+    }
     const insert = double ? `${one}${one}` : one;
     const inserted = state.toText(insert);
     view.dispatch({ changes: { from: sel.from, to: sel.to, insert: inserted }, selection: { anchor: sel.from + inserted.length }, userEvent: "input.linebreak", scrollIntoView: true });

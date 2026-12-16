@@ -336,16 +336,50 @@ test("TC-SAV-03 an identifier after a construct the scanner cannot read is not c
   }
 });
 
-/** An element of another namespace named revisionDesc before the real one, which the parser reads first and the scanner skips. */
+/** An element of another namespace named revisionDesc before the real one, which all readers ignore. */
 const FOREIGN = APPROVED.replace("  <teiHeader>\n", '  <teiHeader>\n    <x:revisionDesc xmlns:x="urn:example" status="approved"/>\n');
 
-test("TC-SAV-04 a withdrawal that fails its check is named with its own reason, and the record that passes is written", async () => {
+test("TC-SEC-02 TC-SAV-04 a foreign-namespace revisionDesc before the TEI revisionDesc does not block withdrawal", async () => {
   const app = await openLetter(browser, server.origin, { bytes: utf8(FOREIGN), code: "E01" });
   try {
     await caretAfter(app.page, "Liebe Frau Meingast!");
     await app.page.keyboard.type(" X");
+    await save(app.page, /Gespeichert in/);
+    const expected = withdrawn(typed(FOREIGN, " X"))
+      .replace(
+        "      </titleStmt>",
+        '        <respStmt xml:id="editor-E01"><resp>Edited in teiCrafter SZD under a pseudonym</resp><name>E01</name></respStmt>\n      </titleStmt>',
+      )
+      .replace("x</change>\n", `x</change>\n      <change when="${today()}" who="#editor-E01">Bearbeitet im teiCrafter SZD.</change>\n`);
+    sameWrites(await app.writes(), [utf8(expected)]);
+    const message = await status(app.page);
+    assert.match(message, /Die Abnahme wurde zurückgenommen/);
+    assert.match(message, /Die Bearbeitung als E01 wurde vermerkt\./);
+  } finally {
+    await app.close();
+  }
+});
+
+test("TC-SAV-04 a withdrawal that fails its check is named with its own reason, and the record that passes is written", async () => {
+  const app = await openLetter(browser, server.origin, { bytes: utf8(APPROVED), code: "E01" });
+  try {
+    await caretAfter(app.page, "Liebe Frau Meingast!");
+    await app.page.keyboard.type(" X");
+    // Simulate a parser read-back that still reports status="approved" on the withdrawal check only.
+    await app.page.evaluate(() => {
+      const orig = DOMParser.prototype.parseFromString;
+      let armed = true;
+      DOMParser.prototype.parseFromString = function (str, type) {
+        const doc = orig.call(this, str, type);
+        if (armed && typeof str === "string" && str.includes('status="draft"')) {
+          armed = false;
+          doc.getElementsByTagNameNS("http://www.tei-c.org/ns/1.0", "revisionDesc")[0]?.setAttribute("status", "approved");
+        }
+        return doc;
+      };
+    });
     await save(app.page, /Gespeichert in|Nicht gespeichert/);
-    const expected = typed(FOREIGN, " X")
+    const expected = typed(APPROVED, " X")
       .replace(
         "      </titleStmt>",
         '        <respStmt xml:id="editor-E01"><resp>Edited in teiCrafter SZD under a pseudonym</resp><name>E01</name></respStmt>\n      </titleStmt>',

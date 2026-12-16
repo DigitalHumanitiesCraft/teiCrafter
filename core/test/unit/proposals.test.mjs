@@ -233,6 +233,17 @@ test("TC-PRO-01 what the judgement of an edge read is kept between edits only wh
   assert.deepEqual(pendingIn(placed(bare)), ["n:Nizza"]);
   assert.deepEqual(pendingIn(placed(bare).update({ changes: { from: word, insert: "<!--" } }).state), []);
   assert.deepEqual(pendingIn(placed(bare).update({ changes: { from: word, insert: "<!-- x -->" } }).state), ["n:Nizza"]);
+  // Inserting "&" before "amp;" turns text at the start edge into a reference, which withdraws the proposal.
+  const refDoc = LETTER.replace(" Nizza, den", " foo amp;Nizza, den");
+  const ampAt = refDoc.indexOf("amp;Nizza");
+  assert.deepEqual(pendingIn(placed(refDoc).update({ changes: { from: ampAt, insert: "&" } }).state), []);
+  // Breaking a comment touching either edge withdraws the proposal even though the new reach shrinks.
+  const startComment = LETTER.replace(" Nizza, den", " foo <!-- comment -->Nizza, den");
+  const openAt = startComment.indexOf("<!-- comment -->");
+  assert.deepEqual(pendingIn(placed(startComment).update({ changes: { from: openAt, to: openAt + 4 } }).state), []);
+  const endComment = LETTER.replace("Nizza, den", "Nizza<!-- comment --> foo, den");
+  const closeAt = endComment.indexOf("--> foo");
+  assert.deepEqual(pendingIn(placed(endComment).update({ changes: { from: closeAt, to: closeAt + 3 } }).state), []);
   // A processing instruction without a target stops the scanner before the passage, so its judgement cannot read past it. A letter typed there, which moves no token, lets the scanner read on, and the space deleted before the comment at the start of the passage is then judged.
   const stopped = LETTER.replace(" Nizza, den", " <? x?>Wort <!--c-->Nizza, den");
   let s = placed(stopped);

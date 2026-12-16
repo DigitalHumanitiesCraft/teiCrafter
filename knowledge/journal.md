@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/journal
 status: active
 created: 2026-02-05
-updated: 2026-12-15
+updated: 2026-12-16
 language: en
 topics: ["[[Decision Log]]", "[[Promptotyping]]"]
 related: [project, specification, architecture, data, design, testing, integration, worked-examples, wenzelsbibel, plan]
@@ -30,6 +30,18 @@ Received deltas awaiting verification and integration. Verify each source and cu
 - Further generic findings of the SZD derivation. Received 2026-10-31. Source: szd-teiCrafter, `knowledge/journal.md` entries of 2026-10-31. Target: the edition contract in [specification.md](specification.md#edition-contract) and [architecture.md](architecture.md#edition-contract) (selections across markup, open work), plan package C2.4. Context: both are code of the core. Crossing a line break is the `crossable` argument of `textProblem` in `core/docs/js/lib/xmlscan.js`, which the check of a selection and the placing of proposals pass on, and the date parser is `core/docs/js/dates.js`. Decide which of them is core behaviour and which an edition setting. Selections may span empty line-break elements, so a name broken across lines becomes one element (`lineBreakPattern` in `js/actions.js`). The date parser reads German, English, French and Roman forms and completes incomplete dates from a document date as inferred (`js/dates.js`). Unlinked marks count as open work. Each of these was found by LLM agents annotating through the editor, a way of testing an editor that may serve the core as well.
 
 Entries older than the five newest are condensed below into one entry per phase, and their full text stands in the [journal archive](journal-archive.md).
+
+## 2026-12-16 | Corrected | Text view empty lines and CRLF offsets, unified revisionDesc status readers, escaped record values, and independent review findings
+
+The remaining autonomous defects of [milestone 1](plan.md#milestone-1-safe-starting-state) were closed in two steps and examined by an independent read-only reader before the final commit.
+
+First, the uncommitted 2026-12-15 evening round was completed and committed as `33a1ccf`. In the text view, drawn empty lines created by Enter at block or page ends (including empty paragraphs inside wall gaps and trailing empty lines at document end) now keep the caret and subsequent edits inside the block, split hidden ranges at the line break so typing is accepted, handle CRLF line-end lengths in CodeMirror coordinates for Enter and multiline paste, refuse typing or pasting over selections between blocks or pages (while keeping Backspace/Delete on selected page breaks), and insert a visible empty line when Enter is pressed at the start of a block that has no line break yet.
+
+Second, the two remaining autonomous Milestone 1 defects in the [specification](specification.md#known-deviations-of-the-starting-state) were corrected with failing-first tests. All three readers of `revisionDesc/@status` (the check worker, the browser DOM check, and the scanner used for stored status, withdrawal, acceptance, and work records) now follow one namespace-aware rule: the direct `revisionDesc` child of the first `teiHeader` in the TEI namespace, whether default or prefixed, ignoring foreign namespaces, elements outside the header, and member headers in a `teiCorpus`. Acceptance and work-record edits now validate `date`, `who`, and `note` against forbidden XML 1.0 characters and escape attribute values and character data through the library escaping helpers, comparing decoded attribute values when suppressing duplicate same-day work records.
+
+A fresh read-only reviewer examined the write-path changes across `68539c8`, `33a1ccf`, and the state and DOM fixes, reproducing six edge-case defects: empty marks at the start, end, or as sole content of `<body>` being skipped as invisible markup; drawn empty lines before the first visible text and Enter at the start of the first paragraph; `&` omitted from proposal retokenisation; proposal edge checks inspecting only the shrunk new reach when a touching comment was broken; double-decoding of `revisionDesc/@status` in `scannedFacts`; and rewriting `revisionDesc/@status` when its decoded value was already unchanged. All six were fixed with failing-first tests.
+
+Evidence: the full unit suite, the full browser suite, the fidelity comparison over the corpus, and all four planted fidelity fault-injection checks (each failing as expected) ran clean after the final edits. Only the operator's decision on `TC-FID-04` (Enter key indentation) remains open before formal Milestone 1 closure.
 
 ## 2026-12-15 | Corrected | Edits of source the text view does not show, names and version 1.1 by the productions, and a toolbar that wraps when it must
 

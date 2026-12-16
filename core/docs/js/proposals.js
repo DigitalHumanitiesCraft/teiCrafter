@@ -202,8 +202,8 @@ const neighbour = ({ beside }) => {
   return beside.c + ("why" in beside.further ? `[${beside.further.why}]` : beside.further.c);
 };
 
-/** Characters whose insertion or removal can move where a token of the scanner begins or ends: those of "<", ">", "-->", "?>", "]]>", the brackets of a doctype and the quotes of an attribute value. */
-const RETOKENISES = /[<>?\-[\]"']/;
+/** Characters whose insertion or removal can move where a token or reference begins or ends: those of "<", ">", "-->", "?>", "]]>", "&", ";", the brackets of a doctype and the quotes of an attribute value. */
+const RETOKENISES = /[<>?\-[\]"'&;]/;
 
 /**
  * What the judgement of each edge of a pending list read, in the text that
@@ -272,9 +272,9 @@ export const proposalField = StateField.define({
         let nearStart = false;
         let nearEnd = false;
         if (againStart || againEnd) {
-          tr.changes.iterChanges((_fromA, _toA, fromB, toB) => {
-            if (againStart && toB <= from && toB > start.reach) nearStart = true;
-            if (againEnd && fromB >= to && fromB < end.reach) nearEnd = true;
+          tr.changes.iterChanges((fromA, toA, fromB, toB) => {
+            if (againStart && toB <= from && (toB > start.reach || (was && toA > was.start.reach))) nearStart = true;
+            if (againEnd && fromB >= to && (fromB < end.reach || (was && fromA < was.end.reach))) nearEnd = true;
           });
         }
         const holds = (/** @type {Edge} */ now, /** @type {Edge | undefined} */ before, /** @type {string} */ own) => {

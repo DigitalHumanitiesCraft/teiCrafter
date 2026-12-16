@@ -111,7 +111,8 @@ const facts = (text) => {
       /** @type {Map<string, number>} */
       const ids = new Map();
       for (const a of doc.find("//@xml:id")) ids.set(a.value, (ids.get(a.value) ?? 0) + 1);
-      const status = doc.find("//*[local-name()='revisionDesc']/@status")[0]?.value ?? "";
+      const TEI = { t: "http://www.tei-c.org/ns/1.0" };
+      const status = doc.get("(//t:teiHeader)[1]/t:revisionDesc", TEI)?.attr("status")?.value ?? "";
       return { wellFormed: true, ids, status };
     });
   } catch {
@@ -120,7 +121,7 @@ const facts = (text) => {
 };
 
 test("programmatic edits pass when the parser finds each identifier a record points to exactly once", () => {
-  const text = '<TEI><teiHeader><respStmt xml:id="editor-E01"/><revisionDesc status="approved"><change who="#editor-E01"/></revisionDesc></teiHeader></TEI>';
+  const text = '<TEI xmlns="http://www.tei-c.org/ns/1.0"><teiHeader><respStmt xml:id="editor-E01"/><revisionDesc status="approved"><change who="#editor-E01"/></revisionDesc></teiHeader></TEI>';
   assert.equal(state.writeProblem(facts(text), { wasWellFormed: true, pointers: ["editor-E01"], status: "approved" }), "");
 });
 
@@ -133,11 +134,11 @@ test("an identifier written through a character reference is found twice by the 
 
 test("an edit that breaks well-formedness, or a status the parser does not read, fails the check", () => {
   assert.equal(state.writeProblem(facts("<TEI><a></TEI>"), { wasWellFormed: true }), "der Text wäre danach nicht mehr wohlgeformt");
-  assert.equal(state.writeProblem(facts('<TEI><revisionDesc status="draft"/></TEI>'), { wasWellFormed: true, status: "approved" }), "revisionDesc/@status lautet danach „draft“ statt „approved“");
+  assert.equal(state.writeProblem(facts('<TEI xmlns="http://www.tei-c.org/ns/1.0"><teiHeader><revisionDesc status="draft"/></teiHeader></TEI>'), { wasWellFormed: true, status: "approved" }), "revisionDesc/@status lautet danach „draft“ statt „approved“");
 });
 
 test("on a text that is not well-formed the scanner reads decoded identifiers and the status, so the withdrawal does not depend on the parser", () => {
-  const broken = '<TEI><teiHeader><title xml:id="editor&#45;E01"/><respStmt xml:id="editor-E01"/><revisionDesc status="dr&#97;ft"/></teiHeader><p>a < b</p></TEI>';
+  const broken = '<TEI xmlns="http://www.tei-c.org/ns/1.0"><teiHeader><title xml:id="editor&#45;E01"/><respStmt xml:id="editor-E01"/><revisionDesc status="dr&#97;ft"/></teiHeader><p>a < b</p></TEI>';
   const read = state.scannedFacts(broken);
   assert.equal(read.wellFormed, false);
   assert.equal(read.ids.get("editor-E01"), 2);
@@ -146,13 +147,13 @@ test("on a text that is not well-formed the scanner reads decoded identifiers an
 });
 
 test("a record that points to an identifier needs the parser, since the scanner counts only up to what it cannot read", () => {
-  const single = '<TEI><teiHeader><respStmt xml:id="editor-E01"/></teiHeader><p>a < b <seg xml:id="editor-E01"/></p></TEI>';
+  const single = '<TEI xmlns="http://www.tei-c.org/ns/1.0"><teiHeader><respStmt xml:id="editor-E01"/></teiHeader><p>a < b <seg xml:id="editor-E01"/></p></TEI>';
   assert.equal(state.scannedFacts(single).ids.get("editor-E01"), 1);
   assert.equal(state.writeProblem(state.scannedFacts(single), { wasWellFormed: false, pointers: ["editor-E01"] }), "der Text ist nicht wohlgeformt, daher lässt sich der Verweis nicht prüfen");
 });
 
 test("an acceptance written through a character reference is withdrawn as the parser reads it", () => {
-  const text = '<TEI><teiHeader><revisionDesc status="appr&#111;ved"/></teiHeader></TEI>';
+  const text = '<TEI xmlns="http://www.tei-c.org/ns/1.0"><teiHeader><revisionDesc status="appr&#111;ved"/></teiHeader></TEI>';
   const { edits } = state.withdrawalEdits(text);
   assert.equal(edits.length, 1);
   const after = text.slice(0, edits[0].from) + edits[0].insert + text.slice(edits[0].to);

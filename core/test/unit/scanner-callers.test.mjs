@@ -92,32 +92,35 @@ test("an attribute name inside another attribute value is not the attribute", ()
 });
 
 test("the stored status is the status attribute, not text inside another value", () => {
-  assert.equal(storedStatus(`<revisionDesc n=" status='approved'" status="draft"/>`), "draft");
-  withDocument(`<revisionDesc n=" status='approved'" status="draft"/>`, (doc) => assert.equal(doc.root.attr("status")?.value, "draft"));
-  assert.deepEqual(withdrawalEdits(`<revisionDesc n=" status='approved'" status="draft"/>`).edits, []);
-  const text = `<revisionDesc n=" status='approved'" status="approved"/>`;
-  assert.equal(apply(text, withdrawalEdits(text).edits), `<revisionDesc n=" status='approved'" status="draft"/>`);
+  const wrap = (/** @type {string} */ inner) => `<TEI xmlns="http://www.tei-c.org/ns/1.0"><teiHeader>${inner}</teiHeader></TEI>`;
+  const draft = wrap(`<revisionDesc n=" status='approved'" status="draft"/>`);
+  assert.equal(storedStatus(draft), "draft");
+  withDocument(draft, (doc) => assert.equal(doc.get("/t:TEI/t:teiHeader/t:revisionDesc", { t: "http://www.tei-c.org/ns/1.0" })?.attr("status")?.value, "draft"));
+  assert.deepEqual(withdrawalEdits(draft).edits, []);
+  const text = wrap(`<revisionDesc n=" status='approved'" status="approved"/>`);
+  assert.equal(apply(text, withdrawalEdits(text).edits), draft);
 });
 
 test("a revisionDesc inside the document type declaration is not the header's", () => {
-  const text = `<!DOCTYPE TEI [<!ENTITY r '<revisionDesc status="approved"/>'>]>\n<TEI><teiHeader><revisionDesc status="draft"/></teiHeader></TEI>`;
+  const text = `<!DOCTYPE TEI [<!ENTITY r '<revisionDesc status="approved"/>'>]>\n<TEI xmlns="http://www.tei-c.org/ns/1.0"><teiHeader><revisionDesc status="draft"/></teiHeader></TEI>`;
   assert.equal(storedStatus(text), "draft");
   assert.deepEqual(withdrawalEdits(text).edits, []);
-  withDocument(text, (doc) => assert.equal(doc.get("/TEI/teiHeader/revisionDesc/@status")?.content, "draft"));
+  withDocument(text, (doc) => assert.equal(doc.get("/t:TEI/t:teiHeader/t:revisionDesc/@status", { t: "http://www.tei-c.org/ns/1.0" })?.content, "draft"));
 });
 
 test("a work record is not suppressed by its values inside another attribute", () => {
-  const text = `<TEI><teiHeader><revisionDesc><change n="when='2026-11-06' who='#editor-E01'">x</change></revisionDesc></teiHeader></TEI>`;
+  const text = `<TEI xmlns="http://www.tei-c.org/ns/1.0"><teiHeader><revisionDesc><change n="when='2026-11-06' who='#editor-E01'">x</change></revisionDesc></teiHeader></TEI>`;
   const out = apply(text, workChangeEdits(text, { date: "2026-11-06", who: "editor-E01", note: "Bearbeitet." }).edits);
-  withDocument(out, (doc) => assert.equal(doc.find("//change[@when='2026-11-06'][@who='#editor-E01']").length, 1));
+  withDocument(out, (doc) => assert.equal(doc.find("//t:change[@when='2026-11-06'][@who='#editor-E01']", { t: "http://www.tei-c.org/ns/1.0" }).length, 1));
 });
 
 // A guard: this held before the scanner as well, and must keep holding.
 test("guard: an acceptance ignores a revisionDesc inside a CDATA section of the header", () => {
-  const text = `<TEI><teiHeader><fileDesc><![CDATA[<revisionDesc status="draft">]]></fileDesc></teiHeader></TEI>`;
+  const text = `<TEI xmlns="http://www.tei-c.org/ns/1.0"><teiHeader><fileDesc><![CDATA[<revisionDesc status="draft">]]></fileDesc></teiHeader></TEI>`;
   const out = apply(text, acceptanceEdits(text, { date: "2026-10-30", note: "ok" }).edits);
   withDocument(out, (doc) => {
-    assert.equal(doc.find("/TEI/teiHeader/revisionDesc[@status='approved']/change").length, 1);
-    assert.equal(doc.find("//fileDesc")[0].content, '<revisionDesc status="draft">');
+    const ns = { t: "http://www.tei-c.org/ns/1.0" };
+    assert.equal(doc.find("/t:TEI/t:teiHeader/t:revisionDesc[@status='approved']/t:change", ns).length, 1);
+    assert.equal(doc.find("//t:fileDesc", ns)[0].content, '<revisionDesc status="draft">');
   });
 });
