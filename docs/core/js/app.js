@@ -215,8 +215,10 @@ if (!edition.actions) {
 }
 // An edition without review roles loads no proposals.
 if (!edition.review) $("proposals-button").hidden = true;
-// The header names the editor of the edition until a document is open.
+// The header names the editor of the edition until a document is open; a name
+// the wordmark beside it already says is only read out, not shown twice.
 $("doc-title").textContent = edition.product;
+$("doc-title").classList.toggle("visually-hidden", edition.product === document.querySelector(".wordmark")?.getAttribute("aria-label"));
 
 /** Counts opened documents, so a validation finishing later is not applied to another one. */
 let opened = 0;
@@ -230,6 +232,7 @@ const textViewConfig = {
     const entry = entryOf(name, values);
     return !!entry && missing(entry, values).length > 0;
   },
+  action: (/** @type {string} */ name, /** @type {string} */ attrs) => entryOf(name, attributesOf(`<${name}${attrs}>`))?.id ?? "",
 };
 let scrollFrame = 0;
 
@@ -550,7 +553,7 @@ const menu = createActionMenu({
   // A selection that cannot be annotated endangers nothing, so the tone is neutral.
   report: (message) => report("", message),
   markupNote: () =>
-    views.mode === "text" && crossesCell(editor.docText(), editor.selection().from, editor.selection().to, textViewConfig)
+    crossesCell(editor.docText(), editor.selection().from, editor.selection().to, textViewConfig)
       ? CELL_SELECTION
       : views.mode === "text"
       ? "Die Auswahl reicht über einen Absatz oder eine Auszeichnung hinaus. Bitte innerhalb eines Absatzes und außerhalb bestehender Auszeichnungen markieren."
@@ -719,6 +722,7 @@ function documentOpened(notice, level) {
   opened++;
   // The file is identified at once; the header facts follow with the first answer of the check that reads them.
   $("doc-title").textContent = files.name;
+  $("doc-title").classList.remove("visually-hidden");
   shelfmark = "";
   showMeta();
   acceptance.openedState = { text: editor.text, status: scannedFacts(editor.docText()).status };

@@ -147,3 +147,30 @@ test("TC-PRT-04 o_szd.1222: date line and salutation become its <opener>, and a 
     await app.close();
   }
 });
+
+test("the arrow keys of the menu move over its enabled entries only, also when the actions of the registry before them are disabled", async () => {
+  // A mark in the salutation refuses every passage over the whole paragraph, while the parts stay offered.
+  const marked = LETTER.replace("<lb/>Liebe Frau Meingast!", "<lb/>Liebe Frau <persName>Meingast</persName>!");
+  const app = await open(marked);
+  try {
+    const { page } = app;
+    await selectText(page, "Liebe Frau <persName>Meingast</persName>!");
+    await page.keyboard.press("Control+.");
+    await page.waitForFunction(() => !document.getElementById("actions")?.hidden);
+    const enabled = await page.locator("#actions-items button:not([disabled]):visible").allInnerTexts();
+    assert.ok(await page.locator("#actions-items button[disabled]").count(), "no action of the registry is disabled");
+    assert.ok(enabled.length > 1, enabled.join(" | "));
+    const focused = () => page.evaluate(() => document.activeElement?.textContent?.trim() ?? "");
+    const seen = [];
+    for (let i = 0; i < enabled.length; i++) {
+      await page.keyboard.press("ArrowDown");
+      seen.push(await focused());
+    }
+    assert.deepEqual(seen.map((t) => enabled.findIndex((e) => e.trim() === t)).sort(), enabled.map((_, i) => i));
+    await page.keyboard.press("ArrowUp");
+    assert.equal(await focused(), seen.at(-2));
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});

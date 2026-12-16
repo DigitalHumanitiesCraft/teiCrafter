@@ -187,6 +187,8 @@
     min-block-size: 2.25rem;
     font-weight: 700;
     & #doc-title { min-inline-size: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    /* Without a document the name beside the wordmark is only read out (js/app.js); the arrow alone stays a target of touch size. */
+    &:has(> #doc-title.visually-hidden) { min-inline-size: 3rem; justify-content: center; }
   }
   .doc-work { display: flex; align-items: center; gap: var(--space-2); }
   /* File actions stay at the right edge, also when the header wraps. */
@@ -577,7 +579,10 @@
     border-radius: 0;
     text-align: start;
     background: none;
+    /* The name first, then one quiet line that tells entries apart; the whole line shows on focus, hover or choice. */
     & span { color: var(--muted); font-size: 0.85rem; }
+    &:not(.doc-item) > span { max-inline-size: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    &:not(.doc-item):is(:hover, :focus-visible, [aria-pressed="true"]) > span { white-space: normal; }
     &[aria-pressed="true"] { background: color-mix(in oklch, var(--blue) 15%, transparent); }
   }
   button.primary { background: var(--blue); color: var(--bg); border-color: var(--blue); font-weight: 600; }

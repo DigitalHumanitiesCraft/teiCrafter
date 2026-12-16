@@ -23,9 +23,24 @@ export const PARTS = {
   partial: "Ein Teil ersetzt einen ganzen Absatz. Bitte den ganzen Text des Absatzes markieren, Umbrüche und Auszeichnungen darin bleiben erhalten.",
   attributes: (/** @type {string} */ name) => `Der Absatz trägt Attribute, die <${name}> nicht ohne Weiteres übernehmen kann; bitte in der XML-Ansicht auszeichnen.`,
   middle: (/** @type {string} */ name, /** @type {string} */ parent) => `<${name}> steht zwischen anderen Teilen von <${parent}>. Bitte zuerst die Teile danach wieder zu Absätzen machen.`,
-  /** @param {string} label @param {string} parent @param {string[]} order the labels of the parts of that parent in the order of the registry */
-  refused: (label, parent, order) =>
-    `Nicht ausgezeichnet: ${label} darf hier nicht in <${parent}> stehen. ${order.length > 1 ? `Die Teile von <${parent}> folgen in TEI einer Reihenfolge; steht davor noch ein Absatz, der dazugehört, zeichne die Teile von vorn aus (${order.join(", dann ")}).` : `Steht davor noch ein Absatz, der vor <${parent}> nicht stehen darf, ist er zuerst zu klären.`} Der Text ist unverändert.`,
+  /**
+   * A part joins a parent directly before or after it, so the parts of a
+   * parent are marked from the side where the parent may already stand: the
+   * parts before the refused one in the registry from the front, the parts
+   * after it from the back.
+   * @param {string} label @param {string} parent @param {string[]} order the labels of the parts of that parent in the order of the registry
+   */
+  refused: (label, parent, order) => {
+    const k = order.indexOf(label);
+    const before = k > 0 ? order.slice(0, k) : [];
+    const after = k >= 0 ? order.slice(k + 1) : [];
+    const ways = [
+      ...(before.length ? [`Gehört der Absatz davor auch in <${parent}>, zeichne die Teile von vorn aus (${[...before, label].join(", dann ")}).`] : []),
+      ...(after.length ? [`Gehört der Absatz danach auch in <${parent}>, zeichne die Teile von hinten aus (${[...after].reverse().concat(label).join(", dann ")}).`] : []),
+    ];
+    const rest = `steht vor oder nach dem Absatz etwas, neben dem <${parent}> nicht stehen darf, und das ist zuerst zu klären.`;
+    return `Nicht ausgezeichnet: ${label} darf hier nicht in <${parent}> stehen. ${ways.length ? `${ways.join(" ")} Sonst ${rest}` : `Vermutlich ${rest}`} Der Text ist unverändert.`;
+  },
 };
 
 /** For each start token the index of its end token, in a text that scans without error. @param {Token[]} tokens */

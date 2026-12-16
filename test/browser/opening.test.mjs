@@ -142,6 +142,43 @@ test("TC-FID-04 enclosing text by hand: a typed „</“ at the end of the line 
   }
 });
 
+test("TC-FID-04 an end tag typed key by key after a completed „</“ stands as typed: around existing text, after deleting a completed end tag and after a mistyped one", async () => {
+  const app = await openLetter(browser, server.origin);
+  try {
+    const { page } = app;
+    await caretAfter(page, "Liebe Frau Meingast!");
+    await page.keyboard.press("Home");
+    await typesExactly(page, "<hi>");
+    await page.keyboard.press("End");
+    await page.keyboard.type("</hi>");
+    assert.equal(await app.text(), ORIGINAL.replace(LINE, `<hi>${LINE}</hi>`), "around existing text");
+    /** Opens <hi> before the text of a line, where nothing is completed, and puts the caret at its end, where a typed „</“ is. @param {string} words */
+    const open = async (words) => {
+      await caretAfter(page, words);
+      await page.keyboard.press("Home");
+      await typesExactly(page, "<hi>");
+      await page.keyboard.press("End");
+      return textAndCaret(page);
+    };
+    const start = await open("Vor allem erinnere");
+    await page.keyboard.type("</");
+    const completed = await textAndCaret(page);
+    assert.equal(completed.text.slice(start.caret), `</hi>${start.text.slice(start.caret)}`, "the typed „</“ was completed");
+    for (let i = start.caret; i < completed.caret; i++) await page.keyboard.press("Backspace");
+    await page.keyboard.type("</hi>");
+    const again = await textAndCaret(page);
+    assert.equal(again.text, start.text.slice(0, start.caret) + "</hi>" + start.text.slice(start.caret), "after deleting a completed end tag");
+    const wrong = await open("di Savoia nach");
+    await page.keyboard.type("</h>");
+    await page.keyboard.type(" </x>");
+    const now = await textAndCaret(page);
+    assert.equal(now.text, wrong.text.slice(0, wrong.caret) + "</h> </x>" + wrong.text.slice(wrong.caret), "after a mistyped end tag");
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
 test("TC-FID-04 an empty element and a tag inserted as one block get no end tag", async () => {
   const app = await openLetter(browser, server.origin);
   try {

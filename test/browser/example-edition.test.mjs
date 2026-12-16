@@ -93,6 +93,13 @@ test("TC-EDN-08 the poem edition offers lg, l and persName and nothing else, and
     await page.fill("#mark-ref-query", "Luc");
     await page.waitForSelector("#mark-ref-register-persons .result");
     assert.deepEqual(await page.locator("#mark-ref-register-persons .result").allInnerTexts().then((t) => t.map((s) => s.split("\n")[0])), ["Lucy"]);
+    // A search without a hit says so in the status line, at once and without an empty list.
+    await page.fill("#mark-ref-query", "Wordsworth");
+    await page.waitForFunction(() => document.getElementById("mark-ref-status")?.textContent === "Keine Treffer für „Wordsworth“ in Personen des Dokuments.", null, { timeout: 3000 });
+    assert.equal(await page.locator("#mark-ref-registers .result, #mark-ref-registers .results-heading").count(), 0);
+    await page.fill("#mark-ref-query", "Luc");
+    await page.waitForSelector("#mark-ref-register-persons .result");
+    assert.equal(await page.locator("#mark-ref-status").innerText(), "");
     await page.click("#mark-cancel");
     assert.equal(await editorText(page), POEM.toString("utf8"));
     assert.deepEqual(app.errors, []);

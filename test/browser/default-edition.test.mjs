@@ -47,6 +47,9 @@ test("an absent slot switches its feature off without an error: no actions, prop
   try {
     await app.page.waitForSelector("#start-open");
     assert.equal(await app.page.title(), "teiCrafter");
+    // The header shows the wordmark once; the name of the editor stays the accessible name of the document switch.
+    assert.ok((await app.page.locator("#doc-title").evaluate((el) => el.getBoundingClientRect().width)) <= 1, "the name of the editor stands beside the wordmark");
+    assert.equal(await app.page.locator("#docs-button").getAttribute("aria-label") ?? (await app.page.textContent("#docs-button"))?.trim(), "teiCrafter");
     assert.ok(await app.page.isHidden("#actions-button"), "the actions control is off");
     assert.ok(await app.page.isHidden("#proposals-button"), "loading proposals is off");
     assert.ok(await app.page.isHidden("#editor-button"), "the editor code is off");
@@ -91,6 +94,7 @@ test("a TEI file of the computer opens, validates against TEI All and saves with
   const bytes = Buffer.from(POEM, "utf8");
   const app = await openLetter(browser, server.origin, { bytes, name: "gedicht.xml", expected: [], askCode: true });
   try {
+    assert.ok((await app.page.locator("#doc-title").evaluate((el) => el.getBoundingClientRect().width)) > 1, "an open document is named in the header");
     await app.page.click("#check-button");
     await app.page.waitForFunction(() => document.getElementById("valid-label")?.textContent !== "Prüfe …", null, { timeout: 60000 });
     assert.equal(await app.page.locator("#valid-label").textContent(), "TEI-konform", await status(app.page));

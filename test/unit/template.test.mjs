@@ -96,6 +96,13 @@ test("prose without line structure gets paragraphs without line breaks, and an e
   assert.deepEqual(body, ['<pb n="1"/>', "<p>", "  Erster Satz,", "  der weitergeht.", '  <pb n="7"/>', "  Zweiter.", "</p>"]);
 });
 
+test("a line of only non-ASCII white space stands as text, and a form feed before the first line of a page, as pdftotext writes it, is a page break", () => {
+  assert.deepEqual(bodyFromText("eins\n\u00a0\nzwei", RULES).body, ["<p>", "  <lb/>eins", "  <lb/>\u00a0", "  <lb/>zwei", "</p>"]);
+  const pdf = bodyFromText("Seite eins\n\n\fSeite zwei\nweiter\n\f\f  drei\n\f", RULES);
+  assert.deepEqual(pdf.body, ['<pb n="1"/>', "<p>", "  <lb/>Seite eins", "</p>", '<pb n="2"/>', "<p>", "  <lb/>Seite zwei", "  <lb/>weiter", '  <pb n="3"/>', '  <pb n="4"/>', "  <lb/>  drei", '  <pb n="5"/>', "</p>"]);
+  assert.equal(pdf.pages, 5);
+});
+
 test("an empty text and a character XML forbids are refused with the reason", () => {
   for (const empty of ["", " \n\n", "[Seite 1]\n", "\f"]) assert.throws(() => bodyFromText(empty, RULES), /keinen Text/);
   assert.throws(() => bodyFromText("gut\nab\u0001c", RULES), /Zeile 2 enthält das Zeichen U\+0001/);

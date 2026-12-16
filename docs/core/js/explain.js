@@ -85,7 +85,7 @@ export const WORDS = {
         `Der Vorschlag kommt aus festen Regeln für deutsche, englische und französische Schreibweisen${months ? " und für die Monatsnamen, die die Edition ergänzt" : ""}.`,
         documentDate
           ? `Fehlt ein Teil, etwa bei „am 10.“, wird er aus dem Datum des Dokuments ergänzt${certainty ? ", und die Sicherheit steht dann auf „low“" : ""}.`
-          : "Ein Datum ohne Jahr bleibt ohne Vorschlag, weil die Edition kein Datum des Dokuments nennt.",
+          : "Ein Datum ohne Jahr bleibt ohne Vorschlag, weil die Edition kein Datum des Dokuments nennt. Nur ein Tag allein, etwa „30“, nimmt Monat und Jahr vom nächsten Datum davor im Dokument, dessen @when sie nennt.",
         "Prüfe den Wert, bevor du auszeichnest.",
       ].join(" "),
   },

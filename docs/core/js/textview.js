@@ -48,6 +48,11 @@ export function crossesCell(text, from, to, config) {
   if (!config.cells?.length) return false;
   return scan(text).tokens.some((t) => t.from < to && t.to > from && cellTag(config, t));
 }
+/** The attributes a drawn mark carries: its element and the registry entry that describes it. @param {TextViewConfig} config @param {string} name @param {string} attrs */
+const markData = (config, name, attrs) => {
+  const action = config.action?.(name, attrs);
+  return { "data-el": name, ...(action ? { "data-action": action } : {}) };
+};
 /** The name of a mark as the view says it. @param {TextViewConfig} config @param {string} name */
 export const markName = (config, name) => config.marks?.[name] ?? name;
 
@@ -55,6 +60,7 @@ export const markName = (config, name) => config.marks?.[name] ?? name;
  * @typedef {{
  *   root: string, lineBreak: string, pageBreak: string, blocks: string[], cells?: string[],
  *   marks?: Record<string, string> | null, otherMarks?: boolean, missing?: (name: string, attrs: string) => boolean,
+ *   action?: (name: string, attrs: string) => string,
  *   badges: { pattern: string, text: string, tip: string }[],
  *   delimiters?: { key: string, open: string, close: string }[],
  *   container?: string, header?: string, corpus?: string, member?: string,
@@ -64,7 +70,9 @@ export const markName = (config, name) => config.marks?.[name] ?? name;
  * text, TEI, teiCorpus and teiHeader. `marks` names the elements drawn as
  * marks with their names; without it every element that is no block, line
  * break or page break is one, named by its element name. `missing` says
- * whether a mark lacks a value its registry entry requires, which is drawn.
+ * whether a mark lacks a value its registry entry requires, which is drawn;
+ * `action` names the id of that entry, which a mark carries as data-action,
+ * so that the stylesheet of an edition can draw kinds of one element apart.
  * `cells` names the cells of a table row: the cells of a row stay on its
  * line, apart by a drawn border that typing and deleting do not cross.
  * @typedef {{
@@ -90,7 +98,8 @@ export const markName = (config, name) => config.marks?.[name] ?? name;
  * part; a wall holds a block or a page break, so that its inside lies in
  * elements without text of their own
  * @typedef {{ from: number, to: number, at: number }} EmptyLine a drawn empty
- * line of a line break inside a wall or at the end of the shown part, where
+ * line of a line break inside a wall or at the end of the shown part, or in
+ * the flowing text the place behind the last line break before one, where
  * text can stand at `at`
  * @typedef {{ from: number, to: number, closed: boolean }} Blocked an "&" that starts no
  * complete reference, up to the next ";" (closed) or white space or "<"
@@ -168,7 +177,7 @@ const cellBorder = (verb) => `Nichts ${verb}: Hier grenzen zwei Zellen einer Tab
 /** Why nothing is written beside a cell written as an empty element. @param {string} name */
 const closedCell = (name) => `Nichts geschrieben: Diese leere Zelle steht als leeres Element <${name}/> im Quelltext und hat keinen Platz für Text. Die XML-Ansicht schreibt Text hinein, etwa als <${name}>Text</${name}>.`;
 /** Why a selection across the border of a cell is not wrapped, as the action menu says it. */
-export const CELL_SELECTION = "Die Auswahl reicht über die Grenze einer Tabellenzelle hinaus. Bitte innerhalb einer Zelle markieren.";
+export const CELL_SELECTION = "Nicht auszuzeichnen: Die Auswahl reicht über mehrere Tabellenzellen, und eine Auszeichnung steht immer ganz in einer Zelle. Bitte jede Zelle für sich markieren und auszeichnen.";
 const CELL_LINE = "Kein Zeilenumbruch geschrieben: Eine Tabellenzeile bleibt in der Textansicht eine Zeile. Einen Umbruch in einer Zelle schreibt die XML-Ansicht.";
 const CELL_TIP = "Grenze zwischen zwei Zellen. Tippen und Löschen gehen nicht über sie hinweg.";
 const EMPTY_CELL_TIP = "Leere Zelle. Getippter Text kommt hinein.";
@@ -187,13 +196,14 @@ const LAYOUT = /(?:\r?\n[ \t]*)+/g;
 const NAMED = /** @type {Record<string, string>} */ ({ amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" });
 
 class Label extends WidgetType {
-  /** @param {string} text @param {string} cls @param {string} [tip] @param {(() => void) | null} [onClick] */
-  constructor(text, cls, tip = "", onClick = null) {
+  /** @param {string} text @param {string} cls @param {string} [tip] @param {(() => void) | null} [onClick] @param {Record<string, string>} [data] attributes of the drawn element */
+  constructor(text, cls, tip = "", onClick = null, data = {}) {
     super();
     this.text = text;
     this.cls = cls;
     this.tip = tip;
     this.onClick = onClick;
+    this.data = data;
   }
   /** What the label puts on screen, as the comparison of drawn text reads it: text as text, a block line break as a line end, a label of its own kind framed. */
   get shows() {
@@ -203,13 +213,14 @@ class Label extends WidgetType {
   }
   /** A clickable label is never reused, since its handler holds the position of its own build. @param {Label} other */
   eq(other) {
-    return !this.onClick && !other.onClick && other.text === this.text && other.cls === this.cls && other.tip === this.tip;
+    return !this.onClick && !other.onClick && other.text === this.text && other.cls === this.cls && other.tip === this.tip && JSON.stringify(other.data) === JSON.stringify(this.data);
   }
   toDOM() {
     const el = document.createElement("span");
     el.className = this.cls;
     el.textContent = this.text;
     if (this.tip) el.title = this.tip;
+    for (const [name, value] of Object.entries(this.data)) el.setAttribute(name, value);
     if (this.onClick) {
       const run = this.onClick;
       el.addEventListener("mousedown", (e) => {
@@ -547,6 +558,16 @@ function build(state, config, hooks, layout) {
         const nextCut = cuts.find((c) => c.from >= t.to);
         if (prevCut) emptyLines.push({ from: prevCut.to, to: nextCut ? nextCut.from : g.to, at: t.to });
       }
+    } else if (lay === "flow" && !atStart && (atEnd || wall)) {
+      // The flowing text draws no line break that ends a block, a page or the
+      // text, but the place behind it stays, so that text typed after Enter
+      // stands behind the break it wrote.
+      const closing = g.tags.find((t) => t.name === config.pageBreak || config.blocks.includes(t.name));
+      const last = g.tags.findLast((t) => t.name === config.lineBreak && t.kind === "empty" && (!closing || t.from < closing.from));
+      if (last) {
+        editable.push(last);
+        emptyLines.push({ from: last.to, to: last.to, at: last.to });
+      }
     }
     const splits = [...cuts, ...editable.map((t) => ({ from: t.to, to: t.to, widget: null }))].sort((a, b) => a.from - b.from || a.to - b.to);
     let at = g.from;
@@ -666,7 +687,7 @@ function build(state, config, hooks, layout) {
       const open = spots.some((s) => s.from >= t.to && s.to <= next.from);
       const tip = `Leere Auszeichnung „${markName(config, t.name)}“ (<${t.name}>) ohne Text${open ? ", noch offen" : ""}. Getippter Text kommt hinein; Rücktaste oder Entf entfernt sie.`;
       const cls = `tv-empty tv-el-${t.name}${unlinked ? " tv-unlinked" : ""}${open ? " tv-open" : ""}`;
-      hide(next.from, next.to, new Label("", cls, tip), "markup", { from: t.from, to: next.to });
+      hide(next.from, next.to, new Label("", cls, tip, null, markData(config, t.name, attrs)), "markup", { from: t.from, to: next.to });
       marks.push({ name: t.name, attrs, openFrom: t.from, openTo: t.to, closeFrom: next.from, closeTo: next.to });
       lastVisible = "";
       at = next.to;
@@ -710,10 +731,17 @@ function build(state, config, hooks, layout) {
     const g = gap;
     gap = null;
     // A main text without text that holds an empty block, as a new document
-    // does, gets one place inside that block where writing begins.
-    const i = tokens.findIndex((t, k) => t.kind === "start" && config.blocks.includes(t.name) && tokens[k + 1]?.kind === "end" && tokens[k + 1].name === t.name && tokens[k + 1].from === t.to);
+    // does, gets one place inside that block where writing begins, behind the
+    // line breaks Enter wrote there.
+    let lines = 0;
+    const i = tokens.findIndex((t, k) => {
+      if (t.kind !== "start" || !config.blocks.includes(t.name)) return false;
+      for (lines = 0; tokens[k + 1 + lines]?.kind === "empty" && tokens[k + 1 + lines].name === config.lineBreak; lines++);
+      const close = tokens[k + 1 + lines];
+      return close?.kind === "end" && close.name === t.name && (lines > 0 || close.from === t.to);
+    });
     if (i >= 0) {
-      const at = tokens[i].to;
+      const at = tokens[i + lines].to;
       hide(g.from, at);
       hide(at, g.to, new Label(emptyBlockNote(tokens[i].name), "tv-head"));
       emptyLines.push({ from: at, to: at, at });
@@ -723,9 +751,7 @@ function build(state, config, hooks, layout) {
   for (const m of marks) {
     if (m.closeFrom <= m.openTo) continue;
     const unlinked = !!config.missing?.(m.name, m.attrs);
-    // A mark the configuration does not name gets the drawing of every such mark.
-    const other = config.marks && !Object.hasOwn(config.marks, m.name) ? " tv-other" : "";
-    decos.push(Decoration.mark({ class: `tv-mark tv-el-${m.name}${other}${unlinked ? " tv-unlinked" : ""}`, attributes: { "data-el": m.name } }).range(m.openTo, m.closeFrom));
+    decos.push(Decoration.mark({ class: `tv-mark tv-el-${m.name}${unlinked ? " tv-unlinked" : ""}`, attributes: markData(config, m.name, m.attrs) }).range(m.openTo, m.closeFrom));
   }
   // Open spots: orange, with their delimiters hidden and badges in place of
   // their marker where configured. The patterns and delimiters come from the

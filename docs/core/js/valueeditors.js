@@ -6,9 +6,10 @@
 // schema and writes it. Every text an editor shows is built here, in one
 // place per editor, so that the interface texts can later move to labels.
 
-import { dateContext, isIsoDate, parseDate, unreadPart } from "./dates.js";
+import { dateContext, isBareDay, isIsoDate, parseDate, unreadPart } from "./dates.js";
 import { explanation, WORDS } from "./explain.js";
 import { cleanQuery, documentEntries, registerEntry, searchEntries, searchRegister } from "./register.js";
+import { elementEnd, readAttribute, scan } from "./lib/xmlscan.js";
 import { arrowNavigation, renderResults, setStatus } from "./ui.js";
 
 /**
@@ -192,16 +193,39 @@ export function listValue(f, typed, current = "") {
 const DATE_NAMES = ["when", "from", "to", "notBefore", "notAfter"];
 /** The forms of a date and the attributes each writes. */
 const FORMS = [
-  { key: "when", label: "Genau oder teilweise", names: ["when"], captions: { when: "Datum" }, placeholder: "JJJJ, JJJJ-MM oder JJJJ-MM-TT" },
+  { key: "when", label: "Tag, Monat oder Jahr", names: ["when"], captions: { when: "Datum" }, placeholder: "JJJJ, JJJJ-MM oder JJJJ-MM-TT" },
   { key: "range", label: "Zeitraum", names: ["from", "to"], captions: { from: "von", to: "bis" }, placeholder: "JJJJ-MM-TT" },
   { key: "span", label: "Ungefähr, zwischen", names: ["notBefore", "notAfter"], captions: { notBefore: "frühestens", notAfter: "spätestens" }, placeholder: "JJJJ" },
 ];
 
 /**
+ * The nearest element before `pos` whose @when names a month of a year, with
+ * the words it marks, from which a day the text names alone takes month and year.
+ * @param {string} text @param {number} pos
+ * @returns {{ when: string, words: string } | null}
+ */
+function precedingDate(text, pos) {
+  const s = scan(text);
+  for (let i = s.tokens.length - 1; i >= 0; i--) {
+    const t = s.tokens[i];
+    if (t.to > pos || (t.kind !== "start" && t.kind !== "empty")) continue;
+    const a = readAttribute(text, t.from, "when").attribute;
+    const when = a ? text.slice(a.valueFrom, a.valueTo).trim() : "";
+    if (!/^\d{4}-\d{2}(?:-\d{2})?$/.test(when) || !isIsoDate(when)) continue;
+    const end = t.kind === "start" ? elementEnd(s, i).end : null;
+    const words = end ? text.slice(t.to, end.from).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim() : "";
+    return { when, words };
+  }
+  return null;
+}
+
+/**
  * The date: the reading of the marked words proposed in one of the forms the
  * entry allows (a day or part of one, a span, an earliest and latest date),
- * completed from the date of the document where the edition gives one. A
- * selection with words around the date is offered trimmed to the date part.
+ * completed from the date of the document where the edition gives one; a day
+ * named alone takes month and year from the nearest date before it otherwise,
+ * and the dialog names that date. A selection with words around the date is
+ * offered trimmed to the date part.
  * A date inferred rather than read sets a certainty attribute of the entry to
  * low, which the person can change.
  * @param {Field[]} fields @param {Context} ctx @returns {ValueEditor}
@@ -253,7 +277,9 @@ function dateEditor(fields, ctx) {
     form = (ctx.current.from || ctx.current.to ? "range" : ctx.current.notBefore || ctx.current.notAfter ? "span" : "when");
     trimRow.hidden = true;
   } else {
-    const parsed = parseDate(ctx.sel.text, dateContext(ctx.sources.documentDate()), ctx.sources.months);
+    const own = dateContext(ctx.sources.documentDate());
+    const before = !own && isBareDay(ctx.sel.text) ? precedingDate(ctx.sources.docText(), ctx.sel.from) : null;
+    const parsed = parseDate(ctx.sel.text, own ?? dateContext(before?.when), ctx.sources.months);
     part = parsed ? parsed.at : part;
     if (parsed?.form === "range" && inputs.from) {
       inputs.from.value = parsed.from;
@@ -277,6 +303,8 @@ function dateEditor(fields, ctx) {
     // Words or digits the rules did not read may change the date, as „um 1934“
     // or „Pfingsten 1934“ read as 1934: the proposal stays and says what it was read from.
     note.textContent = parsed && unreadPart(ctx.sel.text, part) ? `Nur „${ctx.sel.text.slice(part.from, part.to)}“ wurde als Datum erkannt. Bitte den Wert prüfen.` : "";
+    // A day named alone rests on the date before it, which the person sees and confirms.
+    if (parsed && before) note.textContent = `Monat und Jahr stammen vom vorangehenden Datum ${before.words ? `„${before.words}“ (${before.when})` : before.when}. Bitte den Wert prüfen.`;
   }
   for (const g of groups) g.radio.checked = g.form.key === form;
   if (!groups.some((g) => g.radio.checked) && groups[0]) groups[0].radio.checked = true;
@@ -411,14 +439,17 @@ function referenceEditor(f, ctx) {
         }),
       );
       if (mine !== asked) return;
+      // Without any hit the status line says so in one sentence, in place of a heading per register.
+      const none = !sections.some((x) => x.hits.length) && !!query.value.trim();
+      setStatus(status, "", none ? `Keine Treffer für „${query.value.trim()}“ in ${registers.map((r) => r.label).join(", ").replace(/, (?=[^,]*$)/, " und ")}.${searching.length ? ` Enter sucht ${where}.` : ""}` : "");
       registerLists.replaceChildren(
-        ...sections.flatMap(({ r, hits }) => {
+        ...sections.filter(() => !none).flatMap(({ r, hits }) => {
           const list = el("ul", { className: "results", id: fieldId(f.name, `register-${r.key}`) });
           const heading = el("h3", { className: "results-heading", textContent: `${r.label}${hits.length ? "" : ": keine Treffer"}` });
           renderResults(
             list,
             box,
-            hits.map((h) => ({ id: r.choiceOf?.(h) ?? h.id, title: h.name, meta: (r.metaOf?.(h) ?? [h.dates, h.id]).filter(Boolean).join(" | ") })),
+            hits.map((h) => ({ id: r.choiceOf?.(h) ?? h.id, title: h.name, meta: (r.metaOf?.(h) ?? [h.dates, h.id]).filter(Boolean).join(", ") })),
             pick,
           );
           return [heading, list];
@@ -430,7 +461,11 @@ function referenceEditor(f, ctx) {
   }
   async function searchAuthorities() {
     const cleaned = cleanQuery(query.value, ignore);
-    if (!cleaned || !searching.length) return;
+    if (!searching.length) return;
+    if (!cleaned) {
+      setStatus(status, "", `Nichts gesucht: Das Suchfeld enthält keinen Namen, der sich ${where} suchen ließe.`);
+      return;
+    }
     authorityHeading.hidden = false;
     // Hits of an earlier query must not be chosen while this one runs.
     authorityList.replaceChildren();
@@ -439,7 +474,7 @@ function referenceEditor(f, ctx) {
     try {
       const all = await Promise.all(searching.map(async (a) => ({ a, hits: await /** @type {NonNullable<Authority["search"]>} */ (a.search)(cleaned, a.type, { fold: ctx.sources.fold }) })));
       if (mine !== asked) return;
-      const items = all.flatMap(({ a, hits }) => hits.map((h) => ({ id: a.choiceOf?.(h) ?? h.id, title: h.name, meta: (a.metaOf?.(h) ?? [h.dates, h.info, `${a.label} ${h.id}`]).filter(Boolean).join(" | ") })));
+      const items = all.flatMap(({ a, hits }) => hits.map((h) => ({ id: a.choiceOf?.(h) ?? h.id, title: h.name, meta: (a.metaOf?.(h) ?? [h.dates, h.info, `${a.label} ${h.id}`]).filter(Boolean).join(", ") })));
       setStatus(status, "", items.length ? "" : `Keine Treffer ${where}. Suchbegriff ändern oder Kennung direkt eingeben.`);
       renderResults(authorityList, box, items, pick);
     } catch (err) {

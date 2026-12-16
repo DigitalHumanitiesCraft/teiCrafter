@@ -5,7 +5,7 @@
 // in the editor state (js/proposals.js).
 
 import { dropProposal, proposalField, readProposals, setProposals } from "./proposals.js";
-import { $ } from "./ui.js";
+import { $, placeAt } from "./ui.js";
 
 /**
  * @typedef {import("./proposals.js").Proposal} Proposal
@@ -109,10 +109,7 @@ export function createReview({ editor, documentId, actions, lineBreak, describe,
       card.hidden = true;
       return;
     }
-    const width = card.offsetWidth || 300;
-    card.style.left = `${Math.max(8, Math.min(at.left, window.innerWidth - width - 8))}px`;
-    const below = at.bottom + 8;
-    card.style.top = `${below + card.offsetHeight < window.innerHeight - 8 ? below : Math.max(8, at.top - card.offsetHeight - 8)}px`;
+    placeAt(card, at, 300, 8);
     if (withFocus) $("proposal-accept").focus();
   }
 

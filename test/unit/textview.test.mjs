@@ -1542,6 +1542,26 @@ test("TC-SEC-02 a drawn line is a line: after Enter at the end of a paragraph or
   assert.deepEqual(await reported(), []);
 });
 
+test("TC-SEC-02 text typed after Enter at the end of a paragraph on one line, or in the empty paragraph of a new document, stands behind the new line break in both layouts and line endings, and undo leads back to the bytes", async () => {
+  for (const separator of ["\n", "\r\n"]) {
+    for (const [body, want] of [["<p>A</p>", "<p>A\n    <lb/>B</p>"], ["<p></p>", "<p>\n    <lb/>B</p>"]]) {
+      for (const layout of /** @type {const} */ (["lines", "flow"])) {
+        const doc = teiDoc(body).replace(/\n/g, separator);
+        const { state, tv } = stateWith(doc, layout, separator);
+        const at = body === "<p></p>" ? tv.visiblePos(state, 0) : state.doc.toString().indexOf("A</p>") + 1;
+        const entered = pressEnter(state, at);
+        const h = entered.selection.main.head;
+        const typed = entered.update({ changes: { from: h, insert: "B" }, selection: EditorSelection.cursor(h + 1), userEvent: "input.type" }).state;
+        assert.equal(typed.sliceDoc(), teiDoc(want).replace(/\n/g, separator), `${body} ${layout} ${JSON.stringify(separator)}`);
+        let back = typed;
+        for (let n = 0; n < 10 && pressKey(back, UNDO) !== back; n++) back = pressKey(back, UNDO);
+        assert.equal(back.sliceDoc(), doc, `${body} ${layout} ${JSON.stringify(separator)}: undo`);
+      }
+    }
+  }
+  await reported();
+});
+
 test("TC-SEC-02 in a document with CRLF line ends the caret stands right behind what Enter and a paste of several lines wrote", async () => {
   const crlf = LETTER.replace(/\n/g, "\r\n");
   const typed = (/** @type {EditorState} */ s) => {
@@ -1663,6 +1683,9 @@ for (const [layout, seed, separator] of /** @type {const} */ ([["lines", 1222, "
       const before = state;
       const read = readSource(doc, layout);
       const where = `${JSON.stringify(doc.slice(head - 12, head))}|${JSON.stringify(doc.slice(head, head + 12))}`;
+      // Behind a line break the flowing text does not draw, as one Enter wrote at a block end, text follows it after a space.
+      const unseen = layout === "flow" && /** @type {any} */ (tv.info(state)).emptyLines.some((/** @type {any} */ e) => e.at === head);
+      const lead = unseen && !/[-¬]$/.test(read.text.slice(0, read.lo[head])) ? " " : "";
       /** @type {{ insert: string } | { back: boolean } | null} */
       let expect = null;
       let name = "";
@@ -1670,7 +1693,7 @@ for (const [layout, seed, separator] of /** @type {const} */ ([["lines", 1222, "
         const c = "aeinrstuäß "[pick(11)];
         name = `type ${JSON.stringify(c)}`;
         state = state.update({ changes: { from: head, insert: c }, selection: EditorSelection.cursor(head + 1), userEvent: "input.type" }).state;
-        expect = { insert: c };
+        expect = { insert: lead + c };
       } else if (roll === 4) {
         if (tv.markAt(state, head)) continue;
         name = "Enter";
@@ -1707,7 +1730,7 @@ for (const [layout, seed, separator] of /** @type {const} */ ([["lines", 1222, "
         const pasted = state.toText(clipboard.replace(/\n/g, state.lineBreak));
         state = state.update({ changes: { from: head, insert: pasted }, selection: EditorSelection.cursor(head + pasted.length), userEvent: "input.paste" }).state;
         // Words and lines of words are judged; a clipboard cut from the letter may hold white space the reading joins.
-        if (/^[^\s]+(\n[^\s]+)*$/.test(clipboard)) expect = { insert: layout === "lines" ? clipboard : clipboard.replace(/\n/g, " ") };
+        if (/^[^\s]+(\n[^\s]+)*$/.test(clipboard)) expect = { insert: lead + (layout === "lines" ? clipboard : clipboard.replace(/\n/g, " ")) };
       } else {
         name = roll === 12 ? "undo" : "redo";
         state = pressKey(state, roll === 12 ? UNDO : REDO);
@@ -1891,4 +1914,17 @@ test("the menu quotes a selection in the text view as the view draws it, without
   const across = LETTER.indexOf("Dr. Eugen");
   assert.equal(drawnQuote(state, across, LETTER.indexOf("Dortmunderstr")), "Dr. Eugen Wolbe, Berlin N.W.21,");
   assert.equal(drawnQuote(EditorState.create({ doc: LETTER }), unclear, unclear + 11), null);
+});
+
+test("a mark carries the id of the registry entry that describes it as data-action, an empty mark too, so that an edition can draw kinds of one element apart", () => {
+  const doc = teiDoc('<p>Zahlt <measure type="money">5 $</measure> für <measure type="commodity">Mehl</measure> und <measure type="money"></measure> <hi>x</hi></p>');
+  const action = (/** @type {string} */ name, /** @type {string} */ attrs) => (name !== "measure" ? "" : attrs.includes('"money"') ? "bk:money" : "bk:commodity");
+  const tv = textView({ ...source.textView, marks: null, action }, hooks, "flow");
+  const state = EditorState.create({ doc, extensions: [tv.extension] });
+  const seen = [];
+  for (const c = /** @type {any} */ (tv.info(state)).deco.iter(); c.value; c.next()) {
+    const data = c.value.spec.attributes ?? c.value.spec.widget?.data;
+    if (data?.["data-el"]) seen.push(`${data["data-el"]}:${data["data-action"] ?? "-"}:${c.value.spec.widget ? "empty" : state.sliceDoc(c.from, c.to)}`);
+  }
+  assert.deepEqual(seen, ["measure:bk:money:5 $", "measure:bk:commodity:Mehl", "measure:bk:money:empty", "hi:-:x"]);
 });

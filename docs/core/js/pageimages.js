@@ -15,8 +15,9 @@ import { readAttribute, readTag, scan } from "./lib/xmlscan.js";
  *   address as the document writes it, "" with the reason where it names none
  * @typedef {{ file: File | Blob, path: string }} FolderFile path is relative
  *   to the parent of the opened folder, with "/" between its parts
- * @typedef {{ label: string, tileSource: string | object | null, problem: string, name: string, address: string, local?: string }} Page
- *   local is the path of the file of the opened folder that shows
+ * @typedef {{ label: string, tileSource: string | object | null, problem: string, name: string, address: string, local?: string, note?: string }} Page
+ *   local is the path of the file of the opened folder that shows, note what
+ *   the person should know about an image that shows
  */
 
 // The interface texts of this module, in one place.
@@ -34,7 +35,20 @@ const TEXT = {
   failed: (/** @type {string} */ label, /** @type {string} */ address) => `Seite ${label}: Das Bild ${address} ließ sich nicht laden. Es fehlt an dieser Adresse, oder der Server gibt es nicht heraus.`,
   unreadableFile: (/** @type {string} */ label, /** @type {string} */ path) => `Seite ${label}: Die Datei ${path} im geöffneten Ordner ließ sich nicht als Bild lesen. Vielleicht ist sie beschädigt oder kein Bild in einem Format, das der Browser kennt.`,
   without: (/** @type {number} */ n, /** @type {number} */ count) => `${n} von ${count} Seiten ohne Bild. Die Seite selbst nennt den Grund.`,
+  outside: (/** @type {string} */ label, /** @type {string} */ address) => `Seite ${label}: Der Pfad ${address} führt mit „..“ aus dem Ordner des Dokuments hinaus. Am Computer lädt das Bild aus dem geöffneten Ordner, auf einer veröffentlichten Website nur, wenn der Ordner darüber mit veröffentlicht ist.`,
 };
+
+/** Whether a relative path climbs with „..“ above the folder it is read from. @param {string} path */
+export function leavesFolder(path) {
+  if (/^([A-Za-z][A-Za-z0-9+.-]*:|[\\/])/.test(path)) return false;
+  let depth = 0;
+  for (const part of path.replace(/[?#].*$/s, "").split(/[\\/]/)) {
+    if (part === "..") depth--;
+    else if (part && part !== ".") depth++;
+    if (depth < 0) return true;
+  }
+  return false;
+}
 
 /** The local name of an unprefixed element name, "" for a prefixed one. @param {string} name */
 const local = (name) => (name.includes(":") ? "" : name);
@@ -225,7 +239,7 @@ export function viewerPages(pages, base, folder) {
     }
     const url = URL.createObjectURL(match.file.file);
     made.push(url);
-    return { ...page, tileSource: { type: "image", url }, local: match.file.path };
+    return { ...page, tileSource: { type: "image", url }, local: match.file.path, note: leavesFolder(place.path) ? TEXT.outside(label, address) : "" };
   });
   return { pages: out, made, needsFolder };
 }
@@ -331,7 +345,7 @@ export function createTeiFacsimile({ viewer, element, status, folderButton, fold
       if (!shown || !page) return;
       element.setAttribute("aria-label", page.tileSource ? `Faksimile, ${TEXT.page(page.label)}, Bild ${page.name}` : `Faksimile, ${TEXT.page(page.label)}, ohne Bild`);
       const without = pages.filter((p) => !p.tileSource).length;
-      status("", page.problem || (without ? TEXT.without(without, count) : ""));
+      status("", page.problem || page.note || (without ? TEXT.without(without, count) : ""));
     },
   };
 }

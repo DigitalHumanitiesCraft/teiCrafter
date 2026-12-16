@@ -45,6 +45,18 @@ export function preferences(prefix) {
 }
 
 /** @param {HTMLElement} el @param {"ok" | "error" | ""} state @param {string} message */
+/**
+ * Places a floating element below a place of the text, or above it where
+ * there is no room below, inside the window with a margin of 8 pixels.
+ * @param {HTMLElement} el @param {{ left: number, top: number, bottom: number }} at
+ * @param {number} width the width to assume while the element has none yet @param {number} gap
+ */
+export function placeAt(el, at, width, gap) {
+  el.style.left = `${Math.max(8, Math.min(at.left, window.innerWidth - (el.offsetWidth || width) - 8))}px`;
+  const below = at.bottom + gap;
+  el.style.top = `${below + el.offsetHeight < window.innerHeight - 8 ? below : Math.max(8, at.top - el.offsetHeight - gap)}px`;
+}
+
 export function setStatus(el, state, message) {
   el.dataset.state = state;
   el.textContent = message;
@@ -107,7 +119,7 @@ export function renderResults(list, scope, items, onPick) {
   for (const item of items) {
     const b = Object.assign(document.createElement("button"), { type: "button", className: "result" });
     b.dataset.id = item.id;
-    b.append(Object.assign(document.createElement("strong"), { textContent: item.title }), Object.assign(document.createElement("span"), { textContent: item.meta }));
+    b.append(Object.assign(document.createElement("strong"), { textContent: item.title }), Object.assign(document.createElement("span"), { textContent: item.meta, title: item.meta }));
     b.addEventListener("click", () => {
       for (const other of scope.querySelectorAll(".result")) other.removeAttribute("aria-pressed");
       b.setAttribute("aria-pressed", "true");

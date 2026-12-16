@@ -71,7 +71,7 @@ test("Further element: <seg type=\"salutation\"> is written as one undo step, dr
     const marked = TEXT.replace("Liebe Frau Meingast!", '<seg type="salutation">Liebe Frau Meingast!</seg>');
     assert.equal(await editorText(page), marked);
     // Drawn as a mark of its own and opened by its card.
-    const seg = page.locator(".cm-content .tv-mark.tv-other.tv-el-seg");
+    const seg = page.locator(".cm-content .tv-mark.tv-el-seg");
     assert.equal(await seg.count(), 1);
     await seg.hover();
     await page.waitForSelector("#mark-card:not([hidden])");

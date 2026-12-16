@@ -5,7 +5,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { matchInFolder, placeOf, teiPages, viewerPages } from "../../docs/core/js/pageimages.js";
+import { leavesFolder, matchInFolder, placeOf, teiPages, viewerPages } from "../../docs/core/js/pageimages.js";
 import { pageAtOffset } from "../../docs/core/js/tei.js";
 
 const TEI = (/** @type {string} */ facsimile, /** @type {string} */ body) => `<TEI xmlns="http://www.tei-c.org/ns/1.0">
@@ -89,4 +89,15 @@ test("TC-FAC-02 the viewer gets an object address for a matched file, which is r
   const listed = viewerPages(pages, "http://127.0.0.1:8000/data/heft.tei.xml", null);
   assert.deepEqual(listed.pages.map((p) => /** @type {any} */ (p.tileSource).url), ["http://127.0.0.1:8000/data/bilder/seite-1.jpg", "http://127.0.0.1:8000/data/bilder/seite-2.jpg"]);
   assert.equal(listed.needsFolder, false);
+});
+
+test("TC-FAC-02 an image whose path leaves the folder of the document with „..“ loads from the opened folder, and its page says that a published site needs the folder above", () => {
+  assert.deepEqual(["../bilder/a.jpg", "bilder/../../a.jpg", "..\\a.jpg", "bilder/a.jpg", "bilder/../a.jpg", "./a.jpg", "/a.jpg", "https://x.org/../a.jpg"].map(leavesFolder), [true, true, true, false, false, false, false, false]);
+  const pages = /** @type {any[]} */ (teiPages(TEI('<facsimile><surface xml:id="s1"><graphic url="../bilder/seite-1.jpg"/></surface><surface xml:id="s2"><graphic url="bilder/seite-2.jpg"/></surface></facsimile>', '<pb facs="#s1"/><p>a</p><pb facs="#s2"/><p>b</p>')));
+  const folder = { name: "bilder", files: [{ path: "bilder/seite-1.jpg", file: new Blob(["x"]) }, { path: "bilder/seite-2.jpg", file: new Blob(["x"]) }] };
+  const local = viewerPages(pages, null, folder);
+  for (const url of local.made) URL.revokeObjectURL(url);
+  assert.ok(local.pages[0].tileSource);
+  assert.equal(local.pages[0].note, "Seite 1: Der Pfad ../bilder/seite-1.jpg führt mit „..“ aus dem Ordner des Dokuments hinaus. Am Computer lädt das Bild aus dem geöffneten Ordner, auf einer veröffentlichten Website nur, wenn der Ordner darüber mit veröffentlicht ist.");
+  assert.equal(local.pages[1].note, "");
 });

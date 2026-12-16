@@ -81,10 +81,12 @@ export const EMPTY_BODY = ["<p></p>"];
 
 /**
  * The body of a document made from a plain text. Every line that holds more
- * than white space stands in the result unchanged apart from escaping. A
+ * than spaces and tabs stands in the result unchanged apart from escaping. A
  * marker without an empty line before it stays inside its paragraph, so a
- * paragraph running over a page is not split. Where the text marks pages and
- * does not begin with a marker, its first page gets a page break too.
+ * paragraph running over a page is not split. A form feed is a marker too,
+ * alone on its line or, as pdftotext writes it, before the first line of a
+ * page. Where the text marks pages and does not begin with a marker, its
+ * first page gets a page break too.
  * @param {string} text the decoded file
  * @param {{ lineBreak: string, pageBreak: string, lineBreaks: boolean, pageMarker: { pattern: string, flags?: string } }} rules
  *   the element names of line and page break in the text view of the edition, whether each line gets a line break element, and the page marker
@@ -93,9 +95,17 @@ export const EMPTY_BODY = ["<p></p>"];
  */
 export function bodyFromText(text, { lineBreak, pageBreak, lineBreaks, pageMarker }) {
   const marker = new RegExp(pageMarker.pattern, (pageMarker.flags ?? "").replace(/[gy]/g, ""));
-  const isMarker = (/** @type {string} */ line) => /^[ \t]*\f[ \t]*$/.test(line) || marker.test(line);
-  const all = text.split(/\r\n|\r|\n/);
-  const words = all.filter((l) => l.trim() && !isMarker(l));
+  // Only spaces and tabs leave a line empty; a line of other white space, such as U+00A0, is text.
+  const blank = (/** @type {string} */ line) => /^[ \t]*$/.test(line);
+  const isMarker = (/** @type {string} */ line) => !blank(line) && marker.test(line);
+  // The form feeds at the start of a line, each a page break before the rest of it.
+  const all = text.split(/\r\n|\r|\n/).map((line) => {
+    const lead = /^(?:[ \t]*\f)+/.exec(line)?.[0] ?? "";
+    const rest = line.slice(lead.length);
+    return { feeds: lead.split("\f").length - 1, line: lead && blank(rest) ? "" : rest };
+  });
+  const startsPage = (/** @type {{ feeds: number, line: string }} */ l) => l.feeds > 0 || isMarker(l.line);
+  const words = all.filter((l) => !blank(l.line) && !isMarker(l.line));
   if (!words.length) throw new Error("Die Datei enthält keinen Text.");
   /** @type {string[]} */
   const body = [];
@@ -104,14 +114,17 @@ export function bodyFromText(text, { lineBreak, pageBreak, lineBreaks, pageMarke
   let paragraphs = 0;
   let lines = 0;
   const pb = (/** @type {string} */ n) => `${open ? "  " : ""}<${pageBreak} n="${escapeAttribute(n)}"/>`;
-  // A line of only a form feed counts as blank for trim(), so markers are asked first.
-  const first = all.find((l) => isMarker(l) || l.trim()) ?? "";
-  if (all.some(isMarker) && !isMarker(first)) body.push(pb(String(++pages)));
-  for (const [i, line] of all.entries()) {
+  const first = all.find((l) => startsPage(l) || !blank(l.line));
+  if (all.some(startsPage) && first && !startsPage(first)) body.push(pb(String(++pages)));
+  for (const [i, { feeds, line }] of all.entries()) {
     if (isMarker(line)) {
       pages++;
       body.push(pb(marker.exec(line)?.[1] ?? String(pages)));
-    } else if (!line.trim()) {
+      continue;
+    }
+    for (let k = 0; k < feeds; k++) body.push(pb(String(++pages)));
+    if (blank(line)) {
+      if (feeds) continue;
       if (open) body.push("</p>");
       open = false;
     } else {

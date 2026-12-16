@@ -149,6 +149,44 @@ test("TC-EDT-05 in the text view each row is a line, its cells stand apart by a 
   }
 });
 
+test("TC-EDT-05 a selection over two cells, made with the pointer or the keyboard, in the text and the XML view, says why it cannot be marked and that each cell is marked on its own", { timeout: 60000 }, async () => {
+  const app = await openEditor(browser, server.origin, { path: "/?doc=data/heft.tei.xml", expected: [] });
+  const { page } = app;
+  const said = /Die Auswahl reicht über mehrere Tabellenzellen, und eine Auszeichnung steht immer ganz in einer Zelle\. Bitte jede Zelle für sich markieren und auszeichnen\./;
+  /** Drags the pointer from the start of `a` to the end of `b`, as a person selects. @param {string} a @param {string} b */
+  const drag = async (a, b) => {
+    const [from, to] = await page.evaluate(async ([x, y]) => {
+      const { EditorView } = await import("./core/vendor/codemirror/codemirror.js");
+      const view = /** @type {any} */ (EditorView.findFromDOM(/** @type {HTMLElement} */ (document.querySelector(".cm-editor"))));
+      const text = view.state.doc.toString();
+      const start = text.indexOf(x);
+      const end = text.indexOf(y, start) + y.length;
+      return [view.coordsAtPos(start), view.coordsAtPos(end)];
+    }, [a, b]);
+    await page.mouse.move(from.left + 1, (from.top + from.bottom) / 2);
+    await page.mouse.down();
+    await page.mouse.move(to.left - 1, (to.top + to.bottom) / 2, { steps: 4 });
+    await page.mouse.up();
+  };
+  try {
+    await page.waitForFunction(() => document.getElementById("wf-label")?.textContent === "Wohlgeformt");
+    for (const view of ["#view-text", "#view-xml"]) {
+      await page.click(view);
+      await page.evaluate(() => { const s = document.getElementById("xml-status"); if (s) s.textContent = ""; });
+      await drag("Ofen", "12");
+      await page.waitForFunction((source) => new RegExp(source).test(document.getElementById("xml-status")?.textContent ?? ""), said.source, { timeout: 5000 });
+      assert.ok(await page.locator("#actions").isHidden(), `${view}: the menu stays closed after the pointer`);
+      await page.evaluate(() => { const s = document.getElementById("xml-status"); if (s) s.textContent = ""; });
+      await page.keyboard.press("Control+.");
+      await page.waitForFunction((source) => new RegExp(source).test(document.getElementById("xml-status")?.textContent ?? ""), said.source, { timeout: 5000 });
+      await page.keyboard.press("Escape");
+    }
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
 /** The test document with other text, served under data/ as `name`. @param {string} name @param {(text: string) => string} change */
 const servedAs = (name, change) => async (/** @type {import("playwright").BrowserContext} */ context) => {
   await context.route(`${server.origin}/data/${name}`, (route) => route.fulfill({ status: 200, contentType: "application/xml", body: change(HEFT.toString("utf8")) }));
@@ -219,8 +257,10 @@ test("at 360 px and 200 percent zoom the facsimile bar stays on the screen, and 
     assert.ok(right <= (await page.evaluate(() => document.documentElement.clientWidth)), `a button of the facsimile bar ends at ${right}`);
     await page.goto(`${server.origin}/`);
     await page.waitForSelector("#start-open");
-    const title = await page.evaluate(() => ({ button: document.getElementById("docs-button")?.getBoundingClientRect().width ?? 0, text: document.getElementById("doc-title")?.clientWidth ?? 0 }));
-    assert.ok(title.text > 0 && title.button >= 48, JSON.stringify(title));
+    // The name of the editor repeats the wordmark beside it and is only read out; the switch stays a button large enough to hit.
+    const title = await page.evaluate(() => ({ button: document.getElementById("docs-button")?.getBoundingClientRect().width ?? 0, text: document.getElementById("doc-title")?.getBoundingClientRect().width ?? 0 }));
+    assert.ok(title.text <= 1 && title.button >= 48, JSON.stringify(title));
+    assert.equal((await page.locator("#docs-button").innerText()).trim(), "teiCrafter");
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();

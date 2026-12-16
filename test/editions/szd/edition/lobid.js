@@ -44,7 +44,7 @@ export async function searchGnd(query, type, { fold }) {
       dates: [m.dateOfBirth?.[0] ?? m.dateOfEstablishment?.[0], m.dateOfDeath?.[0] ?? m.dateOfTermination?.[0]].filter(Boolean).join("–"),
       info: [m.biographicalOrHistoricalInformation?.[0], m.professionOrOccupation?.[0]?.label ?? m.geographicAreaCode?.[0]?.label]
         .filter(Boolean)
-        .join(" | "),
+        .join(", "),
       geonames: geonamesOf(m),
     }));
 }

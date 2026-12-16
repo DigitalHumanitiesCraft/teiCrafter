@@ -6,7 +6,7 @@
 // with the focus, on Enter; Escape returns to the text.
 
 import { attributesOf, missing } from "./actions.js";
-import { $ } from "./ui.js";
+import { $, placeAt } from "./ui.js";
 
 const DATE_NAMES = ["when", "from", "to", "notBefore", "notAfter"];
 
@@ -130,10 +130,7 @@ export function createMarkCard({ editor, markAt, describe, outerOf, titleOf, onC
       card.hidden = true;
       return;
     }
-    const width = card.offsetWidth || 280;
-    card.style.left = `${Math.max(8, Math.min(at.left, window.innerWidth - width - 8))}px`;
-    const below = at.bottom + 8;
-    card.style.top = `${below + card.offsetHeight < window.innerHeight - 8 ? below : Math.max(8, at.top - card.offsetHeight - 8)}px`;
+    placeAt(card, at, 280, 8);
     if (withFocus) /** @type {HTMLElement} */ (card.querySelector("button:not([hidden])"))?.focus();
   }
 

@@ -113,12 +113,11 @@ const chrome = EditorView.theme({
   // Organisations: a broad translucent underline, apart from persons by its shape.
   ".tv-el-orgName": { textDecorationLine: "underline", textDecorationStyle: "solid", textDecorationColor: "color-mix(in oklch, var(--blue) 45%, transparent)", textDecorationThickness: "4px" },
   ".tv-el-date": { textDecorationLine: "underline", textDecorationStyle: "solid", textDecorationColor: "var(--muted)", textDecorationThickness: "1px" },
-  // Not yet linked: grey and wavy, so the difference does not rest on colour alone.
-  ".tv-unlinked": { textDecorationColor: "var(--muted)", textDecorationStyle: "wavy", textDecorationThickness: "1px" },
   ".tv-el-del": { textDecorationLine: "line-through", textDecorationStyle: "solid", textDecorationColor: "currentColor", textDecorationThickness: "1px" },
   ".tv-el-add": { textDecorationLine: "none", position: "relative", top: "-0.45em", fontSize: "0.85em" },
   ".tv-el-unclear": { textDecorationLine: "underline", textDecorationStyle: "dotted", textDecorationColor: "var(--text)", textDecorationThickness: "2px" },
-  ".tv-other": { textDecorationLine: "underline", textDecorationStyle: "dashed", textDecorationColor: "var(--muted)", textDecorationThickness: "1px" },
+  // Not yet linked: grey and wavy over the line of its kind, so the difference does not rest on colour alone. It follows the kinds, so that it wins over them.
+  ".tv-unlinked": { textDecorationColor: "var(--muted)", textDecorationStyle: "wavy", textDecorationThickness: "1px" },
   // Orange always means still open in the text view.
   ".tv-open": {
     textDecorationLine: "underline",
@@ -380,19 +379,21 @@ const packageEndTags = (() => {
 const END_TAG = /^<\/[^\s<>/]+>$/;
 
 /**
- * The end tags the editor completed, as their positions follow the edits. An
- * end tag the person typed is never among them.
+ * The end tags the editor completed, as their positions follow the edits;
+ * `slash` marks one completed for a typed "</", whose "</" the person typed.
+ * An end tag the person typed whole is never among them.
  */
 const completedEndTags = StateField.define({
-  create: () => /** @type {{ from: number, to: number }[]} */ ([]),
+  create: () => /** @type {{ from: number, to: number, slash?: boolean }[]} */ ([]),
   update(tags, tr) {
     if (!tr.docChanged) return tags;
     const kept = tags
-      .map((t) => ({ from: tr.changes.mapPos(t.from, 1), to: tr.changes.mapPos(t.to, -1) }))
+      .map((t) => ({ ...t, from: tr.changes.mapPos(t.from, 1), to: tr.changes.mapPos(t.to, -1) }))
       .filter((t) => END_TAG.test(tr.newDoc.sliceString(t.from, t.to)));
     if (tr.isUserEvent("input.complete")) {
       tr.changes.iterChanges((_fromA, _toA, from, to, inserted) => {
         if (END_TAG.test(inserted.toString())) kept.push({ from, to });
+        else if (END_TAG.test(tr.newDoc.sliceString(from - 2, to))) kept.push({ from: from - 2, to, slash: true });
       });
     }
     return kept;
@@ -402,10 +403,20 @@ const completedEndTags = StateField.define({
 // A person who types by hand the end tag the editor completed right after the
 // caret steps over it, as over a closing bracket: the ">" that ends the typed
 // end tag takes the typed characters back and puts the caret behind the
-// completed one, so the text holds it once. Another end tag is written as typed.
+// completed one, so the text holds it once. A person who goes on typing a name
+// and ">" right behind the end tag completed for a typed "</" typed the end tag
+// key by key: the typed name takes the place of the completed one, so the text
+// holds the end tag as typed. Another end tag is written as typed.
 const stepOverEndTag = EditorView.inputHandler.of((view, from, to, text) => {
   const { state } = view;
   if (text !== ">" || from !== to || state.selection.ranges.length > 1) return false;
+  const after = state.field(completedEndTags).find((t) => t.slash && t.to < from && /^[^\s<>/]+$/.test(state.sliceDoc(t.to, from)));
+  if (after) {
+    const name = state.sliceDoc(after.to, from);
+    const start = after.from + 2;
+    view.dispatch({ changes: { from: start, to: from, insert: `${name}>` }, selection: { anchor: start + name.length + 1 }, userEvent: "input.type", scrollIntoView: true });
+    return true;
+  }
   const tag = state.field(completedEndTags).find((t) => t.from === from);
   const typed = tag && /<\/([^\s<>/]+)\s*$/.exec(state.sliceDoc(state.doc.lineAt(from).from, from));
   if (!tag || !typed || state.sliceDoc(tag.from, tag.to) !== `</${typed[1]}>`) return false;

@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { loadActions, entryFor } from "../../docs/core/js/actions.js";
-import { paragraphAt, partChanges, restoreAt } from "../../docs/core/js/parts.js";
+import { PARTS, paragraphAt, partChanges, restoreAt } from "../../docs/core/js/parts.js";
 
 const LETTER = readFileSync(new URL("../editions/szd/data/korrespondenzen/o_szd.1207.tei.xml", import.meta.url), "utf8").replace(/\r\n/g, "\n");
 const SHAPES = [
@@ -99,4 +99,15 @@ test("the four letter parts of the SZD registry pass the check against TEI All",
     [["dateline", ""], ["salutation", ""], ["greeting", ""], ["signature", ""]],
   );
   assert.deepEqual(loaded.filter((a) => a.refused).map((a) => a.id), []);
+});
+
+test("a refused part names the order that works: the parts before it from the front, the parts after it, as the greeting of a closer, from the back", () => {
+  const greeting = PARTS.refused("Gruß", "closer", ["Gruß", "Unterschrift"]);
+  assert.match(greeting, /Absatz danach auch in <closer>, zeichne die Teile von hinten aus \(Unterschrift, dann Gruß\)/);
+  assert.doesNotMatch(greeting, /von vorn/);
+  const salute = PARTS.refused("Anrede", "opener", ["Ort und Datum", "Anrede"]);
+  assert.match(salute, /Absatz davor auch in <opener>, zeichne die Teile von vorn aus \(Ort und Datum, dann Anrede\)/);
+  assert.doesNotMatch(salute, /von hinten/);
+  assert.match(PARTS.refused("B", "x", ["A", "B", "C"]), /von vorn aus \(A, dann B\).*von hinten aus \(C, dann B\)/);
+  assert.match(PARTS.refused("A", "x", ["A"]), /Vermutlich steht vor oder nach dem Absatz etwas, neben dem <x> nicht stehen darf/);
 });

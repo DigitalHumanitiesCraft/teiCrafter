@@ -7,10 +7,10 @@
 import { asks, tags, wrapChanges } from "./actions.js";
 import { scan, textProblem } from "./lib/xmlscan.js";
 import { unreadable } from "./state.js";
-import { drawnQuote } from "./textview.js";
+import { CELL_SELECTION, drawnQuote } from "./textview.js";
 import { explanation, WORDS } from "./explain.js";
 import { PARTS } from "./parts.js";
-import { $, icon } from "./ui.js";
+import { $, icon, placeAt } from "./ui.js";
 
 /**
  * Why a selection cannot be annotated: "empty" for white space only, "markup"
@@ -207,11 +207,7 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
       menu.hidden = true;
       return false;
     }
-    const width = menu.offsetWidth || 320;
-    menu.style.left = `${Math.max(8, Math.min(at.left, window.innerWidth - width - 8))}px`;
-    // Below the selected line, or above it when there is no room below.
-    const below = at.bottom + 6;
-    menu.style.top = `${below + menu.offsetHeight < window.innerHeight - 8 ? below : Math.max(8, at.top - menu.offsetHeight - 6)}px`;
+    placeAt(menu, at, 320, 6);
     return true;
   }
 
@@ -237,6 +233,8 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
     // stays closed without a message, which only an explicit request gets.
     if (problem === "empty" || (problem && !withFocus)) {
       if (!menu.contains(document.activeElement)) menu.hidden = true;
+      // A selection over several cells is no slip while reading but an attempt to mark a passage, so its reason is said at once.
+      if (problem === CELL_SELECTION) report(problem);
       return !!problem;
     }
     if (problem) report(problem);
@@ -399,7 +397,8 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
     else if (b && b === other) runOther();
   });
   menu.addEventListener("keydown", (/** @type {KeyboardEvent} */ e) => {
-    const list = entries();
+    // A disabled button takes no focus, so the arrow keys move over the enabled entries only.
+    const list = entries().filter((b) => !b.disabled);
     const i = list.indexOf(/** @type {any} */ (document.activeElement));
     const byKey = !e.ctrlKey && !e.altKey && !e.metaKey && actions.find((a) => a.key === e.key.toLowerCase());
     if (e.key === "Escape") {

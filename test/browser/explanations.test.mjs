@@ -63,6 +63,25 @@ test("TC-EDT-08 a month range with one year is proposed as a range, with no note
   }
 });
 
+test("TC-EDT-08 without a document date a day named alone takes month and year from the nearest date before it with @when, and the dialog names that date", async () => {
+  const undated = LETTER.replace("vom 30. Juni 1934", "o. D.").replace("London, den 30.Juni 1934.", 'London, den <date when="1934-06-30">30.Juni 1934</date>, und am 12.');
+  for (const [selected, day] of [["12", "12"], ["the 12th", "12"]]) {
+    const bytes = Buffer.from(undated.replace("am 12.", `am ${selected}`), "utf8");
+    const app = await openLetter(browser, server.origin, { bytes, name: "o_szd.1207.tei.xml", expected: MANIFEST });
+    try {
+      await selectText(app.page, `am ${selected}`, 3, selected.length);
+      await app.page.keyboard.press("Control+.");
+      await app.page.click("#actions [data-action='date']");
+      await app.page.waitForSelector("#mark-dialog[open]");
+      assert.equal(await app.page.inputValue("#mark-when"), `1934-06-${day}`, selected);
+      assert.equal(await app.page.locator("#mark-date-note").innerText(), "Monat und Jahr stammen vom vorangehenden Datum „30.Juni 1934“ (1934-06-30). Bitte den Wert prüfen.", selected);
+      assert.deepEqual(app.errors, []);
+    } finally {
+      await app.close();
+    }
+  }
+});
+
 /** The open explanation text, or null. @param {import("playwright").Page} page */
 const openText = (page) => page.evaluate(() => document.querySelector(".explain-text:popover-open")?.textContent ?? null);
 

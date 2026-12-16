@@ -46,6 +46,10 @@ const DAY = "(?<!\\d)(\\d{1,2})\\.";
 /** A day before a month name: with a dot, an ordinal ending or nothing. */
 const DAY_NAMED = "(?<![\\d.])(\\d{1,2})(?:st|nd|rd|th|er)?\\.?";
 const DASH = "\\s*(?:[-–—]|bis)\\s*";
+/** A selection that is a day alone: „am 10.“, „30“, „the 30th“. */
+const BARE_DAY = /^\s*(?:am|den|vom|le|du|the|on(?:\s+the)?)?\s*(\d{1,2})(?:st|nd|rd|th|d|er)?\.?\s*$/iu;
+/** Whether a selection names a day alone, without month and year. @param {string} text */
+export const isBareDay = (text) => BARE_DAY.test(text.replace(/<[^>]*>/g, " "));
 
 const pad = (/** @type {number} */ n) => String(n).padStart(2, "0");
 const daysIn = (/** @type {number} */ y, /** @type {number} */ m) => new Date(Date.UTC(y, m, 0)).getUTCDate();
@@ -156,8 +160,8 @@ const rulesFor = (table) => {
     const d = new Date(Date.UTC(ctx.year, ctx.month - 1, ctx.day + RELATIVE[/** @type {keyof typeof RELATIVE} */ (low(m[1]))]));
     return inferred(when(iso(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate())));
   }],
-  // am 10., den 10: a selection that is a day alone, in the month of the document
-  [/^\s*(?:am|den|vom|le|du)?\s*(\d{1,2})\.?\s*$/iu, (m, ctx) => (ctx?.month ? inferred(when(iso(ctx.year, ctx.month, +m[1]))) : undefined)],
+  // am 10., den 10, the 30th: a selection that is a day alone, in the month of the document
+  [BARE_DAY, (m, ctx) => (ctx?.month ? inferred(when(iso(ctx.year, ctx.month, +m[1]))) : undefined)],
   ];
 };
 const RULES = rulesFor(MONTHS);

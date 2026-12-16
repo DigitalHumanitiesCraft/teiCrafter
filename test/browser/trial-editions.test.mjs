@@ -166,11 +166,12 @@ test("a mark of an element without a look of its own is drawn quietly in both sc
           return { line: s.textDecorationLine, style: s.textDecorationStyle, color: s.textDecorationColor, thickness: s.textDecorationThickness };
         };
         // A probe beside the content, where the theme reaches it and the editor does not read it.
-        const probe = Object.assign(document.createElement("span"), { className: "tv-open" });
-        document.querySelector(".cm-editor")?.append(probe);
+        const probes = ["tv-open", "tv-mark tv-el-del tv-unlinked", "tv-mark tv-el-unclear tv-unlinked", "tv-mark tv-el-persName tv-unlinked"].map((className) => Object.assign(document.createElement("span"), { className }));
+        document.querySelector(".cm-editor")?.append(...probes);
         const open = look(".cm-editor > .tv-open");
-        probe.remove();
-        return { measure: look(".tv-el-measure"), rs: look(".tv-el-rs"), seg: look(".tv-el-seg"), person: look(".tv-el-persName"), open, structure: document.querySelectorAll(".tv-mark.tv-el-p, .tv-mark.tv-el-body, .tv-mark.tv-el-pb").length };
+        const unlinked = ["del", "unclear", "persName"].map((name) => look(`.cm-editor > .tv-el-${name}.tv-unlinked`));
+        for (const probe of probes) probe.remove();
+        return { measure: look(".tv-el-measure"), rs: look(".tv-el-rs"), seg: look(".tv-el-seg"), person: look(".tv-el-persName"), open, unlinked, structure: document.querySelectorAll(".tv-mark.tv-el-p, .tv-mark.tv-el-body, .tv-mark.tv-el-pb").length };
       });
       for (const name of /** @type {const} */ (["measure", "rs", "seg"])) {
         const l = /** @type {any} */ (looks[name]);
@@ -181,6 +182,10 @@ test("a mark of an element without a look of its own is drawn quietly in both sc
       }
       assert.equal(looks.person?.style, "solid", `${colorScheme}: a person keeps its own line`);
       assert.equal(looks.person?.thickness, "2px");
+      // A mark still to be linked is grey and wavy over the line of its kind, a deletion and an unclear passage too.
+      const [del, unclear, person] = /** @type {any[]} */ (looks.unlinked);
+      assert.deepEqual([del.line, unclear.line, person.line], ["line-through", "underline", "underline"], colorScheme);
+      for (const l of [del, unclear, person]) assert.deepEqual([l.style, l.thickness, l.color], ["wavy", "1px", looks.measure?.color], `${colorScheme} ${JSON.stringify(l)}`);
       assert.equal(looks.structure, 0);
       assert.deepEqual(app.errors, []);
     } finally {
