@@ -10,9 +10,9 @@ template:
   name: Vorlage Design
   version: 0.1
   url: https://dhcraft.org/Promptotyping/promptotyping-document/design
-status: complete
+status: archived
 created: 2026-10-30
-updated: 2026-12-14
+updated: 2026-12-16
 language: en
 topics: ["[[TEI XML]]", "[[Human-Computer Interaction]]", "[[Scholar-Centered Design]]"]
 related: [specification, architecture, design, plan, testing, journal]
@@ -20,7 +20,7 @@ related: [specification, architecture, design, plan, testing, journal]
 
 # Views of the source-first editor
 
-This document describes the view model of the paused library under `src/`. It owns which surfaces present one TEI document, which comparison chose them, on what evidence, and which parts of the compared prototypes carry into a later shell of the library. The requirements stay in the [specification](specification.md#source-work), the module map in [architecture](architecture.md#source-first-library-under-src), the visual rules in [design](design.md) and the order of the remaining work in the [plan](plan-frozen-application.md#rebuild-phase).
+This document describes the view model of the paused library under `src/`. It owns which surfaces present one TEI document, which comparison chose them, on what evidence, and which parts of the compared prototypes carry into a later shell of the library. The requirements stay in the [specification](library-specification.md#source-work), the module map in [architecture](library-architecture.md#source-first-library-under-src), the visual rules in [design](application-design.md) and the order of the remaining work in the [plan](application-plan.md#rebuild-phase).
 
 ## View model
 
@@ -47,7 +47,7 @@ Three viewer prototypes were built on the shared `src/` modules and evaluated in
 - B, focused source editing: an outline beside an editor that held only the chosen unit's slice of the raw string and spliced edits back.
 - C, hybrid text view: the document rendered from the offset tree as serif text with every element as an inline mark, and an inline CodeMirror editor for one element's exact source.
 
-The criteria, in order of weight, were the source fidelity requirements of the [specification](specification.md#source-fidelity) (byte fidelity including BOM and CRLF, F.5 typing fidelity, F.7 one undo history per session, F.8 external-change check), performance on real large documents, the reading quality of the text, keyboard operation, and the cost of carrying the interaction into the product.
+The criteria, in order of weight, were the source fidelity requirements of the [specification](library-specification.md#source-fidelity) (byte fidelity including BOM and CRLF, F.5 typing fidelity, F.7 one undo history per session, F.8 external-change check), performance on real large documents, the reading quality of the text, keyboard operation, and the cost of carrying the interaction into the product.
 
 | Criterion | A, source editor | B, focused slices | C, hybrid text view |
 | --- | --- | --- | --- |
@@ -86,7 +86,7 @@ Moved into `src/` with tests in `test/core/outline.test.mjs`:
 - `src/core/outline.ts` holds B's `buildOutline`, `childUnits` and `elementLabel`, and `unitAt` in place of B's `deepestAt`.
 - `src/core/element-facts.ts` holds C's `ENTITY_BY_KIND`, `entityOf`, `summaryOf` and an `idIndex` in place of C's `collectIds`, where the first element with an identifier wins rather than the last.
 
-Recorded for the build of the editor shell in the [plan](plan-frozen-application.md#rebuild-phase), with their prototype source:
+Recorded for the build of the editor shell in the [plan](application-plan.md#rebuild-phase), with their prototype source:
 
 - From A (`prototypes/a-code/a-code.ts`): the problem gutter (`setProblem`, `problemLine`, `problemMarker`, `problemExtensions`), the proposal state and widget (`setPending`, `addAccepted`, `proposals`, `ProposalWidget`), `applyCanonical` as the minimal change from a core result, `openFormatDialog` and `confirmDiscard` with their dialogs in `prototypes/a-code/index.html`.
 - From B (`prototypes/b-focus/b-focus.ts`): the outline tree rendering and keys (`visibleUnits`, `treeItem`, `renderTree`, `moveTreeFocus`, `activate`), and the "Go to line" link of `analyse` with `goToLine`.

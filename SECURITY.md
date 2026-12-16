@@ -6,8 +6,13 @@ vulnerability.
 
 This document covers the application published from `docs/`. The editor core
 under `core/` is not published yet and carries no Content Security Policy in
-its starting state. Its requirements on network, files and edition code stand
-under "Trust boundaries" in `knowledge/specification.md`.
+its starting state. In that state it requests the IIIF manifests and images of
+the Stefan Zweig Digital edition from GAMS or from a manifest address the user
+enters and, only when the user asks, the lobid-gnd search, and it keeps preferences but no document text in browser
+storage. Its requirements on network, files and edition code stand under
+"Trust boundaries" in `knowledge/specification.md`, and its trust boundaries
+under "Trust boundaries" in `knowledge/architecture.md`. A security document
+for the core is written before its release (`knowledge/plan.md`).
 
 ## Scope
 
