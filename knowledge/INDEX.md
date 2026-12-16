@@ -21,27 +21,38 @@ related: [project, specification, architecture, data, design, testing, derivatio
 
 # teiCrafter Knowledge Base
 
-This repository holds the knowledge about an editor core for TEI editions and the code of that core under [`docs/core/`](architecture.md#layout-of-the-core), from which the tool of an edition is derived in a repository of its own. The top level of this folder describes the core. Two earlier states, the frozen application and the paused library, leave the current state with version 0.2.0 and stay in Git history, and their documents lie in [`frozen/`](#frozen-application-and-paused-library).
+This folder describes the editor core under `docs/core/`: how it works, why it is built as it is, how it is adapted, changed and tested, and where its limits lie. It is written for developers and for coding agents. The knowledge a project keeps about its own texts is of another kind, and its skeleton lies under [`template/knowledge/`](../template/knowledge/INDEX.md), with a filled example for the example poem under `template/example/knowledge/`. A project that only builds its editor starts with the [guide](../guide.md).
 
 ## Documents of the core
 
 | Document | Owning question |
 | --- | --- |
-| [Project](project.md) | What is the core for, how broad is it, when is version 1.0 finished, who uses it and how, and which decisions are fixed? |
-| [Specification](specification.md) | Which requirements does the core meet, which check shows it, and what is not part of version 1.0? |
-| [Architecture](architecture.md) | With which concepts does the core work, how is it laid out, and where do library layer, editor state, save path, edition contract, workers and trust boundaries run? |
-| [Data](data.md) | Which formats does the core read and write, from the canonical XML string to the document index? |
-| [Design](design.md) | How does the interface of the core look and behave, and what did the operator ask of it? |
-| [Testing](testing.md) | Which checks run today, what do they show, and where do the tests go? |
-| [Derivation](derivation.md) | How is an edition set up on the core, how do its findings return, which trial editions test the breadth, and which derivations are observed? |
-| [Plan](plan.md) | What comes next, how does a work package proceed, and which packages lead to version 1.0? |
+| [Project](project.md) | What is the core for, how broad is it, when is version 1.0 finished, who uses it, and which decisions are fixed? |
+| [Specification](specification.md) | Which requirements does the core meet, which check shows it, what is not part of version 1.0, and where does the present code deviate? |
+| [Architecture](architecture.md) | With which concepts does the core work, which technologies does it use and why, how is it laid out, where do edition contract, save path, workers and trust boundaries run, and how is the core changed? |
+| [Data](data.md) | Which files does the core read and write, from the canonical XML string to the document index? |
+| [Design](design.md) | How does the interface look and behave, and what did the operator ask of it? |
+| [Testing](testing.md) | Which checks run, how is a test added, and what is not checked? |
+| [Derivation](derivation.md) | How is an edition set up and given a newer core, how do its findings return, which trial editions test the breadth, and which derivations were observed? |
+| [Plan](plan.md) | Where does the work stand, how does a work package proceed, and what leads to version 1.0? |
 | [Decision: one editor core](variant-common-core.md) | Why did the product change to the core, against which alternatives, and what was given up? |
-| [Journal](journal.md) | What is open, and which triggers, decisions and reasons led to the present state? |
+| [Journal](journal.md) | What is open, and which decisions and reasons led to the present state? |
 | [Journal archive](journal-archive.md) | Which full journal entries stand behind the condensed ones? |
+
+## Reading routes
+
+- How the core works stands in the [conceptual model](architecture.md#conceptual-model), the [layout](architecture.md#layout-of-the-core) and the [edition contract](architecture.md#edition-contract).
+- The technologies and the reasons for them stand in the [architecture](architecture.md#technologies-and-why).
+- An edition adapts the core by the [guide](../guide.md), the [edition contract](architecture.md#edition-contract) and the files described in [data](data.md#edition-folder).
+- The core is changed and extended by the rules of [changing the core](architecture.md#changing-the-core) and the procedure of a [work package](plan.md#how-a-work-package-proceeds).
+- The checks and how a test is added stand in [testing](testing.md).
+- An edition takes over a newer core as [derivation](derivation.md#taking-over-a-newer-core) describes.
+- The limits of the core are what is [not part of version 1.0](specification.md#not-part-of-version-10), the [known deviations](specification.md#known-deviations-of-the-starting-state) and what is [not checked](testing.md#not-checked-today).
+- A session re-enters through [CLAUDE.md](../CLAUDE.md), this index, `## Open` and the newest entry of the [journal](journal.md), and the [state](plan.md#state). Git shows the actual branch, revision and uncommitted changes.
 
 ## Frozen application and paused library
 
-Each of these documents says in its first sentence which state it describes. The code they describe has left the current state, and commit `0c0922a` is the last that holds it whole, so a path they name is read at that commit. They stay until their removal is decided ([plan](plan.md#decisions-needed-later)).
+Each of these documents says in its first sentence which state it describes. The code they describe has left the current state, and commit `0c0922a` is the last that holds it whole, so a path they name is read at that commit. They stay until their removal is decided ([plan](plan.md#decisions-needed-later)), and their links to removed files are read at that commit too.
 
 | Document | Owning question |
 | --- | --- |
@@ -64,16 +75,8 @@ The converter reference stays at the top level, because notices of the frozen ap
 
 ## Documentation maintenance
 
-This index owns the shared documentation schema version in its top-level `version` field. Other knowledge documents inherit it and omit that field. Change this version only when the shared document contract changes, such as required metadata or document functions. Content edits do not require a schema version change or edits to unrelated documents.
+This index owns the shared documentation schema version in its top-level `version` field, and the other documents omit it. It changes only when the shared document contract changes, such as required metadata or document functions. Frontmatter status describes the maturity of a document: `complete` for consolidated reference documents, `draft` for documents still being built, `active` for those kept current as the work proceeds, and `archived` under `frozen/`. Neither value claims release acceptance or scholarly ratification. The `updated` date records the latest substantive change, and Git holds every revision. The frozen SZD contract in [converter-reference.md](converter-reference.md) keeps its own version.
 
-Frontmatter status describes document maturity. Consolidated reference documents use `complete`, documents still being built use `draft`, and documents kept current as the work proceeds use `active`, the journal, the plan, the project and the derivation. Neither value claims software release acceptance or scholarly ratification. The documents under `frozen/` use `archived`.
+Each statement has one owning document. Requirements belong in the [specification](specification.md), their work in the [plan](plan.md), current facts in their owning document and history in the journal. The terms of the [conceptual model](architecture.md#conceptual-model) are defined there and used in that sense throughout. The person who decides on direction, acceptance and publication is called the operator. A slot is a place where an edition sets something, the check `predecessor` compares the bytes of fixed scripted edits with those of the SZD editor at commit `2db102b` ([specification](specification.md#mandatory-check)), and a trial edition is an edition set up to test the breadth of the core ([derivation](derivation.md#trial-editions)). The places that step 2 of version 0.2.0 changes are marked in the documents with a comment `verify after step 2`.
 
-Each document's `updated` date records its latest substantive change. Git identifies the complete content revision. Nested `template.version` identifies the source template and changes only when adopting a different template version. The frozen SZD contract in [converter-reference.md](converter-reference.md) retains its independently owned top-level version.
-
-The journal's `## Open` section, always present at its beginning, holds received deltas and decisions awaiting integration, and its empty state is `Nothing open.`. A journal entry records a processed delta's source, destination and outcome. Accepted requirements of the core belong in the [specification](specification.md), and its work in the [plan](plan.md). Current facts belong to their owning document, and history to the journal. The terms of the core, document, edition, presentation and text role, passage, mark, action, attribute rule and value editor, register, finding and open work, proposal, working state and acceptance, page and page image, and collection, are defined once in the [conceptual model](architecture.md#conceptual-model) and used in this sense throughout. The person who decides on direction, acceptance and publication is called the operator throughout. A slot is a place where an edition sets something, the check `predecessor` compares the bytes of fixed scripted edits with those of the SZD editor at commit `2db102b` ([specification](specification.md#mandatory-check)), and a trial edition is an edition set up to test the breadth of the core ([derivation](derivation.md#trial-editions)). Reports under `reports/` retain historical observations, and a follow-up is linked instead of rewriting an old failure as a pass. The [0.2.0 release scope](../reports/implementation-plan-0.2.0.md) belongs to the frozen application.
-
-## Reading routes
-
-For session re-entry, read [CLAUDE.md](../CLAUDE.md), this index, the `## Open` section of the journal and its newest entry, then the [plan](plan.md#state). Check Git for the actual branch, revision and uncommitted changes before continuing. To set up an edition, read [derivation](derivation.md#setting-up-an-edition) and the [README](../README.md). The checks of the core are described in [testing](testing.md) and run from `test/`. The [report index](../reports/README.md) holds dated reports, most of them on the frozen application.
-
-Repository knowledge uses standard Markdown. The browser source of the core lives in `docs/core/`. Rights-local editions remain external to the repository. Keep upstream documentation, licences and the frozen converter contract intact unless their actual source or contract changes.
+Reports under `reports/` keep dated observations, most of them on the frozen application ([report index](../reports/README.md)). A follow-up is linked instead of rewriting an old failure as a pass. Repository knowledge uses standard Markdown, and research data whose licence does not permit redistribution stays outside the repository.

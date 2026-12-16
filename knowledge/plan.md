@@ -24,7 +24,9 @@ This plan leads from the present state to version 1.0 of the editor core, whose 
 
 ## State
 
-The core runs as the SZD editor at commit `2db102b` with the corrections of milestone 1 and the redesigned interface. Milestone 1 corrected every reproduced defect that could change a document without a deliberate edit, each with a test that failed before its correction ([journal](journal.md)). Which requirements the present code meets beyond those tests is not established, and the [known deviations](specification.md#known-deviations-of-the-starting-state) list what the reviews found. The indentation that Enter adds is a named exception of TC-FID-04 ([decisions of the session](project.md#decisions-of-the-session)).
+Milestone 1 corrected every reproduced defect that could change a document without a deliberate edit, each with a test that failed before its correction ([journal](journal.md)). The indentation that Enter adds is a named exception of TC-FID-04.
+
+Of version 0.2.0, step 1 stands. The frozen application, the paused library and their tooling left the tree, the core lies in the [layout](architecture.md#layout-of-the-core), the SZD edition is a test edition under `test/editions/szd/`, and the core carries a version file and a hash list that the unit tests check. The check `predecessor` is not built, so that the separation changed no behaviour rests on the unit and browser cases, which were adapted to the new paths. Of step 4, the knowledge skeleton under `template/` and the poem under `docs/data/` are in, while `docs/edition/` still holds the default edition. Step 2 is being built. Which requirements the code meets beyond its tests is not established, and the [known deviations](specification.md#known-deviations-of-the-starting-state) list what is known.
 
 ## Version 0.2.0
 
@@ -77,7 +79,7 @@ A finding that contradicts the specification or the architecture is written into
 
 - The tests become compact in the [direction](testing.md#direction-for-the-refactoring) the operator set, and each fault that a removed test caught turns another test red.
 - A Content Security Policy, checked image description fields, limits, duplicates and write permission per file (TC-SEC-01, TC-SEC-03, TC-SEC-04).
-- A neutral test edition and a full default edition (TC-EDN-03, TC-FID-02).
+- A test edition for the operations with its hostile corpus and expected files (TC-FID-02), and a default edition that reports an unresolved inclusion (TC-EDN-03).
 - The size check takes a named file (TC-NFR-04).
 - The library modules, the Firefox download path and the register of public statements (TC-NFR-01, TC-NFR-02, TC-EDT-01, TC-SAV-01, TC-SAV-06, TC-TEAM-01).
 - The public page lists the editions built on the core ([public page](project.md#public-page)).
@@ -86,7 +88,7 @@ A finding that contradicts the specification or the architecture is written into
 
 szd-teiCrafter reports its needs of the core here, and a later need arrives as an item in `## Open` of the [journal](journal.md#open).
 
-- With step 1 of version 0.2.0, register search by whole words or name beginnings instead of substrings, German wording for parser and schema messages through the labels, and one helper each for card placement and downloads.
+- Asked for with step 1 of version 0.2.0: register search by whole words or name beginnings instead of substrings, which today still match, German wording for parser and schema messages through the labels of step 3, and one helper each for card placement and downloads.
 - With the operator's open requirements on the action menu, the documents dialog and the actions dialog ([design](design.md#requirements-carried-over-from-the-szd-editor)).
 - With step 2, one function that opens the value editor of an action instead of four branches in the composition root.
 - With the test refactoring, the browser check split per run with a local stand-in for the IIIF manifest.

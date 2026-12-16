@@ -1,0 +1,115 @@
+# Build your editor
+
+This guide leads an edition project from its sources to an editor of its own built on the teiCrafter core. It is written for the people of the project, who know their sources and TEI, and for the coding agent that works with them. The agent carries out every technical step. Each step says what the people decide and how they recognise that the result is right, so nobody has to read code.
+
+To begin, give your coding agent this repository and your texts and say: "Read guide.md of teiCrafter and set up an editor for the texts in this folder. Ask us whenever a step needs our decision."
+
+## What you need
+
+- The texts of the edition as TEI files, or a plan for how they become TEI.
+- The people who decide editorial questions, such as which names are marked and how a doubtful reading is recorded.
+- A coding agent with access to a folder on your computer, Node.js, Git and a Chromium-based browser such as Chrome or Edge.
+- A new Git repository for the edition, which may later be published with GitHub Pages.
+
+The editor of an edition lives in a repository of its own. That repository holds
+
+```
+knowledge/        what the project decided, copied from template/knowledge/ of teiCrafter
+docs/index.html   the page that starts the editor, copied from teiCrafter
+docs/core/        the core, copied unchanged from teiCrafter
+docs/edition/     the settings of this edition
+docs/data/        the documents of the edition
+AGENTS.md         the instructions for agents, as template/README.md gives them
+```
+
+The folder `docs/core/` is never changed in the edition repository. Everything the edition needs goes into `docs/edition/` and `docs/data/`. Where that is not enough, the gap is reported to teiCrafter (see [step 8](#8-correct)).
+
+## 1. Gather the sources
+
+The agent copies `template/knowledge/` of teiCrafter into `knowledge/` of the edition repository, looks through the texts and writes in `knowledge/sources.md` what the material is, where it comes from, in what state it is, what is peculiar about it and under which rights it may be published. The people add what only they know, such as the holding institution, the state of the transcription and which files must not be published.
+
+You recognise a right result when a colleague who has never seen the material can say from `sources.md` alone what the edition contains and which files may go online. Files whose rights do not permit publication stay out of the repository.
+
+## 2. Say what matters to the people
+
+The agent asks the people what the edition is for, who will use it and what the editor must let them do, and writes the answers into `knowledge/project.md`. Each requirement is one line that a person can check in the editor, such as "A person marks a name as `persName` and links it to a person of the register."
+
+You recognise a right result when every requirement names something you would do with the editor, and nothing in the list is there only because the core could do it.
+
+## 3. Fill the knowledge skeleton
+
+The agent fills the remaining documents of `knowledge/` with the people, the index, the decisions taken so far and the journal with what is still open. [`template/example/knowledge/`](template/example/knowledge/INDEX.md) shows every document filled for the example poem. Each document holds the questions to answer and keeps no filler text.
+
+You recognise a right result when each question is answered or marked as not applicable, and when the journal names what is still open.
+
+## 4. Choose the elements
+
+The agent reads the texts, proposes the elements and attributes the edition needs, looks up each one in the [TEI Guidelines](https://tei-c.org/Vault/P5/4.11.0/doc/tei-p5-doc/en/html/) and writes one entry per element into `knowledge/annotation.md`. An entry states what the element means in these texts, what it applies to and what it does not apply to, each allowed attribute value with its meaning, a real example from the sources with its place, and the borderline cases. Above the entries the people answer how the edition treats normalisation, hyphenation, correction and interpretation. The agent proposes, and the people decide. The form of an entry stands at the end of [`template/knowledge/annotation.md`](template/knowledge/annotation.md#form-of-an-entry).
+
+An element the texts do not need gets no entry, and it then appears nowhere in the editor. A poem without measures, for example, gets an editor without a field for measures. A project that needs its own customisation of TEI builds it with [Roma](https://roma.tei-c.org/), and the editor validates against the RELAX NG schema Roma generates.
+
+You recognise a right result when every entry has a real example from your own sources, and when the people of the project would mark the borderline cases as the entries say.
+
+## 5. Set up the edition folder
+
+The agent copies `docs/index.html` and `docs/core/` from teiCrafter unchanged and writes `docs/edition/` from `knowledge/annotation.md`.
+
+- `edition.js` names the edition, the paths of its documents, its schema and the language of the interface, and fills the further slots the edition needs. A slot left out switches its feature off. The slots are listed in `docs/core/edition.schema.json`.
+- `actions.json` holds one entry per chosen element, with the attributes the editor asks for. Kind of value, allowed values and their descriptions come from the schema, so the entry repeats only what the edition decides differently.
+- Registers, such as a list of persons, are files in `docs/edition/` or lists with `xml:id` in the documents themselves.
+- The documents go into `docs/data/` with a `NOTICE.md` that names source and rights.
+
+<!-- verify after step 2: the registry form in docs/edition/actions.json (keys id, label, key, element, fixed, attributes with kind, registers, values, required, ask; requireOne) matches the code and the poem edition. -->
+<!-- verify after step 3: the slot that names the language of the interface, and optional labels in docs/edition/. -->
+
+You recognise a right result when the agent can show you, for each entry of `annotation.md`, the action that belongs to it, and no action without an entry.
+
+## 6. Check with one command
+
+The agent runs one command that checks the edition and reports in plain sentences.
+
+```
+node tools/check-edition.mjs PATH/TO/EDITION-REPOSITORY
+```
+
+<!-- verify after step 2: name, arguments and output of tools/check-edition.mjs; whether it runs from a teiCrafter clone or from the edition repository; that it compares knowledge/annotation.md with the registry, checks the slots and the hash list of docs/core, and exits with 1 on a problem. -->
+
+The check compares the copy of the core with its hash list, checks the slots of `edition.js` and compares `knowledge/annotation.md` with the registry, so an element that stands in only one of the two is reported. You recognise a right result when the command reports no problem. If it reports one, the agent corrects the edition folder or the annotation document and runs the command again.
+
+## 7. Try one document
+
+The agent starts the editor on your computer with the edition folder from a clone of teiCrafter
+
+```
+node test/serve.mjs --edition PATH/TO/EDITION-REPOSITORY/docs
+```
+
+and you open the address it prints, by default `http://127.0.0.1:8000/`, in a Chromium-based browser. Open one document that you know well and mark a few passages as `annotation.md` describes.
+
+You recognise a right result when the editor offers exactly the elements of `annotation.md` and nothing else, when each mark opens a card with its attributes, and when a mark that misses a required value shows as open work. If the editor does not start, it lists every problem of `edition.js` with the slot it concerns.
+
+<!-- verify after step 2: the mark card names every attribute of the registry, and a missing required attribute or requireOne group makes the mark open work. -->
+
+## 8. Correct
+
+Every observation ends in one of four places. A wrong or missing rule goes into `knowledge/annotation.md` and then into `docs/edition/`. A decision goes into `knowledge/decisions.md`. A step of this guide that misled goes back to teiCrafter as an issue. A need that `docs/edition/` cannot express also goes to teiCrafter as an [issue](https://github.com/DigitalHumanitiesCraft/teiCrafter/issues), with a short TEI example, and becomes a slot or a correction of the core there. The agent never changes `docs/core/` to work around it.
+
+You recognise a right result when the check of step 6 passes again and the journal names what was changed and why.
+
+## 9. Save and review the changes
+
+Save the document. In a Chromium-based browser it is written in place. Other browsers offer it as a download, a path not yet tested outside Chromium. The view of changes shows what differs from the last save. With the documents in Git, `git diff` shows the same.
+
+You recognise a right result when the saved file differs from the opened file only in the places you edited. Everything else, line endings and indentation included, stays as it was. When the diff shows a change you did not make, the agent reports it to teiCrafter as an issue, because preserving the bytes is the first promise of the core.
+
+## 10. Take over a newer core
+
+A new version of teiCrafter reaches the edition as a new copy of `docs/core/` as a whole. The agent replaces the folder, checks it against its hash list and runs the check of step 6 and a trial of step 7 again. The [changelog](CHANGELOG.md) marks changes of the edition contract, the slots and `edition.schema.json`, apart from internal changes, so the agent knows what to adapt in `docs/edition/`.
+
+```
+node tools/update-core.mjs PATH/TO/EDITION-REPOSITORY
+```
+
+<!-- verify after step 2: name and arguments of tools/update-core.mjs; that it stops on a changed core file in the edition repository instead of overwriting it. -->
+
+You recognise a right result when the edition opens and saves your test document as before and the check passes. If the tool stops because a file of `docs/core/` was changed in the edition repository, that change belongs to teiCrafter as an issue first.

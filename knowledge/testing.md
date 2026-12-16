@@ -20,46 +20,55 @@ related: [specification, architecture, plan, journal]
 
 # teiCrafter Testing
 
-This document describes the checks of the editor core as they run today. The target, one command that runs the named checks of the [mandatory check](specification.md#mandatory-check), is built for [version 1.0](plan.md#version-10), and the refactoring of the tests is [later work](plan.md#later-work).
+This document describes how the core is tested today, how a test is added, and what no check covers. The target, one command that runs the [mandatory check](specification.md#mandatory-check), is built for [version 1.0](plan.md#version-10).
 
-## What runs today
+## Running the checks
 
-The checks live in `test/` with their own pinned dependencies (`test/package.json`, Playwright for Chromium) and in `tools/fidelity/`. The job `core` of `.github/workflows/checks.yml` runs them on every push in this order.
+The checks run from the repository root. They need Node (the workflow pins 24.13.0) and, for the fidelity comparison, Python 3.12 with lxml 5.4.0. `npm ci` installs the one test dependency, Playwright, and `npx playwright install chromium` its browser. The editor itself needs none of this.
 
-| Step | Command in `test/` | What it shows |
+| Command | What it runs | What it shows |
 | --- | --- | --- |
-| Unit tests | `npm run unit` | `node:test` cases under `unit/` for the scanner and its callers, escaping, the save path, the working state, actions and the registry, proposals, the text view, the line comparison and the document index, well-formedness through libxml2 and the worker client |
-| Browser cases | `npm run browser` | Named cases under `browser/` that drive the editor with real keys in Chromium against a static server of their own, among them opening, saving in place and by download, data safety, edits, the text view, state and acceptance, review and the registry, markers and conflicts, limits, the document list and the toolbar |
-| Fidelity comparison | `npm run fidelity` | `tools/fidelity/fidelity.py` compares the bytes of an unedited save with the file over the corpus, and its own unit tests run beside it |
-| Planted normalisations | `fidelity.py --plant <kind>` | The comparison fails on normalised line endings, a resolved character reference, a rewritten empty element and a removed byte order mark |
+| `npm run unit` | `node:test` cases under `test/unit/` | The scanner and its callers against a parser, escaping, the save path, the working state, actions and registry, proposals, the text view, line comparison, the document index, well-formedness through libxml2, the worker client, the slot check of an edition, and the boundary of the core |
+| `npm run browser` | Named cases under `test/browser/`, one file at a time | The editor driven with real keys in Chromium: opening, saving in place and by download, data safety, edits, the text view, state and acceptance, review and registry, markers and conflicts, limits, the document list, the toolbar and the default edition |
+| `npm run fidelity` | `tools/fidelity/fidelity.py` and its own unit tests | An unedited save returns the bytes of each corpus file |
+| `python tools/fidelity/fidelity.py --plant KIND` | The comparison with a planted normalisation | It fails on normalised line endings, a resolved character reference, a rewritten empty element and a removed byte order mark |
+| `npm run check` | Unit, browser and fidelity in order | |
 
-`npm run check` runs unit tests, browser cases and the fidelity comparison together. `npm run size` measures the editor at growing document sizes with a server running and is no step of the workflow.
+The job `core` of `.github/workflows/checks.yml` runs the first four on every push. Browser runs are not started beside another full run, because they share the machine's resources and time limits.
 
-The browser cases need no network. The image and authority services of the SZD edition are answered inside the test, and any other request outside the test server is aborted. A browser case fails when `data/index.json` is stale against the files.
+The boundary of the core is part of `npm run unit`. `tools/core-manifest.mjs` fails when a file under `docs/core/` differs from `MANIFEST.sha256`, is missing or is added, and `tools/check-structure.mjs` fails when a module other than `boot.js` imports the edition or a core file names an edition, a holding or an authority service of one project. Both are shown to fail on a planted fault in a copy of the core.
+
+## Test editions and the server
+
+The browser cases serve the core with an edition folder through `test/serve.mjs`, which composes `index.html` and `core/` from `docs/` with `edition/` and `data/` from the folder it is given. Most cases use the SZD edition under `test/editions/szd/`, because it fills every slot. The default edition under `docs/` is tested for absent slots, for opening a file of the computer and for an edition whose slots fail the check. `node test/serve.mjs --edition DIR` serves any edition for a look in the browser.
+
+The browser cases need no network. The image and authority services of the SZD edition are answered inside the test, and any other request outside the test server is aborted and recorded, which fails the case. Saving goes to a stand-in for the file handle whose disk is a byte array in the page, and a case compares the bytes handed to it. A case fails when the document index of the SZD edition is stale against its files.
+
+`npm run size` measures the editor at growing document sizes with the SZD edition served and is a measurement, not a check.
 
 ## The fidelity chain
 
-`fidelity.py` uses the standard library and lxml and shares no code with the editor (TC-FID-01). `test/fidelity/bind.mjs` opens each corpus file in Chromium through the address parameter `?doc=`, clicks save without an edit and records the bytes handed to a stubbed file handle and the text the editor holds. The selection rule, the feature matrix and the manifest stand in `tools/fidelity/CORPUS.md` and `manifest.json`, and the [public corpus](specification.md#public-corpus) states what the first corpus covers. The save reaches a stand-in for the file handle, and applying a raw change (TC-FID-02) is not bound yet ([architecture](architecture.md#checks)).
+`fidelity.py` uses the standard library and lxml and shares no code with the editor (TC-FID-01). `test/fidelity/bind.mjs` opens each corpus file in Chromium through the address parameter `?doc=`, clicks save without an edit and records the bytes handed to the stubbed file handle and the text the editor holds. The selection rule, the feature matrix and the manifest stand in `tools/fidelity/CORPUS.md` and `manifest.json`, and the [public corpus](specification.md#public-corpus) states what the first corpus covers. Applying a raw change, which TC-FID-02 needs, is not bound yet.
 
-## Regression tests and fresh readers
+## Adding a test
 
-A correction closes with a regression test that failed before the correction. A package that changes where or when the editor writes is read by a reader with a fresh context before its commit, because in every such package so far the tests of the builder passed while that reader found faults ([plan](plan.md#how-a-work-package-proceeds)). Faults planted in a scratch copy show that a test can fail. The [journal](journal.md) records per package what the readers found and what was not checked.
+A correction closes with a regression test that failed before the correction, and its title names the promise to the user. A unit test goes under `test/unit/` when the logic runs without a page, which holds for every module free of the DOM. A browser case goes under `test/browser/` when the behaviour needs keys, focus, a worker or the save path, and it uses the server and the file handle stand-in of `harness.mjs`. A test cites the identifier of the requirement it checks. A test fixture shows that the code does what the test says and nothing about real data.
+
+A package that changes where or when the editor writes is read by a reader with a fresh context before its commit ([plan](plan.md#how-a-work-package-proceeds)). Faults planted in a scratch copy show that a test can fail.
 
 ## Not checked today
 
 - Browsers other than Chromium, and the download path in Firefox (TC-NFR-02).
-- Real file handles of the File System Access API and the origin private file system (`fidelity-handles`).
+- Real file handles of the File System Access API and the origin private file system.
 - Input methods on a real keyboard and a real pointer drag.
-- A type check and a lint of `core/`. The type check and lint scripts of the repository read the frozen application and the paused library.
-- The named checks of the mandatory check other than the fidelity comparison.
+- A type check and a lint of `docs/core/`.
+- The named checks of the mandatory check other than the fidelity comparison and the boundary of the core.
 
 ## Direction for the refactoring
 
-The operator set on 2026-12-16 the direction in which the tests become more compact. It is not implemented.
+The operator set on 2026-12-16 the direction in which the tests become more compact after version 0.2.0. Until then no case is removed.
 
 - A quick run for every change, and the full run before a commit that changes the save path and before a release.
 - One test per promise to the user instead of many per correction.
-- The mandatory check keeps the checks that prove the [three proofs](project.md#completion-of-version-10) and the fidelity of saving. The other checks become ordinary tests or move behind version 1.0.
+- The mandatory check keeps the checks of the [three proofs](project.md#completion-of-version-10) and of the fidelity of saving. The other checks become ordinary tests or move behind version 1.0.
 - A test is removed only when another one fails for the same fault.
-
-The refactoring follows the separation of the edition in step 1 of version 0.2.0, which settles the modules the tests address.

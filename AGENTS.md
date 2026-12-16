@@ -1,3 +1,69 @@
-# Project instructions
+# Agent instructions
 
-Read [CLAUDE.md](CLAUDE.md) for the project instructions before working in this repository.
+This repository holds the teiCrafter editor core under `docs/core/` and the knowledge about it under `knowledge/`. Start at [knowledge/INDEX.md](knowledge/INDEX.md), then the `## Open` section at the beginning of [knowledge/journal.md](knowledge/journal.md) and its newest entry, and check the Git state before relying on a dated observation. A project that builds its own editor follows [guide.md](guide.md) and copies [template/](template/README.md).
+
+## Boundary of core and edition
+
+- `docs/core/` knows no edition, holding, authority service of one project or genre. Edition specifics never enter a core file. A place where an edition needs a change of the core is recorded and becomes a slot or a correction of the core ([derivation](knowledge/derivation.md#feedback-into-the-core)).
+- An edition is the folder `docs/edition/` with the documents in `docs/data/`. Here they hold the example edition, and `test/editions/szd/` holds the Stefan Zweig Digital edition as the larger test edition. Editions are tools in repositories of their own, and these two serve here only as example and test.
+- Only `docs/core/js/boot.js` imports `edition/edition.js`. It checks the slots against `docs/core/edition.schema.json` and shows each problem with slot, reason and hint before the editor starts. Workers receive the rules of the edition as data in a message.
+- `npm run unit` fails when a file of `docs/core/` differs from `docs/core/MANIFEST.sha256` or when the boundary is broken (`tools/check-structure.mjs`). After a change of the core, renew the list with `node tools/core-manifest.mjs --write`.
+
+## Slot contract
+
+- An edition is the default export of `docs/edition/edition.js`. Each property is a slot, described in `docs/core/edition.schema.json`. A slot that is absent switches its feature off.
+- A slot takes data where data suffice and a pure function where a transformation is needed. A slot marked `x-function` takes such a function.
+- A change of `edition.schema.json` or of the meaning of a slot is a change of the edition contract and stands apart in [CHANGELOG.md](CHANGELOG.md).
+
+<!-- verify after step 2: the registry form of actions.json and the value kinds taken from the RELAX NG of the edition. -->
+
+## Commands
+
+Run from the root after `npm ci`. Python with lxml 5.4.0 is needed for the fidelity comparison, and `npx playwright install chromium` for the browser cases.
+
+| Command | What it does |
+| --- | --- |
+| `npm run unit` | Unit tests, hash list and boundary of the core |
+| `npm run browser` | Browser cases in Chromium, one file at a time. Never run it beside another full run |
+| `npm run fidelity` | Independent comparison of an unedited save with the bytes of the file, and its own tests |
+| `npm run check` | The three above in order |
+| `node tools/core-manifest.mjs [DIR \| --write]` | Checks a core folder against its hash list, or writes the list |
+| `node test/serve.mjs [--edition DIR] [--port N]` | Serves the core with the edition in `DIR` (default `docs/`) on `127.0.0.1:8000` |
+
+<!-- verify after step 2: add tools/check-edition.mjs and tools/update-core.mjs with their arguments. -->
+
+## Rules
+
+- The fixed decisions in [knowledge/project.md](knowledge/project.md#fixed-decisions) and the requirements in [knowledge/specification.md](knowledge/specification.md) bind every change, above all TC-FID-*, TC-SAV-* and TC-SEC-*. Bytes, saving, trust boundaries and time limits change only by a decision recorded there.
+- A correction closes with a regression test that failed before the correction ([testing](knowledge/testing.md)).
+- Before generating or changing the interface, read [knowledge/design.md](knowledge/design.md). The tokens live in `docs/core/css/app.css`. The core ships its interface texts in English and German.
+- No new dependency, no runtime CDN, no framework, no build step for `docs/`.
+- Versions below 1.0 are working states numbered by Semantic Versioning with one of the words built, reviewed or validated, and no feature is planned for a 0.x version ([project](knowledge/project.md#completion-of-version-10)). Every version has a section in CHANGELOG.md. Tags and releases are set by the operator.
+
+## Before a push
+
+- GitHub Pages publishes `main:/docs` directly, so every change to `docs/` on main is public at once. Until the operator gives the push that replaces the published page with the editor of version 0.2.0, a push that changes `docs/` needs the operator's yes.
+- Research data whose licence does not permit redistribution stays out of the repository. Every folder of documents carries a `NOTICE.md` with source and rights, and no file under `docs/` may hold material whose rights are unresolved.
+- The frozen application and the paused library left the current state with version 0.2.0. They stay in Git history, last whole at commit `0c0922a`, and the documents under `knowledge/frozen/` and `reports/` describe them.
+
+## Writing
+
+- No emojis, and no em or en dash as punctuation, in files, outputs and commit messages.
+- Code, comments, documentation and commit messages are in English. Commit messages are imperative and state what and, where not obvious, why.
+- Comments are compact and plain and stand only where the code cannot speak for itself. They state the constraint or intent, with no implementation history, dates, decision references or restoration instructions, which belong in `knowledge/journal.md`.
+- Interface and public text (start page, README, tooltips, status lines) is factual and written for researchers, in full sentences that state what the tool does and what a property concretely means. No slogans, marketing claims, metaphors or undefined shorthand. A property that cannot be explained where it is claimed, or linked to its explanation, is left out. A current configuration is not presented as identity.
+
+## Knowledge base
+
+- Documents in `knowledge/` follow the convention for Promptotyping Documents, standard Markdown with YAML frontmatter (title, project, method, template, status, created, updated, and topics, language, related). [INDEX.md](knowledge/INDEX.md#documentation-maintenance) owns the version policy.
+- They describe patterns, decisions, constraints and mechanisms, and leave out surface details the artefact shows on sight. Test and proof counts appear in no knowledge document, since the test run is their only record. A figure that matters lives in exactly one owning document, and every other mention links to it.
+- They describe the current state only. History belongs in `journal.md` and in Git, and dated provenance of decisions only where it is the document's function, in the journal, the fixed decisions of `project.md` and the decision record `variant-common-core.md`.
+- After a session with code changes, update the affected documents.
+  - architecture for components, data flow and implementation state
+  - specification for requirements and resolved open decisions
+  - data, design or testing where formats, the interface or the checks changed
+  - journal with an entry
+
+  A journal entry records trigger, decision and reason in a few sentences, without test counts, implementation detail or lists of files. One function per document, cross-linked through `related:` and links instead of repetition.
+- The `## Open` section at the beginning of `journal.md` is the inbox for received deltas. It stays when empty, with the text `Nothing open.`, and each item carries `Received`, `Source`, `Target` and `Context`. Verify source and destination, integrate durable content into its owning document, record the outcome in a journal entry, then remove the item.
+- Re-entry uses Git, the owning documents and dated reports. A dated handoff under `handoffs/` is written only when necessary context cannot be recovered from those, and no session dump repeats the knowledge base. Reports in `reports/` keep their original evidence boundary, and the 0.2.0 scope recorded there belongs to the frozen application.

@@ -20,7 +20,7 @@ related: [project, specification, architecture, testing]
 
 # teiCrafter Design
 
-This document describes the interface of the editor core under `docs/core/`, which came from the SZD editor at commit `2db102b` and was redesigned in its header, tooltips, icons and document list. Its labels are German, because they still belong to the SZD edition. The core ships its texts in English and German, and the edition names a language (TC-EDN-07). Interface terms below are quoted as the interface shows them.
+This document describes the interface of the editor core under `docs/core/`, which came from the SZD editor at commit `2db102b` and was redesigned in its header, tooltips, icons and document list. Its texts are German and fixed in the modules until the core ships English and German labels (TC-EDN-07), so interface terms below are quoted in German as the interface shows them. A control whose slot the edition leaves out is hidden ([edition contract](architecture.md#edition-contract)).
 
 ## Design attitude
 
@@ -38,7 +38,7 @@ Of the principles of the [frozen application](frozen/application-design.md), the
 
 - Tokens are custom properties in `docs/core/css/app.css`, inside cascade layers (reset, base, tokens, layout, components, utilities), with colours in `oklch()` and light and dark mode through `light-dark()`. Blue carries element names and the accent, orange attribute names and open work, and violet what an outside producer proposed and nobody has decided, always with a dashed outline.
 - The CodeMirror theme in `docs/core/js/editor.js` consumes the same tokens, because the base styles of CodeMirror sit outside the cascade layers.
-- Icons are one inline SVG sprite in `docs/index.html`, stroke icons in `currentColor`.
+- Icons are one inline SVG sprite in `docs/core/shell.html`, stroke icons in `currentColor`.
 - One tooltip serves every control that carries `data-tip` (`docs/core/js/tooltip.js`). Its first line says what the control does, with the key from `data-key` beside it, and an optional second line says how things stand. The words also reach assistive technology as the description of the control while the tooltip shows, a tap names an icon on a touch screen, and nothing a task depends on stands only in a tooltip.
 - `--font-text` is a book face for the text view, controls keep the system face and the XML view the code face.
 - The workspace has two panes, text and facsimile, in a grid whose split the separator sets. Each pane is a size container whose toolbar keeps one row where it has room, and the layout stacks below a narrow width.
@@ -48,8 +48,8 @@ Of the principles of the [frozen application](frozen/application-design.md), the
 - The header shows one title, the title of the open document, which is also the button that switches documents. Beside it stand the open work with its count and F8, the working state as a badge with its reason, the accept button only in the ready state, and the tools for actions, proposals, the editor code and saving.
 - The text pane has the segmented control „XML | Text“, the check buttons for well-formedness and validation that show their state and lead to the error, the line comparison since the last save, font size, line wrapping and, in the text view, the layout of lines or flowing text. One status line below the editor carries messages.
 - The facsimile pane has page, zoom, rotation and hiding, and the caret moves the facsimile to the page of the preceding page break.
-- Marking text opens the action menu below the selection, also by Ctrl+. or F8, with arrow keys, Enter and Escape, and puts first the action the selection calls for. Person, place and date open short dialogs with a preview of the markup, which the target replaces with the value editors of the mark card ([conceptual model](architecture.md#attribute-rule-and-value-editor)).
-- The text view shows the body in a reading measure without tags. Marks of persons, places, dates, deletions, additions and uncertain readings differ in line style as well as colour, and a mark opens a card with „Ändern“ and „Entfernen“. Open deletions and additions are drawn in their meaning instead of their marker characters. An edit that would cut hidden markup is refused in place with a neutral message.
+- Marking text opens the action menu below the selection, also by Ctrl+. or F8, with arrow keys, Enter and Escape, and puts first the action the selection calls for. Person, organisation, place and date open short dialogs with a preview of the markup. <!-- verify after step 2: one dialog with a value editor per attribute replaces these four, with the same keys, focus order and Escape -->
+- The text view shows the body in a reading measure without tags. Marks of persons, places, dates, deletions, additions and uncertain readings differ in line style as well as colour, and a mark opens a card with „Ändern“ and „Entfernen“. <!-- verify after step 2: the card names every attribute the registry knows and offers Change for every mark with attribute rules --> Open deletions and additions are drawn in their meaning instead of their marker characters. An edit that would cut hidden markup is refused in place with a neutral message.
 - The document list is a modal dialog with a search field, a state filter, collection chips and per collection a count line, and each entry shows title, identifier and pages with its state as an icon.
 - Proposals stand over the unchanged text and are decided one by one on a card, Enter accepts, Delete rejects and „Ändern“ opens the dialog of the action.
 - The editor code is asked for at the first save or acceptance, and not on opening.

@@ -2,7 +2,9 @@
 
 This folder holds the editor core of teiCrafter. An edition repository copies it unchanged and adapts the editor only in `docs/edition/` and `docs/data/` beside it. `js/boot.js` loads `edition/edition.js`, checks its slots against `edition.schema.json` and names every problem with its slot before the editor starts. A slot the edition leaves out switches its feature off.
 
-`VERSION.json` names the version of the core. `MANIFEST.sha256` lists the SHA-256 of every other file of this folder, so a copy can be compared with the version it claims by `node tools/core-manifest.mjs DIR`. After a change to the core, `node tools/core-manifest.mjs --write` renews the list.
+`VERSION.json` names the version of the core. `MANIFEST.sha256` lists the SHA-256 of every other file of this folder, so a copy can be compared with the version it claims by `node tools/core-manifest.mjs DIR` from a clone of the teiCrafter repository. After a change to the core, `node tools/core-manifest.mjs --write` renews the list.
+
+An edition repository never changes this folder. It takes over a newer version by replacing the folder as a whole and checking it against its list. A need its edition folder cannot express is reported to the teiCrafter repository, https://github.com/DigitalHumanitiesCraft/teiCrafter, whose `guide.md` describes how an edition is built and whose `CHANGELOG.md` marks the changes of the edition contract apart from the others.
 
 ## Provenance
 

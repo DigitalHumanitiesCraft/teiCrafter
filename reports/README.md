@@ -1,30 +1,33 @@
 # Project reports
 
-Use [knowledge/INDEX.md](../knowledge/INDEX.md) for current product and technical contracts. This directory holds plans, dated observations and working-state reports. A plan describes intended scope; a report certifies only the checks and environment it records.
+This folder holds dated reports. A report certifies only the checks and the environment it records, and a later report is linked instead of rewriting an earlier failure as a pass. The current knowledge about the editor core stands in [knowledge/INDEX.md](../knowledge/INDEX.md).
 
-## Current entry points
+## Editor core
 
 | Document | Role |
 | --- | --- |
-| [Conceptual model of the editor core](core-model-inventory-2026-12-16.md) | Assumptions of the core code, account book and corpus datasets, a measurement of the unchanged core with them, walk-throughs and derived packages, as evidence for the conceptual model in the architecture. |
-| [HEDIT demo protocol run](hedit-demo-run-2026-10-02.md) | SZD conversion, editor output gate and recorded role proposals checked as workshop demo material; public-deployment limits of the examples. |
-| [Local SZD mapping closeout](szd-mapping-closeout-2026-09-19.md) | Recorded proposals, exact source mapping, page-level TEI drafts and local editor handoff; bounded technical checks and remaining scholarly review. |
-| [Editorial completion and evaluation](editorial-completion-2026-09-11.md) | Follow-up implementation of witnesses, entries, batch changes and persistent project packages; September evaluation. See the [letter and page index](../test/README.md#letter-and-page-index) for later regression checks. |
-| [Knowledge consolidation](documentation-report-2026-09-11.md) | Complete knowledge-folder reconciliation, decision-journal compaction, process inbox and reproducible documentation checks. |
-| [Wenzelsbibel workflow](wenzelsbibel-workflow-2026-09-11.md) | Initial specialization, branch integration and real-source findings before the editorial-completion follow-up. |
-| [Session close and re-entry](session-close-2026-09-05.md) | Earlier development checkpoint; the editorial completion report supplies current implementation and verification evidence. |
-| [Input and persistence refactoring](refactoring-status-2026-09-05.md) | Earlier implementation and browser observations, including the validator latency that prompted the worker investigation. |
-| [Documentation audit](documentation-audit-2026-09-05.md) | Markdown inventory, resolved contradictions, preservation decisions and local link checks. |
-| [0.2.0 implementation plan](implementation-plan-0.2.0.md) | Release requirements and acceptance catalogue; implementation status is recorded in the editorial completion report. |
-| [Workflows and adaptive interface](workflows-and-adaptive-ui-0.2.0.md) | User tasks, examples, genre distinctions and intended interface depth. |
+| [Conceptual model of the editor core, 2026-12-16](core-model-inventory-2026-12-16.md) | Assumptions of the core code, the account book and corpus datasets, a measurement of the unchanged core with them and walk-throughs, as evidence for the [conceptual model](../knowledge/architecture.md#conceptual-model) |
 
-## Earlier evidence
+## Frozen application
 
-| Document | Boundary |
+Every other report describes the frozen application under `docs/` and the paused library under `src/`, which left the tree with version 0.2.0 of the core ([frozen documents](../knowledge/INDEX.md#frozen-application-and-paused-library)). Paths they name are read at commit `0c0922a`, and their scripts, JSON files and images do not run against the present tree. The release scope in `implementation-plan-0.2.0.md` is that of the frozen application and not the version 0.2.0 of the core.
+
+| Document | Role |
 | --- | --- |
-| [First implementation increment, 2026-09-05](implementation-status-2026-09-05.md) | Initial safety and starter changes. Its toolchain failures and source-browser counts describe that earlier increment; the refactoring report supersedes their current status. |
-| [Assessment baseline, 2026-09-05](project-assessment-2026-09-05.md) | Findings against the inspected baseline, before implementation. Findings are preserved as evidence, not a list of currently reproducible defects. |
-| [Handoff, 2026-07-10](handoff-2026-07-10.md) | Historical branch, tooling and action state. Its paths and next steps are not current instructions. |
-| [Demo inspection, 2026-07-08](eval-2026-07-08-demo-sightcheck.md) | Historical source-browser observations and rights-local material. |
+| [HEDIT demo protocol run, 2026-10-02](hedit-demo-run-2026-10-02.md) | SZD conversion, output gate and recorded role proposals as workshop demo material |
+| [Local SZD mapping closeout, 2026-09-19](szd-mapping-closeout-2026-09-19.md) | Recorded proposals, exact source mapping, page-level TEI drafts and the local editor handoff |
+| [Editorial completion and evaluation, 2026-09-11](editorial-completion-2026-09-11.md) | Witnesses, entries, batch changes and project packages, with the September evaluation |
+| [Knowledge consolidation, 2026-09-11](documentation-report-2026-09-11.md) | Reconciliation of the knowledge folder and compaction of the journal |
+| [Wenzelsbibel workflow, 2026-09-11](wenzelsbibel-workflow-2026-09-11.md) | Initial specialisation, branch integration and findings on real sources |
+| [Session close and re-entry, 2026-09-05](session-close-2026-09-05.md) | Development checkpoint |
+| [Input and persistence refactoring, 2026-09-05](refactoring-status-2026-09-05.md) | Implementation and browser observations, among them the validator latency that led to the worker |
+| [Documentation audit, 2026-09-05](documentation-audit-2026-09-05.md) | Markdown inventory, resolved contradictions and link checks |
+| [Release plan of the frozen application](implementation-plan-0.2.0.md) | Release requirements and acceptance catalogue of the frozen application |
+| [Workflows and adaptive interface](workflows-and-adaptive-ui-0.2.0.md) | User tasks, examples, genre distinctions and intended interface depth |
+| [First implementation increment, 2026-09-05](implementation-status-2026-09-05.md) | Initial safety and starter changes |
+| [Assessment baseline, 2026-09-05](project-assessment-2026-09-05.md) | Findings against the inspected baseline before implementation, kept as evidence and not as a list of present defects |
+| [Frontend knowledge pilot, 2026-09-05](frontend-knowledge-pilot-2026-09-05.md) | Frontend architecture guidance applied to one feature, a filter of the Markup navigator, with its scripts under `frontend-knowledge-pilot/` |
+| [Handoff, 2026-07-10](handoff-2026-07-10.md) | Branch, tooling and action state of that day |
+| [Demo inspection, 2026-07-08](eval-2026-07-08-demo-sightcheck.md) | Source-browser observations and rights-local material |
 
-Supporting scripts, JSON and images retain the date of their observation. `source-browser-check.config.mjs` is a diagnostic source-server configuration; the root Playwright configuration tests the built artifact. New verification outcomes should identify the command, runtime, fixture availability, pass/fail/skip status and limitations. Do not replace earlier failures with later passes.
+A new report names the command, the runtime, the fixtures, the result of each check including skipped ones, and its limits.
