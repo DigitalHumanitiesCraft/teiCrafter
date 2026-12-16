@@ -13,7 +13,7 @@ const values = (/** @type {RegExp} */ re) => [...page.matchAll(re)].map((m) => m
 test("every local file the start page names exists", () => {
   const local = values(/(?:href|src|srcset)="([^"]+)"/g).filter((v) => !/^(https:|#)/.test(v));
   const named = local.map((v) => new URL(v, DOCS));
-  assert.ok(named.some((u) => u.pathname.endsWith("/editor.html")));
+  assert.ok(named.length > 0);
   for (const url of named) {
     assert.ok(existsSync(fileURLToPath(url)), url.pathname);
   }

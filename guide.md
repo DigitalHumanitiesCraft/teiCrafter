@@ -5,21 +5,30 @@ This guide leads an edition project from its sources to an editor of its own bui
 To begin, open the folder with your material in your coding agent and give the agent this prompt, which also stands on the [start page](https://dhcraft.org/teiCrafter/#adapt).
 
 ```text
-Build a TEI editor for my edition from teiCrafter:
+Adapt teiCrafter to my edition:
 https://github.com/DigitalHumanitiesCraft/teiCrafter
 
-1. Clone the repository into the subfolder teiCrafter of this folder and analyse it. Read AGENTS.md, README.md and guide.md. Look at how docs/core and docs/edition work together, and at the Stefan Zweig Digital edition in test/editions/szd as a larger example. Change nothing in the clone. Tell me in a few sentences what teiCrafter can do for an edition.
+Clone the repository, read AGENTS.md and guide.md, and tell me in a few sentences what teiCrafter can do for me. Look at my material in this folder.
 
-2. Then ask me about my project, a few questions at a time, and wait for my answers.
-- What is my material, where is it, and in what form is it (TEI, plain text, images)? Are there facsimiles? May the material be published?
-- What do I want to annotate, and what do I need the annotation for?
-- Have I already thought about how it should be encoded in TEI, for example elements, attributes, annotation rules or a schema?
-Where I have no answer yet, look at my material and make a proposal with examples from it and links to the TEI Guidelines. Ask for at most three decisions in one message. I decide.
+Then ask me, a few questions at a time:
+- What is the material, and may it be published?
+- What do I want to annotate, and what for?
+- Do I already have ideas for the encoding in TEI?
+Where I have none, make a proposal with examples from my texts and links to the TEI Guidelines.
 
-3. Summarise what we agreed and wait for my go-ahead. Then follow guide.md and build the editor in a second subfolder, as a new Git repository, starting with one document. Check the result, open the editor in my browser and tell me what to try first.
-
-Ask me whenever a decision about my edition is open. Explain technical steps in plain words. Answer in the language I write in. Publish nothing without asking me.
+Build the editor when I agree. Explain it in plain words, and publish nothing without asking me.
 ```
+
+## How the agent works with you
+
+These rules are addressed to the agent.
+
+- Clone teiCrafter into the subfolder `teiCrafter` of the folder you were opened in and change nothing in the clone. `docs/edition/` and `docs/data/` show how an edition is set up, and `test/editions/szd/` shows a larger one.
+- Read the material yourself before you ask about it, and ask nothing that the files already answer. Find out where the material is, in what form it is (TEI, plain text, images), whether there are facsimiles and whether it may be published.
+- Ask first what the annotation is for, because the choice of elements depends on it. Put at most three decisions into one message and wait for the answer. The people decide, and you propose with passages from their texts and with links to the [TEI Guidelines](https://tei-c.org/release/doc/tei-p5-doc/en/html/index.html).
+- Summarise what was agreed and wait for the go-ahead. Then build the editor in a second subfolder as a new Git repository, beginning with one document, by the steps below.
+- Check the result, open the editor in the browser of the people and say what they can try first.
+- Write in the language of the people, briefly and without unexplained technical terms. Publish or push nothing without their consent.
 
 ## What you need
 

@@ -1,6 +1,6 @@
 # Agent instructions
 
-This repository holds the teiCrafter editor core under `docs/core/` and the knowledge about it under `knowledge/`. Start at [knowledge/INDEX.md](knowledge/INDEX.md), then the `## Open` section at the beginning of [knowledge/journal.md](knowledge/journal.md) and its newest entry, and check the Git state before relying on a dated observation. A project that builds its own editor follows [guide.md](guide.md) and copies [template/](template/README.md).
+This repository holds the teiCrafter editor core under `docs/core/` and the knowledge about it under `knowledge/`. Start at [knowledge/INDEX.md](knowledge/INDEX.md), then the `## Open` section at the beginning of [knowledge/journal.md](knowledge/journal.md) and its newest entry, and check the Git state before relying on a dated observation. A person who wants an editor for their own edition is served by [guide.md](guide.md), beginning with the section on how the agent works with them, and by [template/](template/README.md). The rest of this file is for work on teiCrafter itself.
 
 ## Boundary of core and edition
 
