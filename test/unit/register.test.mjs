@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { checkAgainstSchema, loadActions } from "../../docs/core/js/actions.js";
 import { documentEntries, searchEntries, searchRegister } from "../../docs/core/js/register.js";
 import { schemaReader } from "../../docs/core/js/schema.js";
-import { referenceProblem, valuesProblem } from "../../docs/core/js/valueeditors.js";
+import { listValue, referenceProblem, valuesProblem } from "../../docs/core/js/valueeditors.js";
 
 const INDEX = readFileSync(new URL("../editions/szd/edition/register/szd-persons.json", import.meta.url), "utf8");
 globalThis.fetch = /** @type {any} */ (async () => new Response(INDEX, { status: 200 }));
@@ -93,6 +93,18 @@ test("values from outside the dialog pass its rules: closed lists, attributes of
   assert.equal(problem("place", { ref: "http://d-nb.info/gnd/4066009-6 http://www.geonames.org/2761367" }), "");
   assert.match(problem("date", { when: "4. Januar" }), /when/);
   assert.equal(problem("date", { when: "1935-01-04", cert: "low" }), "");
+});
+
+test("a closed list of several values takes only its values, and a typed label becomes its value", () => {
+  const f = /** @type {any} */ ({ name: "role", kind: "list", closed: true, several: true, values: [
+    { value: "account", label: "Kontoinhaber", meaning: "" }, { value: "payee", label: "Empfänger", meaning: "" }] });
+  assert.deepEqual(listValue(f, "account payee"), { value: "account payee", error: "" });
+  assert.deepEqual(listValue(f, "Kontoinhaber"), { value: "account", error: "" });
+  assert.deepEqual(listValue(f, "kontoinhaber Empfänger"), { value: "account payee", error: "" });
+  assert.match(listValue(f, "Konto").error, /„Konto“ ist kein erlaubter Wert von @role, erlaubt sind account, payee/);
+  assert.match(listValue(f, "account clerk").error, /„clerk“/);
+  assert.deepEqual(listValue(f, "account old", "old"), { value: "account old", error: "" }, "a value of the file stays unless changed");
+  assert.deepEqual(listValue({ ...f, closed: false }, " Konto "), { value: "Konto", error: "" });
 });
 
 test("a reference into a register of the document must name an entry the document holds", () => {

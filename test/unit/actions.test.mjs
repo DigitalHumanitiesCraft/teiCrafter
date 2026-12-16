@@ -115,6 +115,27 @@ test("no date, and an impossible one, propose nothing", () => {
   assert.equal(parseDate("Maier"), null);
 });
 
+test("the icons a registry entry may name are symbols of the core, money and goods among them", () => {
+  const shell = readFileSync(new URL("../../docs/core/shell.html", import.meta.url), "utf8");
+  // The names the Action typedef of js/actions.js documents.
+  for (const name of ["person", "place", "org", "date", "del", "add", "unclear", "money", "goods"]) {
+    assert.match(shell, new RegExp(`<symbol id="i-${name}" viewBox="0 0 24 24">`), name);
+  }
+});
+
+test("English month-first dates with the ordinals d and hyphens or a dash before the year", () => {
+  const cases = {
+    "Monday Sept. 22d 1828": "1828-09-22",
+    "Dec. 3d 1828": "1828-12-03",
+    "Monday September-15th-1828": "1828-09-15",
+    "Nov 10 - 1828": "1828-11-10",
+    "Oct. 29th 1828": "1828-10-29",
+  };
+  for (const [input, expected] of Object.entries(cases)) {
+    assert.equal(/** @type {any} */ (parseDate(input))?.when, expected, input);
+  }
+});
+
 test("only ISO dates that exist pass", () => {
   for (const ok of ["1935", "1935-01", "1935-01-04", "1936-02-29"]) assert.ok(isIsoDate(ok), ok);
   for (const bad of ["35", "1935-13", "1935-02-29", "1935-1-4", "4.1.1935", ""]) assert.ok(!isIsoDate(bad), bad);

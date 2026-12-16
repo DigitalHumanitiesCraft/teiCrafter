@@ -16,7 +16,7 @@ export async function resolveIiif(url) {
   try {
     response = await fetch(url, { headers: { Accept: "application/ld+json, application/json, */*" } });
   } catch {
-    throw new Error("Die Adresse ist nicht erreichbar oder erlaubt keinen Zugriff aus dem Browser (CORS).");
+    throw new Error("Die Adresse ist nicht erreichbar, oder ihr Server erlaubt dieser Seite den Zugriff nicht.");
   }
   if (!response.ok) throw new Error(`Der Server antwortet mit Status ${response.status}.`);
 

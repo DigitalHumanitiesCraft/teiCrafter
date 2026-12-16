@@ -70,6 +70,11 @@ export function createViewer(element, onPage) {
       else blank();
       onPage(target, pages.length);
     },
+    /** Opens the image of the current page again, after it failed. */
+    reopen() {
+      const page = pages[current];
+      if (page?.tileSource) viewer.open(page.tileSource);
+    },
     get index() {
       return current;
     },
@@ -84,6 +89,10 @@ export function createViewer(element, onPage) {
     },
     fit() {
       viewer.viewport.goHome();
+    },
+    /** @param {() => void} handler called when an image has opened */
+    onOpen(handler) {
+      viewer.addHandler("open", handler);
     },
     /** @param {(message: string) => void} handler */
     onError(handler) {

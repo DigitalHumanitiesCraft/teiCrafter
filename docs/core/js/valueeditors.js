@@ -59,13 +59,26 @@ function el(tag, props = {}, children = []) {
 /** The id of an input of an attribute; the attribute name may hold a colon, as xml:lang. @param {string} name @param {string} [part] */
 export const fieldId = (name, part = "") => `mark-${name.replace(/[^\w-]/g, "_")}${part ? `-${part}` : ""}`;
 
-/** A field with its label, the description of the schema as its tooltip, and a line for its message. @param {Field} f @param {HTMLElement} input */
+/**
+ * Gives the description of the schema to the caption of a field as its
+ * tooltip, shown on hover, touch or keyboard focus of the caption, so that it
+ * never stands over the fields while one of them is typed in.
+ * @param {HTMLElement} caption @param {string} [description]
+ */
+function describe(caption, description) {
+  if (!description) return;
+  caption.dataset.tip = description;
+  caption.tabIndex = 0;
+}
+
+/** A field with its label, the description of the schema at its caption, and a line for its message. @param {Field} f @param {HTMLElement} input */
 function labelled(f, input) {
   const message = el("p", { className: "field-message", id: fieldId(f.name, "message") });
   message.setAttribute("role", "status");
-  const caption = el("span", { className: "field-label", textContent: f.label }, [" ", el("code", { textContent: `@${f.name}` })]);
+  const name = el("code", { textContent: `@${f.name}` });
+  const caption = el("span", { className: "field-label", textContent: f.label }, [" ", name]);
   const label = el("label", { className: "field" }, [caption, input]);
-  if (f.description) label.dataset.tip = f.description;
+  describe(name, f.description);
   return { box: el("div", { className: "field-box" }, [label, message]), message };
 }
 
@@ -135,7 +148,42 @@ function listEditor(f, ctx) {
   const { box } = labelled(f, input);
   box.append(...extra, hint);
   showMeaning();
-  return { names: [f.name], element: box, read: () => ({ attrs: { [f.name]: input.value.trim() }, error: "" }), focus: () => input.focus() };
+  return {
+    names: [f.name], element: box, focus: () => input.focus(),
+    read: () => {
+      const { value, error } = listValue(f, input.value, current);
+      return { attrs: { [f.name]: value }, error };
+    },
+  };
+}
+
+/** The reason a value is not in a closed list. @param {Field} f @param {string} value */
+const notAllowed = (f, value) => `„${value}“ ist kein erlaubter Wert von @${f.name}, erlaubt sind ${f.values.map((x) => x.value).join(", ")}`;
+
+/**
+ * What a list field writes for what was typed. In a closed list that takes
+ * several values the line is free text, so each word must be a value of the
+ * list or the label of one, which becomes its value; the whole line may also
+ * be a label. A value the file already held is kept unless changed, as in
+ * the choice of a single value. Anything else is the reason it is refused.
+ * @param {Field} f @param {string} typed @param {string} [current] the value in the file
+ * @returns {{ value: string, error: string }}
+ */
+export function listValue(f, typed, current = "") {
+  const text = typed.trim();
+  if (!f.closed || !text) return { value: text, error: "" };
+  const fold = (/** @type {string} */ s) => s.toLocaleLowerCase();
+  const byLabel = (/** @type {string} */ t) => f.values.find((v) => fold(v.label) === fold(t))?.value;
+  const whole = byLabel(text);
+  if (whole !== undefined) return { value: whole, error: "" };
+  const kept = current.trim().split(/\s+/);
+  const words = [];
+  for (const t of text.split(/\s+/)) {
+    const value = f.values.some((v) => v.value === t) || kept.includes(t) ? t : byLabel(t);
+    if (value === undefined) return { value: text, error: notAllowed(f, t) };
+    words.push(value);
+  }
+  return { value: words.join(" "), error: "" };
 }
 
 /** The date attributes that form the date editor, in the order of its forms. */
@@ -174,8 +222,9 @@ function dateEditor(fields, ctx) {
     for (const n of form.names.filter((x) => names.includes(x))) {
       const f = /** @type {Field} */ (fields.find((x) => x.name === n));
       inputs[n] = el("input", { type: "text", id: fieldId(n), autocomplete: "off", placeholder: form.placeholder });
-      const label = el("label", {}, [`${form.captions[/** @type {keyof typeof form.captions} */ (n)] ?? f.label} `, el("code", { textContent: `@${n}` }), inputs[n]]);
-      if (f.description) label.dataset.tip = f.description;
+      const name = el("code", { textContent: `@${n}` });
+      const label = el("label", {}, [`${form.captions[/** @type {keyof typeof form.captions} */ (n)] ?? f.label} `, name, inputs[n]]);
+      describe(name, f.description);
       group.append(label);
     }
     return { form, radio, group };
@@ -289,8 +338,9 @@ function referenceEditor(f, ctx) {
   const authorityList = el("ul", { className: "results", id: fieldId(f.name, "authority") });
   const examples = [...registers.map((r) => r.idExample), ...authorities.map((a) => a.idExample)].filter(Boolean);
   const manual = el("input", { type: "text", id: fieldId(f.name), autocomplete: "off", placeholder: examples.length ? `z. B. ${examples.join(" oder ")}` : "" });
-  const manualLabel = el("label", { className: "manual" }, [el("span", { textContent: `Kennung${[...registers, ...authorities].length ? ` (${[...registers, ...authorities].map((s) => s.label).join(" oder ")})` : ""}` }), manual]);
-  if (f.description) manualLabel.dataset.tip = f.description;
+  const attribute = el("code", { textContent: `@${f.name}` });
+  const manualLabel = el("label", { className: "manual" }, [el("span", { textContent: `Kennung${[...registers, ...authorities].length ? ` (${[...registers, ...authorities].map((s) => s.label).join(" oder ")})` : ""} ` }, [attribute]), manual]);
+  describe(attribute, f.description);
   box.append(queryRow, status, registerLists, authorityHeading, authorityList, manualLabel);
   /** Counts the searches, so a late answer for an earlier query is dropped. */
   let asked = 0;
@@ -503,7 +553,7 @@ export function valuesProblem(action, attrs, sources, check) {
     if (!value.trim()) continue;
     if (f.closed) {
       const outside = (f.several ? value.trim().split(/\s+/) : [value.trim()]).find((v) => !f.values.some((x) => x.value === v));
-      if (outside !== undefined) return `„${outside}“ ist kein erlaubter Wert von @${name}, erlaubt sind ${f.values.map((x) => x.value).join(", ")}`;
+      if (outside !== undefined) return notAllowed(f, outside);
     }
     const refused = check(name, value);
     if (refused) return refused.replace(/\.$/, "");

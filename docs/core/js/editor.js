@@ -28,11 +28,15 @@ import {
   RangeSetBuilder,
   searchKeymap,
   setDiagnostics,
+  StateField,
   syntaxHighlighting,
   tags,
   ViewPlugin,
   xml,
 } from "../vendor/codemirror/codemirror.js";
+
+/** Ctrl+Shift+Z repeats as Ctrl+Y does, as many programs have it; on macOS the history binds it already. */
+export const redoAgain = { key: "Mod-Shift-z", run: /** @type {any} */ (historyKeymap.find((k) => k.key === "Mod-y")).run, preventDefault: true };
 
 const highlight = HighlightStyle.define([
   { tag: tags.tagName, color: "var(--blue)", fontWeight: "600" },
@@ -100,17 +104,20 @@ const chrome = EditorView.theme({
   },
   ".tv-head": { fontFamily: "var(--font-ui)", fontSize: "0.8rem", fontStyle: "italic", color: "var(--muted)" },
   ".tv-break": { display: "block" },
-  ".tv-mark": { textUnderlineOffset: "0.22em", textDecorationThickness: "2px" },
-  ".tv-el-persName": { textDecorationLine: "underline", textDecorationColor: "var(--blue)" },
+  // A mark of an element without a look of its own, such as measure, rs or
+  // seg: a thin grey dotted underline, quieter than the kinds below and apart
+  // from the orange of open work. Each kind below sets every part of its line.
+  ".tv-mark": { textUnderlineOffset: "0.22em", textDecorationLine: "underline", textDecorationStyle: "dotted", textDecorationColor: "var(--muted)", textDecorationThickness: "1px" },
+  ".tv-el-persName": { textDecorationLine: "underline", textDecorationStyle: "solid", textDecorationColor: "var(--blue)", textDecorationThickness: "2px" },
   ".tv-el-placeName": { textDecorationLine: "underline", textDecorationStyle: "double", textDecorationColor: "var(--blue)", textDecorationThickness: "1px" },
   // Organisations: a broad translucent underline, apart from persons by its shape.
-  ".tv-el-orgName": { textDecorationLine: "underline", textDecorationColor: "color-mix(in oklch, var(--blue) 45%, transparent)", textDecorationThickness: "4px" },
-  ".tv-el-date": { textDecorationLine: "underline", textDecorationColor: "var(--muted)", textDecorationThickness: "1px" },
+  ".tv-el-orgName": { textDecorationLine: "underline", textDecorationStyle: "solid", textDecorationColor: "color-mix(in oklch, var(--blue) 45%, transparent)", textDecorationThickness: "4px" },
+  ".tv-el-date": { textDecorationLine: "underline", textDecorationStyle: "solid", textDecorationColor: "var(--muted)", textDecorationThickness: "1px" },
   // Not yet linked: grey and wavy, so the difference does not rest on colour alone.
   ".tv-unlinked": { textDecorationColor: "var(--muted)", textDecorationStyle: "wavy", textDecorationThickness: "1px" },
-  ".tv-el-del": { textDecorationLine: "line-through", textDecorationThickness: "1px" },
-  ".tv-el-add": { position: "relative", top: "-0.45em", fontSize: "0.85em" },
-  ".tv-el-unclear": { textDecorationLine: "underline", textDecorationStyle: "dotted", textDecorationColor: "var(--text)" },
+  ".tv-el-del": { textDecorationLine: "line-through", textDecorationStyle: "solid", textDecorationColor: "currentColor", textDecorationThickness: "1px" },
+  ".tv-el-add": { textDecorationLine: "none", position: "relative", top: "-0.45em", fontSize: "0.85em" },
+  ".tv-el-unclear": { textDecorationLine: "underline", textDecorationStyle: "dotted", textDecorationColor: "var(--text)", textDecorationThickness: "2px" },
   // Orange always means still open in the text view.
   ".tv-open": {
     textDecorationLine: "underline",
@@ -369,6 +376,42 @@ const packageEndTags = (() => {
   return found[0];
 })();
 
+const END_TAG = /^<\/[^\s<>/]+>$/;
+
+/**
+ * The end tags the editor completed, as their positions follow the edits. An
+ * end tag the person typed is never among them.
+ */
+const completedEndTags = StateField.define({
+  create: () => /** @type {{ from: number, to: number }[]} */ ([]),
+  update(tags, tr) {
+    if (!tr.docChanged) return tags;
+    const kept = tags
+      .map((t) => ({ from: tr.changes.mapPos(t.from, 1), to: tr.changes.mapPos(t.to, -1) }))
+      .filter((t) => END_TAG.test(tr.newDoc.sliceString(t.from, t.to)));
+    if (tr.isUserEvent("input.complete")) {
+      tr.changes.iterChanges((_fromA, _toA, from, to, inserted) => {
+        if (END_TAG.test(inserted.toString())) kept.push({ from, to });
+      });
+    }
+    return kept;
+  },
+});
+
+// A person who types by hand the end tag the editor completed right after the
+// caret steps over it, as over a closing bracket: the ">" that ends the typed
+// end tag takes the typed characters back and puts the caret behind the
+// completed one, so the text holds it once. Another end tag is written as typed.
+const stepOverEndTag = EditorView.inputHandler.of((view, from, to, text) => {
+  const { state } = view;
+  if (text !== ">" || from !== to || state.selection.ranges.length > 1) return false;
+  const tag = state.field(completedEndTags).find((t) => t.from === from);
+  const typed = tag && /<\/([^\s<>/]+)\s*$/.exec(state.sliceDoc(state.doc.lineAt(from).from, from));
+  if (!tag || !typed || state.sliceDoc(tag.from, tag.to) !== `</${typed[1]}>`) return false;
+  view.dispatch({ changes: { from: from - typed[0].length, to: from }, selection: { anchor: tag.to - typed[0].length }, userEvent: "input.type", scrollIntoView: true });
+  return true;
+});
+
 // A typed ">" that ends a start tag, or a typed "</", is completed by the end
 // tag of the element, but only where no text follows on the line: there the
 // person may mean to enclose that text, and an end tag before it would leave
@@ -377,6 +420,8 @@ const packageEndTags = (() => {
 // block never reach it, since it answers single characters only. It belongs
 // to the XML view alone; the text view has no tags to type.
 const endTags = [
+  completedEndTags,
+  stepOverEndTag,
   EditorView.inputHandler.of((view, _from, _to, text, insert) => {
     if (text !== ">" && text !== "/") return false;
     if (!view.state.selection.ranges.some((r) => textFollows(view.state, r.to))) return false;
@@ -446,6 +491,7 @@ export function createEditor(parent, { elements, keys, onChange, onCaret, onZoom
           ...defaultKeymap,
           ...searchKeymap,
           ...historyKeymap,
+          redoAgain,
           ...foldKeymap,
           ...completionKeymap,
           indentWithTab,
@@ -538,6 +584,10 @@ export function createEditor(parent, { elements, keys, onChange, onCaret, onZoom
     /** Scrolls the start of the selection into view, the editor and the page around it, without moving the selection. */
     revealSelection() {
       view.dispatch({ effects: EditorView.scrollIntoView(view.state.selection.main.from, { y: "center" }) });
+    },
+    /** Puts the caret at a position and scrolls it to the top, without taking the focus. @param {number} pos */
+    showPage(pos) {
+      view.dispatch({ selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: "start", yMargin: 0 }) });
     },
     /**
      * Shows another document in a fresh state: undo cannot bring back the

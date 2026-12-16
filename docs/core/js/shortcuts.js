@@ -7,6 +7,7 @@
 // in this file and in its dialog in shell.html.
 
 import { historyKeymap, searchKeymap } from "../vendor/codemirror/codemirror.js";
+import { redoAgain } from "./editor.js";
 import { $ } from "./ui.js";
 
 /** Whether the system names its command key ⌘, as macOS and iPadOS do. */
@@ -68,9 +69,9 @@ export function createShortcuts({ commands, actions }) {
     const find = bound(searchKeymap, "Mod-f", mac);
     if (find) editing.push([[keyLabel(find, mac)], "Suchen und Ersetzen"]);
     const undo = bound(historyKeymap, "Mod-z", mac);
-    const redo = bound(historyKeymap, "Mod-y", mac);
+    const redo = [...new Set([bound(historyKeymap, "Mod-y", mac), redoAgain.key].filter(Boolean))];
     if (undo) editing.push([[keyLabel(undo, mac)], "Rückgängig"]);
-    if (redo) editing.push([[keyLabel(redo, mac)], "Wiederholen"]);
+    editing.push([redo.map((k) => keyLabel(k, mac)), "Wiederholen"]);
     // The wheel zooms with the Control key on every system (js/editor.js reads ctrlKey).
     editing.push([[mac ? `${MODIFIERS.Ctrl[1]} Mausrad` : `${MODIFIERS.Ctrl[0]}+Mausrad`], "Schriftgröße"]);
     editing.push([["Esc"], "Schließt Menü, Karte oder Dialog"]);
