@@ -153,6 +153,8 @@ test("a file with CRLF line endings keeps them when saved", async (t) => {
 test("a pseudonymous editor code is declared and the day's work recorded once, everything else of the file stays", async (t) => {
   await scenario(t, { browser, origin: server.origin }, async ({ check, open }) => {
     const { page, errors } = await open({}, () => {
+      // This person has not declined a code, so the first save asks for one.
+      sessionStorage.removeItem("teicrafter-szd:pseudonym-declined");
       window.__writes = [];
       const handle = {
         name: "o_szd.1222.tei.xml",
@@ -161,14 +163,7 @@ test("a pseudonymous editor code is declared and the day's work recorded once, e
       };
       window.showOpenFilePicker = async () => [handle];
     });
-    check("without a code the editor button asks for one", (await label(page, "#editor-label")) === "Kürzel setzen");
-    await page.click("#editor-button");
-    await page.fill("#editor-code", "Max Mustermann");
-    await page.click("#editor-dialog button[value='set']");
-    check("a code with a space is refused", (await page.isVisible("#editor-dialog")) && (await label(page, "#editor-error")).length > 0);
-    await page.fill("#editor-code", "E01");
-    await page.click("#editor-dialog button[value='set']");
-    check("the code is shown in the header", (await label(page, "#editor-label")) === "Kürzel E01");
+    check("without a code the header shows no code", await page.isHidden("#editor-button"));
     await openFromDisk(page);
     await page.waitForTimeout(800);
     // Saving an unedited file writes nothing and records no work (TC-SAV-02), so the day's work is one typed space.
@@ -176,7 +171,17 @@ test("a pseudonymous editor code is declared and the day's work recorded once, e
     await page.keyboard.press("Control+End");
     await page.keyboard.type(" ");
     await page.click("#tei-save");
+    check(
+      "the first save asks for the code and offers to save without one",
+      (await page.isVisible("#editor-dialog")) && (await label(page, "#editor-without")) === "Ohne Kürzel speichern" && (await label(page, "#editor-set")) === "Übernehmen und speichern",
+    );
+    await page.fill("#editor-code", "Max Mustermann");
+    await page.click("#editor-set");
+    check("a code with a space is refused", (await page.isVisible("#editor-dialog")) && (await label(page, "#editor-error")).length > 0 && (await page.evaluate(() => window.__writes.length)) === 0);
+    await page.fill("#editor-code", "E01");
+    await page.keyboard.press("Enter");
     await page.waitForTimeout(500);
+    check("the code is shown in the header", (await label(page, "#editor-label")) === "E01" && (await page.getAttribute("#editor-button", "aria-label")) === "Kürzel E01");
     await page.click("#tei-save");
     await page.waitForTimeout(500);
     const saved = (await page.evaluate(() => window.__writes)).map(lf);

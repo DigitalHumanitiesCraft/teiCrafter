@@ -2,7 +2,9 @@
 // hidden. One document, one undo history, byte-exact saving: nothing is
 // converted, the view only decides what is drawn. Tags become invisible atomic
 // ranges, structure becomes layout (blocks, line breaks, page dividers),
-// marked passages become styled spans, and open spots stay visible as open.
+// marked passages become styled spans, and open spots stay visible as open,
+// drawn in their meaning where the configuration names the text around their
+// content (delimiters) or a badge for part of their marker.
 // Edits that would cut or silently remove hidden markup are refused. The
 // module knows TEI conventions through its configuration only, never an
 // edition.
@@ -29,6 +31,7 @@ import { readAttribute, readTag, referenceEnd, scan } from "./lib/xmlscan.js";
  *   root: string, lineBreak: string, pageBreak: string, blocks: string[],
  *   marks: Record<string, string>, linked: string[],
  *   badges: { pattern: string, text: string, tip: string }[],
+ *   delimiters?: { key: string, open: string, close: string }[],
  *   container?: string, header?: string, corpus?: string, member?: string,
  * }} TextViewConfig the part of the source configuration this module reads;
  * the shown root is a child of `container` in the root element or in a
@@ -46,8 +49,10 @@ import { readAttribute, readTag, referenceEnd, scan } from "./lib/xmlscan.js";
  * `onNote` takes a calm note that is no refusal, and without it `onRefuse` does
  * @typedef {{ name: string, attrs: string, openFrom: number, openTo: number, closeFrom: number, closeTo: number }} Mark
  * A marked passage: the element, its attribute text and the positions of its tags.
- * @typedef {{ from: number, to: number, kind: "markup" | "reference" | "badge" | "cdata", shows: string, element?: { from: number, to: number } }} Hidden a
+ * @typedef {{ from: number, to: number, kind: "markup" | "reference" | "badge" | "cdata" | "delimiter", shows: string, element?: { from: number, to: number } }} Hidden a
  * range drawn hidden or as a widget; every kind but markup stands for text;
+ * a delimiter is the text around the content of an open spot, drawn as
+ * nothing like markup, which the keys pass as they pass a tag;
  * `shows` is what it puts on screen, "" where it is drawn as nothing;
  * `element` is set on the box of an empty mark and spans the whole element
  * @typedef {{ from: number, to: number, tags: Token[], wall: boolean, end?: boolean }} Gap a run of
@@ -93,6 +98,7 @@ const INSIDE = {
   cdata: "Nichts geschrieben: Die Stelle liegt in einem CDATA-Abschnitt, den die Textansicht zeigt, aber nicht bearbeitet. Die XML-Ansicht zeigt den Quelltext.",
   reference: "Nichts geschrieben: Die Stelle liegt in einem Zeichenverweis wie &amp;, den die Textansicht als ein Zeichen zeigt.",
   badge: "Nichts geschrieben: Die Stelle liegt in dem Zeichen einer offenen Stelle, das die Textansicht an Stelle ihres Markers zeigt.",
+  delimiter: "Nichts geschrieben: Die Stelle liegt im Marker einer offenen Stelle, den die Textansicht nicht zeigt. Die XML-Ansicht zeigt den Quelltext.",
 };
 /** The constructs a deletion never removes unseen, as the refusal names them. */
 const QUIET = { comment: "einen Kommentar", cdata: "einen CDATA-Abschnitt", pi: "eine Verarbeitungsanweisung" };
@@ -458,10 +464,16 @@ function build(state, config, hooks, layout) {
       // A word divided at the line end keeps its hyphen and joins the next line.
       widgets.push({ from: g.from, to: g.to, widget: new Label(lb && /[-¬]$/.test(lastVisible) ? "" : " ", "tv-space") });
     }
-    if (atStart && g.to > g.from) {
-      // The header gives way to a quiet note on its own line.
-      const first = keep[0]?.at ?? g.to;
-      widgets.unshift({ from: 0, to: Math.min(first, start), widget: new Label("Kopfdaten und Faksimile-Liste stehen in der XML-Ansicht.", "tv-head") });
+    // Nothing is drawn before the main text, so the line its first kept break
+    // would end stays empty: the break is hidden with the header, and the
+    // first drawn line takes its class.
+    const lead = atStart ? keep.reduce((/** @type {{ at: number, line: string } | null} */ m, k) => (!m || k.at < m.at ? k : m), null) : null;
+    if (lead && !widgets.some((w) => w.from < lead.at)) {
+      keep.splice(keep.indexOf(lead), 1);
+      if (lead.line) {
+        lineClass(g.from, lead.line);
+        starts.push(g.from);
+      }
     }
     // Hide everything in the gap except the kept breaks, with widgets in their place.
     const cuts = [...keep.map((k) => ({ from: k.at, to: k.at + 1, widget: null })), ...widgets].sort((a, b) => a.from - b.from);
@@ -478,7 +490,7 @@ function build(state, config, hooks, layout) {
       const last = editable.at(-1);
       if (!atEnd && last && !g.tags.some((t) => (t.name === config.pageBreak || config.blocks.includes(t.name)) && t.from > last.from)) editable.pop();
       for (const t of editable) {
-        const prevCut = cuts.findLast((c) => (!c.widget || c.widget.cls === "tv-break") && c.to <= t.to);
+        const prevCut = cuts.findLast((c) => (!c.widget || c.widget.cls === "tv-break") && c.to <= t.to) ?? (atStart ? { to: g.from } : null);
         const nextCut = cuts.find((c) => c.from >= t.to);
         if (prevCut) emptyLines.push({ from: prevCut.to, to: nextCut ? nextCut.from : g.to, at: t.to });
       }
@@ -613,22 +625,31 @@ function build(state, config, hooks, layout) {
     const unlinked = config.linked.includes(m.name) && !attributeOf(m.attrs, "ref");
     decos.push(Decoration.mark({ class: `tv-mark tv-el-${m.name}${unlinked ? " tv-unlinked" : ""}`, attributes: { "data-el": m.name } }).range(m.openTo, m.closeFrom));
   }
-  // Open spots: orange, with badges in place of their marker where configured.
-  // The patterns come from the edition and only decide what is drawn; the
-  // badge stands for text, so it never moves an edit.
+  // Open spots: orange, with their delimiters hidden and badges in place of
+  // their marker where configured. The patterns and delimiters come from the
+  // edition and only decide what is drawn; both stand for text, so they never
+  // move an edit, and an edit that breaks a marker shows its text again.
   const badges = config.badges.map((b) => ({ ...b, re: new RegExp(b.pattern, "g") }));
+  const delimiters = config.delimiters ?? [];
   const isHidden = (/** @type {number} */ a, /** @type {number} */ b) => hidden.some((h) => h.from < b && h.to > a);
   for (const spot of spots) {
     // A spot over an element whose text was deleted is empty and has nothing
     // to colour; CodeMirror refuses an empty mark, and the view would fail.
     if (spot.from < start || spot.to > end || spot.to <= spot.from) continue;
-    decos.push(Decoration.mark({ class: `tv-open tv-open-${spot.key}` }).range(spot.from, spot.to));
-    for (const b of badges) {
-      for (const m of text.slice(spot.from, spot.to).matchAll(b.re)) {
-        const a = spot.from + (m.index ?? 0);
-        if (!isHidden(a, a + m[0].length)) hide(a, a + m[0].length, new Label(b.text, "tv-badge", b.tip), "badge");
-      }
+    const marked = badges.flatMap((b) => [...text.slice(spot.from, spot.to).matchAll(b.re)].map((m) => ({ b, from: spot.from + (m.index ?? 0), to: spot.from + (m.index ?? 0) + m[0].length })));
+    // A word that carries a badge stays on one line with it: the mark holds the
+    // badge at its end and does not wrap, so the badge never stands alone.
+    const unbroken = marked.some((m) => m.from > spot.from) && !/\s/.test(text.slice(spot.from, spot.to));
+    decos.push(Decoration.mark({ class: `tv-open tv-open-${spot.key}${unbroken ? " tv-unbroken" : ""}`, inclusiveEnd: unbroken }).range(spot.from, spot.to));
+    const d = delimiters.find((x) => x.key === spot.key);
+    const inner = d ? [spot.from + d.open.length, spot.to - d.close.length] : null;
+    if (d && inner && inner[0] < inner[1] && text.startsWith(d.open, spot.from) && text.startsWith(d.close, inner[1]) && !isHidden(spot.from, inner[0]) && !isHidden(inner[1], spot.to)) {
+      hide(spot.from, inner[0], null, "delimiter");
+      hide(inner[1], spot.to, null, "delimiter");
+      // The content in its meaning, inside the open spot, so that its look and the open underline are drawn apart.
+      decos.push(Decoration.mark({ class: `tv-meaning tv-meaning-${spot.key}` }).range(inner[0], inner[1]));
     }
+    for (const { b, from, to } of marked) if (!isHidden(from, to)) hide(from, to, new Label(b.text, "tv-badge", b.tip), "badge");
   }
   return finish(decos, hidden, marks, { from: start, to: end }, tokens, blocked, starts, gaps, emptyLines);
 }
@@ -723,7 +744,7 @@ function lastText(built, doc) {
 
 /**
  * Whether [from, to) holds anything the view draws as text: a character
- * outside hidden markup, a reference, a badge or a CDATA section.
+ * outside hidden markup and delimiters, a reference, a badge or a CDATA section.
  * @param {Built} built @param {number} from @param {number} to
  */
 function visibleIn(built, from, to) {
@@ -731,7 +752,7 @@ function visibleIn(built, from, to) {
   for (let i = firstEndingAfter(built.hidden, from); i < built.hidden.length && built.hidden[i].from < to; i++) {
     const h = built.hidden[i];
     // What is drawn as a space, a line or a box is seen.
-    if (h.kind === "markup" && !h.shows) hiddenLength += Math.min(h.to, to) - Math.max(h.from, from);
+    if ((h.kind === "markup" || h.kind === "delimiter") && !h.shows) hiddenLength += Math.min(h.to, to) - Math.max(h.from, from);
   }
   return hiddenLength < to - from;
 }
@@ -833,7 +854,7 @@ function endPos(built, doc) {
 /**
  * The one place the caret rests on for the spot of `p`: at the first visible
  * text anywhere before it and at the end of the last one anywhere behind it;
- * behind the hidden source at the start of a drawn line, where typing starts
+ * behind the hidden markup at the start of a drawn line, where typing starts
  * the line and Backspace takes its line break; in front of it everywhere
  * else, where Backspace takes the character drawn before. Inside a wall it
  * rests where text can stand (wallPlace), on a drawn empty line right behind
@@ -855,7 +876,11 @@ function restPlace(built, doc, p, dir = 1) {
   const h = around(built.hidden, p);
   const { a, b } = spotAround(built, h ? (h.shows ? h.to : h.from) : p);
   if (startingAt(built.hidden, b)?.element) return b;
-  return a !== b && opensLine(built, doc, a) ? b : a;
+  if (a === b || !opensLine(built, doc, a)) return a;
+  // At the start of a line behind the markup, but in front of the delimiter of an open spot, so typed text stays outside it.
+  let at = a;
+  for (let h = startingAt(built.hidden, at); h && at < b && h.kind === "markup"; h = startingAt(built.hidden, at)) at = h.to;
+  return at;
 }
 
 /** Whether the units at `i - 1` and `i` are the two halves of one character. @param {EditorState["doc"]} doc @param {number} i */
@@ -1196,6 +1221,28 @@ function loneHalf(doc, i) {
 }
 
 /**
+ * The state fields of the text views made so far, one per layout switch, so
+ * that drawnQuote finds the one a state holds without a reference to it.
+ * @type {Set<StateField<Built>>}
+ */
+const fields = new Set();
+
+/**
+ * What the text view of a state draws for [from, to), as the action menu
+ * quotes a selection: text and the characters of references, without badges
+ * and page labels, white space as one space; null where the state has no
+ * text view, so the XML view quotes the source.
+ * @param {EditorState} state @param {number} from @param {number} to
+ */
+export function drawnQuote(state, from, to) {
+  for (const f of fields) {
+    const built = state.field(f, false);
+    if (built) return drawnBetween(built, state.doc, from, to).replace(/\uE000[^\uE000]*\uE000/g, "").replace(/\s+/g, " ").trim();
+  }
+  return null;
+}
+
+/**
  * The text view as an editor extension in one layout, with the functions the
  * application needs to work with it.
  * @param {TextViewConfig} config @param {TextViewHooks} hooks @param {"lines" | "flow"} layout
@@ -1206,6 +1253,7 @@ export function textView(config, hooks, layout) {
     update: (value, tr) => (tr.docChanged || hooks.refresh?.(tr) ? build(tr.state, config, hooks, layout) : value),
     provide: (f) => [EditorView.decorations.from(f, (v) => v.deco), EditorView.atomicRanges.of((view) => view.state.field(f).atomic)],
   });
+  fields.add(field);
 
   const info = (/** @type {EditorState} */ state) => state.field(field, false) ?? null;
 

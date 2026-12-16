@@ -102,12 +102,13 @@ test("the action registry: settings view, switching an action off and on, byte-s
     }, ACTIONS_TEXT);
     check("the menu offers every action of the registry", (await page.locator("#actions-items button").count()) === ACTIONS.length);
     await page.click("#actions-button");
-    check("the settings list every action", (await page.locator(".action-row").count()) === ACTIONS.length);
+    check("the settings list every action", (await page.locator("li.action-row").count()) === ACTIONS.length);
+    check("without a change there is nothing to save, so neither saving nor the folder shows", (await page.isHidden("#actions-save")) && (await page.isHidden("#actions-folder")));
+    await page.locator(".action-row", { has: page.locator("input[aria-label='Bezeichnung von del']") }).locator("input[type='checkbox']").uncheck();
+    check("switching an action off removes it from the menu", (await page.locator("#actions-items [data-action='del']").count()) === 0);
     await page.click("#actions-folder");
     await page.waitForTimeout(200);
     check("the repository root is accepted and the registry found under docs/", (await label(page, "#actions-status")).includes("docs/data/actions.json"), await label(page, "#actions-status"));
-    await page.locator(".action-row", { has: page.locator("input[aria-label='Bezeichnung von del']") }).locator("input[type='checkbox']").uncheck();
-    check("switching an action off removes it from the menu", (await page.locator("#actions-items [data-action='del']").count()) === 0);
     await page.click("#actions-save");
     await page.waitForTimeout(300);
     const written = await page.evaluate(() => window.__registry.at(-1) ?? "");

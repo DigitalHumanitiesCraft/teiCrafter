@@ -211,6 +211,16 @@ export const source = {
     marks: { persName: "Person", placeName: "Ort", orgName: "Organisation", date: "Datum", del: "Streichung", add: "Ergänzung", unclear: "Unsicher" },
     /** Elements that point to an authority with @ref; without it they show as not yet linked. */
     linked: ["persName", "placeName", "orgName"],
+    /**
+     * Open spots drawn in their meaning: the text before and after the content
+     * of a marker of each kind is hidden, and the content is styled by its
+     * kind (tv-open-<key>). They match the markers of data/actions.json; a
+     * spot that does not start and end with them shows its marker text.
+     */
+    delimiters: [
+      { key: "del", open: "~~", close: "~~" },
+      { key: "add", open: "{", close: "}" },
+    ],
     /** Parts of open spots drawn as a badge instead of their marker text. */
     badges: [
       { pattern: "\\[\\?(?:\\d+\\?)?\\]", text: "?", tip: "Unsicher gelesen, noch offen" },

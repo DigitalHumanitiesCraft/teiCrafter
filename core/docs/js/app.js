@@ -30,6 +30,17 @@ import { attachTooltips } from "./tooltip.js";
 import { $, setStatus } from "./ui.js";
 import { chooseSchema, createValidator } from "./validate.js";
 import { createViewer } from "./viewer.js";
+import { EditorState, EditorView } from "../vendor/codemirror/codemirror.js";
+
+/**
+ * The reading version: on a small touch screen the document is read, not
+ * edited, since a phone keyboard and a finger cannot place markup with care.
+ * A narrow window on a computer stays a full editor. Decided once at load, so
+ * turning a tablet while editing never takes the editor away. CSS reads the
+ * attribute on the root element.
+ */
+const reading = matchMedia("(pointer: coarse) and (hover: none) and (max-width: 37.5rem), (pointer: coarse) and (hover: none) and (max-height: 37.5rem)").matches;
+if (reading) document.documentElement.dataset.reading = "";
 
 const xmlStatus = $("xml-status");
 /** Counts the reports the status area was given, so a save can tell whether its report is still the one shown. */
@@ -311,10 +322,6 @@ function applyActions(list) {
 
 let editorReady = false;
 const settings = createSettings({ path: source.actions, load: loadRegistry, onChange: applyActions });
-const actionsIntro = (/** @type {string} */ label) =>
-  ($("actions-intro").textContent = `Was das Menü an einer Markierung anbietet. Was ausgeschaltet ist, fehlt im Menü, seine Stellen zählen weiter als offen. Geprüft gegen ${label}.`);
-actionsIntro(schemaNames);
-schemaReady.then((schema) => actionsIntro(schema.label)).catch(() => {});
 try {
   await settings.init();
 } catch (err) {
@@ -401,12 +408,15 @@ let scrollFrame = 0;
 
 const editor = createEditor($("editor"), {
   elements: elementSuggestions(actions, source.elements),
-  keys: [
-    { key: "Mod-.", run: () => menu.open(true) },
-    { key: "F8", run: () => nextOpenSpot() },
-    { key: "Mod-s", run: () => (files.save(), true) },
-  ],
-  extensions: [proposalField, openSpotsField],
+  // The reading version offers no command of the editor and no edit: no keyboard opens and no caret writes.
+  keys: reading
+    ? []
+    : [
+        { key: "Mod-.", run: () => menu.open(true) },
+        { key: "F8", run: () => nextOpenSpot() },
+        { key: "Mod-s", run: () => (files.save(), true) },
+      ],
+  extensions: [proposalField, openSpotsField, reading ? [EditorView.editable.of(false), EditorState.readOnly.of(true)] : []],
   onChange() {
     heldFor = null;
     // A card describes positions of the text it opened on.
@@ -421,7 +431,7 @@ const editor = createEditor($("editor"), {
     viewer.show(pageAtOffset(before, before.length));
     menu.hideWithoutSelection();
   },
-  onPointerSelect: () => menu.open(false),
+  onPointerSelect: () => reading || menu.open(false),
   onZoom(percent) {
     $("zoom-reset").textContent = `${percent} %`;
   },
@@ -463,20 +473,79 @@ const stale = (/** @type {string} */ message) => report("error", message);
 // only a short NCName-safe code is accepted; the hint asks for no real name.
 const PSEUDONYM = /^[A-Za-z][A-Za-z0-9_-]{0,15}$/;
 let pseudonym = PSEUDONYM.test(remembered("pseudonym") ?? "") ? /** @type {string} */ (remembered("pseudonym")) : "";
+/** Whether the person chose to work without a code; it holds for the session of this tab. */
+const DECLINED = `${source.storageKey}:pseudonym-declined`;
+let declined = (() => {
+  try {
+    return sessionStorage.getItem(DECLINED) === "1";
+  } catch {
+    return false;
+  }
+})();
 
+/** The header shows a code once there is one, or that the person works without one, quietly, as the way to change it. */
 function showPseudonym() {
-  $("editor-label").textContent = pseudonym || "Kürzel setzen";
-  $("editor-button").dataset.tip = pseudonym ? `Kürzel ändern\n${pseudonym} steht in jeder gespeicherten Datei` : "Kürzel setzen\nSteht in jeder gespeicherten Datei";
-  $("editor-button").toggleAttribute("data-missing", !pseudonym);
+  const label = pseudonym || (declined ? "Ohne Kürzel" : "");
+  $("editor-button").hidden = !label;
+  $("editor-label").textContent = label;
+  $("editor-button").setAttribute("aria-label", pseudonym ? `Kürzel ${pseudonym}` : label);
+  $("editor-button").dataset.tip = pseudonym
+    ? "Kürzel ändern\nSteht in jeder Datei, die du speicherst"
+    : "Kürzel setzen\nGespeicherte Dateien nennen bisher keine Bearbeitung";
 }
 showPseudonym();
-$("editor-button").addEventListener("click", () => {
+
+/**
+ * Asks for the code in its dialog. For a save or an acceptance the dialog also
+ * offers to go on without one, and its primary goes on with what the person
+ * started. Resolves to "set", "without" or "" when it was cancelled.
+ * @param {"save" | "accept" | "change"} purpose
+ * @returns {Promise<string>}
+ */
+function askPseudonym(purpose) {
+  const dialog = /** @type {HTMLDialogElement} */ ($("editor-dialog"));
+  if (dialog.open) return Promise.resolve("");
+  const going = purpose === "save" ? "speichern" : purpose === "accept" ? "abnehmen" : "";
+  $("editor-without").hidden = !going;
+  $("editor-without").textContent = `Ohne Kürzel ${going}`;
+  $("editor-set").textContent = going ? `Übernehmen und ${going}` : "Übernehmen";
   $("editor-code").value = pseudonym;
   $("editor-error").textContent = "";
-  $("editor-dialog").showModal();
+  dialog.returnValue = "";
+  dialog.showModal();
+  return new Promise((resolve) => dialog.addEventListener("close", () => resolve(dialog.returnValue), { once: true }));
+}
+
+/**
+ * Whether a save or an acceptance goes on: at once with a code or once the
+ * person declined one, else after the question. A cancelled question changes nothing.
+ * @param {"save" | "accept"} purpose
+ */
+async function codeSettled(purpose) {
+  if (pseudonym || declined) return true;
+  return (await askPseudonym(purpose)) !== "";
+}
+
+$("editor-button").addEventListener("click", () => askPseudonym("change"));
+// Enter in the field takes the code; the first button of the form, which implicit submission would press, cancels.
+$("editor-code").addEventListener("keydown", (/** @type {KeyboardEvent} */ e) => {
+  if (e.key !== "Enter") return;
+  e.preventDefault();
+  /** @type {HTMLFormElement} */ ($("editor-form")).requestSubmit($("editor-set"));
 });
 $("editor-form").addEventListener("submit", (/** @type {SubmitEvent} */ e) => {
-  if (/** @type {HTMLButtonElement | null} */ (e.submitter)?.value !== "set") return;
+  const choice = /** @type {HTMLButtonElement | null} */ (e.submitter)?.value;
+  if (choice === "without") {
+    declined = true;
+    try {
+      sessionStorage.setItem(DECLINED, "1");
+    } catch {
+      // Not kept; the choice holds while the page stays open.
+    }
+    showPseudonym();
+    return;
+  }
+  if (choice !== "set") return;
   const code = $("editor-code").value.trim();
   if (!PSEUDONYM.test(code)) {
     e.preventDefault();
@@ -567,7 +636,10 @@ const files = createFiles({
   editor,
   fallbackName: "dokument.tei.xml",
   report,
+  readOnly: reading,
   onOpened: documentOpened,
+  // The first save that records work asks for the code; the click in the dialog carries on to the file picker.
+  confirmSave: (edited) => (edited ? codeSettled("save") : Promise.resolve(true)),
   // A text that claims an acceptance and is not the text accepted is saved
   // as in progress, so the file never claims an acceptance of a text nobody
   // accepted. What could not be written is named, and the confirmation then
@@ -721,6 +793,14 @@ const openDateDialog = createDateDialog({ editor, onStale: stale, documentDate: 
 const menu = createActionMenu({
   editor,
   lineBreak: source.textView.lineBreak,
+  // The action that resolves the open spot the selection is, known without asking the patterns.
+  spotAction() {
+    if (spotState() !== "ok") return null;
+    const { from, to } = editor.selection();
+    const spot = openSpotsIn(editor.state).find((s) => s.from === from && s.to === to);
+    const id = openWork.find((d) => d.key === spot?.key)?.action;
+    return id && offered(actions, mode).some((a) => a.id === id) ? id : null;
+  },
   onDialog(action, sel) {
     if (action.dialog === "person") openPersonDialog(sel);
     else if (action.dialog === "organisation") openPersonDialog(sel, undefined, source.organisation);
@@ -1169,6 +1249,8 @@ function localDate() {
 
 // Who accepted is left to the editorial rules of S4.
 $("accept").addEventListener("click", async () => {
+  // An acceptance records its editor, so the first one without a code asks for it.
+  if (!(await codeSettled("accept"))) return;
   // The pending check runs first: an edit inside the debounce interval must
   // not be accepted on the strength of a validation of the earlier text.
   await check();
@@ -1288,7 +1370,7 @@ function goToNextSpot() {
 
 workButton.addEventListener("click", nextOpenSpot);
 document.addEventListener("keydown", (e) => {
-  if (e.key === "F8" && !e.defaultPrevented && !document.querySelector("dialog[open]") && !("empty" in document.body.dataset)) {
+  if (e.key === "F8" && !reading && !e.defaultPrevented && !document.querySelector("dialog[open]") && !("empty" in document.body.dataset)) {
     e.preventDefault();
     nextOpenSpot();
   }
@@ -1464,7 +1546,8 @@ function setView(next, { remember: keep = true, layout: chosen } = {}) {
     editor.present(null);
   }
   editor.reveal();
-  if (keep) remember("view", next);
+  $("workspace").dataset.view = next;
+  if (keep && !reading) remember("view", next);
   $("view-xml").setAttribute("aria-pressed", String(next === "xml"));
   $("view-text").setAttribute("aria-pressed", String(next === "text"));
   $("layout-switch").hidden = next !== "text";
@@ -1484,6 +1567,7 @@ function textRefusal() {
 /** Keeps the text button's availability in step with well-formedness. */
 function updateViewSwitch() {
   const blocked = wellFormedNow() !== true;
+  if (reading) $("reading-note").textContent = readingNote();
   $("view-text").setAttribute("aria-disabled", String(blocked));
   $("view-text").dataset.tip = `Lesetext mit Auszeichnungen\n${blocked ? textRefusal() : "Zum Annotieren Text markieren"}`;
   // A document that turns malformed in the text view (undo, a jump from the
@@ -1493,6 +1577,43 @@ function updateViewSwitch() {
     setView("xml", { remember: false });
     report("error", `Zur XML-Ansicht gewechselt: ${textRefusal()}`);
   }
+}
+
+/** What the reading version says where it shows no text, in place of the XML it never shows. */
+function readingNote() {
+  if (wellFormedNow() === false) return "Dieses Dokument ist nicht wohlgeformt und lässt sich daher nicht als Text zeigen. Das Faksimile kannst du trotzdem ansehen.";
+  if (wellFormedNow() === null && parsed?.text === editor.text && parsed.state === "unchecked") return "Dieses Dokument ließ sich nicht prüfen und wird daher nicht als Text gezeigt. Das Faksimile kannst du trotzdem ansehen.";
+  return "Der Text wird geladen …";
+}
+
+/**
+ * The reading version shows the text or the facsimile at the full height and
+ * keeps the page in view where it can: the facsimile turns to the page at the
+ * top of the text, and the text scrolls to the page the facsimile was turned to.
+ * @param {"text" | "facs"} which
+ */
+function showInReading(which) {
+  const workspace = $("workspace");
+  if (workspace.dataset.show === which) return;
+  const top = mode === "text" ? editor.topPos() : null;
+  const pageInText = top === null ? -1 : pageAtOffset(editor.slice(0, top), top);
+  if (which === "facs" && pageInText >= 0) viewer.show(pageInText);
+  workspace.dataset.show = which;
+  $("show-text").setAttribute("aria-pressed", String(which === "text"));
+  $("show-facs").setAttribute("aria-pressed", String(which === "facs"));
+  if (which !== "text" || pageInText < 0 || viewer.index < 0 || viewer.index === pageInText) return;
+  // The page divider of that page, counted as pageAtOffset counts.
+  const breaks = [...editor.docText().matchAll(/<pb[\s/>]/g)];
+  const at = breaks[viewer.index]?.index;
+  if (at !== undefined) editor.dispatch({ effects: EditorView.scrollIntoView(at, { y: "start" }) });
+}
+if (reading) {
+  $("reading-switch").hidden = false;
+  // Choosing from the list is the only way to a document here.
+  $("start-docs").classList.add("primary");
+  $("workspace").dataset.show = "text";
+  $("show-text").addEventListener("click", () => showInReading("text"));
+  $("show-facs").addEventListener("click", () => showInReading("facs"));
 }
 
 $("view-xml").addEventListener("click", () => setView("xml"));
@@ -1565,7 +1686,8 @@ function documentOpened(notice) {
   // XML opens first; the text view returns where it was chosen before, once
   // the text is known to be well-formed. An open text view gives way to XML
   // until then, since it shows and edits only text that was checked.
-  const wanted = mode === "text" || remembered("view") === "text" ? "text" : "xml";
+  const wanted = reading || mode === "text" || remembered("view") === "text" ? "text" : "xml";
+  if (reading) $("reading-note").textContent = readingNote();
   if (mode === "text") setView("xml", { remember: false });
   // The facsimile of the previous document must not stand beside this one,
   // also while the new one loads or when it fails.
@@ -1574,7 +1696,8 @@ function documentOpened(notice) {
   answered
     .then(() => check())
     .then(() => {
-      if (openedAt === opened && wanted === "text" && mode !== "text" && wellFormedNow() === true) setView("text", { remember: false });
+      // A phone reads the paragraphs as running text; the lines of the original would break again at its width.
+      if (openedAt === opened && wanted === "text" && mode !== "text" && wellFormedNow() === true) setView("text", { remember: false, layout: reading ? "flow" : undefined });
     });
 }
 
@@ -1598,6 +1721,7 @@ function showFacsimile(facts) {
 function clearFacsimile() {
   pageLabels = [];
   viewer.clear();
+  $("view-tools").hidden = true;
   $("page-label").replaceChildren();
   $("page-prev").disabled = true;
   $("page-next").disabled = true;
@@ -1616,6 +1740,7 @@ async function loadImages(url) {
     if (!resolved.pages.length) throw new Error("Das Manifest enthält keine Bilder.");
     pageLabels = resolved.pages.map((p) => p.label);
     viewer.load(resolved.pages);
+    $("view-tools").hidden = false;
     setStatus(iiifStatus, "", "");
     toggleSource(false);
   } catch (err) {
@@ -1627,16 +1752,16 @@ async function loadImages(url) {
 }
 
 /**
- * The image source field takes the place of the view controls in the same
- * row, so the toolbar never grows a second line; its button opens and closes it.
+ * The image source field opens below the facsimile, where its link stays in
+ * view also when a document has no facsimile; the link opens and closes it.
  * @param {boolean} [open]
  */
 function toggleSource(open) {
   const form = $("iiif-form");
   const show = open ?? form.hidden;
   form.hidden = !show;
-  $("view-tools").hidden = show;
   $("source-toggle").setAttribute("aria-expanded", String(show));
+  $("source-toggle").textContent = show ? "Abbrechen" : "Anderes Faksimile laden";
   if (show && open === undefined) iiifInput.focus();
 }
 
@@ -1656,8 +1781,7 @@ $("page-next").addEventListener("click", () => viewer.show(viewer.index + 1));
 $("img-in").addEventListener("click", () => viewer.zoom(1.4));
 $("img-out").addEventListener("click", () => viewer.zoom(1 / 1.4));
 $("img-fit").addEventListener("click", () => viewer.fit());
-$("rot-left").addEventListener("click", () => viewer.rotate(-90));
-$("rot-right").addEventListener("click", () => viewer.rotate(90));
+$("rotate").addEventListener("click", () => viewer.rotate(90));
 
 // Editor view
 

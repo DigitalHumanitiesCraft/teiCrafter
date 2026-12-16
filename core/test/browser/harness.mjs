@@ -75,16 +75,19 @@ afterEach(() => {
  * save picker takes the focus from the editor and gives it back, as the
  * dialog of a real browser does.
  * @param {import("playwright").Browser} browser @param {string} origin
- * @param {{ bytes?: Uint8Array, name?: string, expected?: string[], code?: string, limit?: number, picker?: boolean, path?: string, limits?: { wellFormed?: number, patterns?: number, validation?: number }, prepare?: (context: import("playwright").BrowserContext) => Promise<void> }} [options]
+ * @param {{ bytes?: Uint8Array, name?: string, expected?: string[], code?: string, askCode?: boolean, device?: object, limit?: number, picker?: boolean, path?: string, limits?: { wellFormed?: number, patterns?: number, validation?: number }, prepare?: (context: import("playwright").BrowserContext) => Promise<void> }} [options]
  *   `expected` lists the outside addresses the case expects, `code` an initials
- *   code set after loading, `limit` the time limit of a step on the disk in
+ *   code the browser remembers, without which the person has declined one for
+ *   this session, so the first save does not ask, unless `askCode` says that
+ *   the person has neither set nor declined one, `device` options of the
+ *   browser context such as a phone's viewport and touch, `limit` the time limit of a step on the disk in
  *   milliseconds, `picker` false for a browser without File System Access,
  *   `path` the address opened, `limits` the time limits of the checks in the
  *   workers in milliseconds, and `prepare` a step on the context before the
  *   page loads, such as a route that answers a file of the editor differently
  */
-export async function openEditor(browser, origin, { bytes = LETTER, name = "o_szd.1222.tei.xml", expected = [LETTER_MANIFEST], code = "", limit = 0, picker = true, path = "/", limits, prepare } = {}) {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, acceptDownloads: true });
+export async function openEditor(browser, origin, { bytes = LETTER, name = "o_szd.1222.tei.xml", expected = [LETTER_MANIFEST], code = "", askCode = false, device = {}, limit = 0, picker = true, path = "/", limits, prepare } = {}) {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, acceptDownloads: true, ...device });
   /** @type {string[]} */
   const outside = [];
   await context.route("**/*", (route) => {
@@ -94,8 +97,10 @@ export async function openEditor(browser, origin, { bytes = LETTER, name = "o_sz
     return route.abort();
   });
   await context.addInitScript(
-    ({ b64, name, limit, picker, limits }) => {
+    ({ b64, name, limit, picker, limits, code, askCode }) => {
       const w = /** @type {any} */ (window);
+      if (code) localStorage.setItem("teicrafter-szd:pseudonym", code);
+      else if (!askCode) sessionStorage.setItem("teicrafter-szd:pseudonym-declined", "1");
       if (limit) w.__teiCrafterSaveLimit = limit;
       if (limits) w.__teiCrafterCheckLimits = limits;
       if (!picker) {
@@ -155,7 +160,7 @@ export async function openEditor(browser, origin, { bytes = LETTER, name = "o_sz
         return handle;
       };
     },
-    { b64: Buffer.from(bytes).toString("base64"), name, limit, picker, limits },
+    { b64: Buffer.from(bytes).toString("base64"), name, limit, picker, limits, code, askCode },
   );
   await prepare?.(context);
   const page = await context.newPage();
@@ -165,11 +170,6 @@ export async function openEditor(browser, origin, { bytes = LETTER, name = "o_sz
   const unexpected = () => outside.filter((url) => !expected.includes(url));
   opened.push(unexpected);
   await page.goto(`${origin}${path}`);
-  if (code) {
-    await page.click("#editor-button");
-    await page.fill("#editor-code", code);
-    await page.click("#editor-dialog button[value='set']");
-  }
   return {
     page,
     errors,

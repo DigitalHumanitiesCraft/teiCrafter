@@ -119,6 +119,16 @@ const chrome = EditorView.theme({
     backgroundColor: "color-mix(in oklch, var(--orange) 10%, transparent)",
   },
   ".tv-open-remark": { fontStyle: "italic" },
+  // A word with a badge, whose line may not break beside the badge or at a
+  // hidden delimiter: CodeMirror sets an empty image there for the caret,
+  // which a line would otherwise break at.
+  ".tv-unbroken": { whiteSpace: "nowrap" },
+  // An open deletion or insertion is drawn in its meaning, struck through or
+  // raised as its accepted mark is, with the orange dashed underline that
+  // keeps it apart as open. The insertion raises the open spot itself, so
+  // that its underline and background move up with its text.
+  ".tv-meaning-del": { textDecorationLine: "line-through", textDecorationStyle: "solid", textDecorationColor: "var(--text)", textDecorationThickness: "1px" },
+  ".tv-open-add": { position: "relative", top: "-0.45em", fontSize: "0.85em" },
   // An empty mark: a narrow empty box in the colour of its mark, so that it is
   // seen; grey and dashed while not linked, orange while open.
   ".tv-empty": {

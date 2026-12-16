@@ -23,63 +23,72 @@ after(async () => {
 // The editor hands bytes to the writable stream of a handle, where the old script
 // stored the strings it was given. The stubs below decode the bytes as UTF-8
 // without dropping a byte order mark, so the checks compare text as before.
-test("every HTR marker is resolved with F8 and Enter and the saved file equals the rule-transformed original", async (t) => {
-  await scenario(t, { browser, origin: server.origin }, async ({ check, open }) => {
-    const { stripMarker, wrap } = await import("../../docs/js/actions.js");
-    let expected = ORIGINAL;
-    for (;;) {
-      const spots = ACTIONS.filter((a) => a.resolves)
-        .flatMap((a) => [...expected.matchAll(new RegExp(a.resolves.marker, "g"))].map((m) => ({ a, from: m.index, text: m[0] })))
-        .sort((x, y) => x.from - y.from || y.text.length - x.text.length);
-      if (!spots.length) break;
-      const { a, from, text } = spots[0];
-      expected = `${expected.slice(0, from)}${wrap(a, stripMarker(a, text))}${expected.slice(from + text.length)}`;
-    }
-
-    const { page, errors } = await open({}, () => {
-      delete window.showOpenFilePicker;
-      delete window.showSaveFilePicker;
-    });
-    const initial = await label(page, "#work-label");
-    await page.locator(".cm-content").click();
-    await page.keyboard.press("Control+Home");
-    let steps = 0;
-    while ((await label(page, "#work-label")) !== "Keine offenen Stellen" && steps < 20) {
-      await page.keyboard.press("F8");
-      await page.waitForTimeout(150);
-      if (steps === 0) {
-        const suggested = await page.evaluate(() => document.activeElement?.dataset.action);
-        check("F8 selects a marker and focuses its suggested action", ["del", "unclear", "add"].includes(suggested), suggested);
-        const quote = await label(page, "#actions-quote");
-        check("the menu quotes the selected text in full", quote.startsWith("„") && quote.includes("[?]"), quote);
-        const visible = await page.evaluate(() => {
-          const r = document.querySelector(".cm-selectionBackground")?.getBoundingClientRect();
-          const s = document.querySelector(".cm-scroller").getBoundingClientRect();
-          return !!r && r.left >= s.left && r.right <= s.right;
-        });
-        check("the selected marker is fully visible", visible);
+// In the text view the delimiters of a deletion or insertion are hidden, and F8
+// still selects the marker with them, which the action takes apart.
+for (const view of ["xml", "text"]) {
+  test(`every HTR marker is resolved with F8 and Enter${view === "text" ? " in the text view" : ""} and the saved file equals the rule-transformed original`, async (t) => {
+    await scenario(t, { browser, origin: server.origin }, async ({ check, open }) => {
+      const { stripMarker, wrap } = await import("../../docs/js/actions.js");
+      let expected = ORIGINAL;
+      for (;;) {
+        const spots = ACTIONS.filter((a) => a.resolves)
+          .flatMap((a) => [...expected.matchAll(new RegExp(a.resolves.marker, "g"))].map((m) => ({ a, from: m.index, text: m[0] })))
+          .sort((x, y) => x.from - y.from || y.text.length - x.text.length);
+        if (!spots.length) break;
+        const { a, from, text } = spots[0];
+        expected = `${expected.slice(0, from)}${wrap(a, stripMarker(a, text))}${expected.slice(from + text.length)}`;
       }
-      await page.keyboard.press("Enter");
-      await page.waitForTimeout(450);
-      steps++;
-    }
-    check("all open spots resolved by F8 and Enter", (await label(page, "#work-label")) === "Keine offenen Stellen", `${initial}, ${steps} steps`);
-    await page.keyboard.press("F8");
-    await page.waitForTimeout(200);
-    check("F8 without open spots says so", (await label(page, "#xml-status")) === "Keine offenen Stellen mehr.");
-    check("still well-formed after marker edits", (await label(page, "#wf-label")) === "Wohlgeformt");
-    await page.click("#check-button");
-    await page.waitForFunction(() => document.getElementById("valid-label").textContent !== "Prüfe …", null, { timeout: 60000 });
-    check("valid against TEI All after marker edits", (await label(page, "#valid-label")) === "TEI-konform", await label(page, "#xml-status"));
-    const [download] = await Promise.all([page.waitForEvent("download"), page.click("#tei-save")]);
-    const saved = readFileSync(await download.path(), "utf8");
-    check("saved file equals the rule-transformed original", saved === expected, `${saved.length} vs ${expected.length}`);
 
-    await page.click("#img-in");
-    await page.click("#img-fit");
-    check("no console errors (marker run)", errors.length === 0, errors.slice(0, 3).join(" | "));
+      const { page, errors } = await open({}, () => {
+        delete window.showOpenFilePicker;
+        delete window.showSaveFilePicker;
+      });
+      const initial = await label(page, "#work-label");
+      if (view === "text") {
+        await page.click("#view-text");
+        await page.waitForSelector(".cm-textview");
+      }
+      await page.locator(".cm-content").click();
+      await page.keyboard.press("Control+Home");
+      let steps = 0;
+      while ((await label(page, "#work-label")) !== "Keine offenen Stellen" && steps < 20) {
+        await page.keyboard.press("F8");
+        await page.waitForTimeout(150);
+        if (steps === 0) {
+          const suggested = await page.evaluate(() => document.activeElement?.dataset.action);
+          check("F8 selects a marker and focuses its suggested action", ["del", "unclear", "add"].includes(suggested), suggested);
+          const quote = await label(page, "#actions-quote");
+          // The XML view quotes the source, the text view what it draws, without marker characters.
+          check("the menu quotes the selected text in full", quote.startsWith("„") && (view === "xml" ? quote.includes("[?]") : quote.length > 2 && !/~~|\[\?\]|[{}]/.test(quote)), quote);
+          const visible = await page.evaluate(() => {
+            const r = document.querySelector(".cm-selectionBackground")?.getBoundingClientRect();
+            const s = document.querySelector(".cm-scroller").getBoundingClientRect();
+            return !!r && r.left >= s.left && r.right <= s.right;
+          });
+          check("the selected marker is fully visible", visible);
+        }
+        await page.keyboard.press("Enter");
+        await page.waitForTimeout(450);
+        steps++;
+      }
+      check("all open spots resolved by F8 and Enter", (await label(page, "#work-label")) === "Keine offenen Stellen", `${initial}, ${steps} steps`);
+      await page.keyboard.press("F8");
+      await page.waitForTimeout(200);
+      check("F8 without open spots says so", (await label(page, "#xml-status")) === "Keine offenen Stellen mehr.");
+      check("still well-formed after marker edits", (await label(page, "#wf-label")) === "Wohlgeformt");
+      await page.click("#check-button");
+      await page.waitForFunction(() => document.getElementById("valid-label").textContent !== "Prüfe …", null, { timeout: 60000 });
+      check("valid against TEI All after marker edits", (await label(page, "#valid-label")) === "TEI-konform", await label(page, "#xml-status"));
+      const [download] = await Promise.all([page.waitForEvent("download"), page.click("#tei-save")]);
+      const saved = readFileSync(await download.path(), "utf8");
+      check("saved file equals the rule-transformed original", saved === expected, `${saved.length} vs ${expected.length}`);
+
+      await page.click("#img-in");
+      await page.click("#img-fit");
+      check("no console errors (marker run)", errors.length === 0, errors.slice(0, 3).join(" | "));
+    });
   });
-});
+}
 
 test("a file with Git conflict markers is explained and can be resolved", async (t) => {
   await scenario(t, { browser, origin: server.origin }, async ({ check, open }) => {

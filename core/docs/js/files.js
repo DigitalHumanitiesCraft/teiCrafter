@@ -267,13 +267,18 @@ export function encodeXml(text, bom) {
  *   editor: ReturnType<typeof import("./editor.js").createEditor>,
  *   fallbackName: string,
  *   report: (state: "ok" | "error" | "", message: string) => void,
+ *   readOnly?: boolean,
+ *   confirmSave?: (edited: boolean) => Promise<boolean>,
  *   onOpened: (notice: string) => void,
  *   planSave: (edited: boolean) => { text: string, note: string, complete: boolean, notice: boolean, commit: () => string },
  *   stateNote: (saved: string) => Promise<string>,
  *   onSaved: (overwrote: string) => void,
  *   holdStatus: (text: string) => string,
  *   statusMark: () => number,
- * }} options `planSave` gives the text to write, the editor's text with the
+ * }} options `readOnly` leaves out saving, opening from the disk and
+ *   dropping a file, for the reading version. `confirmSave` may ask a question
+ *   before a save starts and resolves to whether it goes on; it learns whether
+ *   the text was edited. `planSave` gives the text to write, the editor's text with the
  *   programmatic edits a save adds when it was `edited`, a note for the
  *   confirmation and whether all edits it had to add passed their check, else
  *   the note names what is missing, and `notice` when what is missing
@@ -290,7 +295,7 @@ export function encodeXml(text, bom) {
  *   `statusMark` counts what the status area was given to show, so a report
  *   can tell whether it is still the one shown.
  */
-export function createFiles({ editor, fallbackName, report, onOpened, planSave, stateNote, onSaved, holdStatus, statusMark }) {
+export function createFiles({ editor, fallbackName, report, readOnly = false, confirmSave = async () => true, onOpened, planSave, stateNote, onSaved, holdStatus, statusMark }) {
   let name = fallbackName;
   /**
    * What the save path reports, held against the outcome of a check that
@@ -324,6 +329,8 @@ export function createFiles({ editor, fallbackName, report, onOpened, planSave, 
   let loading = 0;
   /** Whether a save runs up to the confirmation of its bytes. */
   let saving = false;
+  /** Whether a save waits for the answer to its question, so a second request does not ask again. */
+  let confirming = false;
   /** Counts started saves, so an earlier save cannot end a later one. */
   let serial = 0;
   /**
@@ -592,12 +599,25 @@ export function createFiles({ editor, fallbackName, report, onOpened, planSave, 
 
   async function save() {
     // Nothing is open before the first document, so there is nothing to save.
-    if (generation === 0) return;
+    if (generation === 0 || readOnly || confirming) return;
     // A second Ctrl+S while the question is open or the bytes are written must not ask or write twice.
     if (saving) {
       reportSave("error", `${name} wird gerade gespeichert. Erneutes Speichern ist möglich, sobald das Schreiben bestätigt ist.`);
       return;
     }
+    // The question comes before the save starts; the click that answers it is the gesture the file picker needs.
+    confirming = true;
+    let goOn = false;
+    try {
+      goOn = await confirmSave(unsaved());
+    } finally {
+      confirming = false;
+    }
+    if (!goOn) {
+      reportSave("", "Nicht gespeichert. Der Text im Editor ist erhalten.");
+      return;
+    }
+    if (saving) return;
     saving = true;
     const started = ++serial;
     const release = () => {
@@ -618,7 +638,7 @@ export function createFiles({ editor, fallbackName, report, onOpened, planSave, 
   }
 
   $("tei-open").addEventListener("click", async () => {
-    if (!(await mayDiscard())) return;
+    if (readOnly || !(await mayDiscard())) return;
     if (!canWriteInPlace()) {
       $("tei-file").click();
       return;
@@ -661,6 +681,8 @@ export function createFiles({ editor, fallbackName, report, onOpened, planSave, 
       if (!carriesFiles(e)) return;
       e.preventDefault();
       e.stopPropagation();
+      // The reading version opens documents from the list only.
+      if (readOnly) return;
       // Read now: the list of a DataTransfer is empty once its event has ended.
       const dropped = [.../** @type {DataTransfer} */ (e.dataTransfer).files];
       try {

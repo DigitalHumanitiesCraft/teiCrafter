@@ -16,9 +16,7 @@
     <symbol id="i-unchecked" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" stroke-dasharray="3 2.6"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17h.01"/></symbol>
     <symbol id="i-validate" viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 4.5 3.4 8 8 9 4.6-1 8-4.5 8-9V6z"/><path d="m8.5 12 2.5 2.5 4.5-5"/></symbol>
     <symbol id="i-task" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" stroke-dasharray="3 2.6"/><circle cx="12" cy="12" r="2.4" fill="currentColor" stroke="none"/></symbol>
-    <symbol id="i-source" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.7"/><path d="m4 18 5.5-5 3.5 3 3-2.5 4.500 4"/></symbol>
-    <symbol id="i-rot-left" viewBox="0 0 24 24"><rect x="9" y="10" width="10" height="11" rx="1.500"/><path d="M14 5.500c-4.500-.8-8.200 1.600-9 6.500"/><path d="m2.500 9 2.500 3 3-2.300"/></symbol>
-    <symbol id="i-rot-right" viewBox="0 0 24 24"><rect x="5" y="10" width="10" height="11" rx="1.500"/><path d="M10 5.500c4.500-.8 8.200 1.600 9 6.500"/><path d="m21.500 9-2.500 3-3-2.300"/></symbol>
+    <symbol id="i-rotate" viewBox="0 0 24 24"><rect x="5" y="10" width="10" height="11" rx="1.500"/><path d="M10 5.500c4.500-.8 8.200 1.600 9 6.500"/><path d="m21.500 9-2.500 3-3-2.300"/></symbol>
     <symbol id="i-prev" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
     <symbol id="i-next" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4M8 11h6M11 8v6"/></symbol>
@@ -55,6 +53,10 @@
       </button>
     </h1>
     <p id="doc-meta" class="visually-hidden"></p>
+    <div id="reading-switch" class="segmented reading-switch" role="group" aria-label="Ansicht" hidden>
+      <button id="show-text" type="button" aria-pressed="true">Text</button>
+      <button id="show-facs" type="button" aria-pressed="false">Faksimile</button>
+    </div>
     <div class="doc-work">
       <button id="work-button" class="check" type="button" data-tip="Nächste offene Stelle" data-key="F8">
         <svg class="icon" aria-hidden="true"><use href="#i-task"/></svg><span id="work-label" class="label">offene Stellen</span><span id="work-count" class="count" aria-hidden="true"></span>
@@ -75,8 +77,8 @@
       <button id="proposals-log" class="icon-button" type="button" aria-label="Prüfprotokoll speichern" data-tip="Prüfprotokoll speichern&#10;Deine Entscheidungen über die KI-Vorschläge" hidden>
         <svg class="icon"><use href="#i-log"/></svg>
       </button>
-      <button id="editor-button" type="button" aria-haspopup="dialog">
-        <svg class="icon"><use href="#i-person"/></svg><span id="editor-label">Kürzel setzen</span>
+      <button id="editor-button" class="quiet-button" type="button" aria-haspopup="dialog" hidden>
+        <svg class="icon" aria-hidden="true"><use href="#i-person"/></svg><span id="editor-label"></span>
       </button>
       <button id="tei-save" class="save-button" type="button" data-tip="Speichern" data-key="Strg+S">
         <svg class="icon"><use href="#i-save"/></svg><span>Speichern</span>
@@ -86,12 +88,13 @@
 
   <section id="start" class="start-panel" aria-labelledby="start-heading" hidden>
     <h2 id="start-heading">Kein Dokument geöffnet</h2>
-    <p>Öffne eine TEI-Datei von deinem Rechner oder wähle ein Dokument aus den Sammlungen.</p>
+    <p class="edit-only">Öffne eine TEI-Datei von deinem Rechner oder wähle ein Dokument aus den Sammlungen.</p>
+    <p class="reading-only">Wähle ein Dokument aus den Sammlungen.</p>
     <div class="start-actions">
-      <button id="start-open" type="button" class="primary"><svg class="icon"><use href="#i-open"/></svg>TEI-Datei öffnen</button>
+      <button id="start-open" type="button" class="primary edit-only"><svg class="icon"><use href="#i-open"/></svg>TEI-Datei öffnen</button>
       <button id="start-docs" type="button"><svg class="icon"><use href="#i-docs"/></svg>Aus den Sammlungen wählen</button>
     </div>
-    <p class="start-hint">Zum Speichern in die Datei selbst eine Datei aus deiner Arbeitskopie öffnen. Ein Dokument aus der Liste wird beim Speichern als Download übergeben.</p>
+    <p class="start-hint edit-only">Zum Speichern in die Datei selbst eine Datei aus deiner Arbeitskopie öffnen. Ein Dokument aus der Liste wird beim Speichern als Download übergeben.</p>
   </section>
 
   <main id="workspace" class="workspace">
@@ -126,6 +129,7 @@
         </div>
       </div>
       <div id="editor" class="code"></div>
+      <p id="reading-note" class="reading-note"></p>
       <div id="xml-status" class="status" role="status"></div>
     </section>
 
@@ -155,13 +159,19 @@
             <svg class="icon"><use href="#i-plus"/></svg>
           </button>
           <span class="toolbar-sep"></span>
-          <button id="rot-left" class="icon-button" type="button" aria-label="Bild nach links drehen" data-tip="Bild nach links drehen">
-            <svg class="icon"><use href="#i-rot-left"/></svg>
-          </button>
-          <button id="rot-right" class="icon-button" type="button" aria-label="Bild nach rechts drehen" data-tip="Bild nach rechts drehen">
-            <svg class="icon"><use href="#i-rot-right"/></svg>
+          <button id="rotate" class="icon-button" type="button" aria-label="Bild drehen" data-tip="Bild im Uhrzeigersinn drehen">
+            <svg class="icon"><use href="#i-rotate"/></svg>
           </button>
         </div>
+        <span class="toolbar-gap"></span>
+        <button id="facs-hide" class="icon-button" type="button" aria-label="Faksimile ausblenden" data-tip="Faksimile ausblenden">
+          <svg class="icon"><use href="#i-hide"/></svg>
+        </button>
+      </div>
+      <div id="viewer" class="viewer" role="img" aria-label="Faksimile"></div>
+      <div class="facs-foot">
+        <p id="iiif-status" class="status" role="status"></p>
+        <button id="source-toggle" class="link" type="button" aria-expanded="false" aria-controls="iiif-form">Anderes Faksimile laden</button>
         <form id="iiif-form" class="source-form" hidden>
           <label class="iiif-field">
             <span class="visually-hidden">IIIF-Manifest, info.json oder Bild-URL</span>
@@ -169,17 +179,7 @@
           </label>
           <button type="submit">Laden</button>
         </form>
-        <span class="toolbar-gap"></span>
-        <button id="source-toggle" class="icon-button" type="button" aria-expanded="false" aria-controls="iiif-form"
-          aria-label="Bildquelle" data-tip="Anderes Faksimile laden&#10;Über eine IIIF-Adresse">
-          <svg class="icon"><use href="#i-source"/></svg>
-        </button>
-        <button id="facs-hide" class="icon-button" type="button" aria-label="Faksimile ausblenden" data-tip="Faksimile ausblenden">
-          <svg class="icon"><use href="#i-hide"/></svg>
-        </button>
       </div>
-      <div id="viewer" class="viewer" role="img" aria-label="Faksimile"></div>
-      <p id="iiif-status" class="status" role="status"></p>
     </section>
 
     <button id="facs-show" class="icon-button facs-show" type="button" aria-label="Faksimile einblenden"
@@ -189,7 +189,8 @@
   </main>
 
   <footer class="app-footer">
-    <p>Impressum: <a href="https://dhcraft.org/imprint/">https://dhcraft.org/imprint/</a></p>
+    <p class="reading-only">Bearbeiten kannst du am Computer.</p>
+    <a href="https://dhcraft.org/imprint/">Impressum</a>
   </footer>
 
   <div id="actions" class="actions" role="menu" aria-label="Annotieren" tabindex="-1" hidden>
@@ -338,7 +339,7 @@
   <dialog id="actions-dialog" class="actions-dialog" aria-labelledby="actions-title">
     <form method="dialog">
       <h2 id="actions-title">Annotationsaktionen</h2>
-      <p id="actions-intro" class="dialog-hint"></p>
+      <p class="dialog-hint">Diese Aktionen bietet das Menü an, wenn du Text markierst. Was du ausschaltest, fehlt im Menü, seine Stellen bleiben offen.</p>
       <div class="action-row action-head" aria-hidden="true"><span></span><span></span><span>Bezeichnung</span><span>Taste</span><span>Kodierung</span></div>
       <ul id="actions-list" class="action-list"></ul>
       <p id="actions-status" class="status" role="status"></p>
@@ -365,13 +366,14 @@
   <dialog id="editor-dialog" class="ask-dialog" aria-labelledby="editor-title">
     <form id="editor-form" method="dialog">
       <h2 id="editor-title">Kürzel für die Bearbeitung</h2>
-      <p>Das Kürzel steht pseudonym in jeder Datei, die du speicherst: als Zuständigkeit im Kopf und mit dem Datum im revisionDesc. Bitte keinen Klarnamen verwenden, sondern ein Kürzel, das nur das Projektteam einer Person zuordnen kann, etwa E01.</p>
+      <p id="editor-hint">Das Kürzel steht mit dem Datum in jeder Datei, die du speicherst, und dieser Browser merkt es sich. Nimm keinen Namen, sondern ein Kürzel wie E01, das nur das Projektteam dir zuordnen kann.</p>
       <label for="editor-code">Kürzel</label>
-      <input id="editor-code" type="text" autocomplete="off" spellcheck="false" maxlength="16">
+      <input id="editor-code" type="text" autocomplete="off" spellcheck="false" maxlength="16" aria-describedby="editor-hint">
       <p id="editor-error" class="status" data-state="error" role="alert"></p>
       <div class="toolbar dialog-actions">
         <button type="submit" value="">Abbrechen</button>
-        <button type="submit" value="set" class="primary">Übernehmen</button>
+        <button id="editor-without" type="submit" value="without" hidden></button>
+        <button id="editor-set" type="submit" value="set" class="primary">Übernehmen</button>
       </div>
     </form>
   </dialog>

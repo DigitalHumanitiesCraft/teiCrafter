@@ -93,12 +93,17 @@
     &[data-dragging] { cursor: col-resize; user-select: none; }
   }
   .app-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-1) var(--space-3);
     padding: var(--space-1) var(--space-3);
     border-block-start: 1px solid var(--line);
     background: var(--surface);
     color: var(--muted);
     font-size: 0.8rem;
-    & a { color: inherit; }
+    & a { color: inherit; margin-inline-start: auto; }
   }
   .pane {
     container-type: inline-size;
@@ -176,11 +181,19 @@
   }
   .doc-state-detail { font-weight: 400; color: var(--muted); &:not(:empty)::before { content: ", "; } }
   .page-label { white-space: nowrap; font-variant-numeric: tabular-nums; }
-  /* The facsimile bar is one row: the image source field replaces the view
-     controls while it is open. */
+  /* The facsimile bar is one row. Another facsimile, rarely needed, is loaded
+     below the image, where its link names what it does. */
   .facs-bar, .facs-bar > .toolbar { flex-wrap: nowrap; }
-  .source-form { display: flex; flex: 1; gap: var(--space-2); min-inline-size: 0; }
-  #source-toggle[aria-expanded="true"] { background: color-mix(in oklch, var(--blue) 18%, var(--surface)); border-color: var(--blue); }
+  .facs-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: flex-end;
+    gap: var(--space-1) var(--space-3);
+    & .status { flex: 1 1 12rem; min-block-size: 0; }
+    & .link { font-size: 0.85rem; font-weight: 400; color: var(--muted); }
+  }
+  .source-form { display: flex; flex: 1 1 100%; gap: var(--space-2); min-inline-size: 0; }
 
   /* Action menu at the selection. */
   .actions {
@@ -197,7 +210,9 @@
     max-inline-size: min(30rem, calc(100vi - 1rem));
     & button { border-color: transparent; background: none; font-size: 0.9rem; }
     & button:hover { background: color-mix(in oklch, var(--blue) 12%, transparent); }
-    & button[data-suggested] { border-color: var(--orange); font-weight: 600; }
+    /* The action the selection calls for stands first and filled; the others follow more quietly. */
+    & button[data-suggested] { background: color-mix(in oklch, var(--blue) 16%, var(--surface)); border-color: color-mix(in oklch, var(--blue) 45%, var(--line)); font-weight: 600; }
+    &:has([data-suggested]) button:not([data-suggested]) { color: var(--muted); }
   }
   .actions:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
   .actions-note {
@@ -263,7 +278,6 @@
     clip-path: inset(50%);
     white-space: nowrap;
   }
-  .source-form:not([hidden]) + .toolbar-gap { display: none; }
 
   .icon-button {
     position: relative;
@@ -652,12 +666,10 @@
     #diff-button > span { display: none; }
   }
   @container (width < 30rem) {
-    /* Fingers and the wheel zoom text and image here. */
+    /* The wheel zooms text and image here. */
     #zoom-out, #zoom-in, #img-out, #img-in { display: none; }
     .segmented button { padding-inline: 0.4rem; }
     .toolbar-sep { display: none; }
-    /* One direction of turning reaches every position, and the row stays one row. */
-    #rot-left { display: none; }
     .toolbar { gap: var(--space-1); }
     .icon-button, #diff-button { inline-size: 2rem; }
     /* The check button may shrink to the size of the icon buttons here. */
@@ -672,7 +684,7 @@
     /* The header takes two rows: the title, and below it the work and the tools. */
     .app-header { column-gap: var(--space-2); }
     .doc-id { flex-basis: 100%; }
-    .doc-work .check > .label, .word-button > span, #editor-label {
+    .doc-work .check > .label, .word-button > span {
       position: absolute;
       inline-size: 1px;
       block-size: 1px;
@@ -681,8 +693,8 @@
       white-space: nowrap;
     }
     .doc-work .count { display: inline; }
-    /* Setting up the actions is work for a large screen, and stacked panes need no hiding. */
-    #actions-button, #facs-hide { display: none; }
+    /* Stacked panes need no hiding. */
+    #facs-hide { display: none; }
     /* The list takes the whole screen, and its filters one row that scrolls. */
     .docs-dialog { inline-size: 100vi; block-size: 100dvb; max-inline-size: none; max-block-size: none; border: 0; border-radius: 0; }
     #tei-open > span { display: none; }
@@ -714,10 +726,48 @@
   .start-panel p { max-inline-size: 40rem; }
   .start-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2); }
   .start-hint { color: var(--muted); font-size: 0.875rem; }
-  body[data-empty] :is(#workspace, .doc-work, #tei-save, #proposals-button, #proposals-log) { display: none; }
-  /* Without a code saving records no editor, so the button asks for one. */
-  #editor-button[data-missing] { border-color: var(--orange); }
+  body[data-empty] :is(#workspace, .doc-work, #tei-save, #proposals-button, #proposals-log, #reading-switch) { display: none; }
+  /* The code is set once, at the first save, so its button stays quiet. */
+  .quiet-button { border-color: transparent; background: none; color: var(--muted); &:hover { color: var(--text); background: color-mix(in oklch, var(--blue) 10%, transparent); } }
+  #editor-dialog { inline-size: min(36rem, calc(100vi - 2rem)); & .status:empty { min-block-size: 0; } }
   #editor-dialog input { display: block; inline-size: 100%; margin-block: var(--space-1) var(--space-2); }
+  .reading-note { color: var(--muted); }
+
+  /* The reading version on a small touch screen (app.js): the title, one
+     switch between text and facsimile at the full height below it, and
+     nothing that edits. The rules follow the narrow-screen rules they override. */
+  :root:not([data-reading]) :is(.reading-only, .reading-switch, .reading-note) { display: none; }
+  :root[data-reading] {
+    & body { block-size: 100dvb; }
+    /* Another facsimile by address is work at a computer; without one the address field stays open here too. */
+    & #source-toggle[aria-expanded="false"] { display: none; }
+    & :is(.edit-only, .header-tools, #work-button, #accept, .pane-text > .toolbar, #xml-status, .splitter, #facs-hide, #facs-show, #img-out, #img-in, #tei-open, .mark-card .toolbar, #mark-card-note) { display: none; }
+    & .app-header { flex-wrap: wrap; padding-block: var(--space-1) var(--space-2); }
+    & .doc-id { flex-basis: 100%; margin-inline-start: 0; font-size: 1.05rem; }
+    & .doc-switch {
+      inline-size: 100%;
+      min-block-size: 2.75rem;
+      padding-inline: 0;
+      text-align: start;
+      & #doc-title { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+    }
+    & .reading-switch { flex: 1 1 100%; & button { flex: 1; justify-content: center; min-block-size: 2.75rem; } }
+    & .workspace {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: minmax(0, 1fr);
+      & > .pane { grid-area: 1 / 1; padding: var(--space-2); }
+      /* The pane not shown keeps its place and its scroll position. */
+      &[data-show="facs"] .pane-text, &:not([data-show="facs"]) .pane-image { visibility: hidden; }
+      &:not([data-view="text"]) #editor { display: none; }
+      &[data-view="text"] .reading-note { display: none; }
+    }
+    & .pane-text { border: 0; }
+    & .code { flex: 1; block-size: auto; border: 0; &:focus-within { outline: 0; } }
+    & .viewer { flex: 1; block-size: auto; }
+    & :is(.icon-button, .facs-bar button) { inline-size: 2.75rem; min-block-size: 2.75rem; }
+    & .chip, & .docs-filter select, & #docs-close { min-block-size: 2.75rem; }
+    & .app-footer { padding-block: var(--space-2); & a { padding-block: var(--space-2); } }
+  }
 }
 
 @layer utilities {

@@ -1,0 +1,252 @@
+// The first save that asks for the initials code, the order of the action
+// menu, and the reading version on a phone beside a narrow desktop window
+// that stays an editor.
+
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { caretAfter, launch, openEditor, openLetter, startServer } from "./harness.mjs";
+import { ACTIONS_TEXT, ORIGINAL, doubleClickWord } from "./scenario.mjs";
+
+/** @type {Awaited<ReturnType<typeof startServer>>} */
+let server;
+/** @type {import("playwright").Browser} */
+let browser;
+before(async () => {
+  server = await startServer();
+  browser = await launch();
+});
+after(async () => {
+  await browser?.close();
+  await server?.close();
+});
+
+const DOC = "/?doc=data/o_szd.1222.tei.xml";
+const PHONE = { viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true };
+
+/** Waits until the status area matches. @param {import("playwright").Page} page @param {RegExp} pattern */
+const says = (page, pattern) => page.waitForFunction((p) => new RegExp(p).test(document.getElementById("xml-status")?.innerText ?? ""), pattern.source, { timeout: 15000 });
+
+/** Records whether the save picker was called while the page had a user activation, which a real picker requires. */
+const watchPicker = async (/** @type {import("playwright").BrowserContext} */ context) => {
+  await context.addInitScript(() => {
+    const w = /** @type {any} */ (window);
+    const real = w.showSaveFilePicker;
+    w.__pickerActive = [];
+    w.showSaveFilePicker = (/** @type {any[]} */ ...args) => {
+      w.__pickerActive.push(navigator.userActivation.isActive);
+      return real(...args);
+    };
+  });
+};
+
+test("the first save without a code asks for one: cancelling saves nothing and keeps the text, the code taken goes on to the picker with the click's activation", async () => {
+  const app = await openEditor(browser, server.origin, { path: DOC, askCode: true, prepare: watchPicker });
+  try {
+    const { page } = app;
+    await page.waitForFunction(() => document.getElementById("wf-label")?.textContent === "Wohlgeformt", null, { timeout: 15000 });
+    assert.equal(await page.isHidden("#editor-button"), true, "the header shows a code before one is set");
+    await caretAfter(page, "Liebe Frau Meingast!");
+    await page.keyboard.type("x");
+    const edited = await app.text();
+    await page.keyboard.press("Control+s");
+    await page.waitForSelector("#editor-dialog[open]");
+    assert.deepEqual([await page.textContent("#editor-without"), await page.textContent("#editor-set")], ["Ohne Kürzel speichern", "Übernehmen und speichern"]);
+    await page.keyboard.press("Escape");
+    await says(page, /^Nicht gespeichert/);
+    assert.equal(await page.locator("#editor-dialog[open]").count(), 0);
+    assert.equal((await app.writes()).length, 0, "a cancelled question wrote the file");
+    assert.equal(await app.text(), edited, "a cancelled question changed the text");
+
+    await page.click("#tei-save");
+    await page.waitForSelector("#editor-dialog[open]");
+    await page.fill("#editor-code", "E01");
+    await page.click("#editor-set");
+    await says(page, /^Gespeichert in/);
+    const writes = await app.writes();
+    assert.equal(writes.length, 1);
+    assert.match(writes[0].toString("utf8"), /<change when="[\d-]+" who="#editor-E01">/);
+    assert.deepEqual(await page.evaluate(() => /** @type {any} */ (window).__pickerActive), [true], "the picker was called without the activation of the click");
+    assert.deepEqual([await page.isVisible("#editor-button"), (await page.textContent("#editor-label"))?.trim()], [true, "E01"]);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("saving without a code is chosen once and holds for the session", async () => {
+  const app = await openEditor(browser, server.origin, { path: DOC, askCode: true });
+  try {
+    const { page } = app;
+    await page.waitForFunction(() => document.getElementById("wf-label")?.textContent === "Wohlgeformt", null, { timeout: 15000 });
+    await caretAfter(page, "Liebe Frau Meingast!");
+    await page.keyboard.type("x");
+    await page.click("#tei-save");
+    await page.waitForSelector("#editor-dialog[open]");
+    await page.click("#editor-without");
+    await says(page, /^Gespeichert in/);
+    await caretAfter(page, "Liebe Frau Meingast!");
+    await page.keyboard.type("y");
+    await page.click("#tei-save");
+    await page.waitForFunction(() => (/** @type {any} */ (window).__disk.writes.length === 2), null, { timeout: 15000 });
+    assert.equal(await page.locator("#editor-dialog[open]").count(), 0, "the question came again");
+    const writes = await app.writes();
+    assert.ok(writes.every((w) => !w.toString("utf8").includes("editor-")), "a save without a code recorded an editor");
+    // The choice stays visible and can be changed, so the button names it.
+    assert.match((await page.textContent("#editor-button")) ?? "", /Ohne Kürzel/);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+/** The menu items in document order, the suggested one marked with a star. @param {import("playwright").Page} page */
+const menuOrder = (page) => page.evaluate(() => [...document.querySelectorAll("#actions-items button")].map((b) => /** @type {HTMLElement} */ (b).dataset.action + (b.hasAttribute("data-suggested") ? "*" : "")));
+/** Whether the items are drawn in document order, row by row. @param {import("playwright").Page} page */
+const drawnInOrder = (page) =>
+  page.evaluate(() => {
+    const boxes = [...document.querySelectorAll("#actions-items button")].map((b) => b.getBoundingClientRect());
+    return boxes.every((b, i) => i === 0 || b.top > boxes[i - 1].top + 2 || (Math.abs(b.top - boxes[i - 1].top) <= 2 && b.left > boxes[i - 1].left));
+  });
+
+test("at an open spot the menu puts its action first and marked, in document and drawn order, and the keys follow that order", async () => {
+  const app = await openLetter(browser, server.origin);
+  try {
+    const { page } = app;
+    await page.waitForFunction(() => document.getElementById("work-label")?.textContent === "7 offene Stellen", null, { timeout: 10000 });
+    await page.locator(".cm-content").click();
+    // The menu follows a pointer selection a moment after the click; F8 comes after that moment, as a person's key does.
+    await page.waitForTimeout(300);
+    await page.keyboard.press("Control+Home");
+    await page.keyboard.press("F8");
+    await page.waitForSelector("#actions:not([hidden])");
+    const order = await menuOrder(page);
+    assert.ok(order[0].endsWith("*") && order.filter((o) => o.endsWith("*")).length === 1, `the first item is not the one suggested: ${order}`);
+    assert.equal(await drawnInOrder(page), true, "the drawn order differs from the document order");
+    assert.equal(await page.evaluate(() => /** @type {HTMLElement} */ (document.activeElement).dataset.action), order[0].slice(0, -1), "the suggested action does not have the focus");
+    await page.keyboard.press("ArrowRight");
+    assert.equal(await page.evaluate(() => /** @type {HTMLElement} */ (document.activeElement).dataset.action), order[1]);
+    await page.keyboard.press("Escape");
+    assert.equal(await page.isHidden("#actions"), true);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("a suggestion that answers late moves nothing under the pointer, and moves first where the pointer is not on the menu", async () => {
+  // Person last in the registry, so its suggestion would move it; the patterns answer after 600 ms.
+  const registry = JSON.parse(ACTIONS_TEXT);
+  registry.actions.push(...registry.actions.splice(registry.actions.findIndex((/** @type {any} */ a) => a.id === "person"), 1));
+  const app = await openLetter(browser, server.origin, {
+    prepare: async (context) => {
+      const body = (/** @type {string} */ text, /** @type {string} */ type) => (/** @type {any} */ route) => route.fulfill({ status: 200, contentType: type, body: text });
+      await context.route(`${server.origin}/data/actions.json`, body(JSON.stringify(registry, null, 2), "application/json"));
+      await context.route(`${server.origin}/js/check-worker.js`, body(`import "./slow-first.js";\nimport "./check-worker.js?own";\n`, "text/javascript"));
+      await context.route(
+        `${server.origin}/js/slow-first.js`,
+        body(`self.addEventListener("message", (e) => { if (e.data.kind === "match") for (const until = Date.now() + 600; Date.now() < until; ); });\n`, "text/javascript"),
+      );
+    },
+  });
+  try {
+    const { page } = app;
+    await page.waitForFunction(() => document.getElementById("work-label")?.textContent === "7 offene Stellen", null, { timeout: 10000 });
+    await doubleClickWord(page, "Herr Reichner", "Reichner");
+    await page.waitForSelector("#actions:not([hidden])");
+    const before = await menuOrder(page);
+    assert.equal(before.at(-1), "person", `the registry order is not shown before the answer: ${before}`);
+    await page.hover("#actions-items button >> nth=1");
+    await page.waitForTimeout(1200);
+    assert.deepEqual(await menuOrder(page), [...before.slice(0, -1), "person*"], "the order changed under the pointer");
+    await page.keyboard.press("Escape");
+    await page.mouse.move(5, 5);
+    await doubleClickWord(page, "Liebe Frau Meingast!", "Meingast");
+    await page.mouse.move(5, 5);
+    await page.waitForTimeout(1200);
+    const after = await menuOrder(page);
+    assert.equal(after[0], "person*", `the late suggestion did not move first: ${after}`);
+    assert.equal(await drawnInOrder(page), true);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("on a phone the document is read: nothing is editable, nothing saves, and one switch shows text or facsimile at the full height", async () => {
+  const app = await openEditor(browser, server.origin, { path: DOC, device: PHONE });
+  try {
+    const { page } = app;
+    assert.equal(await page.evaluate(() => "reading" in document.documentElement.dataset), true, "a phone gets the editor");
+    await page.waitForFunction(() => document.getElementById("workspace")?.dataset.view === "text", null, { timeout: 15000 });
+    assert.equal(await page.getAttribute(".cm-content", "contenteditable"), "false");
+    for (const id of ["tei-save", "view-switch", "check-button", "proposals-button", "actions-button", "work-button", "diff-button", "editor-button", "xml-status"]) {
+      assert.equal(await page.isHidden(`#${id}`), true, `#${id} shows on the phone`);
+    }
+    assert.equal(await page.isVisible(".app-footer .reading-only"), true, "the sentence about editing on a computer is missing");
+    assert.ok(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight + 1), "the page scrolls around the text");
+    for (const id of ["docs-button", "show-text", "show-facs"]) {
+      const box = await page.locator(`#${id}`).boundingBox();
+      assert.ok(box && box.height >= 44, `#${id} is smaller than a finger: ${box?.height}`);
+    }
+
+    // Typing, Ctrl+S and a selection change nothing and open nothing.
+    await page.locator(".cm-content").tap();
+    await page.keyboard.type("abc");
+    await page.keyboard.press("Control+s");
+    await page.keyboard.press("Control+.");
+    await page.waitForTimeout(400);
+    assert.equal(await app.text(), ORIGINAL);
+    assert.equal((await app.writes()).length, 0);
+    assert.equal(await page.isHidden("#actions"), true);
+
+    await page.tap("#show-facs");
+    assert.deepEqual(
+      await page.evaluate(() => [getComputedStyle(/** @type {Element} */ (document.querySelector(".pane-image"))).visibility, getComputedStyle(/** @type {Element} */ (document.querySelector(".pane-text"))).visibility]),
+      ["visible", "hidden"],
+    );
+    await page.tap("#show-text");
+    assert.equal(await page.evaluate(() => getComputedStyle(/** @type {Element} */ (document.querySelector(".pane-text"))).visibility), "visible");
+    assert.equal(await page.getAttribute("#show-text", "aria-pressed"), "true");
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("on a phone a document that is not well-formed says so in a sentence, and the start view offers the list only", async () => {
+  const broken = ORIGINAL.replace("<body>", "<body><p>");
+  assert.notEqual(broken, ORIGINAL);
+  const app = await openEditor(browser, server.origin, {
+    path: DOC,
+    device: PHONE,
+    prepare: (context) => context.route(`${server.origin}/data/o_szd.1222.tei.xml`, (route) => route.fulfill({ status: 200, contentType: "application/xml", body: broken })),
+  });
+  try {
+    const { page } = app;
+    await page.waitForFunction(() => /nicht wohlgeformt/.test(document.getElementById("reading-note")?.textContent ?? ""), null, { timeout: 15000 });
+    assert.equal(await page.isVisible("#reading-note"), true);
+    assert.equal(await page.isHidden("#editor"), true, "the XML shows on the phone");
+    await page.goto(`${server.origin}/`);
+    assert.deepEqual([await page.isHidden("#start-open"), await page.isVisible("#start-docs")], [true, true]);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("a 360 px desktop window stays a full editor", async () => {
+  const app = await openEditor(browser, server.origin, { path: DOC, device: { viewport: { width: 360, height: 740 } } });
+  try {
+    const { page } = app;
+    await page.waitForFunction(() => document.getElementById("wf-label")?.textContent === "Wohlgeformt", null, { timeout: 15000 });
+    assert.equal(await page.evaluate(() => "reading" in document.documentElement.dataset), false);
+    for (const id of ["tei-save", "view-switch", "check-button", "actions-button", "work-button"]) assert.equal(await page.isVisible(`#${id}`), true, `#${id} is missing`);
+    await caretAfter(page, "Liebe Frau Meingast!");
+    await page.keyboard.type("x");
+    const typed = await app.text();
+    assert.equal(typed.length, ORIGINAL.length + 1, "typing did not reach the text");
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});

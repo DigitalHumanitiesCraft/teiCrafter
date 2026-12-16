@@ -879,6 +879,10 @@ async function chooseFromList(page, objectId) {
   await page.waitForFunction((id) => document.getElementById("doc-meta")?.textContent?.startsWith(id), objectId, { timeout: 10000 });
 }
 
+/** The count line of a collection as the list words it; a total of zero is left out. */
+const countLine = (/** @type {number} */ all, /** @type {number} */ accepted, /** @type {number} */ open) =>
+  [`${all} Dokumente`, ...(accepted ? [`${accepted} abgenommen`] : []), ...(open ? [`${open} mit offenen Stellen`] : [])].join(", ");
+
 test("TC-VAL-04 a document left while the open spots of an edited text are checked shows in the list the answer for the text its file holds, never a running check, under every filter and in the totals", { timeout: 90000 }, async () => {
   const app = await openEditor(browser, server.origin, {
     path: "/?doc=data/korrespondenzen/o_szd.1481.tei.xml",
@@ -891,7 +895,7 @@ test("TC-VAL-04 a document left while the open spots of an edited text are check
     await release(page);
     await reads(page, "work-label", "Keine offenen Stellen", 10000);
     const collection = INDEX.collections.find((/** @type {any} */ c) => c.key === "korrespondenzen");
-    const indexLine = `${collection.documents.length} Dokumente | ${collection.documents.filter((/** @type {any} */ d) => d.status === "approved").length} abgenommen | ${collection.documents.filter((/** @type {any} */ d) => d.open > 0).length} mit offenen Stellen`;
+    const indexLine = countLine(collection.documents.length, collection.documents.filter((/** @type {any} */ d) => d.status === "approved").length, collection.documents.filter((/** @type {any} */ d) => d.open > 0).length);
     // An edit starts a check of the open spots, which is held while the document is left.
     await page.evaluate(async () => {
       const { EditorView } = await import("./vendor/codemirror/codemirror.js");
@@ -984,7 +988,7 @@ for (const listOpened of [false, true]) {
         const seen = await entryUnderFilters(page, objectId);
         const count = await page.locator(`.doc-item[data-object="${objectId}"]`).locator(".doc-open-count").allTextContents();
         const withOpen = collection.documents.filter((/** @type {any} */ d) => (d.objectId === objectId ? objectId === "o_szd.1207" : d.open > 0)).length;
-        const line = `${collection.documents.length} Dokumente | 0 abgenommen | ${withOpen} mit offenen Stellen`;
+        const line = countLine(collection.documents.length, 0, withOpen);
         if (objectId === "o_szd.1481") assert.deepEqual({ ...seen, count }, { all: "draft", line, open: "hidden", draft: "draft", approved: "hidden", count: [] });
         else assert.deepEqual({ ...seen, count }, { all: "open", line, open: "open", draft: "open", approved: "hidden", count: ["3"] });
         assert.deepEqual(app.errors, []);
@@ -1096,7 +1100,9 @@ test("TC-VAL-04 while the open spots of the open document are checked it stays v
     await reads(page, "work-label", "Keine offenen Stellen", 10000);
     const collection = INDEX.collections.find((/** @type {any} */ c) => c.key === "korrespondenzen");
     const others = collection.documents.filter((/** @type {any} */ d) => !d.path.endsWith("o_szd.1481.tei.xml"));
-    const line = (/** @type {number} */ open) => `${collection.documents.length} Dokumente | ${others.filter((/** @type {any} */ d) => d.status === "approved").length} abgenommen | ${others.filter((/** @type {any} */ d) => d.open > 0).length + open} mit offenen Stellen`;
+    const accepted = others.filter((/** @type {any} */ d) => d.status === "approved").length;
+    const withOpen = others.filter((/** @type {any} */ d) => d.open > 0).length;
+    const line = (/** @type {number} */ open) => countLine(collection.documents.length, accepted, withOpen + open);
     // Every filter of the list, read in one step while the request for the edited text is held.
     const filters = () =>
       page.evaluate(() => {

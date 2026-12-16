@@ -56,6 +56,8 @@ export async function scenario(t, { browser, origin }, body) {
   const newContext = async (/** @type {object} */ options = {}) => {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true, ...options });
     contexts.push(context);
+    // The person has declined an initials code for the session, so a save does not ask for one; a case that asks removes this.
+    await context.addInitScript(() => sessionStorage.setItem("teicrafter-szd:pseudonym-declined", "1"));
     records.push(await installServices(context, origin));
     return context;
   };

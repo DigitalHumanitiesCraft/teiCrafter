@@ -38,7 +38,6 @@ export function createSettings({ path, load, onChange }) {
   /** The repository folder, once chosen; the registry is written into it. */
   let folder = /** @type {any} */ (null);
   const canPickFolder = "showDirectoryPicker" in globalThis;
-  $("actions-folder").hidden = !canPickFolder;
 
   const current = () => serializeRegistry(comment, actions, lineBreak);
 
@@ -54,10 +53,13 @@ export function createSettings({ path, load, onChange }) {
     return "";
   }
 
+  /** Saving shows only where there is something to save, or a reason why it cannot be. */
   function updateState() {
     const reason = problem();
     const dirty = current() !== savedText;
-    /** @type {HTMLButtonElement} */ ($("actions-save")).disabled = !!reason || !dirty;
+    $("actions-save").hidden = !reason && !dirty;
+    $("actions-folder").hidden = !canPickFolder || (!reason && !dirty);
+    /** @type {HTMLButtonElement} */ ($("actions-save")).disabled = !!reason;
     $("actions-save-reason").textContent = reason || (dirty ? "Ungespeicherte Änderungen an den Aktionen." : "");
     $("actions-save-reason").dataset.state = reason ? "error" : "";
     $("actions-save").textContent = folder ? `In ${path} speichern` : "Als Datei herunterladen";

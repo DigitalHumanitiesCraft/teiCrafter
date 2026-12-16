@@ -8,7 +8,7 @@ import { loadActions } from "../../docs/js/actions.js";
 import { sameLineBreaks } from "../../docs/js/editor.js";
 import { openWorkFor, source } from "../../docs/js/source.js";
 import { openSpots } from "../../docs/js/state.js";
-import { hasLineBreaks, plainText, REFUSED, textView } from "../../docs/js/textview.js";
+import { drawnQuote, hasLineBreaks, plainText, REFUSED, textView } from "../../docs/js/textview.js";
 import { escapeText } from "../../docs/js/lib/escape.js";
 import { TEI_NS, wellFormed, withDocument } from "./parsers.mjs";
 import { referenceEnd } from "../../docs/js/lib/xmlscan.js";
@@ -1002,6 +1002,24 @@ function gapText(gap, out, layout) {
 }
 
 /**
+ * The offsets of the text around the content of each open spot the edition
+ * draws in its meaning: its spots as its detectors find them, and the
+ * delimiters its configuration names for their kind. Offsets count UTF-16
+ * units, as the readings do.
+ * @param {string} text
+ */
+function delimiterOffsets(text) {
+  const at = new Set();
+  for (const s of openSpots(text, openWork)) {
+    const d = source.textView.delimiters?.find((x) => x.key === s.key);
+    if (!d || s.to - s.from <= d.open.length + d.close.length || !text.startsWith(d.open, s.from) || !text.startsWith(d.close, s.to - d.close.length)) continue;
+    for (let q = 0; q < d.open.length; q++) at.add(s.from + q);
+    for (let q = 1; q <= d.close.length; q++) at.add(s.to - q);
+  }
+  return at;
+}
+
+/**
  * The main text as libxml2 reads it, in the notation of readSource below and
  * by the same rules, but from the parsed tree, so that the two readings share
  * neither code nor parser: a line end with the indentation after it as one
@@ -1026,8 +1044,9 @@ function readByLibxml2(text, layout) {
         const kind = c.constructor.name;
         if (kind === "XmlText") {
           for (const part of c.content.split(/((?:\n[ \t]*)+)/)) {
+            const delimiters = delimiterOffsets(part);
             if (/^\n/.test(part)) open().layout = true;
-            else if (part) put(part);
+            else if (part) put(part.split("").filter((_, q) => !delimiters.has(q)).join(""));
           }
         } else if (kind === "XmlCData") put(c.content);
         else if (kind === "XmlElement") {
@@ -1061,15 +1080,17 @@ const nearEvidence = (doc) => {
  * view is to follow and written apart from the view, so that its expectation
  * does not come from the code under test. Text stands as text, a reference as
  * its character, a line end of the source with the indentation after it as
- * one space; at a page break the page stands on a line of its own (⎘), a
+ * one space, the delimiters of an open spot drawn in its meaning as nothing;
+ * at a page break the page stands on a line of its own (⎘), a
  * paragraph or another block starts a line, and in the lines layout every
  * <lb/> starts one, two of them an empty line; in the flow layout an <lb/>
  * is a space, none after a hyphen. An empty mark stands as a box (□).
  * Comments and processing instructions stand as nothing. For each source
  * offset, lo and hi bound where a caret there is drawn in the reading.
+ * Without `meaning` the delimiters stand as text.
  * @param {string} doc @param {"lines" | "flow"} layout
  */
-function readSource(doc, layout) {
+function readSource(doc, layout, meaning = true) {
   const cfg = source.textView;
   const start = doc.indexOf(">", doc.indexOf("<body", doc.indexOf("<text"))) + 1;
   const end = doc.lastIndexOf("</body>");
@@ -1103,8 +1124,14 @@ function readSource(doc, layout) {
     started = true;
     out += ch;
   };
+  const delimiters = meaning ? delimiterOffsets(doc) : new Set();
   const characters = (/** @type {number} */ a, /** @type {number} */ b) => {
     for (let q = a; q < b; ) {
+      if (delimiters.has(q)) {
+        hidden(q, q + 1);
+        q++;
+        continue;
+      }
       const layoutRun = /^(?:\r?\n[ \t]*)+/.exec(doc.slice(q, b));
       if (layoutRun) {
         hidden(q, q + layoutRun[0].length);
@@ -1360,7 +1387,7 @@ test("TC-SEC-02 the independent reading puts a space, a line and a page where th
   for (const layout of /** @type {const} */ (["lines", "flow"])) {
     const { state, tv } = stateWith(LETTER, layout);
     const read = readSource(LETTER, layout).text;
-    const drawn = tv.drawn(state).replace(/Kopfdaten[^]*/, "").replace(/Seite \d+/g, "⎘").replace(/([^]*)/g, "$1");
+    const drawn = tv.drawn(state).replace(/Seite \d+/g, "⎘").replace(/([^]*)/g, "$1");
     // Badges stand for their marker; the reader keeps the marker.
     assert.equal(drawn.replace(/[ \t]*\n[ \t]*/g, "\n").trim(), read.replace(/\[\?\]/g, "?").replace(/[ \t]*\n[ \t]*/g, "\n").trim(), layout);
   }
@@ -1705,6 +1732,13 @@ for (const [layout, seed, separator] of /** @type {const} */ ([["lines", 1222, "
       if (reading.text === read.text) fail(`the source changed and nothing a reader sees (${said.join(" / ")})`);
       if (!expect) continue;
       const found = changedAt(read.text, reading.text, read.lo[head], read.hi[head], expect);
+      // An edit that breaks or forms a marker drawn in its meaning, such as a
+      // pasted line end in an insertion, also shows or hides its delimiters;
+      // it is judged on the readings that keep them.
+      if (!found && delimiterOffsets(doc).size !== delimiterOffsets(now).size) {
+        const raw = readSource(doc, layout, false);
+        if (changedAt(raw.text, readSource(now, layout, false).text, raw.lo[head], raw.hi[head], expect)) continue;
+      }
       if (!found) fail(`what a reader sees changed other than by the key at the caret: ${JSON.stringify(read.text.slice(read.lo[head] - 15, read.hi[head] + 15))} became ${JSON.stringify(reading.text.slice(read.lo[head] - 15, read.hi[head] + 16))}`);
       if (!("insert" in expect) || !found?.plain) continue;
       // Typed text stands on the line the caret was drawn on, counted from the first text.
@@ -1756,4 +1790,98 @@ test("TC-SEC-02 TC-FID-02 a drawn empty line before the first text is editable, 
   const typed = e.state.update({ changes: { from: afterFirstLb, insert: "X" }, selection: EditorSelection.cursor(afterFirstLb + 1), userEvent: "input.type" }).state.sliceDoc();
   assert.equal(typed, withEmpty.slice(0, afterFirstLb) + "X" + withEmpty.slice(afterFirstLb));
   assert.deepEqual(await reported(), []);
+});
+
+test("open deletions and insertions are drawn in their meaning: their delimiters are hidden, their content is marked by kind, the source stays as it is, and a broken marker shows its text again", async () => {
+  for (const layout of /** @type {const} */ (["lines", "flow"])) {
+    const { state, tv } = stateWith(LETTER, layout);
+    const drawn = drawnOf(state, tv);
+    assert.ok(drawn.includes("Dr. Hamb[?]"), JSON.stringify(drawn.slice(drawn.indexOf("Dr. H"), drawn.indexOf("Dr. H") + 20)));
+    assert.ok(drawn.includes("ich bitte sende ich selbst"), "the insertion without its braces");
+    assert.ok(!/~~|[{}]/.test(drawn), "no delimiter is drawn");
+    assert.equal(state.sliceDoc(), LETTER, "drawing changes no byte");
+    const built = /** @type {any} */ (tv.info(state));
+    const del = LETTER.indexOf("~~amb~~");
+    const add = LETTER.indexOf("{sende ich selbst}");
+    assert.deepEqual(
+      built.hidden.filter((/** @type {any} */ h) => h.kind === "delimiter").slice(0, 4).map((/** @type {any} */ h) => LETTER.slice(h.from, h.to)),
+      ["~~", "~~", "{", "}"],
+    );
+    /** @type {string[]} */
+    const meanings = [];
+    for (const c = built.deco.iter(); c.value; c.next()) if (/tv-meaning/.test(c.value.spec.class ?? "")) meanings.push(`${c.value.spec.class}:${LETTER.slice(c.from, c.to)}`);
+    assert.deepEqual(meanings.slice(0, 2), ["tv-meaning tv-meaning-del:amb", "tv-meaning tv-meaning-add:sende ich selbst"]);
+    // The open spot keeps its delimiters, so F8 selects the marker the annotation action takes.
+    const spot = openSpots(LETTER, openWork).find((s) => s.key === "del");
+    assert.deepEqual([spot?.from, spot?.to], [del, del + 7]);
+    const selected = state.update({ selection: EditorSelection.range(del, del + 7) }).state.selection.main;
+    assert.deepEqual([selected.from, selected.to], [del, del + 7]);
+    assert.ok(add > del);
+  }
+  // Typing over the content and the closing delimiter breaks the marker, and its text shows again.
+  const { state, tv } = stateWith(LETTER);
+  const del = LETTER.indexOf("~~amb~~");
+  const broken = state.update({ changes: { from: del + 2, to: del + 7, insert: "x" }, userEvent: "input.type" }).state;
+  assert.equal(broken.sliceDoc(), `${LETTER.slice(0, del + 2)}x${LETTER.slice(del + 7)}`);
+  assert.ok(drawnOf(broken, tv).includes("Dr. H~~x[?]"));
+  assert.deepEqual(await reported(), []);
+});
+
+test("beside the hidden delimiters of an open spot the keys work on what is drawn: Delete and Backspace take its letters, typing stands outside before it and inside at its end, at a line start behind the line break and before the delimiter, and a selection of a delimiter alone is refused", async () => {
+  const doc = teiDoc("<p>\n      <lb/>Dr. H~~amb~~ und\n      <lb/>~~beta~~ gamma</p>");
+  const { state, tv } = stateWith(doc);
+  const del = doc.indexOf("~~amb~~");
+  // The places before and behind the opening delimiter are one place, before it.
+  const start = tv.visiblePos(state, del + 2);
+  assert.equal(start, del);
+  const at = caretTo(state, start);
+  const run = (/** @type {EditorState} */ s, /** @type {string} */ key) => {
+    let next = s;
+    /** @type {any} */ (defaultKeymap.find((b) => b.key === key)?.run)(commandView(s, tv, (/** @type {any} */ tr) => { next = tr.state; }));
+    return next.sliceDoc();
+  };
+  assert.equal(run(at, "Delete"), doc.replace("~~amb~~", "~~mb~~"));
+  assert.equal(edited(at, start, start, "X"), doc.replace("H~~amb", "HX~~amb"));
+  const end = tv.visiblePos(state, del + 7);
+  assert.equal(end, del + 5, "at the end of its content the caret rests inside");
+  assert.equal(run(caretTo(state, end), "Backspace"), doc.replace("~~amb~~", "~~am~~"));
+  assert.equal(edited(state, end, end, "s"), doc.replace("~~amb~~", "~~ambs~~"));
+  // At the start of a line: behind <lb/>, before the delimiter; Backspace joins the lines.
+  const beta = doc.indexOf("~~beta~~");
+  const lineStart = tv.visiblePos(state, beta + 2);
+  assert.equal(lineStart, beta);
+  assert.equal(edited(state, lineStart, lineStart, "Y"), doc.replace("<lb/>~~beta", "<lb/>Y~~beta"));
+  assert.equal(run(caretTo(state, lineStart), "Backspace"), doc.replace(" und\n      <lb/>~~beta", " und~~beta"));
+  // A delimiter alone is source the view does not show.
+  refusals.length = 0;
+  assert.equal(edited(state, del, del + 2, "", "input.replace"), doc);
+  assert.deepEqual(await reported(), ["Nichts gelöscht: Die Auswahl enthält nur Quelltext, den die Textansicht nicht zeigt. Die XML-Ansicht zeigt den Quelltext."]);
+  assert.equal(edited(state, del + 1, del + 1, "Z"), doc);
+  assert.match(String((await reported())[0]), /Marker einer offenen Stelle/);
+});
+
+test("the text view starts with the main text: no note about the header and no empty line before the first page or paragraph", () => {
+  for (const layout of /** @type {const} */ (["lines", "flow"])) {
+    const { state, tv } = stateWith(LETTER, layout);
+    const drawn = drawnOf(state, tv, state.doc.length, true);
+    assert.ok(!drawn.includes("Kopfdaten"), "the note is gone");
+    assert.ok(drawn.startsWith("{tv-page-line}[Seite 1]\n{tv-block-start}Hotel Westminster"), JSON.stringify(drawn.slice(0, 80)));
+    const plain = teiDoc("<p>\n      <lb/>Erste Zeile\n      <lb/>zweite</p>");
+    const p = stateWith(plain, layout);
+    assert.ok(drawnOf(p.state, p.tv, p.state.doc.length, true).startsWith("{tv-block-start}Erste Zeile"), layout);
+  }
+  // The notes for a document without a shown part or without text stay.
+  const { state, tv } = stateWith(teiDoc("<p></p>"));
+  assert.match(labelOf(state, tv), /noch keinen Text/);
+});
+
+test("the menu quotes a selection in the text view as the view draws it, without markers and badges, and in the XML view as the source", () => {
+  const { state } = stateWith(LETTER);
+  const unclear = LETTER.indexOf("H~~amb~~[?]");
+  assert.equal(drawnQuote(state, unclear, unclear + "H~~amb~~[?]".length), "Hamb");
+  const add = LETTER.indexOf("{sende ich selbst}");
+  assert.equal(drawnQuote(state, add, add + "{sende ich selbst}".length), "sende ich selbst");
+  const across = LETTER.indexOf("Dr. Eugen");
+  assert.equal(drawnQuote(state, across, LETTER.indexOf("Dortmunderstr")), "Dr. Eugen Wolbe, Berlin N.W.21,");
+  assert.equal(drawnQuote(EditorState.create({ doc: LETTER }), unclear, unclear + 11), null);
 });

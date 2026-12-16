@@ -1,5 +1,5 @@
-// The action menu at the selection: it quotes the marked text, suggests the
-// action whose marker the selection carries, and works by pointer, Ctrl+.,
+// The action menu at the selection: it quotes the marked text, puts the
+// action the selection calls for first, and works by pointer, Ctrl+.,
 // arrow keys and each action's letter key. Its items come from the action
 // registry (js/actions.js). Actions without a dialog wrap at once; the others
 // hand over to their dialog.
@@ -7,6 +7,7 @@
 import { tags, wrapChanges } from "./actions.js";
 import { scan, textProblem } from "./lib/xmlscan.js";
 import { unreadable } from "./state.js";
+import { drawnQuote } from "./textview.js";
 import { $, icon } from "./ui.js";
 
 /**
@@ -48,15 +49,17 @@ function insideReference(text, pos) {
  *   markupNote: () => string,
  *   lineBreak?: string,
  *   match: (text: string, actions: import("./actions.js").LoadedAction[]) => Promise<Matched>,
+ *   spotAction?: () => string | null,
  * }} options `onDialog` opens the dialog an action names, `onNext` selects
  * the next open spot, `report` names a refusal in a calm tone, `markupNote`
  * says in the words of the current view why a selection with markup cannot
  * be annotated, `lineBreak` names the empty line-break element a selection
  * may span, so a name broken across lines becomes one element, `match` asks
  * what the patterns of the actions say about a selection, which runs off the
- * main thread under a time limit and may end without a result
+ * main thread under a time limit and may end without a result, `spotAction`
+ * names the action of the open spot the selection is, known at once
  */
-export function createActionMenu({ editor, onDialog, onNext, report, markupNote, lineBreak, match }) {
+export function createActionMenu({ editor, onDialog, onNext, report, markupNote, lineBreak, match, spotAction = () => null }) {
   const menu = $("actions");
   const box = $("actions-items");
   /** @type {import("./actions.js").LoadedAction[]} */
@@ -83,6 +86,22 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
     });
     box.replaceChildren(...items);
     $("actions-empty").hidden = items.length > 0;
+  }
+
+  /**
+   * Puts the suggested action first and marks it, the others in the order of
+   * the registry after it, so the order in the document is the order shown and
+   * the arrow keys follow it. Without a suggestion the registry order returns.
+   * @param {string | null} id
+   */
+  function suggest(id) {
+    const first = items.find((b) => b.dataset.action === id);
+    const order = first ? [first, ...items.filter((b) => b !== first)] : [...items].sort((a, b) => actions.findIndex((x) => x.id === a.dataset.action) - actions.findIndex((x) => x.id === b.dataset.action));
+    for (const b of items) b.toggleAttribute("data-suggested", b === first);
+    if (order.some((b, i) => b !== items[i])) {
+      items = order;
+      box.replaceChildren(...items);
+    }
   }
 
   /** The refusal for the current selection in the words of the view, "empty" or "". */
@@ -152,20 +171,24 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
     for (const b of items) b.disabled = !!problem;
     // The marked text is quoted in the menu, so the judgement is made on what is
     // actually selected even where the menu covers part of the line.
-    const { text } = editor.selection();
+    const { from, to, text } = editor.selection();
     const matched = note ? null : ask(text);
     const mine = ++opening;
     enterWaits = false;
-    $("actions-quote").textContent = `„${text.length > 90 ? `${text.slice(0, 87)}…` : text}“`;
+    // The text view quotes what it draws, without markers; the XML view the source.
+    const quoted = drawnQuote(editor.state, from, to) ?? text;
+    $("actions-quote").textContent = `„${quoted.length > 90 ? `${quoted.slice(0, 87)}…` : quoted}“`;
     $("actions-note").textContent = note;
     $("actions-note").hidden = !note;
-    for (const b of items) b.removeAttribute("data-suggested");
+    // An open spot names its action at once; else the patterns answer, usually within moments.
+    const known = note ? null : spotAction();
+    suggest(known);
     menu.hidden = false;
     position();
     // Without a suggestion Enter must not apply an arbitrary action, so the
     // menu itself takes the focus; the arrow keys still reach every item. That
     // also holds until the patterns have answered.
-    if (withFocus) menu.focus();
+    if (withFocus) /** @type {HTMLElement} */ ((known && items[0]) || menu).focus();
     /** @param {Matched} answer */
     const show = (answer) => {
       if (mine !== opening || menu.hidden || editor.selection().text !== text) return;
@@ -175,7 +198,11 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
         position();
         return;
       }
-      for (const b of items) b.toggleAttribute("data-suggested", b.dataset.action === answer.suggested);
+      // What the open spot named stays; a late answer moves nothing under the pointer or the focus.
+      if (known) return;
+      const settled = !menu.matches(":hover") && !items.includes(/** @type {any} */ (document.activeElement));
+      if (settled) suggest(answer.suggested);
+      else for (const b of items) b.toggleAttribute("data-suggested", b.dataset.action === answer.suggested);
       if (!withFocus || document.activeElement !== menu) return;
       // Without a suggestion the focus stays on the menu, so an Enter pressed before the answer applies nothing.
       const target = items.find((b) => b.dataset.action === answer.suggested);

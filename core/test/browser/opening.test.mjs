@@ -306,14 +306,14 @@ test("TC-FID-03 TC-FID-05 a dropped UTF-32 file with a byte order mark is refuse
 test("TC-FID-05 a file dropped while a dialog is open is refused, so the dialog never writes into a document that replaced its own", async () => {
   const app = await openLetter(browser, server.origin);
   try {
-    await app.page.click("#editor-button");
-    await app.page.waitForSelector("#editor-dialog[open]");
-    await dropFiles(app.page, "#editor-dialog", [{ name: OTHER_NAME, bytes: OTHER }]);
+    await app.page.click("#actions-button");
+    await app.page.waitForSelector("#actions-dialog[open]");
+    await dropFiles(app.page, "#actions-dialog", [{ name: OTHER_NAME, bytes: OTHER }]);
     await says(app.page, /Nicht geöffnet/);
     assert.equal(await status(app.page), "Nicht geöffnet: Ein Dialog ist offen. Bitte zuerst den Dialog schließen und die Datei dann erneut ablegen.");
     assert.equal(await app.text(), ORIGINAL);
     assert.ok((await app.page.locator("#doc-meta").textContent())?.startsWith("o_szd.1222.tei.xml"));
-    assert.equal(await app.page.locator("#editor-dialog").isVisible(), true);
+    assert.equal(await app.page.locator("#actions-dialog").isVisible(), true);
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();

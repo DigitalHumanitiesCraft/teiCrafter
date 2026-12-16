@@ -1023,3 +1023,94 @@ test("TC-SEC-02 typing over a selected page break is refused with the reason, an
     await app.close();
   }
 });
+
+test("open spots are drawn in their meaning: no marker characters, the deletion struck through and the insertion raised, both still open; the badge never wraps apart from its word; the text starts with its first page, without a note about the header; the source stays as it is", async () => {
+  const app = await openLetter(browser, server.origin);
+  try {
+    const { page } = app;
+    const before = await app.text();
+    await page.click("#view-text");
+    await page.waitForSelector(".cm-textview");
+    for (const layout of ["lines", "flow"]) {
+      await page.click(`#layout-${layout}`);
+      await page.waitForTimeout(200);
+      assert.equal(await page.locator(".tv-head").count(), 0, "no note above the text");
+      const first = await page.evaluate(() => {
+        const line = document.querySelector(".cm-line");
+        return { cls: line?.className, text: line?.textContent };
+      });
+      assert.match(String(first.cls), /tv-page-line/, "the first drawn line is the first page, no empty line before it");
+      assert.equal(first.text, "Seite 1");
+      await page.locator(".cm-line", { hasText: "Goetzfried" }).first().scrollIntoViewIfNeeded();
+      const drawn = await page.evaluate(() => {
+        const del = /** @type {HTMLElement} */ (document.querySelector(".tv-meaning-del"));
+        const add = /** @type {HTMLElement} */ (document.querySelector(".tv-meaning-add"));
+        const open = (/** @type {HTMLElement} */ el) => /** @type {HTMLElement} */ (el.closest(".tv-open"));
+        const lineOf = (/** @type {HTMLElement} */ el) => /** @type {HTMLElement} */ (el.closest(".cm-line")).textContent;
+        return {
+          del: del.textContent,
+          delLine: lineOf(del),
+          strike: getComputedStyle(del).textDecorationLine,
+          delOpen: getComputedStyle(open(del)).textDecorationStyle,
+          add: add.textContent,
+          addLine: lineOf(add),
+          raised: open(add).getBoundingClientRect().bottom < add.closest(".cm-line").getBoundingClientRect().bottom - 4,
+          addOpen: getComputedStyle(open(add)).textDecorationStyle,
+          accepted: [...document.querySelectorAll(".tv-el-del, .tv-el-add")].length,
+        };
+      });
+      assert.equal(drawn.del, "amb");
+      assert.match(drawn.delLine, /Dr\. Hamb\?/, drawn.delLine);
+      assert.match(drawn.strike, /line-through/);
+      assert.equal(drawn.delOpen, "dashed", "the deletion is still drawn as open");
+      assert.equal(drawn.add, "sende ich selbst");
+      assert.match(drawn.addLine, /ich bitte sende ich selbst( nur|$)/, drawn.addLine);
+      assert.ok(drawn.raised, "the insertion is raised");
+      assert.equal(drawn.addOpen, "dashed", "the insertion is still drawn as open");
+      assert.ok(!/~~|[{}]/.test(await shownText(page)), "no marker character is drawn");
+    }
+    // At every measure the badge stands on the line of the word it follows.
+    const apart = await page.evaluate(async () => {
+      const content = /** @type {HTMLElement} */ (document.querySelector(".cm-content"));
+      const found = [];
+      for (let w = 160; w <= 640; w += 2) {
+        content.style.maxWidth = `${w}px`;
+        await new Promise((r) => requestAnimationFrame(() => r(undefined)));
+        for (const badge of document.querySelectorAll(".tv-badge")) {
+          // The last character drawn before the badge.
+          const walk = document.createTreeWalker(content, NodeFilter.SHOW_TEXT);
+          walk.currentNode = badge;
+          let prev = walk.previousNode();
+          while (prev && !prev.textContent?.trim()) prev = walk.previousNode();
+          if (!prev?.textContent) continue;
+          const range = document.createRange();
+          range.setStart(prev, prev.textContent.length - 1);
+          range.setEnd(prev, prev.textContent.length);
+          const word = range.getBoundingClientRect();
+          const b = badge.getClientRects()[0];
+          if (b && (b.top + b.bottom) / 2 > word.bottom) found.push(`${w}px: ${prev.textContent}`);
+        }
+      }
+      content.style.maxWidth = "";
+      return found;
+    });
+    assert.deepEqual(apart.slice(0, 5), []);
+    // The menu quotes what the text view draws, and the source in the XML view.
+    const quote = async () => {
+      await selectText(page, "H~~amb~~[?]");
+      await page.keyboard.press("Control+.");
+      await page.waitForSelector("#actions:not([hidden])");
+      const q = await label(page, "#actions-quote");
+      await page.keyboard.press("Escape");
+      return q;
+    };
+    assert.equal(await quote(), "„Hamb“");
+    await page.click("#view-xml");
+    await page.waitForFunction(() => !document.querySelector(".cm-textview"));
+    assert.equal(await quote(), "„H~~amb~~[?]“");
+    assert.equal(await app.text(), before, "drawing changed the document");
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
