@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TEI xmlns="http://www.tei-c.org/ns/1.0" xml:lang="en">
+  <teiHeader>
+    <fileDesc>
+      <titleStmt>
+        <title>Song (She dwelt among th’ untrodden ways)</title>
+        <author>William Wordsworth</author>
+        <respStmt xml:id="resp-transcription">
+          <resp>Transcription from the page image of the 1800 print, TEI encoding and annotation, produced by an LLM agent (Claude Code) and not yet verified by a person</resp>
+          <orgName>Digital Humanities Craft OG</orgName>
+        </respStmt>
+      </titleStmt>
+      <publicationStmt>
+        <publisher>Digital Humanities Craft OG</publisher>
+        <date when="2026-12-16">2026-12-16</date>
+        <ptr target="https://github.com/DigitalHumanitiesCraft/teiCrafter"/>
+        <availability>
+          <licence target="https://creativecommons.org/publicdomain/mark/1.0/">The text of the poem is in the public domain. William Wordsworth died in 1850, and the poem was printed in 1800.</licence>
+          <licence target="https://creativecommons.org/licenses/by/4.0/">The transcription and the TEI encoding stand under the Creative Commons Attribution 4.0 International licence.</licence>
+        </availability>
+      </publicationStmt>
+      <sourceDesc>
+        <bibl>
+          <author>William Wordsworth</author>
+          <title level="m">Lyrical Ballads, with Other Poems. In Two Volumes</title>
+          <biblScope unit="volume">2</biblScope>
+          <pubPlace>London</pubPlace>
+          <publisher>Printed for T. N. Longman and O. Rees, Paternoster-Row, by Biggs and Co. Bristol</publisher>
+          <date when="1800">1800</date>
+          <biblScope unit="page">52</biblScope>
+          <ref target="https://archive.org/details/lyricalballadswi03word">Scan of a copy of Duke University Libraries at the Internet Archive</ref>
+          <ref target="https://commons.wikimedia.org/w/index.php?title=File:Lyrical_ballads,_Volume_2,_Wordsworth,_1800.djvu&amp;page=60">Page image used for the transcription, Wikimedia Commons, page 60 of the file</ref>
+        </bibl>
+      </sourceDesc>
+    </fileDesc>
+    <encodingDesc>
+      <editorialDecl>
+        <normalization>
+          <p>Words, spelling, capitals and punctuation follow the print, including the apostrophes in th’, liv’d and ceas’d. The space the print sets before an exclamation mark and a semicolon is not reproduced.</p>
+        </normalization>
+        <hyphenation eol="none">
+          <p>No word is divided at the end of a line. The hyphen in Half-hidden belongs to the word and is kept.</p>
+        </hyphenation>
+        <correction>
+          <p>The text is not corrected.</p>
+        </correction>
+        <interpretation>
+          <p>Beyond verse lines and stanzas, only the name of a person is marked. Typography (the heading SONG., the rules beneath it, the indentation of the even lines and the italics of liv’d) is not encoded, and the page image is the reference for it.</p>
+        </interpretation>
+      </editorialDecl>
+    </encodingDesc>
+  </teiHeader>
+  <standOff>
+    <listPerson>
+      <person xml:id="lucy">
+        <persName>Lucy</persName>
+        <note>Named in line 10 of this poem. The poem gives no further facts about her.</note>
+      </person>
+    </listPerson>
+  </standOff>
+  <text>
+    <body>
+      <lg type="stanza">
+        <l n="1">She dwelt among th’ untrodden ways</l>
+        <l n="2">Beside the springs of Dove,</l>
+        <l n="3">A Maid whom there were none to praise</l>
+        <l n="4">And very few to love.</l>
+      </lg>
+      <lg type="stanza">
+        <l n="5">A Violet by a mossy stone</l>
+        <l n="6">Half-hidden from the Eye!</l>
+        <l n="7">— Fair, as a star when only one</l>
+        <l n="8">Is shining in the sky!</l>
+      </lg>
+      <lg type="stanza">
+        <l n="9">She liv’d unknown, and few could know</l>
+        <l n="10">When <persName ref="#lucy">Lucy</persName> ceas’d to be;</l>
+        <l n="11">But she is in her Grave, and Oh!</l>
+        <l n="12">The difference to me.</l>
+      </lg>
+    </body>
+  </text>
+</TEI>
