@@ -105,7 +105,6 @@ szd-teiCrafter reports its needs of the core here, and a later need arrives as a
 
 Each with its options and the session's recommendation.
 
-- The deterministic starter of TC-NFR-03, the one open question of scope. Build it before version 1.0, or take it out. The recommendation is to take it up after version 1.0, because no edition and no trial uses it.
 - The documents under [`frozen/`](INDEX.md#frozen-application-and-paused-library), which describe code that has left the current state. Keep them, or delete them after their findings are harvested. The recommendation is to harvest them, then delete them with a yes per document.
 - Who examines before version 1.0. A fresh context of the same family of LLM, one of another family, or a person from outside as well. The recommendation is another family where one is available, because builder and examiner of one family can share a misreading, and the person from outside after version 1.0.
 - A type check and a lint of the core. Add them with the test refactoring or with the mandatory check. The recommendation is with the test refactoring, which rewrites the checks anyway.

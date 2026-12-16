@@ -80,6 +80,7 @@ The operator opened a letter, marked a salutation and a date and accepted the lo
 - „das nimtm eigentlich viel ein. oder? das ann mn optimieren?“ One button for the font size opens a small panel with the three old controls. Status: open.
 - „udn wie funktinieren dei tastatur short cuts?“ The editor explains its keyboard shortcuts in one place. Status: open.
 - „ich möchte auch leere neue tei xml anlegen können. also so eien grundstruktur.“ The documents dialog creates a new document from a template of the edition. Status: open.
+- „weil ich will ja auch ein .txt reinalden könenn udn darasu ein tei xml machen.“ Opening a text file makes a new document from the template by fixed rules for lines, paragraphs and pages. This decides the open question on the starter of TC-NFR-03. Status: open, tried in a practice copy.
 - „wenn ich ein <p> anlege soll es autoamtisch das schließende auch gleich angelegt werden?“ A question of the operator against the rule that typing writes only the typed characters. Status: undecided.
 
 ## Requirements carried over from the SZD editor
