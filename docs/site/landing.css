@@ -4,6 +4,7 @@
 :root {
   color-scheme: light dark;
   --surface: light-dark(#FAFAF7, #15181D);
+  --panel: light-dark(#FFFFFF, #20252C);
   --text: light-dark(#1A1A1A, #ECEFF3);
   --body: light-dark(#2D3A4A, #C9D0D9);
   --border: light-dark(#D0D4DC, #3A424D);
@@ -11,7 +12,7 @@
   --gold: #F7A824; /* TEI yellow */
   --gold-hover: light-dark(#DE9712, #FFBE4D);
   --link: light-dark(#0059A8, #8CBDF0);
-  --example: light-dark(#A14A07, #F2A541);
+  --edge: max(1rem, (100% - 98rem) / 2); /* the content ends where header and footer end */
   --serif: Georgia, "Times New Roman", serif;
   --mono: ui-monospace, "Cascadia Code", Consolas, monospace;
 }
@@ -27,57 +28,57 @@ body {
 a { color: var(--link); text-underline-offset: 3px; }
 a:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 
+/* Header and footer have the measures of the editor's own, so both read as one site. */
 header {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 0.75rem;
-  min-height: 3rem;
-  padding: 0.25rem 1rem;
-  background: linear-gradient(color-mix(in srgb, var(--header) 88%, white), var(--header));
+  min-height: 3.3rem;
+  padding: 0.5rem var(--edge);
+  background: var(--header);
 }
 header, header a { color: #FFF; }
-header nav { display: flex; align-items: center; gap: 0.75rem; font-size: 0.875rem; }
-header nav a { text-decoration: none; }
-header nav a:hover { text-decoration: underline; }
+header a { text-decoration: none; }
+svg { width: 1.1em; height: 1.1em; fill: currentColor; }
+.button, footer a { display: inline-flex; align-items: center; gap: 0.4rem; }
 .name { font: 600 1.125rem var(--mono); }
 .name i { font-style: normal; color: var(--gold); }
 .pill {
-  padding: 0.25rem 0.6rem;
+  padding: 0.2rem 0.6rem;
   border-radius: 999px;
   background: rgb(255 255 255 / 0.16);
-  font-size: 0.75rem;
-  font-weight: 600;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
+  font-size: 0.8125rem;
   white-space: nowrap;
 }
 
-main { max-width: 67rem; margin: 0 auto; padding: 4rem 1rem; }
-main p { max-width: 65ch; }
+main { padding: clamp(2rem, 5vw, 4rem) var(--edge); }
+main p, ol { max-width: 60ch; }
 
 h1, h2 { font-family: var(--serif); color: var(--text); line-height: 1.2; text-wrap: balance; }
-h1 { font-size: clamp(1.9rem, 1.4rem + 2vw, 2.5rem); margin-bottom: 1.25rem; }
+h1 { font-size: clamp(1.9rem, 1.3rem + 2vw, 3.1rem); margin-bottom: 1.25rem; }
 h2 { font-size: 1.5rem; margin-bottom: 1rem; }
-h3 { font-size: 1.125rem; color: var(--text); }
+
+/* The picture stands beside the text as soon as its own text stays readable. */
+.hero { display: grid; gap: 2.5rem 3.5rem; align-items: center; }
+@media (width >= 68rem) { .hero { grid-template-columns: minmax(24rem, 4fr) 7fr; } }
 
 .lede { font-size: 1.125rem; margin-bottom: 1.25rem; }
-.note { font-size: 0.875rem; margin-bottom: 1.5rem; }
 
-.open { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.5rem; }
+.open { max-width: none; display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1rem; }
 .button {
-  padding: 0.6rem 1.5rem;
+  padding: 0.6rem 1.25rem;
   border-radius: 4px;
+  border: 1px solid var(--gold);
   background: var(--gold);
   color: #1A1A1A;
   font-weight: 600;
   text-decoration: none;
 }
 .button:hover { background: var(--gold-hover); }
+.button.second { background: none; border-color: currentColor; color: var(--text); }
 .button:focus-visible { outline-color: var(--text); }
-.example { color: var(--example); font-weight: 600; }
 
-figure { margin-top: 2.5rem; }
 figure img {
   display: block;
   width: 100%;
@@ -86,11 +87,49 @@ figure img {
   border-radius: 8px;
   box-shadow: 0 6px 24px rgb(0 0 0 / 0.12);
 }
-figcaption { max-width: 85ch; margin-top: 0.75rem; font-size: 0.8125rem; }
+figcaption { max-width: none; margin-top: 0.75rem; font-size: 0.8125rem; }
 
 section { margin-top: 4rem; }
-section p + p { margin-top: 0.75rem; }
-ul { list-style: none; padding: 0; display: grid; gap: 1.5rem; }
+ol { padding-left: 1.5rem; }
+li { padding-left: 0.25rem; }
+li + li { margin-top: 0.5rem; }
+li::marker { color: var(--text); font-weight: 600; }
+section p { margin-top: 1rem; }
+.note { font-size: 0.8125rem; }
+
+/* Text and prompt stand side by side where both keep a readable width. */
+.adapt { display: grid; gap: 1.5rem 3.5rem; }
+@media (width >= 56rem) { .adapt { grid-template-columns: minmax(20rem, 4fr) 7fr; } }
+.prompt { position: relative; min-width: 0; }
+pre {
+  padding: 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  font: 0.875rem/1.6 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#copy {
+  position: absolute;
+  inset: 0.75rem 0.75rem auto auto;
+  padding: 0.35rem 1rem;
+  border: 0;
+  border-radius: 4px;
+  background: var(--gold);
+  color: #1A1A1A;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+/* On a narrow screen the button would cover the first line. */
+@media (width < 40rem) {
+  #copy { inset: 1rem auto auto 1.25rem; }
+  #copy:not([hidden]) + pre { padding-top: 4rem; }
+}
+#copy:hover { background: var(--gold-hover); }
+#copy:focus-visible, pre:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
 
 footer {
   display: flex;
@@ -98,10 +137,10 @@ footer {
   justify-content: space-between;
   align-items: center;
   gap: 0.5rem 1.5rem;
-  padding: 0.75rem 1rem;
+  padding: 0.25rem var(--edge);
+  min-height: 2.1rem;
   border-top: 1px solid var(--border);
-  font-size: 0.875rem;
+  font-size: 0.8125rem;
 }
 footer nav { display: flex; gap: 1.5rem; }
 footer a { color: var(--body); }
-footer img { vertical-align: middle; }

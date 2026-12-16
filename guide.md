@@ -2,11 +2,39 @@
 
 This guide leads an edition project from its sources to an editor of its own built on the teiCrafter core. It is written for the people of the project, who know their sources and TEI, and for the coding agent that works with them. The agent carries out every technical step. Each step says what the people decide and how they recognise that the result is right, so nobody has to read code.
 
-To begin, give your coding agent this repository and your texts and say: "Read guide.md of teiCrafter and set up an editor for the texts in this folder. Ask us whenever a step needs our decision."
+To begin, open the folder with your material in your coding agent and give the agent this prompt, which also stands on the [start page](https://dhcraft.org/teiCrafter/#adapt).
+
+```text
+Adapt teiCrafter to my edition:
+https://github.com/DigitalHumanitiesCraft/teiCrafter
+
+Clone the repository, read guide.md, and tell me in a few sentences what teiCrafter can do for me. Look at my material in this folder.
+
+Then ask me, one step at a time:
+- What do I want to annotate, and what for?
+- What is the material, and may it be published?
+- Do I already have ideas for the encoding in TEI?
+Where I have none, make a proposal with examples from my texts and links to the TEI Guidelines.
+
+Build the editor when I agree. Keep your messages short and in plain words, and publish nothing without asking me.
+```
+
+## How the agent works with you
+
+These rules are addressed to the agent.
+
+- Clone teiCrafter into the subfolder `teiCrafter` of the folder you were opened in, or use the clone that is already there, and change nothing in it. `docs/edition/` and `docs/data/` show a small edition, and `test/editions/szd/` shows a larger one with registers and many documents.
+- Read the material yourself before you ask about it, and ask nothing that the files already answer. Find out where the material is, in what form it is (TEI, plain text, images), whether there are facsimiles and whether it may be published.
+- Ask first what the annotation is for, because the choice of elements depends on it, and propose no element before the answer. Put at most three questions into one message, each a single decision that can be answered in a sentence, and wait for the answer. The people decide, and you propose with passages from their texts, naming the file of each passage, and with links to the [TEI Guidelines](https://tei-c.org/Vault/P5/4.11.0/doc/tei-p5-doc/en/html/index.html).
+- Compare a page of the transcription with its image before you convert it, and tell the people where they differ. Whether the transcription or the image counts is their decision.
+- Validate every example of an encoding against the schema in `docs/core/schemas/` before you propose it.
+- Summarise what was agreed and wait for the go-ahead. Then build the editor in a second subfolder as a new Git repository, beginning with one document, by the steps below.
+- Check the result, open the editor in the browser of the people and say what they can try first.
+- Write in the language of the people, without unexplained technical terms, and keep a message short enough to be read aloud in a minute. Name a TEI element only together with what it marks in their text, and show XML only when they ask for it. Publish or push nothing without their consent.
 
 ## What you need
 
-- The texts of the edition as TEI files, or a plan for how they become TEI.
+- The texts of the edition as TEI files, or as plain text that the agent converts to TEI in step 1.
 - The people who decide editorial questions, such as which names are marked and how a doubtful reading is recorded.
 - A coding agent with access to a folder on your computer, Node.js, Git and a Chromium-based browser such as Chrome or Edge.
 - A new Git repository for the edition, which may later be published with GitHub Pages.
@@ -26,7 +54,7 @@ The folder `docs/core/` is never changed in the edition repository. Everything t
 
 ## 1. Gather the sources
 
-The agent copies `template/knowledge/` of teiCrafter into `knowledge/` of the edition repository, looks through the texts and writes in `knowledge/sources.md` what the material is, where it comes from, in what state it is, what is peculiar about it and under which rights it may be published. The people add what only they know, such as the holding institution, the state of the transcription and which files must not be published.
+The agent copies `template/knowledge/` of teiCrafter into `knowledge/` of the edition repository, looks through the texts and writes in `knowledge/sources.md` what the material is, where it comes from, in what state it is, what is peculiar about it and under which rights it may be published. If the texts are not yet TEI, the agent records in `sources.md` how page markers, line ends and hyphens become TEI, converts one document and shows it to the people before it converts the rest. The people add what only they know, such as the holding institution, the state of the transcription and which files must not be published.
 
 You recognise a right result when a colleague who has never seen the material can say from `sources.md` alone what the edition contains and which files may go online. Files whose rights do not permit publication stay out of the repository.
 

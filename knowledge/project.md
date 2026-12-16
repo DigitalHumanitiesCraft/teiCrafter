@@ -87,12 +87,11 @@ The fourth use is optional per edition, because the Wenzelsbibel editor has remo
 The operator decided on 2026-12-16 what the public address serves.
 
 - The public address of this repository presents teiCrafter as the editor core. Visitors can open a TEI file of their own there through the default edition.
-- The page lists editions built on the core and links each to its own published site. An edition is tried there and never inside the page of the core. The first entry is Stefan Zweig Digital with the [SZD editor](https://dhcraft.org/szd-teiCrafter/).
-- Further editions that the operator names can be added to the list. The Wenzelsbibel and the Hersch edition are not listed.
+- The page leads to a demo, the [SZD editor](https://dhcraft.org/szd-teiCrafter/) of Stefan Zweig Digital on its own site, because it shows an adapted editor with real material. An edition is tried on its own site and never inside the page of the core. The Wenzelsbibel and the Hersch edition are not named.
 
 A visitor sees what the core is and tries it on a real edition, which is developed in its own repository. This replaces the earlier proposal to serve the core together with an example edition. On a later push that the operator gives, the editor with the poem edition of version 0.2.0 replaces the frozen application at the address. Publication, tags and repository settings are carried out by the operator.
 
-The operator asked on the same day that the address keep the look of its previous start page in an adapted version. `docs/index.html` is therefore a start page with the question what teiCrafter is, a button to the editor at `docs/editor.html`, the example poem, a picture of the current editor, the list of editions and the way to the guide. The earlier sections on saving, configuration and validation are left to the README, and a drafting function that no longer exists is gone. The picture shows the SZD editor and is renewed when the interface changes.
+The operator asked on the same day that the address keep the look of its previous start page in an adapted version. `docs/index.html` is therefore a start page that says what teiCrafter is, links the demo and the repository directly, shows the demo in a picture and offers a prompt to copy. A person pastes the prompt into an AI harness, and the agent analyses the repository, asks about the material, the annotation and its TEI encoding, and builds the editor by the [guide](../guide.md), which holds the same prompt. The general editor at `docs/editor.html` is named in the README and has no link on the page. Start page and editor share one header and footer. The earlier sections on saving, configuration and validation are left to the README, and a drafting function that no longer exists is gone. The picture shows the SZD editor and is renewed when the interface changes.
 
 ## Boundaries
 

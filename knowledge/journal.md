@@ -38,7 +38,15 @@ For cells a row stays one line, so Enter inside a cell is refused and a line bre
 
 Corrected after review: an agent with a fresh context read the change of the text view before its commit and reproduced a crash of the view for two empty cells side by side, text typed between two comments in a row, and empty lines drawn by a line break at the edge of a cell. Each was corrected with a unit case. A table inside a cell and an older way to write between two blocks stand in the [known deviations](specification.md#known-deviations-of-the-starting-state).
 
-Evidence: `test/unit/facsimile.test.mjs`, `test/unit/table-cells.test.mjs` and `test/browser/facsimile-and-tables.test.mjs` on the test edition `test/editions/images/`, each failing on the core before the change.
+Evidence: `test/unit/pageimages.test.mjs` (named `facsimile.test.mjs` before the merge into the split core), `test/unit/table-cells.test.mjs` and `test/browser/facsimile-and-tables.test.mjs` on the test edition `test/editions/images/`, each failing on the core before the change.
+
+## 2026-12-16 | Corrected | Requirement texts and architecture follow the text view as built
+
+The code stands at commit `8969673`. This entry brings the [specification](specification.md#requirements-of-the-core) and the [architecture](architecture.md#library-layer) to it: what the text view removes, writes and refuses (TC-SEC-02), how version 1.1 is judged when a document declares entities (TC-VAL-01), what an entry of the document list counts (TC-VAL-04) and how far a proposal looks (TC-PRO-01). The deviation on the count of open spots is gone, because the count had left out pending proposals since `68539c8`, and two rows name what the readers of the last rounds reported and what was not built.
+
+Why the text view was rebuilt and not corrected case by case: in five rounds each reader had found cases of the same kind, because every key had rules of its own for markup the view does not draw. The rules are now one statement each, that a change is judged by what the view draws before and after it, and that the caret has one place per drawn spot. An emptied mark stays as a visible box that keeps its attributes, because retyping a name must not lose its link. Both are decisions of the session and can be reversed.
+
+Evidence: the unit tests hold a seeded sequence of keys, insertions, selections and undo over both layouts, whose judge reads the source without the code of the editor. The session ran the unit tests, the browser cases and the fidelity comparison on `8969673`. Not checked: input methods on a real keyboard, browsers other than Chromium, and documents with tables, verse or notes, which the corpus does not hold.
 
 ## 2026-12-16 | Corrected | Knowledge base brought to the code after the separation of the edition
 

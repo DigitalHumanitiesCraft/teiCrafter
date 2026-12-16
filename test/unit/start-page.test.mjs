@@ -1,5 +1,5 @@
 // The start page of the public address: every file it names exists, it loads
-// nothing from another host, and its buttons reach the editor and the poem.
+// nothing from another host, and its prompt is the one of the guide.
 
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
@@ -12,15 +12,9 @@ const values = (/** @type {RegExp} */ re) => [...page.matchAll(re)].map((m) => m
 
 test("every local file the start page names exists", () => {
   const local = values(/(?:href|src|srcset)="([^"]+)"/g).filter((v) => !/^(https:|#)/.test(v));
-  const named = local.flatMap((v) => {
-    const url = new URL(v, DOCS);
-    const doc = url.searchParams.get("doc");
-    return doc ? [url, new URL(doc, DOCS)] : [url];
-  });
-  assert.ok(named.some((u) => u.pathname.endsWith("/editor.html")));
-  assert.ok(named.some((u) => u.pathname.endsWith(".tei.xml")));
+  const named = local.map((v) => new URL(v, DOCS));
+  assert.ok(named.length > 0);
   for (const url of named) {
-    url.search = "";
     assert.ok(existsSync(fileURLToPath(url)), url.pathname);
   }
 });
@@ -28,4 +22,11 @@ test("every local file the start page names exists", () => {
 test("the start page loads nothing from another host", () => {
   const loaded = [...values(/(?:src|srcset)="([^"]+)"/g), ...values(/<link [^>]*href="([^"]+)"/g)];
   assert.deepEqual(loaded.filter((v) => /^(https?:)?\/\//.test(v)), []);
+});
+
+test("the prompt on the start page is the prompt of the guide", () => {
+  const shown = /<pre id="prompt"[^>]*>([^]*?)<\/pre>/.exec(page)?.[1];
+  const guide = readFileSync(new URL("../../guide.md", import.meta.url), "utf8");
+  assert.ok(shown);
+  assert.equal(shown.replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&"), /```text\r?\n([^]*?)\r?\n```/.exec(guide)?.[1].replaceAll("\r\n", "\n"));
 });
