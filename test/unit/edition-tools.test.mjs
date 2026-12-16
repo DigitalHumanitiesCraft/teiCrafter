@@ -57,6 +57,7 @@ test("check-edition: the command reports in sentences and exits with 1 on a prob
     const bad = run([dir]);
     assert.equal(bad.status, 1);
     assert.match(bad.stdout, /^problem {2}core: changed: js\/app\.js$/m);
+    assert.doesNotMatch(bad.stdout, /^ok +core:/m, "a changed core is not also reported as matching its list");
     assert.match(bad.stdout, /1 problem in /);
   });
 });

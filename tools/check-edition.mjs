@@ -186,7 +186,7 @@ export async function checkEditionFolder(dir, { annotation, requireAnnotation = 
   results.push({
     check: "core",
     problems: coreProblems,
-    notes: [ownCore ? `${relative(process.cwd(), core) || "."} matches its MANIFEST.sha256 and keeps the boundary of the core` : `the folder has no core of its own; it was checked with the core of this checkout, ${core}`],
+    notes: coreProblems.length ? [] : [ownCore ? `${relative(process.cwd(), core) || "."} matches its MANIFEST.sha256 and keeps the boundary of the core` : `the folder has no core of its own; it was checked with the core of this checkout, ${core}`],
   });
 
   // The slots of edition.js, with the check of the core it runs with.
