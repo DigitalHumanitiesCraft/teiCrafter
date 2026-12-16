@@ -479,7 +479,10 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
     return choice === "discard" && !refuseWhileSaving();
   }
 
-  /** @param {string} url a document of the repository */
+  /**
+   * @param {string} url a document of the repository
+   * @returns {Promise<string>} why the document did not load, "" otherwise
+   */
   async function load(url) {
     // Only the latest request opens, and text typed while it loads is not
     // replaced without asking again.
@@ -489,13 +492,16 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
       const r = await fetch(url);
       if (!r.ok) throw new Error(`Status ${r.status}`);
       const bytes = await r.arrayBuffer();
-      if (request !== loading) return;
-      if (editor.text !== before && !(await mayDiscard())) return;
-      if (request !== loading) return;
+      if (request !== loading) return "";
+      if (editor.text !== before && !(await mayDiscard())) return "";
+      if (request !== loading) return "";
       open(bytes, { name: url.split("/").pop() ?? name, path: url });
     } catch (err) {
-      report("error", `Dokument nicht geladen: ${err instanceof Error ? err.message : err}`);
+      const why = `Dokument nicht geladen: ${err instanceof Error ? err.message : err}`;
+      report("error", why);
+      return why;
     }
+    return "";
   }
 
   /**

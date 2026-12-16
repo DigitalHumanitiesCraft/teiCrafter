@@ -34,7 +34,8 @@
     --bar: light-dark(#0059A8, #0A3F73);
     --on-bar: #FFF;
     --bar-mark: #F7A824;
-    --bar-mark-hover: light-dark(#DE9712, #FFBE4D);
+    /* Hover lightens in both schemes: a darker yellow falls below 3:1 on the light bar. */
+    --bar-mark-hover: #FFBE4D;
     --on-mark: #1A1A1A;
     --bar-fill: rgb(255 255 255 / 0.1);
     --bar-fill-hover: rgb(255 255 255 / 0.18);
@@ -221,6 +222,8 @@
   /* The facsimile bar is one row. Another facsimile, rarely needed, is loaded
      through the field below the image, which its button in the bar opens. */
   .facs-bar, .facs-bar > .toolbar { flex-wrap: nowrap; }
+  /* Below the reflow width of 320 CSS px, as at 360 px and 200 percent zoom, one row would push the last buttons off the screen. */
+  @media (width < 20rem) { .facs-bar, .facs-bar > .toolbar { flex-wrap: wrap; } }
   /* A page without an image hides the last frame the viewer would keep (js/viewer.js). */
   .viewer[data-blank] > * { visibility: hidden; }
   .facs-foot {
@@ -774,7 +777,8 @@
     .app-header { column-gap: var(--space-2); }
     .doc-id { flex-basis: 100%; }
     body:not([data-empty]) .wordmark { display: none; }
-    body[data-empty] .doc-id { flex-basis: calc(100% - 10rem); }
+    /* Where both do not fit, the name takes a row of its own instead of shrinking to an invisible button. */
+    body[data-empty] .doc-id { flex-basis: calc(100% - 10rem); min-inline-size: 6rem; }
     .doc-work .check > .label, .word-button > span {
       position: absolute;
       inline-size: 1px;

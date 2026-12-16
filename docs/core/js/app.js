@@ -652,17 +652,24 @@ $("diff-button").addEventListener("click", () =>
 // The editor starts empty and offers to open a document. ?doc= opens a
 // document of this site directly, for links and for the browser check; only
 // an XML file under data/ is accepted, so the parameter cannot reach
-// elsewhere, and a refused address is named on the start page.
-const requested = new URLSearchParams(location.search).get("doc");
-if (requested && /^data\/[\w./-]+\.xml$/.test(requested) && !requested.includes("..")) files.load(requested);
-else {
+// elsewhere. Its name may hold any character but those that would change the
+// address it is fetched from (? # % \ and control characters). A refused
+// address, and one that does not load, is named on the start page.
+/** @param {string} note */
+const showStart = (note) => {
   document.body.dataset.empty = "";
   $("start").hidden = false;
-  if (requested) {
-    $("start-note").textContent = `Die Adresse nennt „${requested}“. Über ?doc= öffnet der Editor nur eine XML-Datei unter data/ dieser Seite.`;
+  if (note) {
+    $("start-note").textContent = note;
     $("start-note").hidden = false;
   }
-}
+};
+const requested = new URLSearchParams(location.search).get("doc");
+if (requested && /^data\/[^?#%\\\0-\x1f\x7f]+\.xml$/.test(requested) && !requested.includes("..")) {
+  files.load(requested).then((why) => {
+    if (why && !opened) showStart(`Die Adresse nennt „${requested}“. ${why}.`);
+  });
+} else showStart(requested ? `Die Adresse nennt „${requested}“. Über ?doc= öffnet der Editor nur eine XML-Datei unter data/ dieser Seite, deren Name kein „..“ und keines der Zeichen ? # % \\ enthält.` : "");
 $("start-open").addEventListener("click", () => $("tei-open").click());
 attachTooltips();
 $("start-docs").addEventListener("click", () => $("docs-button").click());

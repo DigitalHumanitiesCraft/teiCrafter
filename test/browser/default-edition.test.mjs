@@ -61,16 +61,26 @@ test("an absent slot switches its feature off without an error: no actions, prop
 test("?doc= opens an XML file under data/ whatever its name ends in, and a refused address is named on the start page", async () => {
   const served = async (/** @type {import("playwright").BrowserContext} */ context) => {
     await context.route(`${server.origin}/data/gedicht.xml`, (route) => route.fulfill({ status: 200, contentType: "application/xml", body: POEM }));
+    // A name with spaces and an umlaut, as a file of a project may well be called.
+    await context.route((url) => decodeURIComponent(url.pathname) === "/data/Seite 3 Kopie ü.tei.xml", (route) => route.fulfill({ status: 200, contentType: "application/xml", body: POEM.replace("Ein Gedicht", "Seite 3") }));
   };
   const app = await openEditor(browser, server.origin, { path: "/?doc=data/gedicht.xml", expected: [], prepare: served });
   try {
     await app.page.waitForFunction(() => document.getElementById("doc-meta")?.textContent?.startsWith("gedicht.xml"), null, { timeout: 15000 });
     assert.equal(await app.text(), POEM);
-    for (const refused of ["data/../secret.xml", "elsewhere/gedicht.xml", "data/gedicht.txt"]) {
+    await app.page.goto(`${server.origin}/?doc=${encodeURIComponent("data/Seite 3 Kopie ü.tei.xml")}`);
+    await app.page.waitForFunction(() => document.getElementById("doc-meta")?.textContent?.startsWith("Seite 3 Kopie ü.tei.xml"), null, { timeout: 15000 });
+    assert.match(/** @type {string} */ (await app.text()), /<title>Seite 3<\/title>/);
+    for (const refused of ["data/../secret.xml", "elsewhere/gedicht.xml", "data/gedicht.txt", "data/a#b.xml", "data/a%2Fb.xml"]) {
       await app.page.goto(`${server.origin}/?doc=${encodeURIComponent(refused)}`);
       await app.page.waitForSelector("#start-note:not([hidden])");
       assert.match(/** @type {string} */ (await app.page.textContent("#start-note")), new RegExp(`„${refused.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}“.*nur eine XML-Datei unter data/`));
     }
+    // An address the editor accepts but whose document does not exist leads back to the start page and says why.
+    await app.page.goto(`${server.origin}/?doc=data/nichtda.xml`);
+    await app.page.waitForSelector("#start-note:not([hidden])");
+    assert.equal(await app.page.textContent("#start-note"), "Die Adresse nennt „data/nichtda.xml“. Dokument nicht geladen: Status 404.");
+    assert.equal(await app.page.evaluate(() => document.body.hasAttribute("data-empty")), true);
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();

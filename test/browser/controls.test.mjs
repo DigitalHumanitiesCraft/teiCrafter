@@ -285,6 +285,11 @@ for (const scheme of /** @type {const} */ (["light", "dark"])) {
         }, [doc, work]);
         measured.push(await headerContrast(page));
       }
+      // Hover changes fill and edge, the yellow of accepting above all.
+      for (const hovered of ["#accept", "#tei-save"]) {
+        await page.hover(hovered);
+        measured.push(await headerContrast(page));
+      }
       const { bar, link, first } = measured[0];
       assert.deepEqual([bar, link, first], [scheme === "light" ? "rgb(0, 89, 168)" : "rgb(10, 63, 115)", "https://dhcraft.org/teiCrafter/", "wordmark"]);
       const low = measured.flatMap((m) => m.rows).filter((r) => r.ratio < r.least);
