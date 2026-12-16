@@ -9,6 +9,8 @@
  * @typedef {Record<string, any>} Schema
  */
 
+import { PAGE_MARKER } from "./template.js";
+
 const TYPES = {
   string: (/** @type {unknown} */ v) => typeof v === "string",
   boolean: (/** @type {unknown} */ v) => typeof v === "boolean",
@@ -49,9 +51,11 @@ function visit(value, node, path, root, problems, parent) {
     if (typeof value !== "function") problems.push({ slot, reason: "ist keine Funktion", hint: hint(`Erwartet wird eine Funktion ${resolved["x-function"]}.`) });
     return;
   }
-  const type = /** @type {keyof typeof TYPES | undefined} */ (resolved.type);
-  if (type && !TYPES[type](value)) {
-    problems.push({ slot, reason: `ist ${describe(value)}`, hint: hint(`Erwartet wird ${NAMES[type]}.`) });
+  // A slot may take one of several types, such as false or an object; the type the value has decides how it is read further.
+  const types = /** @type {(keyof typeof TYPES)[]} */ ([resolved.type ?? []].flat());
+  const type = types.find((t) => TYPES[t](value));
+  if (types.length && !type) {
+    problems.push({ slot, reason: `ist ${describe(value)}`, hint: hint(`Erwartet wird ${types.map((t) => NAMES[t]).join(" oder ")}.`) });
     return;
   }
   if (type === "string") {
@@ -121,6 +125,29 @@ const TEXT_VIEW = {
 };
 
 /**
+ * The template of the core for a new document, with the texts in it that the
+ * person replaces and that count as open work until then.
+ */
+export const NEW_DOCUMENT = {
+  template: "core/templates/tei.xml",
+  fields: [],
+  placeholders: ["Angaben zur Veröffentlichung fehlen noch.", "Beschreibung der Quelle fehlt noch."],
+};
+
+/**
+ * The slot newDocument as the composition root reads it: null when the
+ * edition switches it off with false, the template of the core when the
+ * edition says nothing or true, else the edition's with the rules of the core for
+ * plain text where it gives none.
+ * @param {boolean | Record<string, any> | undefined} slot
+ */
+function newDocumentOf(slot) {
+  if (slot === false) return null;
+  const chosen = slot === undefined || slot === true ? NEW_DOCUMENT : slot;
+  return { fields: [], placeholders: [], ...chosen, text: { lineBreaks: true, pageMarker: PAGE_MARKER, ...chosen.text } };
+}
+
+/**
  * The edition with the value of the core for every slot it leaves out. A slot
  * whose feature is off stays null, and the composition root asks for it
  * before it uses it.
@@ -146,6 +173,7 @@ export function withDefaults(edition) {
     review: null,
     openWork: {},
     ...edition,
+    newDocument: newDocumentOf(edition.newDocument),
     textView: { ...TEXT_VIEW, ...edition.textView },
   };
 }

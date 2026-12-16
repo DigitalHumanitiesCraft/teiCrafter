@@ -8,10 +8,11 @@ import { attributeChange, readAttribute, readTag, scan } from "./lib/xmlscan.js"
 const TEI_NS = "http://www.tei-c.org/ns/1.0";
 
 /**
- * @typedef {{ key: string, label: string, find: (text: string) => { from: number, to: number }[], action?: string }} Detector
+ * @typedef {{ key: string, label: string, find: (text: string) => { from: number, to: number }[], action?: string, header?: boolean }} Detector
  * A kind of open editorial work: `find` returns its ranges in a text, and
  * `action` names the menu action that resolves it, absent while the edition
- * has no rule for it yet.
+ * has no rule for it yet. `header` lets it search the header as well, as the
+ * placeholders of a template do.
  */
 
 /**
@@ -62,7 +63,7 @@ function blank(text, ranges) {
 
 /**
  * Open editorial work: what the detectors find in the transcription, outside
- * header, comments, CDATA, processing instructions and the document type
+ * header (unless a detector asks for it), comments, CDATA, processing instructions and the document type
  * declaration, in document order.
  * @param {string} text @param {Detector[]} detectors
  * @param {(detector: Detector) => void} [onStep] told each detector before it runs
@@ -70,10 +71,11 @@ function blank(text, ranges) {
  */
 export function openSpots(text, detectors, onStep) {
   const searched = blank(text, quietRanges(text));
+  const withHeader = detectors.some((d) => d.header) ? blank(text, nonMarkup(text)) : "";
   const spots = [];
   for (const d of detectors) {
     onStep?.(d);
-    for (const r of d.find(searched)) spots.push({ from: r.from, to: r.to, key: d.key });
+    for (const r of d.find(d.header ? withHeader : searched)) spots.push({ from: r.from, to: r.to, key: d.key });
   }
   return spots.sort((a, b) => a.from - b.from || b.to - a.to);
 }

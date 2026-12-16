@@ -99,6 +99,8 @@ const REFUSED_OUTSIDE = "Außerhalb des Haupttexts lässt sich in der Textansich
 const NO_TEXT = "Nichts geschrieben: Im Haupttext steht noch kein Text, hinter den sich schreiben ließe. Die XML-Ansicht zeigt den Quelltext.";
 const UNWRITABLE = "Nichts geschrieben: Hier beginnt mit „&“ kein vollständiger Zeichenverweis, darum schreibt die Textansicht hier nichts. Die XML-Ansicht zeigt den Quelltext.";
 const EMPTY_NOTE = "Der Haupttext enthält noch keinen Text. Die XML-Ansicht zeigt den Quelltext.";
+/** @param {string} name the empty block where typing begins */
+const emptyBlockNote = (name) => `Der Haupttext ist noch leer. Was du schreibst, steht im leeren Element <${name}>.`;
 const CDATA_TIP = "CDATA-Abschnitt: Die Textansicht zeigt seinen Text, bearbeitet ihn aber nicht. Die XML-Ansicht zeigt den Quelltext.";
 /** Why nothing is written at a place inside one of these. */
 const INSIDE = {
@@ -626,7 +628,15 @@ function build(state, config, hooks, layout) {
     gap.to = text.length;
     const g = gap;
     gap = null;
-    hide(g.from, g.to, new Label(EMPTY_NOTE, "tv-head"));
+    // A main text without text that holds an empty block, as a new document
+    // does, gets one place inside that block where writing begins.
+    const i = tokens.findIndex((t, k) => t.kind === "start" && config.blocks.includes(t.name) && tokens[k + 1]?.kind === "end" && tokens[k + 1].name === t.name && tokens[k + 1].from === t.to);
+    if (i >= 0) {
+      const at = tokens[i].to;
+      hide(g.from, at);
+      hide(at, g.to, new Label(emptyBlockNote(tokens[i].name), "tv-head"));
+      emptyLines.push({ from: at, to: at, at });
+    } else hide(g.from, g.to, new Label(EMPTY_NOTE, "tv-head"));
   } else hide(end, text.length);
 
   for (const m of marks) {
@@ -848,7 +858,8 @@ const emptyLineAt = (built, p) => built.emptyLines.find((e) => p >= e.from && p 
 /** The first place where text can stand: a leading empty line before the first visible text, else the first visible text. @param {Built} built @param {EditorState["doc"]} doc */
 function startPos(built, doc) {
   const first = firstText(built, doc, /** @type {{ from: number, to: number }} */ (built.root).from);
-  if (first < 0) return -1;
+  // Without text the place in an empty block is the only one, where there is one.
+  if (first < 0) return built.emptyLines[0]?.at ?? -1;
   const leading = built.emptyLines[0];
   return leading && leading.at < first ? leading.at : first;
 }

@@ -405,9 +405,9 @@ test("TC-FID-05 a file dropped while a dialog is open is refused, so the dialog 
 test("TC-FID-05 a dropped file opens by the ending the file input names, in any letter case, and any other file is refused with the endings and the way through „Öffnen“", async () => {
   const app = await openLetter(browser, server.origin, BOTH_MANIFESTS);
   try {
-    const refusal = (/** @type {string} */ name) => `Nicht geöffnet: ${name} hat nicht die Endung .xml. Abgelegt werden können Dateien mit der Endung .xml, jede andere Datei lässt sich über „Öffnen“ wählen.`;
-    // Without an ending the type is only the guess of the system, so it does not open, whatever it claims.
-    for (const file of [{ name: "o_szd.1481.txt", type: "text/plain" }, { name: "o_szd.1481", type: "application/xml" }]) {
+    const refusal = (/** @type {string} */ name) => `Nicht geöffnet: ${name} hat nicht die Endung .xml oder .txt. Abgelegt werden können Dateien mit der Endung .xml oder .txt, jede andere Datei lässt sich über „Öffnen“ wählen.`;
+    // Without an ending the type is only the guess of the system, so it does not open, whatever it claims. A .txt becomes a new document (new-document.test.mjs).
+    for (const file of [{ name: "o_szd.1481.doc", type: "text/plain" }, { name: "o_szd.1481", type: "application/xml" }]) {
       await dropFiles(app.page, ".cm-content", [{ ...file, bytes: OTHER }]);
       await says(app.page, /Nicht geöffnet/);
       assert.equal(await status(app.page), refusal(file.name));

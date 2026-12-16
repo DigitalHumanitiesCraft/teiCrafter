@@ -192,6 +192,23 @@ export default {
     },
   },
 
+  /**
+   * New documents, empty or from a text file, with the header the holdings
+   * share: title, shelfmark and the GAMS object id, which the facsimile is
+   * looked up by (manifestFor), and the body inside div type="document".
+   * The converted holdings also list a facsimile with one surface per page
+   * and point to it from each pb; a new document has no images the editor
+   * knows of, so its page breaks carry no @facs.
+   */
+  newDocument: {
+    template: "edition/template.tei.xml",
+    fields: [
+      { name: "objectId", label: "Objekt-ID", pattern: "^o_szd\\.\\d+$", hint: "In der Form o_szd.1234, wie GAMS das Objekt nennt." },
+      { name: "shelfmark", label: "Signatur", hint: "Etwa SZ-SAM/B7.37.", placeholder: "Signatur fehlt noch." },
+    ],
+    placeholders: ["Angaben zur Veröffentlichung fehlen noch."],
+  },
+
   /** The marked text without line breaks and HTR marker syntax, as a search query. @param {string} text */
   searchText: (text) => text.replace(/<[^>]*>/g, " ").replace(/~~|\[\?\]|[{}]/g, "").replace(/\s+/g, " ").trim(),
 

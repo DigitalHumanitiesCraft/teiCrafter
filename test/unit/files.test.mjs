@@ -206,7 +206,8 @@ test("TC-FID-03 a UTF-32 file without a byte order mark is refused as UTF-32, al
 test("TC-FID-05 a dropped file opens by the ending the file input names, in any letter case, and never by a media type or without an ending", () => {
   const accept = readFileSync(new URL("../../docs/core/shell.html", import.meta.url), "utf8").match(/id="tei-file" type="file" accept="([^"]+)"/)?.[1] ?? "";
   const endings = endingsOf(accept);
-  assert.deepEqual(endings, [".xml"]);
-  for (const name of ["o_szd.1222.xml", "o_szd.1222.XML", "o_szd.1222.tei.xml", "Brief.Xml"]) assert.equal(hasEnding(endings, name), true, name);
-  for (const name of ["o_szd.1222", "o_szd.1222.txt", "o_szd.1222.xml.txt", "xml"]) assert.equal(hasEnding(endings, name), false, name);
+  // A plain text opens too, as a new document (TC-NFR-03); an edition without new documents narrows the input to .xml.
+  assert.deepEqual(endings, [".xml", ".txt"]);
+  for (const name of ["o_szd.1222.xml", "o_szd.1222.XML", "o_szd.1222.tei.xml", "Brief.Xml", "brief.txt", "Brief.TXT"]) assert.equal(hasEnding(endings, name), true, name);
+  for (const name of ["o_szd.1222", "o_szd.1222.xml.bak", "brief.text", "xml", "txt"]) assert.equal(hasEnding(endings, name), false, name);
 });

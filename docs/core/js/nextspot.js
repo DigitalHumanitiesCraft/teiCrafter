@@ -62,6 +62,13 @@ export function createNextSpot({ editor, checks, registry, views, menu, card, re
       if (p) review().open(p, true);
       return true;
     }
+    if (next.key === "placeholder") {
+      // A text of the template stands mostly in the header, which only the XML view shows; it is replaced by typing.
+      if (views.mode === "text") views.setView("xml", { remember: false });
+      editor.select(next.from, next.to);
+      report("", `${kind?.label}: Bitte durch die eigene Angabe ersetzen. F8 springt weiter.`);
+      return true;
+    }
     if (next.key === "unlinked") {
       // A missing value is given through the card of the mark, which the text
       // view opens; the XML view names the way there.

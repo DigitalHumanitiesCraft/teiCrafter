@@ -24,6 +24,7 @@
     <symbol id="i-facsimile" viewBox="0 0 24 24"><path d="M13 5H5a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-6"/><path d="m4 16 4.5-4.5 3.5 3.5 2-2 6 5"/><path d="M18 2.5v7M14.5 6h7"/></symbol>
     <symbol id="i-hide" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M14 4v16"/><path d="m8 10 2 2-2 2"/></symbol>
     <symbol id="i-diff" viewBox="0 0 24 24"><rect x="2.500" y="5" width="8" height="14" rx="1.500"/><rect x="13.500" y="5" width="8" height="14" rx="1.500"/><path d="M5 12h3M16 12h3M17.500 10.500v3"/></symbol>
+    <symbol id="i-new" viewBox="0 0 24 24"><path d="M14 3H7a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V7z"/><path d="M14 3v4h4"/><path d="M12 11v6M9 14h6"/></symbol>
     <symbol id="i-docs" viewBox="0 0 24 24"><path d="M8 3h9l3 3v12a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M4 7v13a1 1 0 0 0 1 1h11"/><path d="M10 9h7M10 13h7"/></symbol>
     <symbol id="i-org" viewBox="0 0 24 24"><path d="M4 20V9l8-5 8 5v11M4 20h16M9 20v-6h6v6"/></symbol>
     <symbol id="i-proposal" viewBox="0 0 24 24"><path d="M10 3.5 11.7 8.3 16.5 10l-4.8 1.7L10 16.5 8.3 11.7 3.5 10l4.8-1.7z"/><path d="M18 14l.8 2.2 2.2.8-2.2.8L18 20l-.8-2.2-2.2-.8 2.2-.8z"/><path d="M18 3v3M16.5 4.5h3"/></symbol>
@@ -66,7 +67,7 @@
       <button id="actions-button" class="icon-button" type="button" aria-haspopup="dialog" aria-label="Annotationsaktionen" data-tip="Annotationsaktionen einrichten">
         <svg class="icon"><use href="#i-settings"/></svg>
       </button>
-      <input id="tei-file" type="file" accept=".xml,application/xml,text/xml" hidden>
+      <input id="tei-file" type="file" accept=".xml,.txt,application/xml,text/xml,text/plain" hidden>
       <button id="proposals-button" class="word-button" type="button" data-tip="KI-Vorschläge aus einer Datei laden&#10;Du entscheidest über jeden einzeln">
         <svg class="icon" aria-hidden="true"><use href="#i-proposal"/></svg><span>KI-Vorschläge</span>
       </button>
@@ -85,13 +86,14 @@
 
   <section id="start" class="start-panel" aria-labelledby="start-heading" hidden>
     <h2 id="start-heading">Kein Dokument geöffnet</h2>
-    <p class="edit-only">Öffne eine TEI-Datei von deinem Rechner oder wähle ein Dokument aus den Sammlungen.</p>
+    <p class="edit-only">Öffne eine TEI-Datei von deinem Rechner<span class="new-only">, lege ein neues Dokument an</span> oder wähle ein Dokument aus den Sammlungen.</p>
     <p class="reading-only">Wähle ein Dokument aus den Sammlungen.</p>
     <div class="start-actions">
       <button id="start-open" type="button" class="primary edit-only"><svg class="icon"><use href="#i-open"/></svg>TEI-Datei öffnen</button>
+      <button id="start-new" type="button" class="edit-only new-only" aria-haspopup="dialog"><svg class="icon"><use href="#i-new"/></svg>Neues Dokument</button>
       <button id="start-docs" type="button"><svg class="icon"><use href="#i-docs"/></svg>Aus den Sammlungen wählen</button>
     </div>
-    <p class="start-hint edit-only">Zum Speichern in die Datei selbst eine Datei aus deiner Arbeitskopie öffnen. Ein Dokument aus der Liste wird beim Speichern als Download übergeben.</p>
+    <p class="start-hint edit-only">Zum Speichern in die Datei selbst eine Datei aus deiner Arbeitskopie öffnen. Ein Dokument aus der Liste wird beim Speichern als Download übergeben.<span class="new-only"> Eine Textdatei (.txt) wird beim Öffnen zu einem neuen Dokument.</span></p>
   </section>
 
   <main id="workspace" class="workspace">
@@ -250,6 +252,7 @@
       <div class="docs-head">
         <h2 id="docs-title">Dokumente</h2>
         <button id="tei-open" type="button" aria-label="Datei vom Computer öffnen" data-tip="TEI-Datei öffnen&#10;Speichern schreibt direkt in diese Datei"><svg class="icon" aria-hidden="true"><use href="#i-open"/></svg><span>Datei vom Computer</span></button>
+        <button id="new-doc" type="button" class="edit-only new-only" aria-haspopup="dialog" aria-label="Neues Dokument anlegen" data-tip="Neues Dokument&#10;Aus der Vorlage der Edition, leer oder aus einer Textdatei"><svg class="icon" aria-hidden="true"><use href="#i-new"/></svg><span>Neues Dokument</span></button>
         <button id="docs-close" class="icon-button" type="submit" aria-label="Schließen" data-tip="Schließen" data-key="Esc"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
       </div>
       <label>
@@ -270,6 +273,19 @@
       </div>
       <p id="docs-count" class="visually-hidden" role="status"></p>
       <div id="docs-list" class="docs-list"></div>
+    </form>
+  </dialog>
+
+  <dialog id="new-dialog" class="ask-dialog new-dialog" aria-labelledby="new-title" aria-describedby="new-source">
+    <form id="new-form" method="dialog" novalidate>
+      <h2 id="new-title">Neues Dokument</h2>
+      <p id="new-source" class="dialog-hint" hidden></p>
+      <div id="new-fields" class="new-fields"></div>
+      <p id="new-error" class="status" data-state="error" role="alert"></p>
+      <div class="toolbar dialog-actions">
+        <button id="new-cancel" type="button">Abbrechen</button>
+        <button id="new-create" type="submit" class="primary">Anlegen</button>
+      </div>
     </form>
   </dialog>
 

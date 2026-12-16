@@ -1872,8 +1872,14 @@ test("the text view starts with the main text: no note about the header and no e
     assert.ok(drawnOf(p.state, p.tv, p.state.doc.length, true).startsWith("{tv-block-start}Erste Zeile"), layout);
   }
   // The notes for a document without a shown part or without text stay.
-  const { state, tv } = stateWith(teiDoc("<p></p>"));
+  const { state, tv } = stateWith(teiDoc("<pb/>"));
   assert.match(labelOf(state, tv), /noch keinen Text/);
+  // An empty block in a main text without text, as in a new document, is where writing begins (TC-NFR-03).
+  const fresh = stateWith(teiDoc("<p></p>"));
+  assert.deepEqual(widgets(fresh.state, fresh.tv).map((w) => w.text), ["Der Haupttext ist noch leer. Was du schreibst, steht im leeren Element <p>."]);
+  const at = fresh.state.doc.toString().indexOf("<p></p>") + 3;
+  const inserted = fresh.state.update({ changes: { from: at, insert: "A" }, userEvent: "input.type" });
+  assert.equal(inserted.state.doc.toString().includes("<p>A</p>"), true, "typing in the empty block is refused");
 });
 
 test("the menu quotes a selection in the text view as the view draws it, without markers and badges, and in the XML view as the source", () => {

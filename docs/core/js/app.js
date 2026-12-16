@@ -19,6 +19,7 @@ import { createFiles } from "./files.js";
 import { createMarkCard, describeMark } from "./markcard.js";
 import { createMarkDialog } from "./markdialog.js";
 import { createActionMenu } from "./menu.js";
+import { createNewDocument } from "./newdoc.js";
 import { createNextSpot } from "./nextspot.js";
 import { declarationEdits, dropProposal, proposalField } from "./proposals.js";
 import { createPseudonym } from "./pseudonym.js";
@@ -28,6 +29,7 @@ import { applyChecked, createSavePath } from "./savepath.js";
 import { schemaReader } from "./schema.js";
 import { createSettings } from "./settings.js";
 import { createShortcuts } from "./shortcuts.js";
+import { escapeText } from "./lib/escape.js";
 import { createWorkerClient } from "./lib/worker-client.js";
 import { openWorkFor } from "./openwork.js";
 import { edition } from "./slots.js";
@@ -84,6 +86,16 @@ fitCheckLabels();
 // Per-browser conveniences; blocked storage only loses the preference.
 const prefs = preferences(edition.storageKey);
 
+/**
+ * Open work as the edition sets it, with the texts of its template for new
+ * documents that a person replaces: the fixed ones and those an empty field
+ * leaves, as they stand escaped in the text.
+ */
+const openWorkRules = {
+  ...edition.openWork,
+  placeholders: edition.newDocument ? [...edition.newDocument.placeholders, ...edition.newDocument.fields.flatMap((/** @type {{ placeholder?: string }} */ f) => (f.placeholder ? [escapeText(f.placeholder)] : []))] : [],
+};
+
 // The checks off the main thread
 
 /**
@@ -114,7 +126,7 @@ const registry = {
   /** The registry as plain data, as the check worker receives it; a new object for every change of the registry. @type {any[]} */
   data: [],
   /** @type {import("./state.js").Detector[]} */
-  openWork: openWorkFor([], edition.openWork),
+  openWork: openWorkFor([], openWorkRules),
   /** The schema as read for the attribute rules and value checks; null until it is read, and when no schema loads. @type {ReturnType<typeof schemaReader> | null} */
   reader: null,
 };
@@ -157,7 +169,7 @@ async function loadRegistry() {
 function applyActions(list) {
   registry.actions = list;
   registry.data = JSON.parse(JSON.stringify(list));
-  registry.openWork = openWorkFor(list, edition.openWork);
+  registry.openWork = openWorkFor(list, openWorkRules);
   const refused = list.filter((a) => a.refused).length;
   const on = list.filter((a) => a.enabled && !a.refused).length;
   $("actions-button").dataset.tip = `Annotationsaktionen einrichten\n${on} eingeschaltet${refused ? `, ${refused} nicht geladen` : ""}`;
@@ -277,7 +289,7 @@ const checks = createChecks({
   schemaReady,
   limits: LIMITS,
   registry,
-  rules: edition.openWork,
+  rules: openWorkRules,
   opened: () => opened,
   status,
   after: {
@@ -325,6 +337,9 @@ const files = createFiles({
   },
   holdStatus: checks.holdStatus,
   statusMark: status.mark,
+  // A plain text becomes a new document through the form, where the edition offers new documents.
+  onText: edition.newDocument && !reading ? (text, name) => newDocument?.start({ text, name }) : undefined,
+  madeNote: edition.documents ? "In der Dokumentliste erscheint es erst, wenn es im Datenordner der Edition liegt und deren Index neu erstellt ist." : "",
 });
 
 /** The registry entry a mark or proposal belongs to, by its element and fixed values. @param {string} element @param {Record<string, string>} [attrs] */
@@ -419,6 +434,7 @@ const documentList = createDocumentList({
   index: edition.documents,
   collections: edition.collections,
   titleParts: edition.titleParts,
+  canCreate: !!edition.newDocument && !reading,
   current: () => ({ path: files.path, open: checks.spotsInText(), status: checks.statusRead ? checks.docStatus : null, ready: acceptance.updateDocState().state === "ready" }),
   async choose(path) {
     if (await files.mayDiscard()) files.load(path);
@@ -551,9 +567,12 @@ const review = createReview({
 
 // Opening a document
 
-/** @param {string} notice what opening found about the file, shown above the findings of its checks until the text changes */
-function documentOpened(notice) {
-  checks.opening(notice);
+/**
+ * @param {string} notice what opening found about the file, shown above the findings of its checks until the text changes
+ * @param {"ok" | "error"} [level] "ok" for a notice that warns of nothing, such as the one of a new document
+ */
+function documentOpened(notice, level) {
+  checks.opening(notice, level);
   delete document.body.dataset.empty;
   $("start").hidden = true;
   review.reset();
@@ -602,6 +621,33 @@ function documentOpened(notice) {
       if (openedAt === opened && wanted === "text" && views.mode !== "text" && checks.wellFormedNow() === true) views.setView("text", { remember: false, layout: reading ? "flow" : undefined });
     });
 }
+
+// New documents from the template of the edition (js/newdoc.js); the reading version makes none.
+
+const newDocument =
+  edition.newDocument && !reading
+    ? createNewDocument({
+        slot: edition.newDocument,
+        lineBreak: edition.textView.lineBreak,
+        pageBreak: edition.textView.pageBreak,
+        mayDiscard: () => files.mayDiscard(),
+        create(text, name, notice, caret) {
+          // The caret waits in the empty paragraph, in the XML view and in the text view alike.
+          if (files.create(text, name, notice) && caret !== null) editor.select(caret, caret);
+        },
+        report,
+      })
+    : null;
+if (!newDocument) {
+  for (const el of document.querySelectorAll(".new-only")) /** @type {HTMLElement} */ (el).hidden = true;
+  // Without new documents a plain text is no file the editor offers to open.
+  $("tei-file").accept = ".xml,application/xml,text/xml";
+}
+$("new-doc").addEventListener("click", () => {
+  /** @type {HTMLDialogElement} */ ($("docs-dialog")).close();
+  newDocument?.start(null);
+});
+$("start-new").addEventListener("click", () => newDocument?.start(null));
 
 // Editor view
 
