@@ -83,7 +83,7 @@ You recognise a right result when every entry has a real example from your own s
 
 The agent copies `docs/core/` from teiCrafter unchanged, copies `docs/editor.html` as `docs/index.html`, so that the address of the edition opens its editor, and writes `docs/edition/` from `knowledge/annotation.md`.
 
-- `edition.js` names the edition, the paths of its documents, its schema and the language of the interface, and fills the further slots the edition needs. A slot left out switches its feature off. The slots are listed in `docs/core/edition.schema.json`.
+- `edition.js` names the edition, the paths of its documents, its schema and the language of the interface, `en` (the default) or `de` in the slot `language`, and fills the further slots the edition needs. The slot `labels` replaces single texts of the interface by their key in `docs/core/labels/en.json`, where the wording of the core does not suit the edition. A slot left out switches its feature off. The slots are listed in `docs/core/edition.schema.json`.
 - `docs/data/index.json` holds the list of documents that the slot `documents` shows. The agent builds it from the clone of teiCrafter with `node tools/build-document-index.mjs PATH/TO/EDITION-REPOSITORY/docs` and again after every change of a document.
 - `actions.json` holds one entry per chosen element, with the attributes the editor asks for. Kind of value, allowed values and their descriptions come from the schema, so the entry repeats only what the edition decides differently.
 - Registers, such as a list of persons, are files in `docs/edition/` or lists with `xml:id` in the documents themselves.
@@ -92,7 +92,6 @@ The agent copies `docs/core/` from teiCrafter unchanged, copies `docs/editor.htm
 - `docs/edition/` and `docs/data/` each hold a `.gitattributes` with the line `* -text`, as `docs/core/` does, so that Git converts no line ending of a document, of the registry or of a register. The editor writes these files byte for byte, and a conversion would change every line of a file nobody edited.
 
 <!-- verify after step 2: the registry form in docs/edition/actions.json (keys id, label, key, element, fixed, attributes with kind, registers, values, required, ask; requireOne) matches the code and the poem edition. -->
-<!-- verify after step 3: the slot that names the language of the interface, and optional labels in docs/edition/. -->
 
 You recognise a right result when the agent can show you, for each entry of `annotation.md`, the action that belongs to it, and no action without an entry.
 

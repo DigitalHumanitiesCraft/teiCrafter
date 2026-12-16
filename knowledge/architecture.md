@@ -193,8 +193,9 @@ The slots of `edition.schema.json` are the following. Its descriptions are the r
 - `textView` sets the root of the text view, line and page break, blocks, cells, marks, linked marks, delimiters, badges and the elements that frame the root.
 - `openWork` sets the text patterns of open work, leftover marker syntax and marks without a link.
 - `newDocument` gives the template of a new document, its named fields and the placeholder texts that count as open work, and the rules by which a plain text file becomes the main text (TC-NFR-03). It is the one slot whose feature is on when the slot is absent, because every edition can start an empty document from the template of the core, `core/templates/tei.xml`, and `false` switches it off. A template is a TEI file with places `{{name}}` and one line `{{text}}` for the main text, and `template.js` fills it, escaping each value, and reports a place without a field or a field without a place as a problem of the edition.
+- `language` sets the language of the interface, `en` (the default) or `de`, which also sets `lang` of the page and the form of numbers and dates. `labels` overrides single texts by their key in `core/labels/en.json`, a string or plural forms with the places of that key. The texts live in `core/labels/en.json` and `de.json`, and `labels.js` gives `t(key, values)`, which puts each value in as text. `boot.js` sets the language before it builds the shell, whose places `{{key}}` it fills, and the workers receive the texts as data with their first request. The check refuses an unknown language and names an unknown key or a place its key lacks. The texts an edition writes itself, such as the labels of its actions, stay in its own language, and an error before the edition is loaded is English.
 
-Not yet slots are the language and labels (step 3 of [version 0.2.0](plan.md#version-020)) and the hosts a page may reach (TC-SEC-01). Local page images need no slot, because the document names them.
+Not yet a slot are the hosts a page may reach (TC-SEC-01). Local page images need no slot, because the document names them.
 
 ## Library layer
 

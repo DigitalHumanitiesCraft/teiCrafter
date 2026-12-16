@@ -19,9 +19,9 @@ The first working state from which a project builds the editor of its edition wi
 - The slot `textView` takes `cells`, the elements drawn as cells of a table row, by default `cell`. Rows and tables are blocks by default, so an edition needs no setting for tables. An edition that lists `cell` among its `blocks` or `marks` keeps its own drawing.
 - An edition whose `manifestFor` returns no address shows the page images the document names in its own `facsimile`, where it names any.
 - The shelfmark that `titleParts` takes out of a title stands in the tooltip and the accessible description of the title in the header.
+- The interface speaks English by default. The new slot `language` sets `en` or `de`, which also sets the language of the page and the form of numbers and dates, and the new slot `labels` overrides single texts by their key in `docs/core/labels/en.json`. An edition with another language, an unknown key or a place its key lacks does not start. The texts an edition writes itself, such as the labels of its actions, stay as the edition wrote them, so an edition that sets `de` keeps its German labels, and one that leaves the slot out shows them in an English interface. The example edition speaks English, and the test editions set `de`.
 
 <!-- To be completed after step 2: the registry form of actions.json (element, fixed attribute values, attributes with kind, registers, values, required, ask, requireOne), value kinds taken from the RELAX NG of the edition, and the general value editors that replace the person, place, organisation and date dialogs together with the slots person, organisation and place. -->
-<!-- To be completed after step 3: the slot that names the language of the interface, and optional labels of the edition. -->
 
 ### Changes
 
