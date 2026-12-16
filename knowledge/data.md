@@ -20,7 +20,7 @@ related: [specification, architecture, derivation, testing]
 
 # teiCrafter Data
 
-This document describes the data the editor core reads and writes. The present code under `core/docs/` still carries the formats of the SZD edition, so several sections name a fact of that edition, which is marked as such and leaves the core when the edition is separated in package C2.1 of the [plan](plan.md#milestone-2-edition-boundary-found-by-derivation).
+This document describes the data the editor core reads and writes. The present code under `core/docs/` still carries the formats of the SZD edition, so several sections name a fact of that edition, which is marked as such and leaves the core when the edition is separated in step 1 of [version 0.2.0](plan.md#version-020).
 
 ## The canonical XML string
 
@@ -30,25 +30,25 @@ The raw XML string of a document is its canonical state. The editor holds it as 
 
 The target is one folder per edition with its module `edition.js`, its action registry, its labels, its registers and its data ([architecture](architecture.md#layout-of-the-core), TC-EDN-01). In the starting state the edition is part of the core.
 
-- `core/docs/js/source.js` holds the configuration of the SZD edition, with its name and storage key, the collections, the title split, the IIIF manifest rule, the document date, element suggestions, the path of the action registry, the schema list, the person, organisation and place forms, the editor record, the review roles and the text view. The generic modules import it, and `openWorkFor` derives the detectors of open work from the registry.
-- `core/docs/data/` holds the action registry, the document index, the registers under `register/`, the example letter `o_szd.1222.tei.xml` at its root and one folder per collection.
-- `core/docs/schemas/` holds the pinned TEI P5 4.11.0 TEI All in RELAX NG, the fallback of the schema list.
+- `docs/core/js/source.js` holds the configuration of the SZD edition, with its name and storage key, the collections, the title split, the IIIF manifest rule, the document date, element suggestions, the path of the action registry, the schema list, the person, organisation and place forms, the editor record, the review roles and the text view. The generic modules import it, and `openWorkFor` derives the detectors of open work from the registry.
+- `test/editions/szd/data/` holds the action registry, the document index, the registers under `register/`, the example letter `o_szd.1222.tei.xml` at its root and one folder per collection.
+- `docs/core/schemas/` holds the pinned TEI P5 4.11.0 TEI All in RELAX NG, the fallback of the schema list.
 
 ### Collections
 
-A collection is one folder under `data/` and one entry of `source.collections` with `key` (the folder name), `label` and `description`. The document list, `core/tools/build-document-index.mjs` and `core/tools/import-working-set.mjs` read the collections from there. The SZD edition has the collections of its holdings, correspondence, life documents, works and the essay files, each with its own TEI profile, and keeps its example letter at the root of `data/`, where the checks open it through `?doc=`. How a collection is set up in the present starting state stands in the [README of the core](../core/README.md#set-up-a-collection).
+A collection is one folder under `data/` and one entry of `source.collections` with `key` (the folder name), `label` and `description`. The document list, `tools/build-document-index.mjs` and `tools/import-working-set.mjs` read the collections from there. The SZD edition has the collections of its holdings, correspondence, life documents, works and the essay files, each with its own TEI profile, and keeps its example letter at the root of `data/`, where the checks open it through `?doc=`. How a collection is set up in the present starting state stands in the [README](../README.md).
 
 ### Working set and import
 
-`core/tools/working-set.json` lists the documents of the SZD edition with collection, object identifier, an optional target path and the reason for the choice, and the documents left out with their reason. `core/tools/import-working-set.mjs` copies the files byte-exactly from a local clone of szd-htr into `data/<collection>/` and records each import in `data/IMPORT.md` with the szd-htr commit, whether the file is tracked there, the date and the SHA-256 of the copied bytes. A rerun keeps a file that differs from its source, because it was corrected here. The import, the object identifier pattern `o_szd.N` and the szd-htr source are facts of the SZD edition.
+`tools/working-set.json` lists the documents of the SZD edition with collection, object identifier, an optional target path and the reason for the choice, and the documents left out with their reason. `tools/import-working-set.mjs` copies the files byte-exactly from a local clone of szd-htr into `data/<collection>/` and records each import in `data/IMPORT.md` with the szd-htr commit, whether the file is tracked there, the date and the SHA-256 of the copied bytes. A rerun keeps a file that differs from its source, because it was corrected here. The import, the object identifier pattern `o_szd.N` and the szd-htr source are facts of the SZD edition.
 
 ## Action registry
 
-`data/actions.json` lists the annotation actions as data. `core/docs/js/actions.js` reads and checks it, and `core/docs/js/schema.js` refuses at load an action whose element or attribute the chosen schema does not know (TC-EDT-02). Each action carries:
+`data/actions.json` lists the annotation actions as data. `docs/core/js/actions.js` reads and checks it, and `docs/core/js/schema.js` refuses at load an action whose element or attribute the chosen schema does not know (TC-EDT-02). Each action carries:
 
 - `id`, `label`, the letter `key` and the `icon`
 - `element` and its `attributes`, each with `name`, `required` and optional value lists
-- `dialog`, one of none, person, place or date, and `lookup`, which names the register and the authority type queried. The target replaces the dialog by a kind per attribute, `text`, `list`, `reference`, `date` or `number`, and a `reference` names its register (TC-EDT-06)
+- `dialog`, one of none, person, organisation, place or date, and `lookup`, which names the register and the authority type queried. The target replaces the dialog by a kind per attribute, `text`, `list`, `reference`, `date` or `number`, and a `reference` names its register (TC-EDT-06)
 - `views`, the views that offer it, `suggest`, a pattern that proposes it for a selection, and `enabled`
 - `resolves`, the marker it turns into its element, with `kind`, `label` and `marker`, a regular expression written as a string whose first group is the content kept on wrapping
 
@@ -56,13 +56,13 @@ The registry holds no executable code. The settings dialog „Aktionen“ edits 
 
 ## Proposal file
 
-An outside producer, such as an LLM agent, hands its annotations for one document as a JSON file. `core/docs/js/proposals.js` reads:
+An outside producer, such as an LLM agent, hands its annotations for one document as a JSON file. This section is the one description of the format, and an edition states only its roles and producers. `docs/core/js/proposals.js` reads:
 
 - `document`, the identifier of the document the file belongs to, compared when both the file and the open document provide one
 - `producer` or `run`, whose `kind` and `model` the card names
 - `proposals`, each with `id`, `text` as in the source, `element` and `attributes` as they belong into the opening tag, an optional `offset` or `range`, `context` with `before` and `after`, `occurrence`, `basis` as a list of `kind`, `id`, `label` and `source`, and `doubt`
 
-A proposal is placed at its offsets when the text there is unchanged, else by context, else by occurrence. A supplied state outside `proposed`, `proposed-open`, `propose` and `needs_expert`, a reviewer, an attribute `resp` or an attribute outside the action of its element refuse the proposal, and `verdict: "reject"` skips it. `core/tools/proposals-from-copy.mjs` turns an annotated working copy into this format and refuses a copy whose transcription differs from the original. `teicrafter-proposals/0.2` is the declared format of the core ([session decision](project.md#decisions-of-the-session)). The target extends it by a proposal that sets attributes on the element its anchor covers, so that a tagger can propose a corrected `@lemma` on an existing `w`, and the starting state only wraps.
+A proposal is placed at its offsets when the text there is unchanged, else by context, else by occurrence. A supplied state outside `proposed`, `proposed-open`, `propose` and `needs_expert`, a reviewer, an attribute `resp` or an attribute outside the action of its element refuse the proposal, and `verdict: "reject"` skips it. `tools/proposals-from-copy.mjs` turns an annotated working copy into this format and refuses a copy whose transcription differs from the original. `teicrafter-proposals/0.2` is the declared format of the core ([session decision](project.md#decisions-of-the-session)). The target extends it by a proposal that sets attributes on an existing element, anchored by its `xml:id` where it has one, else by the text anchor together with the element name, and withdrawn when the tag of the element changes. The starting state only wraps.
 
 An accepted proposal writes its markup with `@resp` pointing to two role declarations in `titleStmt`, the producer and the review. The SZD edition declares them as `resp-agent-annotation` and `resp-editor-review` in `source.review` (TC-PRO-01).
 
@@ -78,14 +78,14 @@ The editor record names a pseudonymous editor. Each browser keeps a short code t
 
 ## Document index
 
-`data/index.json` lists per collection each document with `path`, `objectId`, `shelfmark`, `title`, `pages`, `open` (the number of places of open work) and `status` (the working state as the editor reads it). `core/tools/build-document-index.mjs` builds it from the working set and the files with the same functions the editor uses, and a browser case fails when the file is stale. The editor reads it for the document list instead of every file. `objectId` and `shelfmark` are fields of the SZD edition.
+`data/index.json` lists per collection each document with `path`, `objectId`, `shelfmark`, `title`, `pages`, `open` (the number of places of open work) and `status` (the working state as the editor reads it). `tools/build-document-index.mjs` builds it from the working set and the files with the same functions the editor uses, and a browser case fails when the file is stale. The editor reads it for the document list instead of every file. `objectId` and `shelfmark` are fields of the SZD edition.
 
 ## Registers
 
-The SZD edition holds its person and organisation registers as prebuilt JSON under `data/register/`, built by `core/tools/build-person-index.mjs` and `core/tools/build-organisation-index.mjs` from the indexes of Stefan Zweig Digital, with the source and licence in `data/register/NOTICE.md`. Reference forms, the person index as `#SZDPER.n`, GND URIs with `http://d-nb.info/gnd/`, places as GND and GeoNames in one `@ref` and organisations as GND or index URI, are set in `source.js` and are facts of that edition. The target declares a register by prefix, pattern and the order of its fields (TC-REG-01), and a register may also be a list in the document's own header that the edition selects (TC-REG-02).
+The SZD edition holds its person and organisation registers as prebuilt JSON under `data/register/`, built by `tools/build-person-index.mjs` and `tools/build-organisation-index.mjs` from the indexes of Stefan Zweig Digital, with the source and licence in `data/register/NOTICE.md`. Reference forms, the person index as `#SZDPER.n`, GND URIs with `http://d-nb.info/gnd/`, places as GND and GeoNames in one `@ref` and organisations as GND or index URI, are set in `source.js` and are facts of that edition. The target declares a register by prefix, pattern and the order of its fields (TC-REG-01), and a register may also be any list of elements with `xml:id` that the edition names, in the document or beside it (TC-REG-02).
 
 <a id="licence-boundary"></a>
 
 ## Source material and rights
 
-Research data whose licence does not permit redistribution stays out of the repository. Every TEI file and register under `core/docs/data` carries a notice with its source and licence, `data/NOTICE.md` for the example letter, `data/IMPORT.md` for the working set and `data/register/NOTICE.md` for the registers, all CC BY 4.0 per Stefan Zweig Digital. Their transcriptions are unreviewed machine output. The licence boundary of the frozen application, which the notices under `docs/` and `public/` cite, stands in its [data](frozen/application-data.md#source-material-and-rights).
+Research data whose licence does not permit redistribution stays out of the repository. Every TEI file and register under `test/editions/szd/data` carries a notice with its source and licence, `data/NOTICE.md` for the example letter, `data/IMPORT.md` for the working set and `data/register/NOTICE.md` for the registers, all CC BY 4.0 per Stefan Zweig Digital. Their transcriptions are unreviewed machine output. The licence boundary of the frozen application, which the notices under `docs/` and `public/` cite, stands in its [data](frozen/application-data.md#source-material-and-rights).

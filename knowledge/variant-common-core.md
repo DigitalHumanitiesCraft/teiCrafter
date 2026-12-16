@@ -80,4 +80,4 @@ The browser scenarios of the present base test its own modules and surface. The 
 
 ## Alternatives and choice
 
-The maintainer chose the SZD editor as the origin of the core over both alternatives named above. The three editions already follow its architecture, and their teams can change a static application themselves. The cost is the generalisation that the differences require and the capabilities listed as lost. What version 1.0 leaves out stands in the [specification](specification.md#not-part-of-version-10).
+The operator chose the SZD editor as the origin of the core over both alternatives named above. The three editions already follow its architecture, and their teams can change a static application themselves. The cost is the generalisation that the differences require and the capabilities listed as lost. What version 1.0 leaves out stands in the [specification](specification.md#not-part-of-version-10).

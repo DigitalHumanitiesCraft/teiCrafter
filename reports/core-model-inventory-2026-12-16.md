@@ -1,6 +1,6 @@
 # Evidence for the conceptual model of the editor core, 2026-12-16
 
-This report holds the evidence for the [conceptual model](../knowledge/architecture.md#conceptual-model) of the editor core. It records the assumptions of the present code, what account books and corpora demand, the datasets profiled, a measurement of the unchanged core with these files, three walk-throughs and the packages derived from them. File and line references point to `core/docs/` as read on 2026-12-16, before package C2.1. Statements about the code and the data are facts read or measured then, and a conclusion that was not tried in the running editor is marked as an inference. An LLM agent drafted the model and recorded this evidence. The decisions taken on its open questions stand in the [journal](../knowledge/journal.md), and its packages in the [plan](../knowledge/plan.md#milestone-2-edition-boundary-found-by-derivation). The account book walk-through anticipates the trial with the Wheaton day books, which runs from the guide alone.
+This report holds the evidence for the [conceptual model](../knowledge/architecture.md#conceptual-model) of the editor core. It records the assumptions of the present code, what account books and corpora demand, the datasets profiled, a measurement of the unchanged core with these files, three walk-throughs and the packages derived from them. File and line references point to `core/docs/` as read on 2026-12-16, before package C2.1. Statements about the code and the data are facts read or measured then, and a conclusion that was not tried in the running editor is marked as an inference. An LLM agent drafted the model and recorded this evidence. The decisions taken on its open questions stand in the [journal](../knowledge/journal.md), and its packages in the [plan](../knowledge/plan.md#version-020). The account book walk-through anticipates the trial with the Wheaton day books, which runs from the guide alone.
 
 ## Assumptions in the code
 
@@ -140,7 +140,7 @@ The person editing opens the ParlaMint Hebrew session, corrects `@lemma` on `<w 
 
 ## Packages
 
-Each package states the change, the package of the plan it was first assigned to, and the test that fails before the change and passes after it. The [plan](../knowledge/plan.md#milestone-2-edition-boundary-found-by-derivation) has since placed them in packages of its own, so the assignments here are those of the draft. The rule stands that a setting enters version 1.0 only when an edition or trial uses it. Version 1.0 now requires that an account book and a corpus can be set up without rebuilding the core.
+Each package states the change, the package of the plan it was first assigned to, and the test that fails before the change and passes after it. The [plan](../knowledge/plan.md#version-020) has since placed them in packages of its own, so the assignments here are those of the draft. The rule stands that a setting enters version 1.0 only when an edition or trial uses it. Version 1.0 now requires that an account book and a corpus can be set up without rebuilding the core.
 
 ### Needed before the SZD edition is separated
 

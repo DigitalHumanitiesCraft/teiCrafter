@@ -1,8 +1,8 @@
 # Editor core, starting state
 
-This folder holds the starting state of the editor core that the [project](../knowledge/project.md) describes. Its code comes from the SZD editor of `DigitalHumanitiesCraft/szd-teiCrafter` at commit `2db102b`, imported with `git archive`, and the work packages of the [plan](../knowledge/plan.md#milestone-1-safe-starting-state) change it from there. It is not served on the public site. It is the starting state from which the product is formed, and it does not yet meet the [specification](../knowledge/specification.md#known-deviations-of-the-starting-state).
+This folder holds the starting state of the editor core that the [project](../knowledge/project.md) describes. Its code comes from the SZD editor of `DigitalHumanitiesCraft/szd-teiCrafter` at commit `2db102b`, imported with `git archive`, and the work packages of the [plan](../knowledge/plan.md#state) change it from there. It is not served on the public site. It is the starting state from which the product is formed, and it does not yet meet the [specification](../knowledge/specification.md#known-deviations-of-the-starting-state).
 
-The import still contains the Stefan Zweig Digital edition: its configuration in `docs/js/source.js`, its action registry, its registers and its working set under `docs/data/`. Separating the edition into one folder is package C2.1 of the [plan](../knowledge/plan.md#milestone-2-edition-boundary-found-by-derivation).
+The import still contains the Stefan Zweig Digital edition: its configuration in `docs/js/source.js`, its action registry, its registers and its working set under `docs/data/`. Separating the edition into one folder is package C2.1 of the [plan](../knowledge/plan.md#version-020).
 
 ## What was imported
 
