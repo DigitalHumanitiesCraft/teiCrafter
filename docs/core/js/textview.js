@@ -26,16 +26,21 @@ import { Decoration, defaultKeymap, EditorSelection, EditorState, EditorView, ke
 import { decodeValue, escapeText, forbiddenAt, forbiddenCharacter } from "./lib/escape.js";
 import { readAttribute, readTag, referenceEnd, scan } from "./lib/xmlscan.js";
 
-/** Whether an element is drawn as a mark. @param {TextViewConfig} config @param {string} name */
+/**
+ * Whether an element is drawn as a mark. With `otherMarks` an element the
+ * configuration names neither as a mark nor as structure is one as well, as
+ * an element of the schema a person chose beside the edition's own.
+ * @param {TextViewConfig} config @param {string} name
+ */
 export const isMark = (config, name) =>
-  config.marks ? Object.hasOwn(config.marks, name) : name !== config.lineBreak && name !== config.pageBreak && !config.blocks.includes(name) && name !== config.root;
+  config.marks && !config.otherMarks ? Object.hasOwn(config.marks, name) : name !== config.lineBreak && name !== config.pageBreak && !config.blocks.includes(name) && name !== config.root;
 /** The name of a mark as the view says it. @param {TextViewConfig} config @param {string} name */
 export const markName = (config, name) => config.marks?.[name] ?? name;
 
 /**
  * @typedef {{
  *   root: string, lineBreak: string, pageBreak: string, blocks: string[],
- *   marks?: Record<string, string> | null, missing?: (name: string, attrs: string) => boolean,
+ *   marks?: Record<string, string> | null, otherMarks?: boolean, missing?: (name: string, attrs: string) => boolean,
  *   badges: { pattern: string, text: string, tip: string }[],
  *   delimiters?: { key: string, open: string, close: string }[],
  *   container?: string, header?: string, corpus?: string, member?: string,
@@ -642,7 +647,9 @@ function build(state, config, hooks, layout) {
   for (const m of marks) {
     if (m.closeFrom <= m.openTo) continue;
     const unlinked = !!config.missing?.(m.name, m.attrs);
-    decos.push(Decoration.mark({ class: `tv-mark tv-el-${m.name}${unlinked ? " tv-unlinked" : ""}`, attributes: { "data-el": m.name } }).range(m.openTo, m.closeFrom));
+    // A mark the configuration does not name gets the drawing of every such mark.
+    const other = config.marks && !Object.hasOwn(config.marks, m.name) ? " tv-other" : "";
+    decos.push(Decoration.mark({ class: `tv-mark tv-el-${m.name}${other}${unlinked ? " tv-unlinked" : ""}`, attributes: { "data-el": m.name } }).range(m.openTo, m.closeFrom));
   }
   // Open spots: orange, with their delimiters hidden and badges in place of
   // their marker where configured. The patterns and delimiters come from the

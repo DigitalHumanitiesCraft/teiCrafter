@@ -110,6 +110,7 @@ const chrome = EditorView.theme({
   ".tv-unlinked": { textDecorationColor: "var(--muted)", textDecorationStyle: "wavy", textDecorationThickness: "1px" },
   ".tv-el-del": { textDecorationLine: "line-through", textDecorationThickness: "1px" },
   ".tv-el-add": { position: "relative", top: "-0.45em", fontSize: "0.85em" },
+  ".tv-other": { textDecorationLine: "underline", textDecorationStyle: "dashed", textDecorationColor: "var(--muted)", textDecorationThickness: "1px" },
   ".tv-el-unclear": { textDecorationLine: "underline", textDecorationStyle: "dotted", textDecorationColor: "var(--text)" },
   // Orange always means still open in the text view.
   ".tv-open": {

@@ -236,7 +236,13 @@
     <form id="mark-form" method="dialog">
       <h2 id="mark-title"></h2>
       <p id="mark-text" class="mark-text"></p>
+      <div id="mark-choose" class="mark-choose" hidden>
+        <label class="field"><span class="field-label">Element suchen</span><input id="mark-element-query" type="search" autocomplete="off" placeholder="Name oder Beschreibung"></label>
+        <p id="mark-element-status" class="field-hint" role="status"></p>
+        <ul id="mark-element-results" class="results element-results" aria-label="Elemente"></ul>
+      </div>
       <div id="mark-fields" class="mark-fields"></div>
+      <label id="mark-attribute-row" class="field" hidden><span class="field-label">Attribut angeben</span><select id="mark-attribute"></select></label>
       <p id="mark-status" class="status" role="status"></p>
       <p id="mark-preview" class="preview"></p>
       <div class="toolbar dialog-actions">

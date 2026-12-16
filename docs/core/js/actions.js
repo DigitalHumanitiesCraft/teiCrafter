@@ -435,3 +435,31 @@ export function serializeRegistry(comment, actions, lineBreak = "\n") {
   const json = JSON.stringify(comment === undefined ? { actions: plain } : { $comment: comment, actions: plain }, null, 2);
   return `${json}\n`.replace(/\n/g, lineBreak);
 }
+
+/**
+ * An entry for an element the registry does not describe, chosen from the
+ * schema: it writes the element alone and edits the named attributes with
+ * the rules the schema gives them. It is never part of the registry.
+ * @param {ReturnType<typeof import("./schema.js").schemaReader>} reader
+ * @param {string} element @param {string[]} [names] the attributes it edits
+ * @returns {LoadedAction & { other: true }}
+ */
+export function otherEntry(reader, element, names = []) {
+  const fields = names.map((name) => {
+    const s = reader.field(element, name);
+    return {
+      name,
+      label: name,
+      kind: s?.kind ?? "text",
+      several: s?.several ?? false,
+      closed: s?.closed ?? false,
+      values: (s?.values ?? []).map((v) => ({ value: v.value, label: v.value, meaning: v.meaning })),
+      description: s?.description ?? "",
+      required: false,
+      ask: false,
+      registers: [],
+      authorities: {},
+    };
+  });
+  return { id: "", label: `<${element}>`, key: "", element, attributes: names.map((name) => ({ name })), views: ["xml", "text"], enabled: true, refused: "", fields, other: true };
+}

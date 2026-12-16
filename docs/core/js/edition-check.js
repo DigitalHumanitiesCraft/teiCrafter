@@ -15,10 +15,11 @@ const TYPES = {
   string: (/** @type {unknown} */ v) => typeof v === "string",
   boolean: (/** @type {unknown} */ v) => typeof v === "boolean",
   number: (/** @type {unknown} */ v) => typeof v === "number" && Number.isFinite(v),
+  integer: (/** @type {unknown} */ v) => Number.isInteger(v),
   array: (/** @type {unknown} */ v) => Array.isArray(v),
   object: (/** @type {unknown} */ v) => typeof v === "object" && v !== null && !Array.isArray(v),
 };
-const NAMES = { string: "eine Zeichenkette", boolean: "true oder false", number: "eine Zahl", array: "eine Liste", object: "ein Objekt" };
+const NAMES = { string: "eine Zeichenkette", boolean: "true oder false", number: "eine Zahl", integer: "eine ganze Zahl", array: "eine Liste", object: "ein Objekt" };
 
 /**
  * Every problem of an edition, each naming its slot, what is wrong and what
@@ -71,6 +72,9 @@ function visit(value, node, path, root, problems, parent) {
       }
     }
   }
+  if ((type === "number" || type === "integer") && ((resolved.minimum !== undefined && /** @type {number} */ (value) < resolved.minimum) || (resolved.maximum !== undefined && /** @type {number} */ (value) > resolved.maximum))) {
+    problems.push({ slot, reason: `ist ${value}`, hint: hint(`Erwartet wird eine Zahl von ${resolved.minimum} bis ${resolved.maximum}.`) });
+  }
   if (type === "array") {
     const list = /** @type {unknown[]} */ (value);
     if (resolved.minItems && list.length < resolved.minItems) problems.push({ slot, reason: "ist leer", hint: hint(`Erwartet werden mindestens ${resolved.minItems} Einträge.`) });
@@ -84,6 +88,10 @@ function visit(value, node, path, root, problems, parent) {
     }
     for (const [name, child] of Object.entries(object)) {
       if (child === undefined) continue;
+      if (resolved.propertyNames?.pattern && !new RegExp(resolved.propertyNames.pattern, "u").test(name)) {
+        problems.push({ slot: join(path, name), reason: `hat als Name nicht die Form ${resolved.propertyNames.pattern}`, hint: hint("") });
+        continue;
+      }
       if (Object.hasOwn(properties, name)) visit(child, properties[name], join(path, name), root, problems, object);
       else if (resolved.additionalProperties === false) problems.push({ slot: join(path, name), reason: "ist kein bekannter Slot", hint: `Bekannt sind ${Object.keys(properties).join(", ")}.` });
       else if (TYPES.object(resolved.additionalProperties)) visit(child, resolved.additionalProperties, join(path, name), root, problems);
@@ -172,6 +180,8 @@ export function withDefaults(edition) {
     editorRecord: null,
     review: null,
     openWork: {},
+    otherElements: true,
+    dateWords: { months: {} },
     ...edition,
     newDocument: newDocumentOf(edition.newDocument),
     textView: { ...TEXT_VIEW, ...edition.textView },

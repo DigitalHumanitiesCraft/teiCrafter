@@ -98,3 +98,14 @@ test("the open work of the SZD edition is data a worker can receive", () => {
   const text = '<p><persName>A</persName> <persName ref="#SZDPER.1">B</persName> <date>C</date> <date cert="low">D</date> <date when="1935">E</date> <del>F</del></p>';
   assert.deepEqual(missing.find(text).map((/** @type {any} */ r) => text.slice(r.from, r.to)), ["A", "C", "D"]);
 });
+
+test("otherElements is on unless an edition switches it off, and month names of an edition are numbers of months", () => {
+  assert.equal(withDefaults({ name: "x" }).otherElements, true);
+  assert.equal(withDefaults({ name: "x", otherElements: false }).otherElements, false);
+  assert.deepEqual(checkEdition({ name: "x", otherElements: "ja" }, SCHEMA).map((p) => p.slot), ["otherElements"]);
+  assert.deepEqual(checkEdition({ name: "x", dateWords: { months: { giugno: 6, "lug.": 7 } } }, SCHEMA), []);
+  assert.deepEqual(
+    checkEdition({ name: "x", dateWords: { months: { giugno: 13, Luglio: 7, agosto: 8.5 } } }, SCHEMA).map((p) => p.slot),
+    ["dateWords.months.giugno", "dateWords.months.Luglio", "dateWords.months.agosto"],
+  );
+});

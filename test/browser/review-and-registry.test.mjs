@@ -100,7 +100,7 @@ test("the action registry: settings view, switching an action off and on, byte-s
       const root = { name: "szd-teiCrafter", getDirectoryHandle: async (n) => (n === "docs" ? docs : Promise.reject(new Error("missing"))) };
       window.showDirectoryPicker = async () => root;
     }, ACTIONS_TEXT);
-    check("the menu offers every action of the registry", (await page.locator("#actions-items button").count()) === ACTIONS.length);
+    check("the menu offers every action of the registry", (await page.locator("#actions-items button[data-action]").count()) === ACTIONS.length);
     await page.click("#actions-button");
     check("the settings list every action", (await page.locator("li.action-row").count()) === ACTIONS.length);
     check("without a change there is nothing to save, so neither saving nor the folder shows", (await page.isHidden("#actions-save")) && (await page.isHidden("#actions-folder")));

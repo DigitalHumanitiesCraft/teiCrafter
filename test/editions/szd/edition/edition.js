@@ -106,6 +106,12 @@ export default {
    */
   actions: "edition/actions.json",
   /**
+   * Beside its actions a person may mark a passage with any other element of
+   * the schema, written only where TEI allows it at that place, as a
+   * salutation in <seg type="salutation">.
+   */
+  otherElements: true,
+  /**
    * The schemas, strictest first (ADR-014). The editor validates against the
    * first one that loads. The project schema is the RELAX NG generated from
    * the ODD of SZD-split, pinned here once it exists (ADR-010); TEI All of

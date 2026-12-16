@@ -33,6 +33,12 @@ function insideReference(text, pos) {
   return /&[#\w]*$/.test(text.slice(Math.max(0, pos - 4000), pos)) && /^[#\w]*;/.test(text.slice(pos, pos + 40));
 }
 
+/** The texts of the menu's own entries. */
+const MENU = {
+  other: "Weiteres Element …",
+  otherTip: "Ein anderes Element des Schemas\nWird nur geschrieben, wo TEI es an dieser Stelle erlaubt",
+};
+
 /**
  * @typedef {{ ok: true, suggested: string | null, kept: Record<string, [number, number]> } | { ok: false, reason: string }} Matched
  *   The action the patterns suggest for a selection and, per action with a
@@ -50,6 +56,7 @@ function insideReference(text, pos) {
  *   lineBreak?: string,
  *   match: (text: string, actions: import("./actions.js").LoadedAction[]) => Promise<Matched>,
  *   spotAction?: () => string | null,
+ *   onOther?: (sel: { from: number, to: number, text: string }) => void,
  * }} options `onDialog` opens the annotation dialog of an action, `onNext` selects
  * the next open spot, `report` names a refusal in a calm tone, `markupNote`
  * says in the words of the current view why a selection with markup cannot
@@ -57,15 +64,26 @@ function insideReference(text, pos) {
  * may span, so a name broken across lines becomes one element, `match` asks
  * what the patterns of the actions say about a selection, which runs off the
  * main thread under a time limit and may end without a result, `spotAction`
- * names the action of the open spot the selection is, known at once
+ * names the action of the open spot the selection is, known at once,
+ * `onOther` opens the choice of an element outside the registry, offered as
+ * the last entry when given
  */
-export function createActionMenu({ editor, onDialog, onNext, report, markupNote, lineBreak, match, spotAction = () => null }) {
+export function createActionMenu({ editor, onDialog, onNext, report, markupNote, lineBreak, match, spotAction = () => null, onOther }) {
   const menu = $("actions");
   const box = $("actions-items");
   /** @type {import("./actions.js").LoadedAction[]} */
   let actions = [];
   /** @type {HTMLButtonElement[]} */
   let items = [];
+  /** The last entry, an element of the schema outside the registry, where the editor offers one. */
+  const other = onOther ? Object.assign(document.createElement("button"), { type: "button", textContent: MENU.other }) : null;
+  if (other) {
+    other.setAttribute("role", "menuitem");
+    other.dataset.other = "";
+    other.dataset.tip = MENU.otherTip;
+  }
+  /** Every entry in the order of the arrow keys. */
+  const entries = () => (other ? [...items, other] : items);
 
   /**
    * Whether the letter of an action works now: a letter reaches the menu only
@@ -103,8 +121,8 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
       b.dataset.tip = `${a.label}\nTaste ${a.key.toUpperCase()}, wenn das Menü den Fokus hat (Strg+.)`;
       return b;
     });
-    box.replaceChildren(...items);
-    $("actions-empty").hidden = items.length > 0;
+    box.replaceChildren(...entries());
+    $("actions-empty").hidden = entries().length > 0;
     showLetters();
   }
 
@@ -120,7 +138,7 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
     for (const b of items) b.toggleAttribute("data-suggested", b === first);
     if (order.some((b, i) => b !== items[i])) {
       items = order;
-      box.replaceChildren(...items);
+      box.replaceChildren(...entries());
     }
   }
 
@@ -188,7 +206,7 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
     // disabled, so the action letter typed next lands there instead of
     // replacing the selected text.
     if (problem) note = problem;
-    for (const b of items) b.disabled = !!problem;
+    for (const b of entries()) b.disabled = !!problem;
     // The marked text is quoted in the menu, so the judgement is made on what is
     // actually selected even where the menu covers part of the line.
     const { from, to, text } = editor.selection();
@@ -288,14 +306,28 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
     else onDialog(action, sel);
   }
 
+  /** Hands the selection to the choice of an element outside the registry, under the rule that keeps markup out of an annotation. */
+  function runOther() {
+    const problem = refusal();
+    close(false);
+    if (problem) {
+      editor.focus();
+      if (problem !== "empty") report(problem);
+      return;
+    }
+    onOther?.(editor.selection());
+  }
+
   // Keep the editor selection when a menu item is pressed with the mouse.
   menu.addEventListener("mousedown", (/** @type {MouseEvent} */ e) => e.preventDefault());
   menu.addEventListener("click", (/** @type {MouseEvent} */ e) => {
     const b = /** @type {HTMLElement} */ (e.target).closest("button");
     if (b?.dataset.action) run(b.dataset.action);
+    else if (b && b === other) runOther();
   });
   menu.addEventListener("keydown", (/** @type {KeyboardEvent} */ e) => {
-    const i = items.indexOf(/** @type {any} */ (document.activeElement));
+    const list = entries();
+    const i = list.indexOf(/** @type {any} */ (document.activeElement));
     const byKey = !e.ctrlKey && !e.altKey && !e.metaKey && actions.find((a) => a.key === e.key.toLowerCase());
     if (e.key === "Escape") {
       e.preventDefault();
@@ -306,12 +338,12 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
     } else if (byKey) {
       e.preventDefault();
       run(byKey.id);
-    } else if (["ArrowRight", "ArrowDown"].includes(e.key) && items.length) {
+    } else if (["ArrowRight", "ArrowDown"].includes(e.key) && list.length) {
       e.preventDefault();
-      items[(i + 1) % items.length].focus();
-    } else if (["ArrowLeft", "ArrowUp"].includes(e.key) && items.length) {
+      list[(i + 1) % list.length].focus();
+    } else if (["ArrowLeft", "ArrowUp"].includes(e.key) && list.length) {
       e.preventDefault();
-      items[(i - 1 + items.length) % items.length].focus();
+      list[(i - 1 + list.length) % list.length].focus();
     } else if (e.key === "F8") {
       e.preventDefault();
       e.stopPropagation();

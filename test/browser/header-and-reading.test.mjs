@@ -100,7 +100,7 @@ test("saving without a code is chosen once and holds for the session", async () 
 });
 
 /** The menu items in document order, the suggested one marked with a star. @param {import("playwright").Page} page */
-const menuOrder = (page) => page.evaluate(() => [...document.querySelectorAll("#actions-items button")].map((b) => /** @type {HTMLElement} */ (b).dataset.action + (b.hasAttribute("data-suggested") ? "*" : "")));
+const menuOrder = (page) => page.evaluate(() => [...document.querySelectorAll("#actions-items button[data-action]")].map((b) => /** @type {HTMLElement} */ (b).dataset.action + (b.hasAttribute("data-suggested") ? "*" : "")));
 /** Whether the items are drawn in document order, row by row. @param {import("playwright").Page} page */
 const drawnInOrder = (page) =>
   page.evaluate(() => {

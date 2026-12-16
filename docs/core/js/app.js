@@ -30,8 +30,10 @@ import { schemaReader } from "./schema.js";
 import { createSettings } from "./settings.js";
 import { createShortcuts } from "./shortcuts.js";
 import { escapeText } from "./lib/escape.js";
+import { scan } from "./lib/xmlscan.js";
 import { createWorkerClient } from "./lib/worker-client.js";
 import { openWorkFor } from "./openwork.js";
+import { createPlacementCheck, openElementsAt, TEXT as PLACEMENT } from "./placement.js";
 import { edition } from "./slots.js";
 import { attachSplit } from "./split.js";
 import { openSpotsField, openSpotsIn, setOpenSpots } from "./spots.js";
@@ -137,6 +139,10 @@ const validator = createValidator(LIMITS.validation);
 const schemaReady = chooseSchema(edition.schemas);
 schemaReady.then((schema) => validator.prepare(schema.url)).catch(() => {});
 const schemaNames = edition.schemas.map((s) => s.label).join(", ");
+// The schema is read once for every edition, also one without a registry, since the choice of another element reads it too.
+schemaReady.then((schema) => (registry.reader ??= schemaReader(schema.text))).catch(() => {});
+/** Whether an element outside the registry is written only where the schema allows it. */
+const placement = createPlacementCheck({ validator, schemaReady });
 
 /** Reads data/actions.json, completes its rules from the schema and refuses the actions the schema does not allow. */
 async function loadRegistry() {
@@ -214,6 +220,8 @@ let opened = 0;
 /** The text view of the edition, which draws a mark that lacks a value its registry entry requires. */
 const textViewConfig = {
   ...edition.textView,
+  // An element chosen beside the registry is drawn and opened like every mark.
+  otherMarks: edition.otherElements,
   missing: (/** @type {string} */ name, /** @type {string} */ attrs) => {
     const values = attributesOf(`<${name}${attrs}>`);
     const entry = entryOf(name, values);
@@ -378,12 +386,50 @@ const schemaCheck = (action, name, value) => registry.reader?.field(action.eleme
 /** Why values from outside the dialog cannot be written by an action, or "", by the rules of the dialog. @param {import("./actions.js").LoadedAction} action @param {Record<string, string>} attrs */
 const valuesCheck = (action, attrs) => valuesProblem(action, attrs, sources, (name, value) => schemaCheck(action, name, value));
 
+/** The element that encloses a position of the document, as the scanner reads it. @param {number} pos */
+const parentAt = (pos) => openElementsAt(editor.docText(), pos).at(-1) ?? "";
+
+/**
+ * Writes changes once the schema allows what they write where it stands: the
+ * document is validated before and after, and a change that adds a finding is
+ * not written. Without an answer in time the person decides, and `force`
+ * writes without asking again.
+ * @param {string} element the element the changes write, named in a refusal
+ * @param {{ from: number, to: number, insert: string }[]} changes
+ * @param {any[] | undefined} effects @param {boolean} force
+ * @returns {Promise<{ state: "ok" | "refused" | "unchecked" | "stale", message: string }>}
+ */
+async function placeChecked(element, changes, effects, force) {
+  const plan = editor.plan(changes, effects);
+  if (!force) {
+    const verdict = await placement.check(editor.text, plan.text);
+    if (verdict.state === "refused") {
+      const parent = parentAt(Math.min(...changes.map((c) => c.from)));
+      // Places the document already uses come first, since they are where a person looks.
+      const used = new Set(scan(editor.docText()).tokens.map((t) => t.name));
+      const places = (registry.reader?.parentsOf(element) ?? []).sort((a, b) => Number(used.has(b)) - Number(used.has(a)));
+      return { state: "refused", message: PLACEMENT.refused(element, parent, places) };
+    }
+    if (verdict.state === "unchecked") return { state: "unchecked", message: PLACEMENT.unchecked(verdict.reason) };
+  }
+  try {
+    plan.apply();
+  } catch {
+    return { state: "stale", message: "Der markierte Text hat sich verändert, während das Schema geprüft wurde; nichts wurde geschrieben. Bitte erneut markieren." };
+  }
+  editor.focus();
+  return { state: "ok", message: "" };
+}
+
 const openMarkDialog = createMarkDialog({
   editor,
   sources,
   check: schemaCheck,
   tagsOf,
   onStale: stale,
+  reader: () => registry.reader,
+  parentAt,
+  guard: (action, changes, effects, force) => placeChecked(action.element, changes, effects, force),
 });
 
 // The text view: the same document with the markup hidden (js/textview.js).
@@ -413,6 +459,8 @@ const menu = createActionMenu({
     return id && offered(registry.actions, views.mode).some((a) => a.id === id) ? id : null;
   },
   onDialog: (action, sel) => openMarkDialog(sel, action),
+  // Another element of the schema, where the edition allows one; the reading version writes nothing.
+  onOther: edition.otherElements && !reading ? (sel) => (registry.reader ? openMarkDialog.other(sel) : report("error", `Kein Schema geladen (${schemaNames}), daher lässt sich kein weiteres Element wählen.`)) : undefined,
   onNext: () => nextSpot.nextOpenSpot(),
   // The marker and suggestion patterns of the registry run in the pattern worker under its time limit.
   async match(text, list) {
@@ -467,10 +515,11 @@ const card = createMarkCard({
     describeMark(mark, entryOfMark(mark), {
       fallbackTitle: markName(edition.textView, mark.name),
       identify: (field, value) => identify(field, value, sources),
+      other: edition.otherElements && !!registry.reader,
     }),
   onChange(mark) {
     const action = entryOfMark(mark);
-    if (!action) return;
+    if (!action && !(edition.otherElements && registry.reader)) return;
     const tag = editor.slice(mark.openFrom, mark.openTo);
     const sel = { from: mark.openTo, to: mark.closeFrom, text: editor.slice(mark.openTo, mark.closeFrom) };
     /** Sets attributes on the opening tag, if it is still where it was. @param {Record<string, string | null>} changes */
@@ -486,7 +535,8 @@ const card = createMarkCard({
       }
       editor.replace(mark.openFrom, mark.openTo, next.tag);
     };
-    openMarkDialog(sel, action, { current: attributesOf(tag), apply: change });
+    if (action) openMarkDialog(sel, action, { current: attributesOf(tag), apply: change });
+    else openMarkDialog.other(sel, { element: mark.name, current: attributesOf(tag), apply: change });
   },
 });
 

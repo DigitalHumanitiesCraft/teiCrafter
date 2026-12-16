@@ -4,11 +4,28 @@
 // attribute of the registry entry in its order (js/valueeditors.js), and at
 // the end Annotate or Change, and Cancel. Values are checked against the
 // schema before anything is written, and nothing half-written appears.
+// For an element the registry does not describe, the dialog first offers the
+// elements of the schema to search, and its attributes on request; such an
+// element is written only once the schema allows it at that place.
 
-import { missing, wrapChanges } from "./actions.js";
+import { missing, otherEntry, wrapChanges } from "./actions.js";
+import { TEXT as PLACEMENT } from "./placement.js";
 import { drawnQuote } from "./textview.js";
-import { $, setStatus } from "./ui.js";
+import { $, arrowNavigation, renderResults, setStatus } from "./ui.js";
 import { editorFor, fieldId, inferredDate } from "./valueeditors.js";
+
+/** The texts of the dialog for an element outside the registry. */
+const OTHER = {
+  title: "Weiteres Element",
+  heading: (/** @type {string} */ element) => `Element <${element}>`,
+  here: (/** @type {string} */ parent) => `In <${parent}> möglich`,
+  found: (/** @type {number} */ n, /** @type {number} */ shown) => (n ? `${n} ${n === 1 ? "Element" : "Elemente"}${n > shown ? `, die ersten ${shown} gezeigt` : ""}.` : "Kein Element passt zur Suche."),
+  choose: "Bitte ein Element wählen.",
+  attribute: "Attribut hinzufügen …",
+  checking: "Prüfe gegen das Schema …",
+};
+/** How many elements a search shows at most. */
+const SHOWN = 40;
 
 const DATE_NAMES = ["when", "from", "to", "notBefore", "notAfter"];
 
@@ -21,16 +38,26 @@ const DATE_NAMES = ["when", "from", "to", "notBefore", "notAfter"];
  *   check: (action: LoadedAction, name: string, value: string) => string,
  *   tagsOf: (action: LoadedAction, attrs: Record<string, string>, quiet?: boolean) => { open: string, close: string } | null,
  *   onStale: (message: string) => void,
+ *   reader?: () => ReturnType<typeof import("./schema.js").schemaReader> | null,
+ *   guard?: (action: LoadedAction, changes: { from: number, to: number, insert: string }[], effects: any[] | undefined, force: boolean) => Promise<{ state: "ok" | "refused" | "unchecked" | "stale", message: string }>,
+ *   parentAt?: (pos: number) => string,
  * }} options `check` gives the reason the schema refuses a value, or "";
  * `tagsOf` the tags of the action with these values, or null with the reason
  * reported unless asked `quiet` for a preview; `onStale` reports that the
- * marked text changed while the dialog was open
- * @returns {(sel: { from: number, to: number, text: string, effects?: any[] }, action: LoadedAction, change?: { current: Record<string, string>, apply: ((changes: Record<string, string | null>) => void) | null }) => void}
+ * marked text changed while the dialog was open; `reader` the schema, from
+ * which an element outside the registry is chosen; `guard` writes the
+ * changes of such an element once the schema allows them, or with `force`
+ * without asking it, and says what happened; `parentAt` names the element
+ * that encloses a position
+ * @returns {((sel: { from: number, to: number, text: string, effects?: any[] }, action: LoadedAction, change?: { current: Record<string, string>, apply: ((changes: Record<string, string | null>) => void) | null }) => void}
  * opens the dialog for a selection with the values of `change.current`
  * filled in; with `change.apply` it sets the values of an existing mark
  * instead of wrapping the selection
+ * ) & { other: (sel: { from: number, to: number, text: string }, change?: { element: string, current: Record<string, string>, apply: (changes: Record<string, string | null>) => void }) => void }}
+ * `other` opens it for an element of the schema outside the registry: to
+ * choose one for a selection, or for the attributes of such a mark
  */
-export function createMarkDialog({ editor, sources, check, tagsOf, onStale }) {
+export function createMarkDialog({ editor, sources, check, tagsOf, onStale, reader = () => null, guard, parentAt = () => "" }) {
   const dialog = /** @type {HTMLDialogElement} */ ($("mark-dialog"));
   const status = $("mark-status");
   /** @type {{ from: number, to: number, text: string, effects?: any[] }} */
@@ -41,6 +68,10 @@ export function createMarkDialog({ editor, sources, check, tagsOf, onStale }) {
   let change = null;
   /** @type {ValueEditor[]} */
   let editors = [];
+  /** Whether the schema check gave no answer and the person may write without it. */
+  let unchecked = false;
+  /** Whether a guarded write is running, so a second submit waits for it. */
+  let writing = false;
 
   /** The values of all editors, or the first reason one cannot be written, with the editor it stands at. */
   function read() {
@@ -92,7 +123,11 @@ export function createMarkDialog({ editor, sources, check, tagsOf, onStale }) {
    * @param {boolean} withoutLink
    */
   function commit(withoutLink) {
-    if (!action) return false;
+    if (!action) {
+      setStatus(status, "error", OTHER.choose);
+      $("mark-element-query").focus();
+      return false;
+    }
     const r = read();
     if (r.error) {
       update();
@@ -124,8 +159,42 @@ export function createMarkDialog({ editor, sources, check, tagsOf, onStale }) {
     if (!t) return true;
     const { from, to } = target();
     // Two point changes, so the text of the selection keeps every byte.
-    editor.apply(wrapChanges(from, to, t), pending.effects);
+    const changes = wrapChanges(from, to, t);
+    if ("other" in action && guard) {
+      guarded(changes);
+      return false;
+    }
+    editor.apply(changes, pending.effects);
     return true;
+  }
+
+  /**
+   * Writes an element outside the registry once the schema allows it where it
+   * would stand; the dialog stays open with the reason when it does not.
+   * @param {{ from: number, to: number, insert: string }[]} changes
+   */
+  async function guarded(changes) {
+    if (writing || !guard || !action) return;
+    writing = true;
+    setStatus(status, "", OTHER.checking);
+    $("mark-apply").disabled = true;
+    try {
+      const r = await guard(action, changes, pending.effects, unchecked);
+      if (!dialog.open) return;
+      if (r.state === "ok" || r.state === "stale") {
+        if (r.message) onStale(r.message);
+        dialog.close();
+        return;
+      }
+      setStatus(status, "error", r.message);
+      if (r.state === "unchecked") {
+        unchecked = true;
+        $("mark-apply").textContent = PLACEMENT.writeUnchecked;
+      }
+    } finally {
+      writing = false;
+      $("mark-apply").disabled = false;
+    }
   }
 
   $("mark-cancel").addEventListener("click", () => dialog.close());
@@ -138,15 +207,24 @@ export function createMarkDialog({ editor, sources, check, tagsOf, onStale }) {
   dialog.addEventListener("close", () => {
     // The editors and their searches end with the dialog, so a late answer has nowhere to land.
     $("mark-fields").replaceChildren();
+    $("mark-element-results").replaceChildren();
     editors = [];
     editor.focus();
   });
 
-  return (sel, chosen, changing) => {
+  /**
+   * Fills the dialog for an action and opens it, unless it is open already.
+   * @param {{ from: number, to: number, text: string, effects?: any[] }} sel @param {LoadedAction} chosen
+   * @param {{ current: Record<string, string>, apply: ((changes: Record<string, string | null>) => void) | null }} [changing]
+   */
+  function show(sel, chosen, changing) {
     pending = sel;
     action = chosen;
+    unchecked = false;
     change = changing?.apply ?? null;
     const current = changing?.current ?? null;
+    $("mark-choose").hidden = true;
+    $("mark-attribute-row").hidden = true;
     $("mark-title").textContent = chosen.label;
     $("mark-text").textContent = drawnQuote(editor.state, sel.from, sel.to) || sources.searchText(sel.text);
     $("mark-apply").textContent = change ? "Ändern" : "Annotieren";
@@ -176,8 +254,113 @@ export function createMarkDialog({ editor, sources, check, tagsOf, onStale }) {
     const cert = /** @type {HTMLInputElement | HTMLSelectElement | null} */ (dialog.querySelector(`#${fieldId("cert")}`));
     if (!current && cert && editors.some((e) => e.names.includes("when") && inferredDate(e))) cert.value = "low";
     update();
-    dialog.showModal();
+    if (!dialog.open) dialog.showModal();
     const asking = editors.find((e) => chosen.fields.some((f) => f.ask && e.names.includes(f.name))) ?? editors[0];
     asking?.focus();
+  }
+
+  /**
+   * The editors of an element outside the registry: the attributes it has,
+   * and a choice of the others the schema allows, each added on request.
+   * @param {string} element @param {{ current: Record<string, string>, apply: ((changes: Record<string, string | null>) => void) | null }} [changing]
+   */
+  function showOther(element, changing) {
+    const schema = reader();
+    if (!schema) return;
+    const names = Object.keys(changing?.current ?? {});
+    show(pending, otherEntry(schema, element, names), changing);
+    $("mark-title").textContent = changing ? OTHER.heading(element) : OTHER.title;
+    $("mark-choose").hidden = !!changing;
+    const select = /** @type {HTMLSelectElement} */ ($("mark-attribute"));
+    const rest = (schema.attributeNames(element) ?? []).filter((n) => !names.includes(n)).sort();
+    select.replaceChildren(Object.assign(document.createElement("option"), { value: "", textContent: OTHER.attribute }));
+    for (const n of rest) select.append(Object.assign(document.createElement("option"), { value: n, textContent: n, title: schema.field(element, n)?.description ?? "" }));
+    $("mark-attribute-row").hidden = !rest.length;
+  }
+
+  // An attribute chosen from the schema gets its editor below the others.
+  $("mark-attribute").addEventListener("change", () => {
+    const select = /** @type {HTMLSelectElement} */ ($("mark-attribute"));
+    const name = select.value;
+    const schema = reader();
+    if (!name || !action || !("other" in action) || !schema) return;
+    const field = otherEntry(schema, action.element, [name]).fields[0];
+    action.fields.push(field);
+    action.attributes = [...(action.attributes ?? []), { name }];
+    const e = editorFor([field], { sel: pending, current: null, sources, changed: update, chosen: () => $("mark-apply").focus() });
+    editors.push(e);
+    $("mark-fields").append(e.element);
+    select.selectedOptions[0].remove();
+    select.value = "";
+    $("mark-attribute-row").hidden = select.options.length < 2;
+    e.focus();
+    update();
+  });
+
+  /** The elements of the schema that match the search, those allowed in the enclosing element first. */
+  function searchElements() {
+    const schema = reader();
+    if (!schema) return;
+    const parent = parentAt(pending.from);
+    const here = new Set(parent ? schema.childrenOf(parent) : []);
+    const q = /** @type {HTMLInputElement} */ ($("mark-element-query")).value.trim().toLowerCase();
+    const all = schema.elementNames().map((name) => ({ name, description: describe(schema, name) }));
+    const rank = (/** @type {{ name: string, description: string }} */ e) =>
+      (here.has(e.name) ? 0 : 4) + (!q || e.name.toLowerCase() === q ? 0 : e.name.toLowerCase().startsWith(q) ? 1 : e.name.toLowerCase().includes(q) ? 2 : 3);
+    const hits = all.filter((e) => !q || e.name.toLowerCase().includes(q) || e.description.toLowerCase().includes(q)).sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+    $("mark-element-status").textContent = OTHER.found(hits.length, SHOWN);
+    renderResults(
+      $("mark-element-results"),
+      $("mark-choose"),
+      hits.slice(0, SHOWN).map((e) => ({ id: e.name, title: `<${e.name}>`, meta: [here.has(e.name) ? OTHER.here(parent) : "", e.description].filter(Boolean).join(" | ") })),
+      (name) => {
+        showOther(name);
+        // The list stays, so another choice is one press away; the chosen one is marked.
+        $("mark-choose").hidden = false;
+        $("mark-title").textContent = OTHER.heading(name);
+        $("mark-apply").focus();
+      },
+    );
+  }
+  /** @type {Map<string, string>} */
+  const descriptions = new Map();
+  /** @param {NonNullable<ReturnType<typeof reader>>} schema @param {string} name */
+  function describe(schema, name) {
+    if (!descriptions.has(name)) descriptions.set(name, schema.elementDescription(name));
+    return /** @type {string} */ (descriptions.get(name));
+  }
+  let searchTimer = 0;
+  $("mark-element-query").addEventListener("input", () => {
+    clearTimeout(searchTimer);
+    searchTimer = window.setTimeout(searchElements, 120);
+  });
+  arrowNavigation($("mark-element-results"), ".result", $("mark-element-query"));
+
+  /** @type {any} */
+  const open = show;
+  open.other = (/** @type {{ from: number, to: number, text: string }} */ sel, /** @type {{ element: string, current: Record<string, string>, apply: (changes: Record<string, string | null>) => void } | undefined} */ changing) => {
+    pending = sel;
+    if (changing) {
+      showOther(changing.element, changing);
+      return;
+    }
+    action = null;
+    change = null;
+    unchecked = false;
+    editors = [];
+    $("mark-title").textContent = OTHER.title;
+    $("mark-text").textContent = drawnQuote(editor.state, sel.from, sel.to) || sources.searchText(sel.text);
+    $("mark-fields").replaceChildren();
+    $("mark-preview").textContent = "";
+    $("mark-apply").textContent = "Annotieren";
+    $("mark-unlinked").hidden = true;
+    $("mark-attribute-row").hidden = true;
+    $("mark-choose").hidden = false;
+    /** @type {HTMLInputElement} */ ($("mark-element-query")).value = "";
+    setStatus(status, "", "");
+    searchElements();
+    dialog.showModal();
+    $("mark-element-query").focus();
   };
+  return open;
 }
