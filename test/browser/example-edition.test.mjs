@@ -39,7 +39,7 @@ test("TC-EDN-08 the poem edition offers lg, l and persName and nothing else, and
     const { page } = app;
     // The document list offers the poem, which opens without open work and valid against TEI All.
     await page.click("#start-docs");
-    assert.deepEqual(await page.locator(".doc-item").allInnerTexts().then((t) => t.map((s) => s.split("\n")[0])), ["Song (She dwelt among th’ untrodden ways)"]);
+    assert.deepEqual(await page.locator(".doc-item").allInnerTexts(), ["Song (She dwelt among th’ untrodden ways)\nwordsworth-song"], "a poem without page breaks names no count of pages");
     assert.ok(await page.isHidden("#new-doc"), "no new document from a template the poem does not use");
     await page.locator(".doc-item").click();
     await page.waitForFunction(() => document.getElementById("doc-meta")?.textContent?.startsWith("wordsworth-song.tei.xml"));

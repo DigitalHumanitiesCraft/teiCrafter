@@ -83,7 +83,8 @@ export function createDocumentList({ index, collections: configured, current, ch
     if (d.path === currentPath) b.setAttribute("aria-current", "true");
     b.dataset.object = d.objectId;
     const { title, shelfmark } = titleParts(d.title);
-    const meta = [d.shelfmark || shelfmark || d.objectId, d.pages === 1 ? "1 Seite" : `${d.pages} Seiten`].join(", ");
+    // A document without page breaks, as a poem from print, names no count of pages.
+    const meta = [d.shelfmark || shelfmark || d.objectId, d.pages ? (d.pages === 1 ? "1 Seite" : `${d.pages} Seiten`) : ""].filter(Boolean).join(", ");
     const state = stateOf(d);
     const tag = Object.assign(document.createElement("span"), { className: "doc-state-icon" });
     tag.dataset.state = state.key;
