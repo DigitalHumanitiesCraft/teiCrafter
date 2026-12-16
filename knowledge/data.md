@@ -28,7 +28,7 @@ The raw XML string of a document is its canonical state. The editor holds it as 
 
 ## Edition folder
 
-An edition is the module `edition/edition.js` and the files it names, all paths relative to `index.html` ([edition contract](architecture.md#edition-contract)). The core assumes no folder for documents. The SZD test edition shows the full form.
+An edition is the module `edition/edition.js` and the files it names, all paths relative to the page that starts the editor ([edition contract](architecture.md#edition-contract)). The core assumes no folder for documents. The SZD test edition shows the full form.
 
 - `edition/edition.js` fills the slots.
 - `edition/actions.json` is the action registry.

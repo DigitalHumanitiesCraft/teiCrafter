@@ -26,6 +26,7 @@ The first working state from which a project builds the editor of its edition wi
 - [guide.md](guide.md) leads a project through building its editor, and the README has two entrances, for people of an edition project and for developers and agents.
 - The starting state was corrected, each correction with a test that failed before it. Every place where the editor writes is read through one XML scanner, and a place it cannot determine is not written and is named. A save plans its edits on the text, writes tags as point changes and reads the bytes back before they enter the editor. Typing adds nothing the person did not type, every file opens through one strict path, and the checks run in workers with a time limit. The text view removes only what it draws and refuses edits in source it does not show.
 - An independent program in Python with lxml compares the bytes of an unedited save with the file over a first corpus and fails on each planted normalisation.
+- `docs/index.html` is the start page of the public address, and `docs/editor.html` starts the editor. An edition repository copies the latter as its `index.html`.
 - The interface was redesigned, with a reading version for small touch screens.
 - The frozen application, the paused library and their tooling left the repository. They stay in Git history, last whole at commit `0c0922a`, and their documents under `knowledge/frozen/`.
 

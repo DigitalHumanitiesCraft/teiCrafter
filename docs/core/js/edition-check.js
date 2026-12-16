@@ -106,7 +106,7 @@ function describe(value) {
   return `${typeof value === "string" ? "die Zeichenkette" : "der Wert"} ${JSON.stringify(value)}`;
 }
 
-/** The TEI All schema of the core, for an edition that names none. Its path is relative to index.html. */
+/** The TEI All schema of the core, for an edition that names none. Its path is relative to the page that starts the editor. */
 export const TEI_ALL = { url: "core/schemas/tei-p5-4.11.0/tei_all.rng", label: "TEI All (P5 4.11.0)", fallback: true };
 
 /** The text view of the core, which an edition changes property by property. */

@@ -15,7 +15,7 @@ The editor of an edition lives in a repository of its own. That repository holds
 
 ```
 knowledge/        what the project decided, copied from template/knowledge/ of teiCrafter
-docs/index.html   the page that starts the editor, copied from teiCrafter
+docs/index.html   the page that starts the editor, a copy of docs/editor.html of teiCrafter
 docs/core/        the core, copied unchanged from teiCrafter
 docs/edition/     the settings of this edition
 docs/data/        the documents of the edition
@@ -52,7 +52,7 @@ You recognise a right result when every entry has a real example from your own s
 
 ## 5. Set up the edition folder
 
-The agent copies `docs/index.html` and `docs/core/` from teiCrafter unchanged and writes `docs/edition/` from `knowledge/annotation.md`.
+The agent copies `docs/core/` from teiCrafter unchanged, copies `docs/editor.html` as `docs/index.html`, so that the address of the edition opens its editor, and writes `docs/edition/` from `knowledge/annotation.md`.
 
 - `edition.js` names the edition, the paths of its documents, its schema and the language of the interface, and fills the further slots the edition needs. A slot left out switches its feature off. The slots are listed in `docs/core/edition.schema.json`.
 - `actions.json` holds one entry per chosen element, with the attributes the editor asks for. Kind of value, allowed values and their descriptions come from the schema, so the entry repeats only what the edition decides differently.

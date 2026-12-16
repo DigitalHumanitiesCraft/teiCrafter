@@ -151,7 +151,8 @@ The checks use Node with `node:test`, Playwright with Chromium and Python with l
 
 ```
 docs/                       the runnable editor, served by GitHub Pages
-  index.html                stub that loads core/js/boot.js
+  index.html  site/         start page of the public address, its styles and images
+  editor.html               stub that loads core/js/boot.js
   core/                     the core, copied into an edition repository as a whole
     VERSION.json            version of the core
     MANIFEST.sha256         SHA-256 of every other file of core/
@@ -169,7 +170,7 @@ test/editions/szd/          the SZD edition (edition/, data/), the larger test e
 tools/                      hash list, structure check, fidelity comparison, SZD tools
 ```
 
-An edition repository takes `docs/core/` unchanged and replaces `docs/edition/` and `docs/data/`. The paths in an edition are relative to `index.html`. Each module states its task in its head comment, so this document names a module only where a rule depends on it. <!-- verify after step 2: app.js is split by task (save path, acceptance, document list, dialogs, status) between steps 2 and 3 -->
+An edition repository takes `docs/core/` unchanged and replaces `docs/edition/` and `docs/data/`. It takes the stub `docs/editor.html` as its own `docs/index.html` and leaves the start page behind. The paths in an edition are relative to the stub. Each module states its task in its head comment, so this document names a module only where a rule depends on it. <!-- verify after step 2: app.js is split by task (save path, acceptance, document list, dialogs, status) between steps 2 and 3 -->
 
 ## Edition contract
 

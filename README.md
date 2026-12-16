@@ -37,7 +37,8 @@ Saving in place needs a Chromium-based browser, such as Chrome or Edge, and the 
 
 ```
 docs/            the runnable editor, static files without a build step, served by GitHub Pages
-  index.html     loads core/js/boot.js
+  index.html     the start page of dhcraft.org/teiCrafter, with its styles and images in site/
+  editor.html    starts the editor, loads core/js/boot.js
   core/          the core, copied unchanged into an edition repository
   edition/       the only folder a project adapts
   data/          the documents of the edition
