@@ -18,33 +18,39 @@
   </header>
 
   <main>
-    <h1>A TEI editor you adapt to your edition</h1>
-    <p class="lede">teiCrafter is an open source editor for TEI XML that runs in the browser. You correct and annotate your texts beside the facsimile, and everything you did not edit is saved unchanged.</p>
-    <p class="lede">You build your own version of it with a coding agent, an AI program that works with the files on your computer. Your version offers exactly the TEI elements that your edition uses, with your lists of persons and places and your schema.</p>
-    <p class="open">
-      <a class="button" href="https://dhcraft.org/szd-teiCrafter/?doc=data/o_szd.1222.tei.xml">Open the demo</a>
-      <a class="button second" href="https://github.com/DigitalHumanitiesCraft/teiCrafter"><svg viewBox="0 0 16 16" aria-hidden="true"><use href="#github"/></svg>Repository on GitHub</a>
-      <a class="example" href="#adapt">Adapt it to your edition</a>
-    </p>
-
-    <figure>
-      <a href="https://dhcraft.org/szd-teiCrafter/?doc=data/o_szd.1222.tei.xml">
-        <picture>
-          <source media="(max-width: 40rem) and (prefers-color-scheme: dark)" srcset="site/editor-narrow-dark.webp" width="780" height="1299">
-          <source media="(max-width: 40rem)" srcset="site/editor-narrow.webp" width="780" height="1299">
-          <source media="(prefers-color-scheme: dark)" srcset="site/editor-wide-dark.webp" width="1920" height="1151">
-          <img src="site/editor-wide.webp" width="1920" height="1151" alt="Open the demo: the editor with a letter by Stefan Zweig from 1935. Persons, places, organisations and dates are marked in the text, and the facsimile of the typed page stands beside it.">
-        </picture>
-      </a>
-      <figcaption>The demo is a version of teiCrafter adapted to Stefan Zweig Digital. Its interface is German. Letter and facsimile from Stefan Zweig Digital, Literaturarchiv Salzburg, under <a href="https://creativecommons.org/licenses/by/4.0/">CC&nbsp;BY&nbsp;4.0</a>. The transcription was produced by an LLM. The marks were proposed by LLM agents and accepted by a person.</figcaption>
-    </figure>
+    <div class="hero">
+      <div>
+        <h1>A TEI editor you adapt to your edition</h1>
+        <p class="lede">teiCrafter is an open source editor for TEI XML that runs in the browser. You correct and annotate your texts beside the facsimile. What you do not edit is saved unchanged.</p>
+        <p class="lede">With a coding agent you build your own version. It offers the TEI elements, the registers and the schema of your edition.</p>
+        <p class="open">
+          <a class="button" href="https://dhcraft.org/szd-teiCrafter/?doc=data/o_szd.1222.tei.xml">Open the demo</a>
+          <a class="button second" href="https://github.com/DigitalHumanitiesCraft/teiCrafter"><svg viewBox="0 0 16 16" aria-hidden="true"><use href="#github"/></svg>Repository on GitHub</a>
+        </p>
+      </div>
+      <figure>
+        <a href="https://dhcraft.org/szd-teiCrafter/?doc=data/o_szd.1222.tei.xml">
+          <picture>
+            <source media="(max-width: 40rem) and (prefers-color-scheme: dark)" srcset="site/editor-narrow-dark.webp" width="780" height="1299">
+            <source media="(max-width: 40rem)" srcset="site/editor-narrow.webp" width="780" height="1299">
+            <source media="(prefers-color-scheme: dark)" srcset="site/editor-wide-dark.webp" width="1800" height="1211">
+            <img src="site/editor-wide.webp" width="1800" height="1211" alt="Open the demo: the editor with a letter by Stefan Zweig from 1935. Persons, places, organisations and dates are marked in the text, and the facsimile of the typed page stands beside it.">
+          </picture>
+        </a>
+        <figcaption>teiCrafter adapted to Stefan Zweig Digital, with a German interface. Letter and facsimile: Literaturarchiv Salzburg, <a href="https://creativecommons.org/licenses/by/4.0/">CC&nbsp;BY&nbsp;4.0</a>. Transcribed by an LLM, marks proposed by LLM agents and accepted by a person.</figcaption>
+      </figure>
+    </div>
 
     <section class="adapt" aria-labelledby="adapt">
       <div>
         <h2 id="adapt">Adapt it to your edition</h2>
-        <p>Open the folder with your texts and images in a coding agent such as Claude Code or Google Antigravity and paste this prompt. You do not need to program.</p>
-        <p>The agent asks what you want to annotate, proposes an encoding and builds the editor with you. The <a href="https://github.com/DigitalHumanitiesCraft/teiCrafter/blob/main/guide.md">guide</a> describes each step.</p>
-        <p>The agent sends what it reads, your texts included, to the provider of its LLM, which may charge for it.</p>
+        <ol>
+          <li>Open the folder with your texts and images in a coding agent, for example Claude Code or Google Antigravity.</li>
+          <li>Copy the prompt and paste it there.</li>
+          <li>Answer the agent's questions. It proposes an encoding in TEI and builds the editor when you agree.</li>
+        </ol>
+        <p>You do not need to program. The <a href="https://github.com/DigitalHumanitiesCraft/teiCrafter/blob/main/guide.md">guide</a> describes each step.</p>
+        <p class="note">The agent sends what it reads, your texts included, to the provider of its LLM, which may charge for it.</p>
       </div>
       <div class="prompt">
         <button id="copy" type="button" hidden>Copy prompt</button>
