@@ -81,16 +81,16 @@ test("download path without the File System Access API: annotating persons, vali
     check("action menu appears at the selection", await page.isVisible("#actions"));
     check("a capitalised name without markers suggests Person", (await page.locator("#actions [data-action='person'][data-suggested]").count()) === 1);
     await page.click("#actions [data-action='person']");
-    await page.waitForSelector("#register-results .result", { timeout: 20000 });
-    check("dialog opens with the selection as query", (await page.inputValue("#person-query")) === "Reichner");
-    const hit = page.locator("#register-results .result", { hasText: "SZDPER.2188" });
+    await page.waitForSelector("#mark-ref-registers .result", { timeout: 20000 });
+    check("dialog opens with the selection as query", (await page.inputValue("#mark-ref-query")) === "Reichner");
+    const hit = page.locator("#mark-ref-registers .result", { hasText: "SZDPER.2188" });
     check("person index lists the publisher with his GND", (await hit.count()) === 1 && (await hit.textContent()).includes("116402873"));
-    await page.click("#person-search");
-    await page.waitForSelector("#person-results .result", { timeout: 20000 });
-    check("GND search on request lists him too", (await page.locator("#person-results .result", { hasText: "116402873" }).count()) === 1);
+    await page.click("#mark-ref-search");
+    await page.waitForSelector("#mark-ref-authority .result", { timeout: 20000 });
+    check("GND search on request lists him too", (await page.locator("#mark-ref-authority .result", { hasText: "116402873" }).count()) === 1);
     await hit.click();
-    check("preview shows the index reference", (await label(page, "#person-preview")) === '<persName ref="#SZDPER.2188">Reichner</persName>');
-    await page.click("#person-apply");
+    check("preview shows the index reference", (await label(page, "#mark-preview")) === '<persName ref="#SZDPER.2188">Reichner</persName>');
+    await page.click("#mark-apply");
     await page.waitForTimeout(600);
     check("still well-formed", (await label(page, "#wf-label")) === "Wohlgeformt");
 
@@ -100,7 +100,7 @@ test("download path without the File System Access API: annotating persons, vali
     check("Ctrl+. focuses the menu", await page.evaluate(() => document.activeElement?.dataset.action === "person"));
     await page.keyboard.press("Enter");
     await page.waitForTimeout(1500);
-    await page.fill("#person-gnd", "1057079499");
+    await page.fill("#mark-ref", "1057079499");
     await page.keyboard.press("Enter");
     await page.waitForTimeout(500);
     check("manual GND id applied in the holdings' form", (await page.locator(".cm-line", { hasText: 'http://d-nb.info/gnd/1057079499">Relgis</persName>' }).count()) === 1);
@@ -110,10 +110,10 @@ test("download path without the File System Access API: annotating persons, vali
     await page.keyboard.press("Shift+Control+ArrowRight");
     await page.waitForTimeout(300);
     await page.click("#actions [data-action='person']");
-    await page.waitForSelector("#register-results .result", { timeout: 20000 });
-    check("'Frau' is dropped from the query", (await page.inputValue("#person-query")) === "Meingast");
-    check("the addressee is the first index hit", (await page.locator("#register-results .result").first().textContent()).includes("SZDPER.1575"));
-    await page.click("#person-cancel");
+    await page.waitForSelector("#mark-ref-registers .result", { timeout: 20000 });
+    check("'Frau' is dropped from the query", (await page.inputValue("#mark-ref-query")) === "Meingast");
+    check("the addressee is the first index hit", (await page.locator("#mark-ref-registers .result").first().textContent()).includes("SZDPER.1575"));
+    await page.click("#mark-cancel");
 
     await page.evaluate(() => (window.__maxStall = 0));
     await page.click("#check-button");
@@ -180,7 +180,7 @@ test("download path without the File System Access API: annotating persons, vali
     await page.waitForTimeout(300);
     check(
       "an action on a selection that gained markup is refused",
-      !(await page.isVisible("#person-dialog")) && (await editorText(page)) === beforeMenu && (await label(page, "#xml-status")).startsWith("Die Markierung enthält Markup"),
+      !(await page.isVisible("#mark-dialog")) && (await editorText(page)) === beforeMenu && (await label(page, "#xml-status")).startsWith("Die Markierung enthält Markup"),
       await label(page, "#xml-status"),
     );
 

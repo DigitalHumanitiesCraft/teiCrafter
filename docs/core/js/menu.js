@@ -1,10 +1,10 @@
 // The action menu at the selection: it quotes the marked text, puts the
 // action the selection calls for first, and works by pointer, Ctrl+.,
 // arrow keys and each action's letter key. Its items come from the action
-// registry (js/actions.js). Actions without a dialog wrap at once; the others
-// hand over to their dialog.
+// registry (js/actions.js). An action whose attributes ask for nothing wraps
+// at once; the others hand over to the annotation dialog.
 
-import { tags, wrapChanges } from "./actions.js";
+import { asks, tags, wrapChanges } from "./actions.js";
 import { scan, textProblem } from "./lib/xmlscan.js";
 import { unreadable } from "./state.js";
 import { drawnQuote } from "./textview.js";
@@ -50,7 +50,7 @@ function insideReference(text, pos) {
  *   lineBreak?: string,
  *   match: (text: string, actions: import("./actions.js").LoadedAction[]) => Promise<Matched>,
  *   spotAction?: () => string | null,
- * }} options `onDialog` opens the dialog an action names, `onNext` selects
+ * }} options `onDialog` opens the annotation dialog of an action, `onNext` selects
  * the next open spot, `report` names a refusal in a calm tone, `markupNote`
  * says in the words of the current view why a selection with markup cannot
  * be annotated, `lineBreak` names the empty line-break element a selection
@@ -68,6 +68,26 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
   let items = [];
 
   /**
+   * Whether the letter of an action works now: a letter reaches the menu only
+   * while the menu has the focus, as after Ctrl+. or F8. After a pointer
+   * selection the focus stays in the editor, where a letter types as anywhere
+   * else. This is the one place that decides it. The menu shows no letters
+   * (decided 2026-10-30); the key of an action stands in its tooltip and is
+   * announced as a shortcut only while it works.
+   */
+  const lettersWork = () => !menu.hidden && menu.contains(document.activeElement);
+  const showLetters = () => {
+    const on = lettersWork();
+    for (const b of items) {
+      if (on) b.setAttribute("aria-keyshortcuts", /** @type {string} */ (b.dataset.key));
+      else b.removeAttribute("aria-keyshortcuts");
+    }
+  };
+  menu.addEventListener("focusin", showLetters);
+  // The focus may move from one item to the next, so the check waits for where it lands.
+  menu.addEventListener("focusout", () => setTimeout(showLetters));
+
+  /**
    * Shows the given actions as menu items, each with its letter.
    * @param {import("./actions.js").LoadedAction[]} list
    */
@@ -77,15 +97,15 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
       const b = Object.assign(document.createElement("button"), { type: "button" });
       b.setAttribute("role", "menuitem");
       b.dataset.action = a.id;
-      b.setAttribute("aria-keyshortcuts", a.key);
+      b.dataset.key = a.key;
       if (a.icon) b.append(icon(a.icon));
-      const key = Object.assign(document.createElement("kbd"), { textContent: a.key.toUpperCase() });
-      key.setAttribute("aria-hidden", "true");
-      b.append(a.label, key);
+      b.append(a.label);
+      b.dataset.tip = `${a.label}\nTaste ${a.key.toUpperCase()}, wenn das Menü den Fokus hat (Strg+.)`;
       return b;
     });
     box.replaceChildren(...items);
     $("actions-empty").hidden = items.length > 0;
+    showLetters();
   }
 
   /**
@@ -189,6 +209,7 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
     // menu itself takes the focus; the arrow keys still reach every item. That
     // also holds until the patterns have answered.
     if (withFocus) /** @type {HTMLElement} */ ((known && items[0]) || menu).focus();
+    showLetters();
     /** @param {Matched} answer */
     const show = (answer) => {
       if (mine !== opening || menu.hidden || editor.selection().text !== text) return;
@@ -220,6 +241,7 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
 
   function close(refocus = true) {
     menu.hidden = true;
+    showLetters();
     if (refocus) editor.focus();
   }
 
@@ -238,7 +260,8 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
     const sel = editor.selection();
     /** @type {[number, number]} */
     let kept = [0, sel.text.length];
-    if (action.dialog === "none" && action.resolves) {
+    const direct = !asks(action);
+    if (direct && action.resolves) {
       // The marker of the action is a pattern, so its answer is waited for. It
       // is asked for this action alone unless the menu already has it, so the
       // pattern of another action cannot cost this one.
@@ -259,9 +282,9 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
         return;
       }
       kept = answer.kept[action.id] ?? kept;
-    } else close(action.dialog === "none");
+    } else close(direct);
     // The tags replace only the marker syntax, so the kept text keeps every byte.
-    if (action.dialog === "none") editor.apply(wrapChanges(sel.from, sel.to, tags(action), kept));
+    if (direct) editor.apply(wrapChanges(sel.from, sel.to, tags(action), kept));
     else onDialog(action, sel);
   }
 

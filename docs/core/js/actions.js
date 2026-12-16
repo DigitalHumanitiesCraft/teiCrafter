@@ -1,28 +1,49 @@
-// The annotation actions as data: a registry file (data/actions.json in this
-// derivation) names per action the element it writes, its attributes, the
-// dialog it opens, the views that offer it and the HTR marker it resolves.
-// This module reads, checks and writes that registry and holds no edition
-// knowledge; patterns arrive as strings and are compiled here.
+// The annotation actions as data: a registry file (edition/actions.json) names
+// per kind of mark the element it writes, fixed attribute values that tell it
+// apart from other marks of the same element, the attributes a person sets
+// with their editors, the views that offer it and the marker of an outside
+// transcription it resolves. The kind of value, one or several values and the
+// allowed values of an attribute come from the schema where the entry leaves
+// them out (js/schema.js). This module reads, checks, matches and writes the
+// registry and holds no edition knowledge; patterns arrive as strings and are
+// compiled here.
 
 import { decodeValue, escapeAttribute, forbiddenCharacter } from "./lib/escape.js";
-import { attributeChange, readAttribute } from "./lib/xmlscan.js";
+import { attributeChange, readAttribute, readTag } from "./lib/xmlscan.js";
 
 /**
- * @typedef {{ name: string, required?: boolean, values?: string[] }} ActionAttribute
+ * @typedef {import("./schema.js").Kind} Kind
+ * @typedef {{ value: string, label?: string, meaning?: string }} ValueChoice
+ * @typedef {{
+ *   name: string, label?: string, kind?: Kind, registers?: string[], authorities?: Record<string, string>,
+ *   values?: (string | ValueChoice)[], required?: boolean, ask?: boolean,
+ * }} ActionAttribute an attribute rule as the registry writes it; `registers`
+ * names registers of the edition a reference points into, `authorities` the
+ * authority lookups of the edition with the type each searches for
  * @typedef {{ kind: string, label: string, marker: string }} Resolves
  * @typedef {{
- *   id: string, label: string, key: string, icon: string | null, element: string,
- *   attributes: ActionAttribute[], dialog: "none" | "person" | "organisation" | "place" | "date",
- *   lookup: { register?: boolean, gnd?: string } | null, views: ("xml" | "text")[],
- *   suggest: string | null, resolves: Resolves | null, enabled: boolean,
+ *   id: string, label: string, key: string, icon?: string | null, element: string,
+ *   fixed?: Record<string, string>, attributes?: ActionAttribute[], requireOne?: string[][],
+ *   views: ("xml" | "text")[], suggest?: string | null, resolves?: Resolves | null, enabled: boolean,
  * }} Action
+ * @typedef {{
+ *   name: string, label: string, kind: Kind, several: boolean, closed: boolean,
+ *   values: { value: string, label: string, meaning: string }[], description: string,
+ *   required: boolean, ask: boolean, registers: string[], authorities: Record<string, string>,
+ * }} Field an attribute rule with what the schema adds, as editors and checks read it
  * @typedef {{ $comment?: string, actions: Action[] }} Registry
- * @typedef {Action & { refused: string }} LoadedAction an action with the reason it is not offered, "" when it is
+ * @typedef {Action & { refused: string, fields: Field[] }} LoadedAction an action with the
+ *   reason it is not offered, "" when it is, and its attribute rules completed from the schema
  */
 
-const NAME = /^[A-Za-z_][\w.-]*$/;
-const DIALOGS = ["none", "person", "organisation", "place", "date"];
+const NAME = /^[A-Za-z_][\w.:-]*$/;
 const VIEWS = ["xml", "text"];
+const KINDS = ["text", "list", "reference", "date", "number"];
+/** Keys of an entry the core reads; any other is refused, so a misspelt key does not silently switch a rule off. */
+const ENTRY_KEYS = new Set(["id", "label", "key", "icon", "element", "fixed", "attributes", "requireOne", "views", "suggest", "resolves", "enabled"]);
+const ATTRIBUTE_KEYS = new Set(["name", "label", "kind", "registers", "authorities", "values", "required", "ask"]);
+
+const plainValue = (/** @type {unknown} */ v) => typeof v === "string" && !/[<>&"]/.test(v);
 
 /**
  * Why an action cannot be used as written, or "". The registry is edited by
@@ -33,17 +54,44 @@ const VIEWS = ["xml", "text"];
 export function actionProblem(a) {
   if (!a || typeof a !== "object") return "Der Eintrag ist kein Objekt.";
   if (typeof a.id !== "string" || !/^[a-z][\w-]*$/.test(a.id)) return "Die Kennung (id) fehlt oder enthält unzulässige Zeichen.";
+  // What loading adds, the reason of a refusal and the completed rules, is no key of the file.
+  const unknown = Object.keys(a).find((k) => !ENTRY_KEYS.has(k) && k !== "refused" && k !== "fields");
+  if (unknown) return `Der Schlüssel „${unknown}“ ist unbekannt, erlaubt sind ${[...ENTRY_KEYS].join(", ")}.`;
   if (typeof a.label !== "string" || !a.label.trim()) return "Die Bezeichnung (label) fehlt.";
   if (typeof a.key !== "string" || !/^[a-z]$/.test(a.key)) return "Die Taste (key) muss ein einzelner Kleinbuchstabe sein.";
   if (typeof a.element !== "string" || !NAME.test(a.element)) return "Der Elementname fehlt oder ist kein XML-Name.";
-  if (!Array.isArray(a.attributes)) return "Die Attributliste (attributes) fehlt.";
-  for (const attr of a.attributes) {
-    if (typeof attr?.name !== "string" || !NAME.test(attr.name)) return "Ein Attributname ist kein XML-Name.";
-    if (attr.values !== undefined && !(Array.isArray(attr.values) && attr.values.every((v) => typeof v === "string" && !/[<>&"]/.test(v)))) {
-      return `Die Werte von @${attr.name} sind keine Liste einfacher Zeichenketten.`;
+  if (a.fixed !== undefined) {
+    if (!a.fixed || typeof a.fixed !== "object" || Array.isArray(a.fixed)) return "Die festen Werte (fixed) sind kein Objekt.";
+    for (const [n, v] of Object.entries(a.fixed)) {
+      if (!NAME.test(n)) return `Der feste Wert ${n} hat keinen XML-Namen.`;
+      if (!plainValue(v) || !(/** @type {string} */ (v)).trim()) return `Der feste Wert von @${n} ist keine einfache Zeichenkette.`;
     }
   }
-  if (!DIALOGS.includes(a.dialog)) return `Der Dialog „${a.dialog}“ ist unbekannt, erlaubt sind ${DIALOGS.join(", ")}.`;
+  if (a.attributes !== undefined && !Array.isArray(a.attributes)) return "Die Attributliste (attributes) ist keine Liste.";
+  const names = new Set();
+  for (const attr of a.attributes ?? []) {
+    if (typeof attr?.name !== "string" || !NAME.test(attr.name)) return "Ein Attributname ist kein XML-Name.";
+    const extra = Object.keys(attr).find((k) => !ATTRIBUTE_KEYS.has(k));
+    if (extra) return `@${attr.name}: der Schlüssel „${extra}“ ist unbekannt, erlaubt sind ${[...ATTRIBUTE_KEYS].join(", ")}.`;
+    if (names.has(attr.name)) return `@${attr.name} steht zweimal in der Attributliste.`;
+    if (a.fixed && Object.hasOwn(a.fixed, attr.name)) return `@${attr.name} ist fest gesetzt und kann nicht zugleich bearbeitet werden.`;
+    names.add(attr.name);
+    if (attr.kind !== undefined && !KINDS.includes(attr.kind)) return `Die Art „${attr.kind}“ von @${attr.name} ist unbekannt, erlaubt sind ${KINDS.join(", ")}.`;
+    if (attr.values !== undefined && !(Array.isArray(attr.values) && attr.values.every((v) => plainValue(v) || (v && typeof v === "object" && plainValue(v.value) && (v.label === undefined || typeof v.label === "string") && (v.meaning === undefined || typeof v.meaning === "string"))))) {
+      return `Die Werte von @${attr.name} sind keine Liste einfacher Zeichenketten oder Objekte mit value, label und meaning.`;
+    }
+    if (attr.registers !== undefined && !(Array.isArray(attr.registers) && attr.registers.every((r) => typeof r === "string" && r))) return `Die Register von @${attr.name} sind keine Liste von Namen.`;
+    if (attr.authorities !== undefined && !(attr.authorities && typeof attr.authorities === "object" && !Array.isArray(attr.authorities) && Object.values(attr.authorities).every((t) => typeof t === "string"))) {
+      return `Die Normdaten von @${attr.name} sind kein Objekt aus Name und Typ.`;
+    }
+    for (const flag of ["required", "ask"]) if (attr[flag] !== undefined && typeof attr[flag] !== "boolean") return `${flag} von @${attr.name} muss true oder false sein.`;
+    if (attr.label !== undefined && typeof attr.label !== "string") return `Die Bezeichnung von @${attr.name} ist keine Zeichenkette.`;
+  }
+  if (a.requireOne !== undefined) {
+    if (!Array.isArray(a.requireOne) || !a.requireOne.every((g) => Array.isArray(g) && g.length > 0 && g.every((n) => names.has(n)))) {
+      return "requireOne braucht Gruppen von Attributen, die in der Attributliste stehen.";
+    }
+  }
   if (!Array.isArray(a.views) || !a.views.length || !a.views.every((v) => VIEWS.includes(v))) return "Die Ansichten (views) müssen xml, text oder beide sein.";
   if (typeof a.enabled !== "boolean") return "Der Schalter (enabled) muss true oder false sein.";
   if (a.suggest !== null && a.suggest !== undefined && !compiles(a.suggest, "u")) return "Das Vorschlagsmuster (suggest) ist kein gültiger regulärer Ausdruck.";
@@ -66,10 +114,36 @@ function compiles(pattern, flags) {
   }
 }
 
+/** Whether two entries for the same element can match the same mark: no fixed attribute of one contradicts the other. @param {Action} a @param {Action} b */
+const overlap = (a, b) => Object.entries(a.fixed ?? {}).every(([n, v]) => !b.fixed || !Object.hasOwn(b.fixed, n) || b.fixed[n] === v);
+const weight = (/** @type {Action} */ a) => Object.keys(a.fixed ?? {}).length;
+
+/**
+ * The attribute rules of an entry as editors read them, before the schema is
+ * known: what the registry writes, with defaults for what it leaves out.
+ * @param {Action} a @returns {Field[]}
+ */
+function fieldsOf(a) {
+  return (a.attributes ?? []).map((x) => ({
+    name: x.name,
+    label: x.label ?? x.name,
+    kind: x.kind ?? (x.registers || x.authorities ? "reference" : x.values ? "list" : "text"),
+    several: false,
+    closed: !!x.values,
+    values: (x.values ?? []).map((v) => (typeof v === "string" ? { value: v, label: v, meaning: "" } : { value: v.value, label: v.label ?? v.value, meaning: v.meaning ?? "" })),
+    description: "",
+    required: !!x.required,
+    ask: !!x.ask,
+    registers: x.registers ?? [],
+    authorities: x.authorities ?? {},
+  }));
+}
+
 /**
  * Reads a registry. Malformed entries stay in the list with their reason,
- * so the settings view can show what was refused, and duplicate ids or keys
- * refuse the later entry.
+ * so the settings view can show what was refused; duplicate ids or keys, and
+ * a second entry of the same weight that could claim the same marks as an
+ * earlier one, refuse the later entry.
  * @param {any} json
  * @returns {LoadedAction[]}
  */
@@ -77,30 +151,121 @@ export function loadActions(json) {
   const list = Array.isArray(json?.actions) ? json.actions : [];
   const ids = new Set();
   const keys = new Set();
+  /** @type {Action[]} */
+  const accepted = [];
   return list.map((/** @type {any} */ a) => {
     let refused = actionProblem(a);
     if (!refused && ids.has(a.id)) refused = `Die Kennung ${a.id} ist doppelt.`;
     if (!refused && keys.has(a.key)) refused = `Die Taste ${a.key} ist schon vergeben.`;
+    const rival = refused ? null : accepted.find((b) => b.element === a.element && weight(b) === weight(a) && overlap(a, b) && overlap(b, a));
+    if (rival) refused = `Der Eintrag ${rival.id} beschreibt dieselben Auszeichnungen <${a.element}> gleich genau; feste Werte (fixed) müssen sie unterscheiden.`;
     if (!refused) {
       ids.add(a.id);
       keys.add(a.key);
+      accepted.push(a);
     }
-    return { ...a, refused };
+    return { ...a, refused, fields: refused ? [] : fieldsOf(a) };
   });
 }
 
+/** Kinds an entry may give an attribute whose schema kind is the key: a kind that would write values the schema refuses is not among them. */
+const COMPATIBLE = {
+  text: ["text", "list", "reference"],
+  list: ["list", "text"],
+  reference: ["reference", "text"],
+  date: ["date"],
+  number: ["number"],
+};
+
 /**
- * Refuses actions whose element or attributes the schema does not know.
+ * Completes the attribute rules from the schema and refuses actions whose
+ * element, attributes, fixed values or kinds the schema does not allow. With
+ * only a function of element and attribute names, as earlier callers pass,
+ * the names are checked and nothing is completed.
  * @param {LoadedAction[]} actions
- * @param {(element: string, attributes: string[]) => string} problem from js/schema.js
+ * @param {ReturnType<typeof import("./schema.js").schemaReader> | ((element: string, attributes: string[]) => string)} schema
  */
-export function checkAgainstSchema(actions, problem) {
+export function checkAgainstSchema(actions, schema) {
+  const reader = typeof schema === "function" ? null : schema;
+  const problem = typeof schema === "function" ? schema : schema.problem;
   for (const a of actions) {
     if (a.refused) continue;
-    a.refused = problem(a.element, a.attributes.map((x) => x.name));
+    a.refused = problem(a.element, [...Object.keys(a.fixed ?? {}), ...(a.attributes ?? []).map((x) => x.name)]);
+    if (a.refused || !reader) continue;
+    for (const [n, v] of Object.entries(a.fixed ?? {})) {
+      const reason = reader.field(a.element, n)?.check(v);
+      if (reason) a.refused = `Fester Wert: ${reason}`;
+    }
+    for (const f of a.fields) {
+      const s = /** @type {import("./schema.js").Field} */ (reader.field(a.element, f.name));
+      const rule = /** @type {ActionAttribute} */ ((a.attributes ?? []).find((x) => x.name === f.name));
+      if (rule.kind && !COMPATIBLE[s.kind].includes(rule.kind)) {
+        a.refused ||= `@${f.name} ist im Schema ${KIND_NAMES[s.kind]}, die Aktion behandelt es als ${KIND_NAMES[rule.kind]}.`;
+        continue;
+      }
+      f.kind = rule.kind ?? (rule.registers || rule.authorities ? "reference" : rule.values ? "list" : s.kind);
+      f.several = s.several;
+      f.description = s.description;
+      if (!rule.values) {
+        f.values = s.values.map((v) => ({ value: v.value, label: v.value, meaning: v.meaning }));
+        f.closed = s.closed;
+      } else {
+        const meaning = new Map(s.values.map((v) => [v.value, v.meaning]));
+        for (const v of f.values) v.meaning ||= meaning.get(v.value) ?? "";
+        const refused = f.values.map((v) => s.check(v.value)).find(Boolean);
+        if (refused) a.refused ||= `Werte der Aktion: ${refused}`;
+      }
+    }
   }
   return actions;
 }
+
+/** The kinds in the words of the interface. */
+export const KIND_NAMES = { text: "Text", list: "eine Werteliste", reference: "ein Verweis", date: "ein Datum", number: "eine Zahl" };
+
+/**
+ * The entry a mark belongs to: of the loaded entries for its element whose
+ * fixed values it carries, the one with the most fixed values. Entries that
+ * were refused do not count.
+ * @template {Action & { refused?: string }} A
+ * @param {A[]} actions @param {string} element @param {Record<string, string>} attrs the values of the mark
+ * @returns {A | undefined}
+ */
+export function entryFor(actions, element, attrs) {
+  let best;
+  for (const a of actions) {
+    if (a.refused || a.element !== element) continue;
+    if (!Object.entries(a.fixed ?? {}).every(([n, v]) => attrs[n] === v)) continue;
+    if (!best || weight(a) > weight(best)) best = a;
+  }
+  return best;
+}
+
+/**
+ * The attribute values of a start tag as read, decoded; {} when the tag cannot be read.
+ * @param {string} tag the text of a start or empty tag
+ * @returns {Record<string, string>}
+ */
+export function attributesOf(tag) {
+  const { tag: read } = readTag(tag, 0);
+  if (!read) return {};
+  return Object.fromEntries(read.attributes.map((a) => [a.name, decodeValue(tag.slice(a.valueFrom, a.valueTo))]));
+}
+
+/**
+ * What a mark of this entry still lacks: the required attributes without a
+ * value and the groups of which none is set, each as the list of its names.
+ * A value of only white space counts as none.
+ * @param {Action} a @param {Record<string, string>} attrs
+ * @returns {string[][]}
+ */
+export function missing(a, attrs) {
+  const set = (/** @type {string} */ n) => !!attrs[n]?.trim();
+  return [...(a.attributes ?? []).filter((x) => x.required && !set(x.name)).map((x) => [x.name]), ...(a.requireOne ?? []).filter((g) => !g.some(set))];
+}
+
+/** Whether choosing the action opens the dialog: one of its attributes asks for a value. @param {Action} a */
+export const asks = (a) => (a.attributes ?? []).some((x) => x.ask);
 
 /** Actions the menu offers in a view: switched on, not refused. @param {LoadedAction[]} actions @param {"xml" | "text"} view */
 export const offered = (actions, view) => actions.filter((a) => a.enabled && !a.refused && a.views.includes(view));
@@ -168,7 +333,8 @@ function valueProblem(name, value) {
  * @returns {{ open: string, close: string }}
  */
 export function tags(a, attrs = {}) {
-  const list = Object.entries(attrs).filter(([, v]) => v !== "");
+  // The fixed values come first: they say what kind of mark this is.
+  const list = [...Object.entries(a.fixed ?? {}), ...Object.entries(attrs).filter(([n]) => !a.fixed || !Object.hasOwn(a.fixed, n))].filter(([, v]) => v !== "");
   for (const [k, v] of list) {
     const problem = valueProblem(k, v);
     if (problem) throw new Error(problem);
@@ -230,11 +396,32 @@ export function withAttributes(tag, changes) {
  * @param {LoadedAction[]} actions @param {any[]} structural
  */
 export function elementSuggestions(actions, structural) {
-  const fromActions = actions
-    .filter((a) => !a.refused)
-    .map((a) => ({ name: a.element, attributes: a.attributes.map((x) => (x.values ? { name: x.name, values: x.values } : x.name)) }));
-  const names = new Set(fromActions.map((e) => e.name));
-  return [...fromActions, ...structural.filter((e) => !names.has(e.name))];
+  /** @type {Map<string, Map<string, string[] | null>>} */
+  const byElement = new Map();
+  for (const a of actions) {
+    if (a.refused) continue;
+    const attrs = byElement.get(a.element) ?? new Map();
+    byElement.set(a.element, attrs);
+    for (const [n, v] of Object.entries(a.fixed ?? {})) attrs.set(n, [...new Set([...(attrs.get(n) ?? []), v])]);
+    for (const f of a.fields) attrs.set(f.name, f.values.length ? [...new Set([...(attrs.get(f.name) ?? []), ...f.values.map((v) => v.value)])] : (attrs.get(f.name) ?? null));
+  }
+  const fromActions = [...byElement].map(([name, attrs]) => ({ name, attributes: [...attrs].map(([n, values]) => (values ? { name: n, values } : n)) }));
+  return [...fromActions, ...structural.filter((e) => !byElement.has(e.name))];
+}
+
+/**
+ * Element suggestions from a project schema: every element it defines with
+ * every attribute it allows, and the values of a closed or suggested list.
+ * @param {ReturnType<typeof import("./schema.js").schemaReader>} reader
+ */
+export function schemaSuggestions(reader) {
+  return reader.elementNames().map((name) => ({
+    name,
+    attributes: (reader.attributeNames(name) ?? []).map((n) => {
+      const values = reader.field(name, n)?.values.map((v) => v.value) ?? [];
+      return values.length ? { name: n, values } : n;
+    }),
+  }));
 }
 
 /**
@@ -244,7 +431,7 @@ export function elementSuggestions(actions, structural) {
  * @param {string | undefined} comment @param {LoadedAction[]} actions @param {string} lineBreak
  */
 export function serializeRegistry(comment, actions, lineBreak = "\n") {
-  const plain = actions.map(({ refused, ...a }) => a);
+  const plain = actions.map(({ refused, fields, ...a }) => a);
   const json = JSON.stringify(comment === undefined ? { actions: plain } : { $comment: comment, actions: plain }, null, 2);
   return `${json}\n`.replace(/\n/g, lineBreak);
 }

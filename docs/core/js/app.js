@@ -2,9 +2,8 @@
 // dialogs, connects them, and keeps the checks, the working state and the
 // view (XML or text) of the open document.
 
-import { checkAgainstSchema, elementSuggestions, loadActions, offered, tags, withAttributes, wrapChanges } from "./actions.js";
+import { attributesOf, checkAgainstSchema, elementSuggestions, entryFor, loadActions, missing, offered, tags, withAttributes, wrapChanges } from "./actions.js";
 import { showChanges } from "./changes.js";
-import { createDateDialog } from "./datedialog.js";
 import { parseDate } from "./dates.js";
 import { conflictMarkers } from "./diff.js";
 import { createDocumentList } from "./docs.js";
@@ -12,13 +11,12 @@ import { createEditor } from "./editor.js";
 import { createFiles } from "./files.js";
 import { resolveIiif } from "./iiif.js";
 import { createMarkCard, describeMark } from "./markcard.js";
+import { createMarkDialog } from "./markdialog.js";
 import { createActionMenu } from "./menu.js";
-import { createPersonDialog } from "./person.js";
-import { createPlaceDialog } from "./place.js";
 import { declarationEdits, dropProposal, proposalField } from "./proposals.js";
-import { fold, registerEntry } from "./register.js";
+import { fold } from "./register.js";
 import { createReview } from "./review.js";
-import { schemaChecker } from "./schema.js";
+import { schemaReader } from "./schema.js";
 import { createSettings } from "./settings.js";
 import { createWorkerClient } from "./lib/worker-client.js";
 import { openWorkFor } from "./openwork.js";
@@ -27,9 +25,10 @@ import { attachSplit } from "./split.js";
 import { openSpotsField, openSpotsIn, setOpenSpots } from "./spots.js";
 import { acceptanceEdits, scannedFacts, withdrawalEdits, workChangeEdits, workingState, writeProblem } from "./state.js";
 import { documentFacts, labelReferenceProblems, pageAtOffset, parseXml, referenceProblems } from "./tei.js";
-import { attributeOf, hasLineBreaks, textView } from "./textview.js";
+import { hasLineBreaks, markName, textView } from "./textview.js";
 import { attachTooltips } from "./tooltip.js";
-import { $, setStatus } from "./ui.js";
+import { $, icon, setStatus } from "./ui.js";
+import { identify, valuesProblem } from "./valueeditors.js";
 import { chooseSchema, createValidator } from "./validate.js";
 import { createViewer } from "./viewer.js";
 import { EditorState, EditorView } from "../vendor/codemirror/codemirror.js";
@@ -43,6 +42,24 @@ import { EditorState, EditorView } from "../vendor/codemirror/codemirror.js";
  */
 const reading = matchMedia("(pointer: coarse) and (hover: none) and (max-width: 37.5rem), (pointer: coarse) and (hover: none) and (max-height: 37.5rem)").matches;
 if (reading) document.documentElement.dataset.reading = "";
+
+// The links of the site that serves the editor, where the edition names them:
+// one with an image first, as the mark of whoever runs the site, then the
+// others. The slot schema admits only http and https addresses.
+if (edition.footer.length) {
+  $("footer-links").replaceChildren(
+    ...edition.footer.map((/** @type {{ label: string, href: string, image?: string, icon?: string }} */ link) => {
+      const a = Object.assign(document.createElement("a"), { href: link.href });
+      if (link.image) {
+        a.className = "footer-brand";
+        a.append(Object.assign(document.createElement("img"), { src: link.image, alt: "", width: 24, height: 24 }));
+      } else if (link.icon) a.append(icon(link.icon));
+      a.append(link.label);
+      return a;
+    }),
+  );
+  $("footer-links").hidden = false;
+}
 
 const xmlStatus = $("xml-status");
 /** Counts the reports the status area was given, so a save can tell whether its report is still the one shown. */
@@ -194,9 +211,13 @@ function schemaNote(schema) {
   return `Gültig gegen ${schema.label}, das Rückfallschema, das nur wenig einschränkt.${missing}`;
 }
 
-/** Reads data/actions.json and refuses the actions the schema does not know. */
+/** The schema as read for the attribute rules and value checks; null until it is read, and when no schema loads. @type {ReturnType<typeof schemaReader> | null} */
+let reader = null;
+
+/** Reads data/actions.json, completes its rules from the schema and refuses the actions the schema does not allow. */
 async function loadRegistry() {
-  const text = await fetch(edition.actions).then((r) => (r.ok ? r.text() : Promise.reject(new Error(`Status ${r.status}`))));
+  // Revalidated, so that an updated registry is read at once (as in js/boot.js).
+  const text = await fetch(edition.actions, { cache: "no-cache" }).then((r) => (r.ok ? r.text() : Promise.reject(new Error(`Status ${r.status}`))));
   let json;
   try {
     json = JSON.parse(text);
@@ -205,13 +226,17 @@ async function loadRegistry() {
   }
   const loaded = loadActions(json);
   try {
-    checkAgainstSchema(loaded, schemaChecker((await schemaReady).text));
+    reader = schemaReader((await schemaReady).text);
+    checkAgainstSchema(loaded, reader);
   } catch (err) {
     for (const a of loaded) a.refused ||= `Kein Schema geladen (${schemaNames}) ${err instanceof Error ? `: ${err.message}` : ""}, daher bleibt die Aktion aus.`;
   }
-  // A dialog whose slot the edition leaves out is off, and so is an action that opens it.
+  // A register or authority lookup the edition does not set up switches the action off, which would point nowhere.
   for (const a of loaded) {
-    if ((a.dialog === "person" || a.dialog === "organisation" || a.dialog === "place") && !edition[a.dialog]) a.refused ||= `Die Edition richtet den Dialog ${a.dialog} nicht ein, daher bleibt die Aktion aus.`;
+    for (const x of a.attributes ?? []) {
+      const key = (x.registers ?? []).find((k) => !edition.registers[k]) ?? Object.keys(x.authorities ?? {}).find((k) => !edition.authorities[k]);
+      if (key) a.refused ||= `Die Edition richtet „${key}“ für @${x.name} nicht ein, daher bleibt die Aktion aus.`;
+    }
   }
   return { text, actions: loaded, comment: json.$comment };
 }
@@ -425,6 +450,15 @@ let mode = /** @type {"xml" | "text"} */ ("xml");
 let layout = /** @type {"lines" | "flow"} */ ("lines");
 /** @type {ReturnType<typeof textView> | null} */
 let tv = null;
+/** The text view of the edition, which draws a mark that lacks a value its registry entry requires. */
+const textViewConfig = {
+  ...edition.textView,
+  missing: (/** @type {string} */ name, /** @type {string} */ attrs) => {
+    const values = attributesOf(`<${name}${attrs}>`);
+    const entry = entryOf(name, values);
+    return !!entry && missing(entry, values).length > 0;
+  },
+};
 let scrollFrame = 0;
 
 const editor = createEditor($("editor"), {
@@ -773,21 +807,19 @@ const files = createFiles({
   statusMark: () => statusShown,
 });
 
-const actionFor = (/** @type {string} */ dialog) => actions.find((a) => a.dialog === dialog && !a.refused);
-const actionForElement = (/** @type {string} */ element) => actions.find((a) => a.element === element && !a.refused);
+/** The registry entry a mark or proposal belongs to, by its element and fixed values. @param {string} element @param {Record<string, string>} [attrs] */
+const entryOf = (element, attrs = {}) => entryFor(actions, element, attrs);
+/** The registry entry of a mark in the text view. @param {import("./textview.js").Mark} mark */
+const entryOfMark = (mark) => entryOf(mark.name, attributesOf(`<${mark.name}${mark.attrs}>`));
+
 /**
  * The tags an action writes around a selection, or null with the reason in
- * the status area, so nothing half-written appears: a value XML cannot hold,
- * or no loaded action for the element. A preview asks `quiet`, since it
- * writes nothing and must not report as if it had tried.
- * @param {import("./actions.js").LoadedAction | undefined} action @param {Record<string, string>} attrs @param {string} what the kind of element, for the message
- * @param {boolean} [quiet]
+ * the status area, so nothing half-written appears: a value XML cannot hold.
+ * A preview asks `quiet`, since it writes nothing and must not report as if
+ * it had tried.
+ * @param {import("./actions.js").LoadedAction} action @param {Record<string, string>} attrs @param {boolean} [quiet]
  */
-function tagsOf(action, attrs, what, quiet = false) {
-  if (!action) {
-    if (!quiet) report("error", `Nicht ausgezeichnet: Für ${what} ist keine Aktion geladen.`);
-    return null;
-  }
+function tagsOf(action, attrs, quiet = false) {
   try {
     return tags(action, attrs);
   } catch (err) {
@@ -796,28 +828,28 @@ function tagsOf(action, attrs, what, quiet = false) {
   }
 }
 
-/** The authority search of the edition, with the folding of the register search; null without one, which asks no service. */
-const search = edition.authoritySearch ? (/** @type {string} */ query, /** @type {string} */ type) => edition.authoritySearch(query, type, { fold }) : null;
+/** What the value editors read beyond their rule: the registers and lookups of the edition, the document and its date. */
+const sources = {
+  registers: edition.registers,
+  authorities: edition.authorities,
+  fold,
+  searchText: edition.searchText,
+  docText: () => editor.docText(),
+  documentDate: () => edition.documentDate(editor.docText(), { parseDate }),
+};
 
-const openPersonDialog = createPersonDialog({
+/** The reason the schema refuses a value of an action's attribute, or "". @param {import("./actions.js").LoadedAction} action @param {string} name @param {string} value */
+const schemaCheck = (action, name, value) => reader?.field(action.element, name)?.check(value) ?? "";
+/** Why values from outside the dialog cannot be written by an action, or "", by the rules of the dialog. @param {import("./actions.js").LoadedAction} action @param {Record<string, string>} attrs */
+const valuesCheck = (action, attrs) => valuesProblem(action, attrs, sources, (name, value) => schemaCheck(action, name, value));
+
+const openMarkDialog = createMarkDialog({
   editor,
-  person: edition.person,
-  search,
-  tagsOf: (ref, authority, quiet) => {
-    const kind = authority === edition.organisation ? "organisation" : "person";
-    return tagsOf(actionFor(kind), { ref }, authority.title, quiet);
-  },
+  sources,
+  check: schemaCheck,
+  tagsOf,
   onStale: stale,
 });
-const openPlaceDialog = createPlaceDialog({
-  editor,
-  place: edition.place,
-  search,
-  nameOf: edition.person?.nameOf ?? ((/** @type {string} */ text) => text.trim()),
-  tagsOf: (action, ref, quiet) => tagsOf(action, { ref }, action.label, quiet),
-  onStale: stale,
-});
-const openDateDialog = createDateDialog({ editor, onStale: stale, documentDate: () => edition.documentDate(editor.docText(), { parseDate }) });
 
 const menu = createActionMenu({
   editor,
@@ -830,12 +862,7 @@ const menu = createActionMenu({
     const id = openWork.find((d) => d.key === spot?.key)?.action;
     return id && offered(actions, mode).some((a) => a.id === id) ? id : null;
   },
-  onDialog(action, sel) {
-    if (action.dialog === "person") openPersonDialog(sel);
-    else if (action.dialog === "organisation") openPersonDialog(sel, undefined, edition.organisation);
-    else if (action.dialog === "place") openPlaceDialog(sel, action);
-    else if (action.dialog === "date") openDateDialog(sel, action);
-  },
+  onDialog: (action, sel) => openMarkDialog(sel, action),
   onNext: nextOpenSpot,
   // The marker and suggestion patterns of the registry run in the pattern worker under its time limit.
   async match(text, list) {
@@ -1385,11 +1412,11 @@ function goToNextSpot() {
     return true;
   }
   if (next.key === "unlinked") {
-    // A mark is linked through its card, which the text view opens; the XML
-    // view names the way there.
+    // A missing value is given through the card of the mark, which the text
+    // view opens; the XML view names the way there.
     const mark = tv?.markAt(editor.state, next.from) ?? null;
     if (mark && mode === "text") card.openWithFocus(mark);
-    else menu.open(true, `${kind?.label}: In der Textansicht öffnet F8 hier die Karte, über die sich die Auszeichnung verknüpfen lässt.`);
+    else menu.open(true, `${kind?.label}: In der Textansicht öffnet F8 hier die Karte, über die sich die fehlende Angabe ergänzen lässt.`);
     return true;
   }
   const usable = kind?.action && offered(actions, mode).some((a) => a.id === kind.action);
@@ -1407,33 +1434,18 @@ document.addEventListener("keydown", (e) => {
 
 // The text view: the same document with the markup hidden (js/textview.js).
 
-/**
- * The identity a reference stands for: the register entry with its dates, or
- * the GND and GeoNames identifiers.
- * @param {"person" | "organisation" | "place"} dialog @param {string} ref
- */
-async function identify(dialog, ref) {
-  const authority = dialog === "person" ? edition.person : dialog === "organisation" ? edition.organisation : null;
-  const id = authority?.registerIdOf(ref) ?? "";
-  if (authority && id) {
-    const entry = await registerEntry(authority.register, id).catch(() => null);
-    return [entry?.name, entry?.dates, id].filter(Boolean).join(" | ");
-  }
-  const gnd = (authority ?? edition.place)?.gndOf(ref) ?? "";
-  const geonames = dialog === "place" ? (edition.place?.geonamesOf(ref) ?? "") : "";
-  return [gnd && `GND ${gnd}`, geonames && `GeoNames ${geonames}`].filter(Boolean).join(" | ") || ref;
-}
-
 const card = createMarkCard({
   editor,
   markAt: (pos) => tv?.markAt(editor.state, pos) ?? null,
+  outerOf: (mark) => tv?.outerMark(editor.state, mark) ?? null,
+  titleOf: (mark) => entryOfMark(mark)?.label ?? markName(edition.textView, mark.name),
   describe: (mark) =>
-    describeMark(mark, actionForElement(mark.name), {
-      fallbackTitle: edition.textView.marks[/** @type {keyof typeof edition.textView.marks} */ (mark.name)] ?? mark.name,
-      identify,
+    describeMark(mark, entryOfMark(mark), {
+      fallbackTitle: markName(edition.textView, mark.name),
+      identify: (field, value) => identify(field, value, sources),
     }),
   onChange(mark) {
-    const action = actionForElement(mark.name);
+    const action = entryOfMark(mark);
     if (!action) return;
     const tag = editor.slice(mark.openFrom, mark.openTo);
     const sel = { from: mark.openTo, to: mark.closeFrom, text: editor.slice(mark.openTo, mark.closeFrom) };
@@ -1450,14 +1462,7 @@ const card = createMarkCard({
       }
       editor.replace(mark.openFrom, mark.openTo, next.tag);
     };
-    const ref = attributeOf(mark.attrs, "ref");
-    if (action.dialog === "person") openPersonDialog(sel, (r) => change({ ref: r || null }), edition.person, ref);
-    else if (action.dialog === "organisation") openPersonDialog(sel, (r) => change({ ref: r || null }), edition.organisation, ref);
-    else if (action.dialog === "place") openPlaceDialog(sel, action, (r) => change({ ref: r || null }), ref);
-    else if (action.dialog === "date") {
-      const attrs = Object.fromEntries(action.attributes.map(({ name }) => [name, attributeOf(mark.attrs, name)]));
-      openDateDialog(sel, action, { attrs, apply: change });
-    }
+    openMarkDialog(sel, action, { current: attributesOf(tag), apply: change });
   },
 });
 
@@ -1471,23 +1476,30 @@ const review = createReview({
   },
   actions: () => actions.filter((a) => !a.refused),
   lineBreak: edition.textView.lineBreak,
+  values: valuesCheck,
   async describe(p) {
-    const action = actionForElement(p.element);
-    const title = action?.label ?? p.element;
-    if (p.element === "date") {
-      const values = Object.entries(p.attributes).map(([n, v]) => `@${n} ${v}`);
-      return { title, detail: values.join(" | ") || "ohne Datumswert" };
-    }
-    const ref = p.attributes.ref ?? "";
-    const dialog = action?.dialog === "person" || action?.dialog === "organisation" || action?.dialog === "place" ? action.dialog : null;
-    return { title, detail: ref ? (dialog ? await identify(dialog, ref) : ref) : "noch nicht verknüpft" };
+    // A proposal is described as the card describes the mark it would write.
+    const facts = await describeMark({ name: p.element, attrs: Object.entries(p.attributes).map(([n, v]) => ` ${n}="${v}"`).join(""), openFrom: 0, openTo: 0, closeFrom: 0, closeTo: 0 }, entryOf(p.element, p.attributes), {
+      fallbackTitle: markName(edition.textView, p.element),
+      identify: (field, value) => identify(field, value, sources),
+    });
+    // Every value the acceptance would write is shown, also one the entry's rules do not describe.
+    const entry = entryOf(p.element, p.attributes);
+    const described = new Set([...(entry?.fields.map((f) => f.name) ?? []), ...Object.keys(entry?.fixed ?? {})]);
+    const extra = Object.entries(p.attributes).filter(([n]) => !described.has(n)).map(([n, v]) => `@${n}: ${v}`);
+    // One value stands alone, as on the card of a mark.
+    const lines = facts.lines.length === 1 && !extra.length ? [facts.lines[0].value] : [...facts.lines.map((l) => `${l.label}: ${l.value}`), ...extra];
+    return { title: facts.title, detail: lines.join(" | "), unlinked: facts.unlinked };
   },
   accept(p) {
     // What is known about the text now decides how strictly the edit is checked before it is written.
     const known = guardWellFormed();
-    const action = actionForElement(p.element);
+    const action = entryOf(p.element, p.attributes);
     const text = editor.docText();
     if (!action || text.slice(p.from, p.to) !== p.text) return "Der Vorschlag passt nicht mehr zum Text und wurde nicht übernommen.";
+    // Checked again on acceptance: the registry or a register of the document may have changed since loading.
+    const refused = valuesCheck(action, p.attributes);
+    if (refused) return `Der Vorschlag ist nicht übernommen: ${refused}.`;
     const { producer, reviewer } = edition.review;
     // Markup whose @resp points to undeclared roles is not written at all.
     const declared = declarationEdits(text, [producer, reviewer]);
@@ -1506,16 +1518,14 @@ const review = createReview({
     return "";
   },
   change(p) {
-    const action = actionForElement(p.element);
+    const action = entryOf(p.element, p.attributes);
     if (!action) return;
     // The dialog writes the markup in a transaction that names the proposal, so exactly that one is withdrawn.
     const sel = { from: p.from, to: p.to, text: p.text, effects: [dropProposal.of(p.id)] };
     editor.select(p.from, p.to);
-    const ref = p.attributes.ref ?? "";
-    if (action.dialog === "person") openPersonDialog(sel, undefined, edition.person, ref);
-    else if (action.dialog === "organisation") openPersonDialog(sel, undefined, edition.organisation, ref);
-    else if (action.dialog === "place") openPlaceDialog(sel, action, undefined, ref);
-    else if (action.dialog === "date") openDateDialog(sel, action);
+    // A reference the proposal names stands in the dialog to be confirmed; dates are read afresh from the text.
+    const current = p.attributes.ref ? { ref: p.attributes.ref } : null;
+    openMarkDialog(sel, action, current ? { current, apply: null } : undefined);
   },
   report,
   onDecided() {
@@ -1563,7 +1573,7 @@ function setView(next, { remember: keep = true, layout: chosen } = {}) {
   mode = next;
   if (next === "text") {
     layout = chosen ?? layoutFor(editor.text);
-    tv = textView(edition.textView, hooks, layout);
+    tv = textView(textViewConfig, hooks, layout);
     editor.present(tv.extension);
     // A caret inside hidden markup moves to the visible text after it.
     const { from, to } = editor.selection();

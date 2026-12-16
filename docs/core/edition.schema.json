@@ -8,9 +8,21 @@
   "required": ["name"],
   "properties": {
     "name": { "type": "string", "minLength": 1, "description": "The name of the edition, shown beside the name of the open document." },
-    "product": { "type": "string", "minLength": 1, "description": "The name of the editor of this edition: the title of the page before a document is open, and the place named in the note of an acceptance." },
-    "storageKey": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$", "description": "The prefix of the preferences this edition keeps in the browser, letters, digits, hyphen and underscore." },
-    "documents": { "type": "string", "minLength": 1, "description": "The path of the document index. Absent, the document list offers no documents and a file is opened from the computer." },
+    "product": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The name of the editor of this edition: the title of the page before a document is open, and the place named in the note of an acceptance."
+    },
+    "storageKey": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]+$",
+      "description": "The prefix of the preferences this edition keeps in the browser, letters, digits, hyphen and underscore."
+    },
+    "documents": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The path of the document index. Absent, the document list offers no documents and a file is opened from the computer."
+    },
     "collections": {
       "type": "array",
       "description": "The collections of the document index, with the label and the description the document list shows.",
@@ -18,16 +30,21 @@
         "type": "object",
         "additionalProperties": false,
         "required": ["key", "label"],
-        "properties": {
-          "key": { "type": "string", "minLength": 1 },
-          "label": { "type": "string", "minLength": 1 },
-          "description": { "type": "string" }
-        }
+        "properties": { "key": { "type": "string", "minLength": 1 }, "label": { "type": "string", "minLength": 1 }, "description": { "type": "string" } }
       }
     },
-    "titleParts": { "x-function": "(title: string) => { title: string, shelfmark: string }", "description": "Splits the title of a document into the title the header shows and a shelfmark. Absent, the title is shown whole." },
-    "manifestFor": { "x-function": "(idnos: Record<string, string>) => string | null", "description": "The address of the IIIF manifest of a document from the idno elements of its header, by @type. Absent, no page images are loaded by themselves." },
-    "documentDate": { "x-function": "(xml: string, helpers: { parseDate }) => string | null", "description": "The date of a document as an ISO value, from which the date dialog completes incomplete dates. Absent, nothing is completed." },
+    "titleParts": {
+      "x-function": "(title: string) => { title: string, shelfmark: string }",
+      "description": "Splits the title of a document into the title the header shows and a shelfmark. Absent, the title is shown whole."
+    },
+    "manifestFor": {
+      "x-function": "(idnos: Record<string, string>) => string | null",
+      "description": "The address of the IIIF manifest of a document from the idno elements of its header, by @type. Absent, no page images are loaded by themselves."
+    },
+    "documentDate": {
+      "x-function": "(xml: string, helpers: { parseDate }) => string | null",
+      "description": "The date of a document as an ISO value, from which the date editor completes incomplete dates. Absent, nothing is completed."
+    },
     "elements": {
       "type": "array",
       "description": "The elements the editor suggests after typing <, besides those of the actions.",
@@ -35,10 +52,7 @@
         "type": "object",
         "additionalProperties": false,
         "required": ["name"],
-        "properties": {
-          "name": { "type": "string", "minLength": 1 },
-          "attributes": { "type": "array", "items": { "type": "string", "minLength": 1 } }
-        }
+        "properties": { "name": { "type": "string", "minLength": 1 }, "attributes": { "type": "array", "items": { "type": "string", "minLength": 1 } } }
       }
     },
     "actions": { "type": "string", "minLength": 1, "description": "The path of the action registry. Absent, the editor offers no actions." },
@@ -50,27 +64,23 @@
         "type": "object",
         "additionalProperties": false,
         "required": ["url", "label"],
-        "properties": {
-          "url": { "type": "string", "minLength": 1 },
-          "label": { "type": "string", "minLength": 1 },
-          "fallback": { "type": "boolean" }
-        }
+        "properties": { "url": { "type": "string", "minLength": 1 }, "label": { "type": "string", "minLength": 1 }, "fallback": { "type": "boolean" } }
       }
     },
-    "person": { "$ref": "#/$defs/authority", "description": "The register and the reference form of the person dialog. Absent, an action that opens it is not loaded." },
-    "organisation": { "$ref": "#/$defs/authority", "description": "The register and the reference form of the organisation dialog. Absent, an action that opens it is not loaded." },
-    "place": {
+    "registers": {
       "type": "object",
-      "additionalProperties": false,
-      "required": ["ref", "gndOf", "geonamesOf"],
-      "description": "The reference form of the place dialog. Absent, an action that opens it is not loaded.",
-      "properties": {
-        "ref": { "x-function": "(gnd: string, geonames: string) => string" },
-        "gndOf": { "x-function": "(ref: string) => string" },
-        "geonamesOf": { "x-function": "(ref: string) => string" }
-      }
+      "description": "The registers a reference of an action points into, by the key its attribute rule names under registers: a register file, or the elements of the open document that carry an xml:id. Absent, an action that names a register is not loaded.",
+      "additionalProperties": { "$ref": "#/$defs/register" }
     },
-    "authoritySearch": { "x-function": "(query: string, type: string) => Promise<{ id, name, dates, info, geonames }[]>", "description": "The search in an authority file that the person and place dialogs offer on request. Absent, the dialogs take an identifier as typed and ask no service." },
+    "authorities": {
+      "type": "object",
+      "description": "The authority lookups a reference of an action uses, by the key its attribute rule names under authorities, with the type the rule asks for. Absent, an action that names a lookup is not loaded; the core knows no authority service itself.",
+      "additionalProperties": { "$ref": "#/$defs/authority" }
+    },
+    "searchText": {
+      "x-function": "(text: string) => string",
+      "description": "The marked text as the query of a reference search. Absent, the text without markup and with its white space collapsed."
+    },
     "editorRecord": {
       "type": "object",
       "additionalProperties": false,
@@ -102,15 +112,22 @@
         "lineBreak": { "type": "string", "minLength": 1 },
         "pageBreak": { "type": "string", "minLength": 1 },
         "blocks": { "type": "array", "items": { "type": "string", "minLength": 1 } },
-        "marks": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Elements drawn as marks, with the label of their card." },
-        "linked": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Marks that show as not linked without @ref." },
+        "marks": {
+          "type": "object",
+          "additionalProperties": { "type": "string" },
+          "description": "Elements drawn as marks, with the name a mark without registry entry shows. Absent, every element that is no block, line break or page break is a mark, named by its element name."
+        },
         "delimiters": {
           "type": "array",
           "items": {
             "type": "object",
             "additionalProperties": false,
             "required": ["key", "open", "close"],
-            "properties": { "key": { "type": "string", "minLength": 1 }, "open": { "type": "string", "minLength": 1 }, "close": { "type": "string", "minLength": 1 } }
+            "properties": {
+              "key": { "type": "string", "minLength": 1 },
+              "open": { "type": "string", "minLength": 1 },
+              "close": { "type": "string", "minLength": 1 }
+            }
           }
         },
         "badges": {
@@ -131,31 +148,31 @@
     "openWork": {
       "type": "object",
       "additionalProperties": false,
-      "description": "What counts as open work besides the markers of the actions. The check worker receives these rules as data.",
+      "description": "What counts as open work besides the markers of the actions and the marks that lack a required value. The check worker receives these rules as data.",
       "properties": {
         "patterns": { "type": "array", "items": { "$ref": "#/$defs/pattern" } },
         "leftover": { "$ref": "#/$defs/pattern", "description": "Marker syntax that counts wherever it lies outside a marker an action resolves." },
-        "unlinked": {
+        "missing": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["key", "label", "groups"],
-          "description": "Marks without their link or value: an element of a group whose start tag does not match `linked`.",
-          "properties": {
-            "key": { "type": "string", "minLength": 1 },
-            "label": { "type": "string", "minLength": 1 },
-            "groups": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": ["elements", "linked"],
-                "properties": {
-                  "elements": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
-                  "linked": { "type": "string", "minLength": 1, "x-regex": true }
-                }
-              }
-            }
-          }
+          "required": ["label"],
+          "description": "The name under which marks are listed that lack a value their action requires (required, requireOne in the registry). Absent, the core's name.",
+          "properties": { "label": { "type": "string", "minLength": 1 } }
+        }
+      }
+    },
+    "footer": {
+      "type": "array",
+      "description": "The links of the site that serves the editor, shown in the footer: a link with `image`, a file of the edition such as a logo, stands first, the others after it, with `icon`, the name of a symbol of the core such as github, before their label. Absent, the editor shows no footer.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["label", "href"],
+        "properties": {
+          "label": { "type": "string", "minLength": 1 },
+          "href": { "type": "string", "pattern": "^https?://", "description": "An http or https address." },
+          "image": { "type": "string", "pattern": "^(?![A-Za-z][A-Za-z0-9+.-]*:)(?!/)[^\\\\]+$", "description": "A path relative to index.html." },
+          "icon": { "type": "string", "pattern": "^github$", "description": "A symbol of the core." }
         }
       }
     }
@@ -181,21 +198,37 @@
     "authority": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["register", "registerLabel", "idExample", "ignore", "registerRef", "gndRef", "isRegisterId", "registerIdOf", "gndOf", "nameOf", "title", "gndType", "choiceOf"],
+      "required": ["label", "isId", "ref", "idOf"],
+      "description": "An authority lookup: how its identifiers are typed, written and read back, and optionally its search, asked only on request.",
       "properties": {
-        "register": { "type": "string", "minLength": 1 },
-        "registerLabel": { "type": "string", "minLength": 1 },
+        "label": { "type": "string", "minLength": 1 },
+        "where": { "type": "string", "minLength": 1, "description": "The lookup after the word suchen, as in der Normdatei. Absent, in and the label." },
+        "idExample": { "type": "string", "minLength": 1 },
+        "search": { "x-function": "(query: string, type: string, helpers: { fold }) => Promise<{ id, name, dates?, info? }[]>" },
+        "isId": { "x-function": "(value: string) => boolean" },
+        "ref": { "x-function": "(id: string) => string" },
+        "idOf": { "x-function": "(ref: string) => string" },
+        "choiceOf": { "x-function": "(hit: any) => string" },
+        "metaOf": { "x-function": "(hit: any) => string[]" }
+      }
+    },
+    "register": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label"],
+      "description": "A register: `file`, a prebuilt JSON register, or `element` and `name`, the elements of the open document with an xml:id, named by their child `name`, referenced as #id.",
+      "properties": {
+        "label": { "type": "string", "minLength": 1 },
+        "file": { "type": "string", "minLength": 1 },
+        "element": { "type": "string", "minLength": 1 },
+        "name": { "type": "string", "minLength": 1 },
         "idExample": { "type": "string", "minLength": 1 },
         "ignore": { "type": "array", "items": { "type": "string" } },
-        "registerRef": { "x-function": "(id: string) => string" },
-        "gndRef": { "x-function": "(id: string) => string" },
-        "isRegisterId": { "x-function": "(value: string) => boolean" },
-        "registerIdOf": { "x-function": "(ref: string) => string" },
-        "gndOf": { "x-function": "(ref: string) => string" },
-        "nameOf": { "x-function": "(text: string) => string" },
-        "title": { "type": "string", "minLength": 1 },
-        "gndType": { "type": "string", "pattern": "^[A-Za-z]+$" },
-        "choiceOf": { "x-function": "(entry: { id: string, gnd?: string }) => string" }
+        "ref": { "x-function": "(id: string) => string" },
+        "idOf": { "x-function": "(ref: string) => string" },
+        "isId": { "x-function": "(value: string) => boolean" },
+        "choiceOf": { "x-function": "(entry: { id: string }) => string" },
+        "metaOf": { "x-function": "(entry: any) => string[]" }
       }
     }
   }

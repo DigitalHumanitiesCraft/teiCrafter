@@ -75,8 +75,8 @@ test("TC-FID-06 wrapping a selection through the person dialog keeps a deviating
     await app.page.keyboard.press("Control+.");
     await app.page.waitForSelector("#actions:not([hidden])");
     await app.page.keyboard.press("p");
-    await app.page.waitForSelector("#person-dialog[open]");
-    await app.page.click("#person-unlinked");
+    await app.page.waitForSelector("#mark-dialog[open]");
+    await app.page.click("#mark-unlinked");
     await save(app.page, /Gespeichert in/);
     sameWrites(await app.writes(), [utf8(wrapped(MIXED, from, to, "<persName>", "</persName>"))]);
     assert.deepEqual(app.unexpected(), []);

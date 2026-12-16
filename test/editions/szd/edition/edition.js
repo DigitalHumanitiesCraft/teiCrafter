@@ -3,6 +3,7 @@
 // core/js/boot.js; it imports nothing of the core, and the helpers it needs
 // arrive as arguments of its functions.
 
+import { isGndId } from "./gnd.js";
 import { searchGnd } from "./lobid.js";
 
 // Reference forms of the Stefan Zweig Digital holdings: persons point to the
@@ -13,14 +14,20 @@ const GND_PREFIX = "http://d-nb.info/gnd/";
 const GEONAMES_PREFIX = "http://www.geonames.org/";
 const ORGANISATION_INDEX = "https://gams.uni-graz.at/o:szd.organisation#";
 
-/** Elements that point to an authority with @ref; without it they show as not yet linked. */
-const LINKED = ["persName", "placeName", "orgName"];
+/** What a register entry shows under its name: its dates, its GND and its identifier. @param {{ id: string, dates: string, gnd: string }} e */
+const registerMeta = (e) => [e.dates, e.gnd && `GND ${e.gnd}`, e.id];
 
 export default {
   name: "Stefan Zweig Digital",
   /** Product name for the title fallback, the acceptance note and browser storage. */
   product: "teiCrafter SZD",
   storageKey: "teicrafter-szd",
+  /** The links of the site that serves this editor; the logo is a file of the edition under its own rights (NOTICE.md). */
+  footer: [
+    { label: "Digital Humanities Craft", href: "https://dhcraft.org", image: "edition/dhcraft-logo.png" },
+    { label: "GitHub", href: "https://github.com/DigitalHumanitiesCraft/szd-teiCrafter", icon: "github" },
+    { label: "Impressum", href: "https://dhcraft.org/imprint/" },
+  ],
   /** The document list by collection, built by tools/build-document-index.mjs. */
   documents: "data/index.json",
 
@@ -82,8 +89,9 @@ export default {
   elements: [{ name: "lb" }, { name: "pb", attributes: ["n", "facs"] }, { name: "p" }],
 
   /**
-   * The annotation actions as data (js/actions.js): element, attributes,
-   * dialog, views and the HTR marker each resolves. The schema refuses an
+   * The annotation actions as data (js/actions.js): element, attributes with
+   * the registers and lookups a reference uses, views and the HTR marker each
+   * resolves. The schema refuses an
    * action whose markup it does not know when the editor loads.
    */
   actions: "edition/actions.json",
@@ -96,66 +104,86 @@ export default {
   schemas: [{ url: "core/schemas/tei-p5-4.11.0/tei_all.rng", label: "TEI All (P5 4.11.0)", fallback: true }],
 
   /**
-   * Person annotation: the SZD person index first, the GND for persons not
-   * in it. `ignore` lists words of address that a marked name often carries.
+   * The registers a reference of an action points into (edition/actions.json).
+   * Persons point to the SZD person index, bodies to the organisation index,
+   * written as the GND of an entry that has one, like the holdings
+   * (SZD-split knowledge/collections.md). `ignore` lists words of address
+   * and articles that a marked name often carries.
    */
-  person: {
-    register: "edition/register/szd-persons.json",
-    registerLabel: "SZD-Personenindex",
-    /** An identifier of the register, named as an example in messages. */
-    idExample: "SZDPER.2188",
-    ignore: ["Frau", "Fräulein", "Herr", "Herrn", "Dr", "Doktor", "Professor", "Prof"],
-    /** @param {string} id e.g. SZDPER.2188 */
-    registerRef: (id) => `#${id}`,
-    /** GND URIs carry the check character in upper case. @param {string} id */
-    gndRef: (id) => `${GND_PREFIX}${id.trim().toUpperCase()}`,
-    /** @param {string} value */
-    isRegisterId: (value) => /^SZDPER\.\d+$/.test(value.trim()),
-    /**
-     * The register id of a reference, or "". The full URI that earlier
-     * versions of the editor wrote is still read. @param {string} ref
-     */
-    registerIdOf: (ref) => /^(?:https:\/\/gams\.uni-graz\.at\/o:szd\.personen)?#(SZDPER\.\d+)$/.exec(ref.trim())?.[1] ?? "",
-    /** The GND id of a reference, or "". @param {string} ref */
-    gndOf: (ref) => (ref.startsWith(GND_PREFIX) ? ref.slice(GND_PREFIX.length) : ""),
-    /** The marked text without line breaks and HTR marker syntax, as a search query. @param {string} text */
-    nameOf: (text) => text.replace(/<[^>]*>/g, " ").replace(/~~|\[\?\]|[{}]/g, "").replace(/\s+/g, " ").trim(),
-    title: "Person",
-    gndType: "Person",
-    /** What a register hit puts into the identifier field. @param {{ id: string }} entry */
-    choiceOf: (entry) => entry.id,
+  registers: {
+    persons: {
+      label: "SZD-Personenindex",
+      file: "edition/register/szd-persons.json",
+      idExample: "SZDPER.2188",
+      ignore: ["Frau", "Fräulein", "Herr", "Herrn", "Dr", "Doktor", "Professor", "Prof"],
+      /** @param {string} id e.g. SZDPER.2188 */
+      ref: (id) => `#${id}`,
+      /** The register id of a reference, or "". The full URI that earlier versions of the editor wrote is still read. @param {string} ref */
+      idOf: (ref) => /^(?:https:\/\/gams\.uni-graz\.at\/o:szd\.personen)?#(SZDPER\.\d+)$/.exec(ref.trim())?.[1] ?? "",
+      /** @param {string} value */
+      isId: (value) => /^SZDPER\.\d+$/.test(value.trim()),
+      /** @param {{ id: string }} entry */
+      choiceOf: (entry) => entry.id,
+      metaOf: registerMeta,
+    },
+    organisations: {
+      label: "SZD-Organisationsindex",
+      file: "edition/register/szd-organisations.json",
+      idExample: "SZDORG.42",
+      ignore: ["der", "die", "das", "dem", "den", "des"],
+      /** @param {string} id e.g. SZDORG.42 */
+      ref: (id) => `${ORGANISATION_INDEX}${id}`,
+      /** @param {string} ref */
+      idOf: (ref) => (ref.startsWith(ORGANISATION_INDEX) ? ref.slice(ORGANISATION_INDEX.length) : ""),
+      /** @param {string} value */
+      isId: (value) => /^SZDORG\.\d+$/.test(value.trim()),
+      /** An entry with a GND is referenced by it. @param {{ id: string, gnd: string }} entry */
+      choiceOf: (entry) => entry.gnd || entry.id,
+      metaOf: registerMeta,
+    },
   },
 
   /**
-   * Organisation annotation: the SZD organisation index, written as the GND
-   * of its entry like the holdings, or as the index URI for a body without a
-   * GND (SZD-split knowledge/collections.md); the GND for bodies outside it.
+   * The authority lookups of the actions. The GND is searched through
+   * lobid-gnd, only on request; GND URIs use http as in the holdings and
+   * carry the check character in upper case. Places (knowledge/annotation.md)
+   * carry the GND and, where its record links one, GeoNames in one @ref,
+   * separated by a space; GeoNames is read from the GND record's sameAs,
+   * since its own API needs a registered user name, and is typed as gn:ID.
    */
-  organisation: {
-    register: "edition/register/szd-organisations.json",
-    registerLabel: "SZD-Organisationsindex",
-    idExample: "SZDORG.42",
-    ignore: ["der", "die", "das", "dem", "den", "des"],
-    /** @param {string} id e.g. SZDORG.42 */
-    registerRef: (id) => `${ORGANISATION_INDEX}${id}`,
-    /** @param {string} id */
-    gndRef: (id) => `${GND_PREFIX}${id.trim().toUpperCase()}`,
-    /** @param {string} value */
-    isRegisterId: (value) => /^SZDORG\.\d+$/.test(value.trim()),
-    /** @param {string} ref */
-    registerIdOf: (ref) => (ref.startsWith(ORGANISATION_INDEX) ? ref.slice(ORGANISATION_INDEX.length) : ""),
-    /** @param {string} ref */
-    gndOf: (ref) => (ref.startsWith(GND_PREFIX) ? ref.slice(GND_PREFIX.length) : ""),
-    /** @param {string} text */
-    nameOf: (text) => text.replace(/<[^>]*>/g, " ").replace(/~~|\[\?\]|[{}]/g, "").replace(/\s+/g, " ").trim(),
-    title: "Organisation",
-    gndType: "CorporateBody",
-    /** An entry with a GND is referenced by it. @param {{ id: string, gnd: string }} entry */
-    choiceOf: (entry) => entry.gnd || entry.id,
+  authorities: {
+    gnd: {
+      label: "GND",
+      where: "in der GND",
+      idExample: "eine GND-ID",
+      search: searchGnd,
+      isId: isGndId,
+      /** @param {string} id */
+      ref: (id) => `${GND_PREFIX}${id.trim().toUpperCase()}`,
+      /** @param {string} ref */
+      idOf: (ref) => (ref.startsWith(GND_PREFIX) ? ref.slice(GND_PREFIX.length) : ""),
+      /** A place brings the GeoNames id its record links to. @param {{ id: string, geonames: string }} hit */
+      choiceOf: (hit) => [hit.id, hit.geonames && `gn:${hit.geonames}`].filter(Boolean).join(" "),
+      /** @param {{ id: string, dates: string, info: string, geonames: string }} hit */
+      metaOf: (hit) => [hit.dates, hit.info, `GND ${hit.id}`, hit.geonames && `GeoNames ${hit.geonames}`],
+    },
+    geonames: {
+      label: "GeoNames",
+      idExample: "gn:2761367",
+      /** @param {string} value */
+      isId: (value) => /^gn:\d+$/i.test(value.trim()) || /geonames\.org\/\d+$/.test(value.trim()),
+      /** @param {string} value */
+      ref: (value) => `${GEONAMES_PREFIX}${/(\d+)$/.exec(value.trim())?.[1] ?? ""}`,
+      /** @param {string} ref */
+      idOf: (ref) => {
+        const id = /geonames\.org\/(\d+)/.exec(ref)?.[1];
+        return id ? `gn:${id}` : "";
+      },
+    },
   },
 
-  /** The authority search of the person and place dialogs: lobid-gnd, asked only on request. */
-  authoritySearch: searchGnd,
+  /** The marked text without line breaks and HTR marker syntax, as a search query. @param {string} text */
+  searchText: (text) => text.replace(/<[^>]*>/g, " ").replace(/~~|\[\?\]|[{}]/g, "").replace(/\s+/g, " ").trim(),
 
   /**
    * The pseudonymous editor (ADR-018): a short code chosen per browser, never
@@ -188,22 +216,6 @@ export default {
   },
 
   /**
-   * Places (knowledge/annotation.md): placeName with the GND and, where its
-   * record links one, GeoNames in one @ref, separated by a space. GeoNames is
-   * read from the GND record's sameAs, since its own API needs a registered
-   * user name; a place without a GND record may carry GeoNames alone.
-   */
-  place: {
-    /** @param {string} gnd @param {string} geonames either may be "" */
-    ref: (gnd, geonames) =>
-      [gnd && `${GND_PREFIX}${gnd.trim().toUpperCase()}`, geonames && `${GEONAMES_PREFIX}${geonames.trim()}`].filter(Boolean).join(" "),
-    /** The GND id of a reference, or "". @param {string} ref */
-    gndOf: (ref) => ref.split(/\s+/).find((r) => r.startsWith(GND_PREFIX))?.slice(GND_PREFIX.length) ?? "",
-    /** The GeoNames id of a reference, or "". @param {string} ref */
-    geonamesOf: (ref) => /geonames\.org\/(\d+)/.exec(ref)?.[1] ?? "",
-  },
-
-  /**
    * The text view (js/textview.js): which part of the document it shows, how
    * structure becomes layout, and how open HTR spots look in it.
    */
@@ -212,9 +224,8 @@ export default {
     lineBreak: "lb",
     pageBreak: "pb",
     blocks: ["div", "p", "head", "ab", "lg", "l", "list", "item", "opener", "closer", "dateline", "salute", "signed", "postscript", "note", "table", "row", "fw"],
-    /** Element labels for the card of a marked passage. */
+    /** The elements drawn as marks, with the name a mark without registry entry shows. */
     marks: { persName: "Person", placeName: "Ort", orgName: "Organisation", date: "Datum", del: "Streichung", add: "Ergänzung", unclear: "Unsicher" },
-    linked: LINKED,
     /**
      * Open spots drawn in their meaning: the text before and after the content
      * of a marker of each kind is hidden, and the content is styled by its
@@ -235,8 +246,8 @@ export default {
   /**
    * Open work besides the markers of the actions: HTR output of szd-htr that
    * has no encoding rule (S4 in knowledge/plan.md), so F8 selects it and the
-   * menu says so, marker syntax the actions do not resolve, and marks still
-   * without their authority or value. Brackets count only standing apart from
+   * menu says so and marker syntax the actions do not resolve; marks without a
+   * required value are found from the action registry. Brackets count only standing apart from
    * words, so a supplied "G[ro]d" or a numbered "[3500]" is left alone, and
    * the header is not searched.
    */
@@ -256,17 +267,10 @@ export default {
      */
     leftover: { key: "stray", label: "HTR-Marker über eine Zeile hinaus", pattern: "~~|[{}]", flags: "g" },
     /**
-     * Marks still without their authority or value (knowledge/annotation.md): a
-     * linked element without @ref, a date without an ISO value. They block
-     * acceptance like the HTR markers, and F8 opens their card to link them.
+     * Marks still without a value their action requires (knowledge/annotation.md):
+     * a person, place or body without @ref, a date without an ISO value. They
+     * block acceptance like the HTR markers, and F8 opens their card.
      */
-    unlinked: {
-      key: "unlinked",
-      label: "Noch nicht verknüpft",
-      groups: [
-        { elements: LINKED, linked: "\\sref\\s*=\\s*(?:\"\\s*[^\"\\s][^\"]*\"|'\\s*[^'\\s][^']*')" },
-        { elements: ["date"], linked: '\\s(?:when|from|to|notBefore|notAfter)="[^"]+"' },
-      ],
-    },
+    missing: { label: "Noch nicht verknüpft" },
   },
 };

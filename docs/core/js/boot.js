@@ -9,9 +9,13 @@ import { setEdition } from "./slots.js";
 
 const core = new URL("../", import.meta.url);
 
-/** @param {URL} url */
+/**
+ * A file of the core or the edition, revalidated with the server, so that
+ * after an update no file of the old version runs beside the new ones.
+ * @param {URL} url
+ */
 async function text(url) {
-  const r = await fetch(url);
+  const r = await fetch(url, { cache: "no-cache" });
   if (!r.ok) throw new Error(`${url.pathname}: Status ${r.status}`);
   return r.text();
 }

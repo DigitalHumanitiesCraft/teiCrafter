@@ -29,7 +29,7 @@ test("a warning alone keeps the text well-formed", async () => {
 test("a fault in a document that declares XML 1.1 is shown as the fault, with its line", async () => {
   const v = /** @type {any} */ (await verdict('<?xml version="1.1"?>\n<a>\n</b>'));
   assert.equal(v.state, "error");
-  assert.equal(v.error.message, "Opening and ending tag mismatch: a line 2 and b");
+  assert.equal(v.error.message, "<a> aus Zeile 2 wird mit </b> geschlossen. Start- und Endtag müssen gleich heißen.");
   assert.equal(v.error.line, 3);
 });
 
@@ -40,7 +40,7 @@ test("XML 1.1 without an error is well-formed: what 1.0 accepts, 1.1 accepts as 
 test("a version libxml2 does not know beyond 1.x is a fault", async () => {
   const v = /** @type {any} */ (await verdict('<?xml version="2.0"?><a/>'));
   assert.equal(v.state, "error");
-  assert.equal(v.error.message, "Unsupported version '2.0'");
+  assert.equal(v.error.message, "Meldung des Parsers: „Unsupported version '2.0'“");
 });
 
 test("nesting deeper than libxml2 reads is not checked when it is the only error, and a real fault besides it is shown", async () => {
@@ -49,7 +49,7 @@ test("nesting deeper than libxml2 reads is not checked when it is the only error
   assert.match(only.why, /Verschachtelungstiefe von 256/);
   const both = /** @type {any} */ (await verdict(`<r><b></c>${deep(300)}</r>`));
   assert.equal(both.state, "error");
-  assert.equal(both.error.message, "Opening and ending tag mismatch: b line 1 and c");
+  assert.equal(both.error.message, "<b> aus Zeile 1 wird mit </c> geschlossen. Start- und Endtag müssen gleich heißen.");
 });
 
 test("the name of a libxml2 option inside the document makes no fault a limit", async () => {
@@ -195,7 +195,7 @@ test("TC-VAL-01 a reference to a character neither version allows is a fault the
   }
   // The first fault of the text is the one shown: a fault libxml2 finds before the reference, or the reference before a later fault.
   const [earlier, later] = [await of11("<a></b>\n&#0;</a>"), await of11("<a>&#0;\n</b>")];
-  assert.deepEqual([earlier.error.message, earlier.error.line, later.error.message, later.error.line], ["Opening and ending tag mismatch: a line 2 and b", 2, NEITHER("auf U+0000"), 2]);
+  assert.deepEqual([earlier.error.message, earlier.error.line, later.error.message, later.error.line], ["<a> aus Zeile 2 wird mit </b> geschlossen. Start- und Endtag müssen gleich heißen.", 2, NEITHER("auf U+0000"), 2]);
 });
 
 test("TC-VAL-01 under a declared version 1.1 a written character is judged by the productions in every place", async () => {
@@ -227,8 +227,8 @@ test("TC-VAL-01 under a declared version 1.1 a written character is judged by th
 
 test("TC-VAL-01 under a declared version 1.1 any other error beside an allowed reference is the fault it is, at the line and column of the text", async () => {
   // WFC Entity Declared (code 26) and [10] AttValue without '<'.
-  assert.equal((await of11("<a>&#1;&foo;</a>")).error.message, "Entity 'foo' not defined");
-  assert.equal((await of11('<a b="&#1;<"/>')).error.message, "Unescaped '<' not allowed in attributes values");
+  assert.equal((await of11("<a>&#1;&foo;</a>")).error.message, "Die Entität &foo; ist nicht deklariert. Das Zeichen lässt sich direkt oder als Zeichenreferenz wie &#160; schreiben.");
+  assert.equal((await of11('<a b="&#1;<"/>')).error.message, "Ein „<“ steht in einem Attributwert. Dort wird es &lt; geschrieben.");
   // The same fault behind a reference of the same length that 1.0 allows is named at the same place.
   for (const [ref, allowed] of [["&#1;", "&#9;"], ["&#x1F;", "&#x20;"]]) {
     const v = await of11(`<a>\n  ${ref}</b>`);
@@ -271,4 +271,16 @@ test("TC-VAL-01 a version 1.x other than 1.0 and 1.1 is read by the rules of 1.0
   const reading = await readXml('<?xml version="1.5"?><a/>');
   assert.deepEqual(reading.messages.map((m) => [m.level, m.code]), [[1, 97]]);
   assert.equal(verdictOf(reading).state, "ok");
+});
+test("finding 2: the common faults are named in a German sentence, any other keeps the parser's text marked as its message", async () => {
+  const message = async (/** @type {string} */ text) => /** @type {any} */ (verdictOf(await readXml(text))).error.message;
+  assert.equal(await message("<TEI>\n<p>a</falsch>\n</TEI>"), "<p> aus Zeile 2 wird mit </falsch> geschlossen. Start- und Endtag müssen gleich heißen.");
+  assert.equal(await message("<TEI>\n<p>a"), "Das Dokument endet, bevor <p> aus Zeile 2 geschlossen ist.");
+  assert.match(await message("<TEI><p>a&nbsp;b</p></TEI>"), /^Die Entität &nbsp; ist nicht deklariert\./);
+  assert.match(await message("<TEI><p>a & b</p></TEI>"), /^Ein „&“ steht ohne Namen einer Entität\. Als Zeichen wird es &amp; geschrieben\.$/);
+  assert.match(await message("<TEI><p>a &b c</p></TEI>"), /^Nach „&“ und einem Namen fehlt das „;“/);
+  assert.match(await message("<TEI><p>a < b</p></TEI>"), /^Ein „<“ beginnt hier keinen Tag\./);
+  assert.match(await message('<TEI><p n="a<b">x</p></TEI>'), /^Ein „<“ steht in einem Attributwert\./);
+  assert.equal(await message('<TEI><p n="1" n="2">x</p></TEI>'), "Das Attribut @n steht zweimal im selben Tag.");
+  assert.equal(await message("<TEI><p n=1>x</p></TEI>"), "Meldung des Parsers: „AttValue: \" or ' expected“");
 });

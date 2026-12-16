@@ -14,17 +14,18 @@ import { $ } from "./ui.js";
  *   documentId: () => string,
  *   actions: () => import("./actions.js").LoadedAction[],
  *   lineBreak: string,
- *   describe: (p: Proposal) => Promise<{ title: string, detail: string }>,
+ *   describe: (p: Proposal) => Promise<{ title: string, detail: string, unlinked: boolean }>,
+ *   values: import("./proposals.js").ValuesCheck,
  *   accept: (p: Proposal) => string,
  *   change: (p: Proposal) => void,
  *   report: (state: "" | "ok" | "error", message: string) => void,
  *   onDecided: () => void,
  *   next: () => void,
- * }} options `accept` writes the markup or says in German why it did not, `change`
+ * }} options `values` checks the values of a proposal by the rules of the dialog, `accept` writes the markup or says in German why it did not, `change`
  * opens the action's dialog on the passage, `onDecided` refreshes counters and
  * state, `next` moves on to the next proposal
  */
-export function createReview({ editor, documentId, actions, lineBreak, describe, accept, change, report, onDecided, next }) {
+export function createReview({ editor, documentId, actions, lineBreak, describe, values, accept, change, report, onDecided, next }) {
   const card = $("proposal-card");
   /** @type {Proposal | null} */
   let shown = null;
@@ -55,7 +56,7 @@ export function createReview({ editor, documentId, actions, lineBreak, describe,
       return;
     }
     try {
-      const read = readProposals(json, editor.docText(), { documentId: documentId(), actions: actions(), lineBreak });
+      const read = readProposals(json, editor.docText(), { documentId: documentId(), actions: actions(), values, lineBreak });
       editor.dispatch({ effects: setProposals.of(read.placed) });
       loaded = { file: file.name, producer: read.producer, document: documentId() };
       log = [];
@@ -80,7 +81,7 @@ export function createReview({ editor, documentId, actions, lineBreak, describe,
     $("proposal-card-label").textContent = `KI-Vorschlag, ungeprüft${loaded.producer ? ` (${loaded.producer})` : ""}`;
     $("proposal-card-title").textContent = facts.title;
     $("proposal-card-detail").textContent = facts.detail;
-    $("proposal-card-detail").toggleAttribute("data-unlinked", !p.attributes.ref && p.element !== "date");
+    $("proposal-card-detail").toggleAttribute("data-unlinked", facts.unlinked);
     const list = $("proposal-card-basis");
     list.replaceChildren(
       ...p.basis.map((b) => {

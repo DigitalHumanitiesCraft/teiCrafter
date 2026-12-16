@@ -27,11 +27,14 @@ test("the registry loads, and the schema knows every action", () => {
 test("an element or attribute the schema does not know is refused with a reason", () => {
   const extra = [
     { ...byId("del"), id: "foo", key: "f", element: "foobar" },
-    { ...byId("del"), id: "bar", key: "b", attributes: [{ name: "bogus" }] },
+    { ...byId("del"), id: "bar", key: "b", fixed: { type: "x" }, attributes: [{ name: "bogus" }] },
   ];
   const actions = checkAgainstSchema(loadActions({ actions: [...registry.actions, ...extra] }), problem);
   assert.equal(actions.find((a) => a.id === "foo")?.refused, "Das Schema kennt kein Element <foobar>.");
   assert.equal(actions.find((a) => a.id === "bar")?.refused, "Das Schema erlaubt an <del> kein @bogus.");
+  // Two entries for one element must differ in fixed values; the second, as accurate as the first, is refused.
+  const twin = loadActions({ actions: [byId("del"), { ...byId("del"), id: "del2", key: "q" }] });
+  assert.match(twin[1].refused, /dieselben Auszeichnungen <del>/);
 });
 
 test("malformed entries, duplicate ids and keys are refused, not thrown", () => {
@@ -41,12 +44,15 @@ test("malformed entries, duplicate ids and keys are refused, not thrown", () => 
       { ...byId("del") },
       { ...byId("unclear"), key: "s" },
       { ...byId("unclear"), dialog: "macro" },
+      { ...byId("unclear"), id: "u2", key: "y", attributes: [{ name: "reason", kind: "colour" }] },
     ],
   });
   assert.match(actions[0].refused, /XML-Name/);
   assert.equal(actions[1].refused, "");
   assert.match(actions[2].refused, /Taste s/);
-  assert.match(actions[3].refused, /Dialog „macro“/);
+  // A key the core does not read is refused, so a misspelt rule does not switch off unnoticed.
+  assert.match(actions[3].refused, /Schlüssel „dialog“ ist unbekannt/);
+  assert.match(actions[4].refused, /colour/);
 });
 
 test("an unchanged registry is written back byte-identical, a toggle changes one value", () => {

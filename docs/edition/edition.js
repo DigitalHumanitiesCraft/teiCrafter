@@ -9,4 +9,10 @@ export default {
   product: "teiCrafter",
   storageKey: "teicrafter",
   schemas: [{ url: "core/schemas/tei-p5-4.11.0/tei_all.rng", label: "TEI All (P5 4.11.0)", fallback: true }],
+  /** The links of the site that serves this editor; the logo is a file of the edition under its own rights (NOTICE.md). */
+  footer: [
+    { label: "Digital Humanities Craft", href: "https://dhcraft.org", image: "edition/dhcraft-logo.png" },
+    { label: "GitHub", href: "https://github.com/DigitalHumanitiesCraft/teiCrafter", icon: "github" },
+    { label: "Impressum", href: "https://dhcraft.org/imprint/" },
+  ],
 };

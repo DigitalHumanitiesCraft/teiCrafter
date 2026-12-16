@@ -103,8 +103,15 @@
     background: var(--surface);
     color: var(--muted);
     font-size: 0.8rem;
-    & a { color: inherit; margin-inline-start: auto; }
+    & a { display: inline-flex; align-items: center; gap: var(--space-1); color: inherit; }
+    & .footer-brand img { inline-size: auto; block-size: 1.5rem; }
+    & .footer-links { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); inline-size: 100%; }
+    /* A link with an image, as the mark of whoever runs the site, stands first; the others after it at the end. */
+    & .footer-links > :not(.footer-brand):first-of-type, & .footer-brand + :not(.footer-brand) { margin-inline-start: auto; }
+    & .icon { inline-size: 1rem; block-size: 1rem; }
   }
+  /* Without links of the edition, the editor shows no footer, except the note of the reading version. */
+  :root:not([data-reading]) .app-footer:not(:has(.footer-links:not([hidden]))) { display: none; }
   .pane {
     container-type: inline-size;
     display: flex;
@@ -369,6 +376,19 @@
     /* An empty status takes no room, so the results follow the search field. */
     & .status:empty { min-block-size: 0; margin-block-start: calc(-1 * var(--space-2)); }
   }
+  /* The annotation dialog: the marked text under the title, then one editor per attribute. */
+  .mark-dialog {
+    & h2 { margin-block-end: 0; }
+    & .mark-text { margin-block-end: var(--space-2); font-family: var(--font-text); overflow-wrap: anywhere; }
+    & .mark-fields { display: flex; flex-direction: column; gap: var(--space-3); }
+    & .field-box { display: flex; flex-direction: column; gap: var(--space-1); }
+    & .field { display: flex; flex-direction: column; gap: var(--space-1); font-weight: 600; }
+    & .field code, & .manual code { font-weight: 400; color: var(--muted); }
+    & .field :is(input, select) { font-weight: 400; }
+    & .field-hint { font-size: 0.85rem; color: var(--muted); }
+    & .field-message { font-size: 0.85rem; color: var(--error); }
+    & :is(.field-hint, .field-message):empty { display: none; }
+  }
   .ask-dialog {
     inline-size: min(32rem, calc(100vi - 2rem));
     & p { max-inline-size: 70ch; }
@@ -534,17 +554,7 @@
   }
   .segmented-icons button { gap: 0.3rem; }
 
-  /* Menu items carry their letter key, quiet, after the label. */
   .actions-items { display: flex; flex-wrap: wrap; gap: 2px; }
-  .actions kbd {
-    font-family: var(--font-ui);
-    font-size: 0.72rem;
-    color: var(--muted);
-    border: 1px solid var(--line);
-    border-radius: 3px;
-    padding-inline: 0.25rem;
-    margin-inline-start: 0.15rem;
-  }
 
   /* The card of a marked passage in the text view. */
   .mark-card {
@@ -563,7 +573,11 @@
     & .toolbar { margin-block-start: var(--space-1); }
   }
   .mark-card-title { font-weight: 600; }
-  .mark-card-detail { font-size: 0.9rem; &[data-unlinked] { color: var(--muted); font-style: italic; } }
+  .mark-card-detail { font-size: 0.9rem; display: flex; flex-direction: column; }
+  .mark-card-line[data-unlinked] { color: var(--muted); font-style: italic; }
+  .mark-card-label { color: var(--muted); }
+  /* The way to the enclosing mark reads as a link, apart from the actions on this one. */
+  .link-button { align-self: flex-start; border: 0; padding: 0; min-block-size: 0; background: none; color: var(--blue); text-decoration: underline; font-size: 0.85rem; }
   .mark-card-note { font-size: 0.8rem; color: var(--muted); }
   .proposal-card { border-color: var(--violet); }
   .proposal-card-label { font-size: 0.75rem; color: var(--violet); font-weight: 600; }

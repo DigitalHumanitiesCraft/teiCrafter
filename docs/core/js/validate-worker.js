@@ -22,7 +22,7 @@ function validatorFor(schemaUrl) {
   ready = (async () => {
     const [lib, text] = await Promise.all([
       loadRuntime(),
-      fetch(schemaUrl).then((r) => {
+      fetch(schemaUrl, { cache: "no-cache" }).then((r) => {
         if (!r.ok) throw new Error(`Schema nicht geladen (Status ${r.status}).`);
         return r.text();
       }),

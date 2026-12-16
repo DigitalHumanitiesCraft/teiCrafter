@@ -261,7 +261,7 @@ test("saving while another document is chosen, undo across a switch, permission 
     );
     await page.keyboard.press("Enter");
     await page.waitForTimeout(200);
-    check("Enter on a kind without action changes nothing", (await editorText(page)) === before && !(await page.isVisible("#person-dialog")));
+    check("Enter on a kind without action changes nothing", (await editorText(page)) === before && !(await page.isVisible("#mark-dialog")));
     await page.keyboard.press("Escape");
     check("no console errors (data safety run)", errors.length === 0, errors.slice(0, 3).join(" | "));
   });

@@ -10,14 +10,17 @@
       "attributes": [
         {
           "name": "ref",
-          "required": false
+          "label": "Person",
+          "registers": [
+            "persons"
+          ],
+          "authorities": {
+            "gnd": "Person"
+          },
+          "required": true,
+          "ask": true
         }
       ],
-      "dialog": "person",
-      "lookup": {
-        "register": true,
-        "gnd": "Person"
-      },
       "views": [
         "xml",
         "text"
@@ -35,13 +38,15 @@
       "attributes": [
         {
           "name": "ref",
-          "required": false
+          "label": "Ort",
+          "authorities": {
+            "gnd": "PlaceOrGeographicName",
+            "geonames": ""
+          },
+          "required": true,
+          "ask": true
         }
       ],
-      "dialog": "place",
-      "lookup": {
-        "gnd": "PlaceOrGeographicName"
-      },
       "views": [
         "xml",
         "text"
@@ -59,14 +64,17 @@
       "attributes": [
         {
           "name": "ref",
-          "required": false
+          "label": "Organisation",
+          "registers": [
+            "organisations"
+          ],
+          "authorities": {
+            "gnd": "CorporateBody"
+          },
+          "required": true,
+          "ask": true
         }
       ],
-      "dialog": "organisation",
-      "lookup": {
-        "register": true,
-        "gnd": "CorporateBody"
-      },
       "views": [
         "xml",
         "text"
@@ -84,31 +92,44 @@
       "attributes": [
         {
           "name": "when",
-          "required": false
+          "label": "Datum",
+          "kind": "date",
+          "ask": true
         },
         {
           "name": "from",
-          "required": false
+          "label": "von",
+          "kind": "date"
         },
         {
           "name": "to",
-          "required": false
+          "label": "bis",
+          "kind": "date"
         },
         {
           "name": "notBefore",
-          "required": false
+          "label": "frühestens",
+          "kind": "date"
         },
         {
           "name": "notAfter",
-          "required": false
+          "label": "spätestens",
+          "kind": "date"
         },
         {
           "name": "cert",
-          "required": false
+          "label": "Sicherheit"
         }
       ],
-      "dialog": "date",
-      "lookup": null,
+      "requireOne": [
+        [
+          "when",
+          "from",
+          "to",
+          "notBefore",
+          "notAfter"
+        ]
+      ],
       "views": [
         "xml",
         "text"
@@ -126,7 +147,7 @@
       "attributes": [
         {
           "name": "rend",
-          "required": false,
+          "label": "Art",
           "values": [
             "strikethrough",
             "overwritten",
@@ -135,11 +156,9 @@
         },
         {
           "name": "hand",
-          "required": false
+          "label": "Hand"
         }
       ],
-      "dialog": "none",
-      "lookup": null,
       "views": [
         "xml",
         "text"
@@ -161,7 +180,7 @@
       "attributes": [
         {
           "name": "reason",
-          "required": false,
+          "label": "Grund",
           "values": [
             "illegible",
             "faded",
@@ -170,11 +189,9 @@
         },
         {
           "name": "cert",
-          "required": false
+          "label": "Sicherheit"
         }
       ],
-      "dialog": "none",
-      "lookup": null,
       "views": [
         "xml",
         "text"
@@ -196,7 +213,7 @@
       "attributes": [
         {
           "name": "place",
-          "required": false,
+          "label": "Stelle",
           "values": [
             "above",
             "below",
@@ -206,11 +223,9 @@
         },
         {
           "name": "hand",
-          "required": false
+          "label": "Hand"
         }
       ],
-      "dialog": "none",
-      "lookup": null,
       "views": [
         "xml",
         "text"

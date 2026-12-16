@@ -6,8 +6,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { EditorState, history, historyKeymap } from "../../docs/core/vendor/codemirror/codemirror.js";
-import { loadActions, wrapChanges } from "../../docs/core/js/actions.js";
+import { checkAgainstSchema, loadActions, wrapChanges } from "../../docs/core/js/actions.js";
 import { declarationEdits, dropProposal, proposalField, readProposals, setProposals } from "../../docs/core/js/proposals.js";
+import { schemaReader } from "../../docs/core/js/schema.js";
+import { valuesProblem } from "../../docs/core/js/valueeditors.js";
 import source from "../editions/szd/edition/edition.js";
 
 const LETTER = readFileSync(new URL("../editions/szd/data/o_szd.1222.tei.xml", import.meta.url), "utf8").replace(/\r\n/g, "\n");
@@ -52,6 +54,28 @@ test("a proposal file may not claim a review, and must belong to the document", 
   assert.deepEqual(placed.map((p) => p.id), ["6"]);
   assert.throws(() => read([], "o_szd.1750"), /gehören zu o_szd.1750/);
   assert.throws(() => readProposals({}, LETTER, { documentId: "", actions }), /keine Vorschlagsdatei/);
+});
+
+test("F1 a proposal whose values the dialog would refuse is not placed: a value outside a closed list, an unknown attribute, a reference no register or lookup stands behind", () => {
+  const reader = schemaReader(readFileSync(new URL(`../../docs/${source.schemas.at(-1).url}`, import.meta.url), "utf8"));
+  const checked = checkAgainstSchema(loadActions(JSON.parse(readFileSync(new URL("../editions/szd/edition/actions.json", import.meta.url), "utf8"))), reader);
+  const sources = { registers: source.registers, authorities: source.authorities, docText: () => LETTER };
+  /** @type {import("../../docs/core/js/proposals.js").ValuesCheck} */
+  const values = (action, attrs) => valuesProblem(action, attrs, sources, (n, v) => reader.field(action.element, n)?.check(v) ?? "");
+  const at = LETTER.indexOf("Reichner");
+  const proposals = [
+    { id: "planet", text: "Reichner", element: "del", attributes: { rend: "planet", hand: "#nobody" } },
+    { id: "script", text: "Reichner", element: "persName", attributes: { ref: "javascript:alert(1)" } },
+    { id: "good", text: "Reichner", offset: { from: at, to: at + 8 }, element: "persName", attributes: { ref: "#SZDPER.2188" } },
+  ];
+  const { placed, refused } = readProposals({ document: "o_szd.1222", proposals }, LETTER, { documentId: "o_szd.1222", actions: checked, values });
+  assert.deepEqual(placed.map((p) => p.id), ["good"]);
+  assert.deepEqual(
+    refused.map((r) => r.id),
+    ["planet", "script"],
+  );
+  assert.match(refused[0].why, /„planet“ ist kein erlaubter Wert von @rend/);
+  assert.match(refused[1].why, /„javascript:alert\(1\)“ in @ref verweist auf keinen Eintrag/);
 });
 
 test("accepting declares the roles once, on lines of their own in titleStmt", () => {

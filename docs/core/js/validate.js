@@ -22,7 +22,8 @@ export async function chooseSchema(schemas) {
     try {
       // Absolute, since the worker would resolve a relative URL against js/.
       const url = new URL(entry.url, document.baseURI).href;
-      const r = await fetch(url);
+      // Revalidated, so that an updated schema is read at once; an unchanged one answers 304.
+      const r = await fetch(url, { cache: "no-cache" });
       if (r.ok) return { ...entry, url, text: await r.text(), skipped };
       skipped.push(`${entry.label} (Status ${r.status})`);
     } catch {

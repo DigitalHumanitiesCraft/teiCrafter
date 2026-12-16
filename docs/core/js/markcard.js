@@ -1,43 +1,75 @@
-// The card of a marked passage in the text view: what the passage is, its
-// identity where it has one, and the actions „Ändern“ and „Entfernen“. It
-// appears on hover and, with the focus, on Enter; Escape returns to the text.
+// The card of a marked passage in the text view: what the passage is, the
+// values of the attributes its registry entry knows, which required one is
+// missing, and the actions „Ändern“ and „Entfernen“. A mark inside another
+// offers the way to the enclosing one. A mark no entry describes names its
+// element and attributes and stays as it is. The card appears on hover and,
+// with the focus, on Enter; Escape returns to the text.
 
-import { attributeOf } from "./textview.js";
+import { attributesOf, missing } from "./actions.js";
 import { $ } from "./ui.js";
 
+const DATE_NAMES = ["when", "from", "to", "notBefore", "notAfter"];
+
 /**
- * What the card says about a marked passage, from the action that writes its
- * element: the identity of a linked person, organisation or place, the values of a date, and
- * the attributes the card does not show.
- * @param {import("./textview.js").Mark} mark
- * @param {import("./actions.js").LoadedAction | undefined} action
- * @param {{ fallbackTitle: string, identify: (dialog: "person" | "organisation" | "place", ref: string) => Promise<string> }} options
+ * A date in words from its attributes, or "".
+ * @param {Record<string, string>} v
  */
-export async function describeMark(mark, action, { fallbackTitle, identify }) {
-  const shown = new Set(action?.attributes.map((a) => a.name) ?? []);
-  const extra = [...mark.attrs.matchAll(/([\w:.-]+)\s*=/g)].map((m) => m[1]).filter((n) => !shown.has(n));
-  let detail = "";
-  let unlinked = false;
-  if (action?.dialog === "person" || action?.dialog === "organisation" || action?.dialog === "place") {
-    const ref = attributeOf(mark.attrs, "ref");
-    unlinked = !ref;
-    detail = ref ? await identify(action.dialog, ref) : "noch nicht verknüpft";
-  } else if (action?.dialog === "date") {
-    detail = [...shown]
-      .map((n) => [n, attributeOf(mark.attrs, n)])
-      .filter(([, v]) => v)
-      .map(([n, v]) => `@${n} ${v}`)
-      .join(" | ");
-    // Certainty qualifies a value and is none itself.
-    unlinked = ![...shown].some((n) => n !== "cert" && attributeOf(mark.attrs, n));
-    if (unlinked) detail = ["ohne Datumswert", detail].filter(Boolean).join(" | ");
+function dateLine(v) {
+  if (v.when) return v.when;
+  if (v.from || v.to) return v.from && v.to ? `${v.from} bis ${v.to}` : v.from ? `ab ${v.from}` : `bis ${v.to}`;
+  if (v.notBefore || v.notAfter) return v.notBefore && v.notAfter ? `zwischen ${v.notBefore} und ${v.notAfter}` : v.notBefore ? `frühestens ${v.notBefore}` : `spätestens ${v.notAfter}`;
+  return "";
+}
+
+/**
+ * @typedef {{ label: string, value: string, missing: boolean }} Line
+ * @typedef {{ title: string, lines: Line[], note: string, unlinked: boolean, changeable: boolean, removable: boolean }} Facts
+ */
+
+/**
+ * What the card says about a marked passage, from the registry entry it belongs to.
+ * @param {import("./textview.js").Mark} mark
+ * @param {import("./actions.js").LoadedAction | undefined} entry
+ * @param {{ fallbackTitle: string, identify: (field: import("./actions.js").Field, value: string) => Promise<string> }} options
+ * @returns {Promise<Facts>}
+ */
+export async function describeMark(mark, entry, { fallbackTitle, identify }) {
+  const values = attributesOf(`<${mark.name}${mark.attrs}>`);
+  if (!entry) {
+    return {
+      title: fallbackTitle,
+      lines: Object.entries(values).map(([n, v]) => ({ label: `@${n}`, value: v, missing: false })),
+      note: `Für <${mark.name}> ist keine Aktion eingerichtet. Die Auszeichnung bleibt, wie sie ist; ändern lässt sie sich in der XML-Ansicht.`,
+      unlinked: false,
+      changeable: false,
+      removable: false,
+    };
   }
+  const gaps = missing(entry, values).flat();
+  /** @type {Line[]} */
+  const lines = [];
+  const dates = entry.fields.filter((f) => f.kind === "date" && DATE_NAMES.includes(f.name));
+  for (const f of entry.fields) {
+    if (dates.includes(f)) {
+      if (f !== dates[0]) continue;
+      const line = dateLine(values);
+      const lacking = dates.some((d) => gaps.includes(d.name));
+      if (line || lacking) lines.push({ label: "Datum", value: line || "ohne Datumswert", missing: !line });
+      continue;
+    }
+    const v = values[f.name]?.trim() ?? "";
+    if (v) lines.push({ label: f.label, value: f.kind === "reference" ? await identify(f, v) : (f.values.find((x) => x.value === v)?.label ?? v), missing: false });
+    else if (gaps.includes(f.name)) lines.push({ label: f.label, value: f.kind === "reference" ? "noch nicht verknüpft" : `${f.label} fehlt`, missing: true });
+  }
+  const known = new Set([...entry.fields.map((f) => f.name), ...Object.keys(entry.fixed ?? {})]);
+  const extra = Object.keys(values).filter((n) => !known.has(n));
   return {
-    title: action?.label || fallbackTitle,
-    detail,
+    title: entry.label || fallbackTitle,
+    lines,
     note: extra.length ? `Weitere Attribute (${extra.map((n) => `@${n}`).join(", ")}) stehen in der XML-Ansicht.` : "",
-    unlinked,
-    changeable: !!action && action.dialog !== "none",
+    unlinked: lines.some((l) => l.missing),
+    changeable: entry.fields.length > 0,
+    removable: true,
   };
 }
 
@@ -46,14 +78,18 @@ export async function describeMark(mark, action, { fallbackTitle, identify }) {
  * @param {{
  *   editor: ReturnType<typeof import("./editor.js").createEditor>,
  *   markAt: (pos: number) => Mark | null,
- *   describe: (mark: Mark) => Promise<{ title: string, detail: string, note: string, unlinked: boolean, changeable: boolean }>,
+ *   describe: (mark: Mark) => Promise<Facts>,
+ *   outerOf: (mark: Mark) => Mark | null,
+ *   titleOf: (mark: Mark) => string,
  *   onChange: (mark: Mark) => void,
- * }} options
+ * }} options `outerOf` gives the mark that encloses one, `titleOf` the name of a mark
  */
-export function createMarkCard({ editor, markAt, describe, onChange }) {
+export function createMarkCard({ editor, markAt, describe, outerOf, titleOf, onChange }) {
   const card = $("mark-card");
   /** @type {Mark | null} */
   let shown = null;
+  /** The mark around the one shown, which the card offers to open. @type {Mark | null} */
+  let outer = null;
   let hideTimer = 0;
   let generation = 0;
 
@@ -65,11 +101,25 @@ export function createMarkCard({ editor, markAt, describe, onChange }) {
     if (asked !== generation) return;
     shown = mark;
     $("mark-card-title").textContent = facts.title;
-    $("mark-card-detail").textContent = facts.detail;
+    // One value stands alone, as the identity of a person does; several carry their labels.
+    $("mark-card-detail").replaceChildren(
+      ...facts.lines.map((l) => {
+        const line = Object.assign(document.createElement("span"), { className: "mark-card-line" });
+        if (facts.lines.length > 1) line.append(Object.assign(document.createElement("span"), { className: "mark-card-label", textContent: `${l.label}: ` }));
+        line.append(l.value);
+        line.toggleAttribute("data-unlinked", l.missing);
+        return line;
+      }),
+    );
+    $("mark-card-detail").hidden = !facts.lines.length;
     $("mark-card-detail").toggleAttribute("data-unlinked", facts.unlinked);
     $("mark-card-note").textContent = facts.note;
     $("mark-card-note").hidden = !facts.note;
     $("mark-card-change").hidden = !facts.changeable;
+    $("mark-card-remove").hidden = !facts.removable;
+    outer = outerOf(mark);
+    $("mark-card-outer").hidden = !outer;
+    $("mark-card-outer").textContent = outer ? `Umgebende Auszeichnung: ${titleOf(outer)}` : "";
     card.hidden = false;
     const at = editor.coordsAt(mark.openTo);
     if (!at) {
@@ -117,6 +167,9 @@ export function createMarkCard({ editor, markAt, describe, onChange }) {
     if (!card.contains(/** @type {Node | null} */ (e.relatedTarget))) later();
   });
 
+  $("mark-card-outer").addEventListener("click", () => {
+    if (outer) open(outer, true);
+  });
   $("mark-card-change").addEventListener("click", () => {
     const mark = shown;
     close();

@@ -121,9 +121,9 @@ test("the text view: annotating, undo across the switch, refused edits, the mark
     await doubleClickWord(page, "Herr Reichner", "Reichner");
     await page.keyboard.press("Control+.");
     await page.keyboard.press("Enter");
-    await page.waitForSelector("#register-results .result", { timeout: 20000 });
-    await page.locator("#register-results .result", { hasText: "SZDPER.2188" }).click();
-    await page.click("#person-apply");
+    await page.waitForSelector("#mark-ref-registers .result", { timeout: 20000 });
+    await page.locator("#mark-ref-registers .result", { hasText: "SZDPER.2188" }).click();
+    await page.click("#mark-apply");
     await page.waitForTimeout(400);
     const person = 'Herr <persName ref="#SZDPER.2188">Reichner</persName>';
     const annotated = ORIGINAL.replace("Herr Reichner", person);
@@ -211,8 +211,11 @@ test("the text view: annotating, undo across the switch, refused edits, the mark
     await page.waitForTimeout(200);
     await page.click("#actions [data-action='place']");
     await page.waitForTimeout(200);
-    check("the place dialog previews a placeName without reference", (await label(page, "#place-preview")) === "<placeName>Nizza</placeName>" && (await page.isVisible("#place-unlinked")));
-    await page.click("#place-apply");
+    check("the place dialog previews a placeName without reference", (await label(page, "#mark-preview")) === "<placeName>Nizza</placeName>" && (await page.isVisible("#mark-unlinked")));
+    // Applying without an identifier asks for one, as for a person; the place is marked without one on request.
+    await page.click("#mark-apply");
+    check("applying a place without identifier asks for one", (await page.isVisible("#mark-dialog")) && (await label(page, "#mark-status")).startsWith("Bitte einen Treffer wählen"));
+    await page.click("#mark-unlinked");
     await page.waitForTimeout(300);
     check("a place without identifier is marked without @ref", (await editorText(page)).includes("<placeName>Nizza</placeName>, den"));
     await caretAt(page, "Nizza</placeName>", 2);
@@ -224,26 +227,26 @@ test("the text view: annotating, undo across the switch, refused edits, the mark
     await page.keyboard.press("Control+.");
     await page.keyboard.press("o");
     await page.waitForTimeout(200);
-    await page.click("#place-search");
-    await page.waitForSelector("#place-results .result", { timeout: 10000 });
-    await page.locator("#place-results .result", { hasText: "4005728-8" }).click();
-    check("a GND place fills the preview with its GeoNames link", (await label(page, "#place-preview")) === '<placeName ref="http://d-nb.info/gnd/4005728-8 http://www.geonames.org/2950159">Berlin</placeName>');
-    await page.click("#place-apply");
+    await page.click("#mark-ref-search");
+    await page.waitForSelector("#mark-ref-authority .result", { timeout: 10000 });
+    await page.locator("#mark-ref-authority .result", { hasText: "4005728-8" }).click();
+    check("a GND place fills the preview with its GeoNames link", (await label(page, "#mark-preview")) === '<placeName ref="http://d-nb.info/gnd/4005728-8 http://www.geonames.org/2950159">Berlin</placeName>');
+    await page.click("#mark-apply");
     await page.waitForTimeout(300);
 
     // An organisation from the SZD index is referenced by the GND of its entry.
     await selectText(page, "Viking Press", 0, "Viking Press".length);
     await page.keyboard.press("Control+.");
     await page.keyboard.press("g");
-    await page.waitForSelector("#register-results .result", { timeout: 5000 });
+    await page.waitForSelector("#mark-ref-registers .result", { timeout: 5000 });
     check(
       "the organisation dialog offers the index entry first",
-      (await label(page, "#person-kind")) === "Organisation" && (await page.locator("#register-results .result").first().textContent()).includes("SZDORG.61"),
-      await page.locator("#register-results .result").first().textContent(),
+      (await label(page, "#mark-title")) === "Organisation" && (await page.locator("#mark-ref-registers .result").first().textContent()).includes("SZDORG.61"),
+      await page.locator("#mark-ref-registers .result").first().textContent(),
     );
-    await page.locator("#register-results .result").first().click();
-    check("its preview uses the GND of the entry", (await label(page, "#person-preview")) === '<orgName ref="http://d-nb.info/gnd/10102943-3">Viking Press</orgName>', await label(page, "#person-preview"));
-    await page.click("#person-apply");
+    await page.locator("#mark-ref-registers .result").first().click();
+    check("its preview uses the GND of the entry", (await label(page, "#mark-preview")) === '<orgName ref="http://d-nb.info/gnd/10102943-3">Viking Press</orgName>', await label(page, "#mark-preview"));
+    await page.click("#mark-apply");
     await page.waitForTimeout(300);
 
     // A name broken across lines becomes one element holding the <lb/>, here
@@ -253,8 +256,8 @@ test("the text view: annotating, undo across the switch, refused edits, the mark
     await page.keyboard.press("Control+.");
     await page.keyboard.press("p");
     await page.waitForTimeout(300);
-    check("a selection across a line break opens the person dialog with the plain name", (await label(page, "#person-text")) === "Hamb Goetzfried", await label(page, "#person-text"));
-    await page.click("#person-unlinked");
+    check("a selection across a line break opens the person dialog with the plain name", (await label(page, "#mark-text")) === "Hamb Goetzfried", await label(page, "#mark-text"));
+    await page.click("#mark-unlinked");
     await page.waitForTimeout(300);
     check("the broken name is marked as one person without reference", (await page.locator(".tv-el-persName", { hasText: "Goetzfried" }).count()) >= 1);
 
@@ -265,14 +268,14 @@ test("the text view: annotating, undo across the switch, refused edits, the mark
     await page.waitForTimeout(300);
     check(
       "the date dialog proposes the ISO value and the trimmed date part",
-      (await page.inputValue("#date-when")) === "1935-01-04" && (await page.isChecked("#date-trim")) && (await label(page, "#date-part")) === "4.Januar 1935" && (await label(page, "#date-preview")) === '<date when="1935-01-04">4.Januar 1935</date>',
-      await label(page, "#date-preview"),
+      (await page.inputValue("#mark-when")) === "1935-01-04" && (await page.isChecked("#mark-date-trim")) && (await label(page, "#mark-date-part")) === "4.Januar 1935" && (await label(page, "#mark-preview")) === '<date when="1935-01-04">4.Januar 1935</date>',
+      await label(page, "#mark-preview"),
     );
-    await page.fill("#date-when", "1935-13");
-    await page.click("#date-apply");
-    check("an invalid date is not written", (await page.isVisible("#date-dialog")) && (await label(page, "#date-status")).includes("kein Datum"));
-    await page.fill("#date-when", "1935-01-04");
-    await page.click("#date-apply");
+    await page.fill("#mark-when", "1935-13");
+    await page.click("#mark-apply");
+    check("an invalid date is not written", (await page.isVisible("#mark-dialog")) && (await label(page, "#mark-status")).includes("kein Datum"));
+    await page.fill("#mark-when", "1935-01-04");
+    await page.click("#mark-apply");
     await page.waitForTimeout(300);
     // An incomplete date is completed from the letter's date and marked inferred.
     await selectText(page, "am 10. mit", 3, 3);
@@ -281,10 +284,10 @@ test("the text view: annotating, undo across the switch, refused edits, the mark
     await page.waitForTimeout(300);
     check(
       "„10.“ is proposed from the letter date as inferred",
-      (await page.inputValue("#date-when")) === "1935-01-10" && (await page.isChecked("#date-cert")) && (await label(page, "#date-preview")) === '<date when="1935-01-10" cert="low">10.</date>',
-      await label(page, "#date-preview"),
+      (await page.inputValue("#mark-when")) === "1935-01-10" && (await page.inputValue("#mark-cert")) === "low" && (await label(page, "#mark-preview")) === '<date when="1935-01-10" cert="low">10.</date>',
+      await label(page, "#mark-preview"),
     );
-    await page.click("#date-apply");
+    await page.click("#mark-apply");
     await page.waitForTimeout(300);
     const placesAndDate = afterF8
       .replace("Westminster                                Nizza, den 4.Januar 1935.", 'Westminster                                <placeName>Nizza</placeName>, den <date when="1935-01-04">4.Januar 1935</date>.')
@@ -380,6 +383,31 @@ const textIs = (page, expected) =>
       return EditorView.findFromDOM(/** @type {HTMLElement} */ (document.querySelector(".cm-editor")))?.state.sliceDoc() === e;
     }, expected, { timeout: 5000 })
     .catch(() => {});
+
+test("finding 1: the menu shows no letters; after a pointer selection the focus stays in the text and no shortcut is announced, with the menu focused by Ctrl+. the letter is announced and works, and the tooltip names it", async () => {
+  const app = await openLetter(browser, server.origin);
+  try {
+    const { page } = app;
+    await page.click("#view-text");
+    await page.waitForSelector(".cm-textview");
+    const before = await app.text();
+    await doubleClickWord(page, "Herr Reichner", "Reichner");
+    await page.waitForSelector("#actions:not([hidden])");
+    const shortcuts = () => page.evaluate(() => [...document.querySelectorAll("#actions [aria-keyshortcuts]")].length);
+    assert.equal(await page.locator("#actions kbd").count(), 0, "the menu shows a letter");
+    assert.equal(await page.evaluate(() => document.querySelector("#actions")?.contains(document.activeElement)), false, "the pointer selection moved the focus into the menu");
+    assert.equal(await shortcuts(), 0, "a key shortcut is announced that would type over the selection");
+    assert.match((await page.getAttribute("#actions [data-action='person']", "data-tip")) ?? "", /Taste P/);
+    await page.keyboard.press("Control+.");
+    await page.waitForFunction(() => document.querySelector("#actions")?.contains(document.activeElement));
+    assert.ok((await shortcuts()) > 0, "the focused menu announces no shortcut");
+    await page.keyboard.press("Escape");
+    assert.equal(await app.text(), before);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
 
 test("TC-SEC-02 a control character pasted into the text view is refused with its code point and place: the status says so and the document stays as it was", async () => {
   const app = await openLetter(browser, server.origin);

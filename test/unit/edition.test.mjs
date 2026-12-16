@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { loadActions } from "../../docs/core/js/actions.js";
 import { checkEdition, TEI_ALL, withDefaults } from "../../docs/core/js/edition-check.js";
 import { openWorkFor } from "../../docs/core/js/openwork.js";
 import defaultEdition from "../../docs/edition/edition.js";
@@ -42,6 +43,14 @@ test("a problem of an edition names its slot, the reason and what is expected", 
   for (const p of problems) assert.ok(p.slot && p.reason && p.hint, JSON.stringify(p));
 });
 
+test("the footer takes only web addresses as links and files of the edition as images", () => {
+  const slots = (/** @type {any} */ footer) => checkEdition({ name: "x", footer }, SCHEMA).map((p) => p.slot);
+  assert.deepEqual(slots([{ label: "Logo", href: "https://example.org", image: "edition/logo.png" }, { label: "Code", href: "https://example.org/code", icon: "github" }]), []);
+  assert.deepEqual(slots([{ label: "x", href: "javascript:alert(1)" }]), ["footer[0].href"]);
+  assert.deepEqual(slots([{ label: "x", href: "https://example.org", image: "https://example.org/track.png" }]), ["footer[0].image"]);
+  assert.deepEqual(slots([{ label: "x", href: "https://example.org", icon: "unknown" }]), ["footer[0].icon"]);
+});
+
 test("a pattern is compiled with the flags beside it", () => {
   const pattern = (flags) => ({ name: "x", openWork: { patterns: [{ key: "k", label: "L", pattern: "\\p{L}{", flags }] } });
   assert.deepEqual(checkEdition(pattern("g"), SCHEMA), []);
@@ -59,17 +68,18 @@ test("an absent slot switches its feature off", () => {
   const values = withDefaults({ name: "Minimal" });
   assert.equal(values.documents, null);
   assert.equal(values.actions, null);
-  assert.equal(values.person, null);
-  assert.equal(values.organisation, null);
-  assert.equal(values.place, null);
-  assert.equal(values.authoritySearch, null);
+  // No register and no lookup: the core knows no authority service of its own.
+  assert.deepEqual(values.registers, {});
+  assert.deepEqual(values.authorities, {});
+  assert.deepEqual(values.footer, []);
+  assert.equal(values.searchText("Frau <lb/>Lotte\n Altmann"), "Frau Lotte Altmann");
   assert.equal(values.editorRecord, null);
   assert.equal(values.review, null);
   assert.equal(values.manifestFor({ objectId: "o_szd.1" }), null);
   assert.equal(values.documentDate("<TEI/>", {}), null);
   assert.deepEqual(values.titleParts("Brief, SZ-AAP/B1"), { title: "Brief, SZ-AAP/B1", shelfmark: "" });
   assert.deepEqual(values.schemas, [TEI_ALL]);
-  assert.deepEqual(values.textView.marks, {});
+  assert.equal(values.textView.marks, null);
   assert.equal(values.textView.lineBreak, "lb");
   assert.deepEqual(openWorkFor([], values.openWork), []);
   // A slot the edition gives replaces the value of the core, property by property for the text view.
@@ -78,6 +88,13 @@ test("an absent slot switches its feature off", () => {
 
 test("the open work of the SZD edition is data a worker can receive", () => {
   assert.deepEqual(structuredClone(szd.openWork), szd.openWork);
-  const keys = openWorkFor([], szd.openWork).map((d) => d.key);
-  assert.deepEqual(keys, ["unsure", "gap", "remark", "stray", "unlinked"]);
+  assert.deepEqual(openWorkFor([], szd.openWork).map((d) => d.key), ["unsure", "gap", "remark", "stray"]);
+  // Marks without a required value are found from the registry, last, under the edition's name.
+  const actions = loadActions(JSON.parse(readFileSync(new URL("../editions/szd/edition/actions.json", import.meta.url), "utf8")));
+  const detectors = openWorkFor(actions, szd.openWork);
+  assert.deepEqual(detectors.map((d) => d.key), ["del", "unclear", "add", "unsure", "gap", "remark", "stray", "unlinked"]);
+  const missing = /** @type {any} */ (detectors.at(-1));
+  assert.equal(missing.label, "Noch nicht verknüpft");
+  const text = '<p><persName>A</persName> <persName ref="#SZDPER.1">B</persName> <date>C</date> <date cert="low">D</date> <date when="1935">E</date> <del>F</del></p>';
+  assert.deepEqual(missing.find(text).map((/** @type {any} */ r) => text.slice(r.from, r.to)), ["A", "C", "D"]);
 });

@@ -193,7 +193,7 @@ export function createDocumentList({ index, collections: configured, current, an
   arrowNavigation(dialog, ".doc-item", query);
 
   // Without a document index of the edition the list stays empty, and a file is opened from the computer.
-  (index ? fetch(index).then((r) => (r.ok ? r.json() : { collections: [] })) : Promise.resolve({ collections: [] }))
+  (index ? fetch(index, { cache: "no-cache" }).then((r) => (r.ok ? r.json() : { collections: [] })) : Promise.resolve({ collections: [] }))
     .then((data) => {
       // The configuration names and explains the collections; the index fills them.
       collections = (data.collections ?? []).map((/** @type {any} */ c) => {

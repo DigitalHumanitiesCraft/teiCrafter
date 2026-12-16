@@ -26,17 +26,26 @@ import { Decoration, defaultKeymap, EditorSelection, EditorState, EditorView, ke
 import { decodeValue, escapeText, forbiddenAt, forbiddenCharacter } from "./lib/escape.js";
 import { readAttribute, readTag, referenceEnd, scan } from "./lib/xmlscan.js";
 
+/** Whether an element is drawn as a mark. @param {TextViewConfig} config @param {string} name */
+export const isMark = (config, name) =>
+  config.marks ? Object.hasOwn(config.marks, name) : name !== config.lineBreak && name !== config.pageBreak && !config.blocks.includes(name) && name !== config.root;
+/** The name of a mark as the view says it. @param {TextViewConfig} config @param {string} name */
+export const markName = (config, name) => config.marks?.[name] ?? name;
+
 /**
  * @typedef {{
  *   root: string, lineBreak: string, pageBreak: string, blocks: string[],
- *   marks: Record<string, string>, linked: string[],
+ *   marks?: Record<string, string> | null, missing?: (name: string, attrs: string) => boolean,
  *   badges: { pattern: string, text: string, tip: string }[],
  *   delimiters?: { key: string, open: string, close: string }[],
  *   container?: string, header?: string, corpus?: string, member?: string,
  * }} TextViewConfig the slot textView of the edition, which this module reads;
  * the shown root is a child of `container` in the root element or in a
  * `member` of a `corpus`, outside `header`; by default the TEI elements
- * text, TEI, teiCorpus and teiHeader
+ * text, TEI, teiCorpus and teiHeader. `marks` names the elements drawn as
+ * marks with their names; without it every element that is no block, line
+ * break or page break is one, named by its element name. `missing` says
+ * whether a mark lacks a value its registry entry requires, which is drawn.
  * @typedef {{
  *   openWork: (text: string, state: EditorState) => { from: number, to: number, key: string }[],
  *   refresh?: (tr: import("../vendor/codemirror/codemirror.js").Transaction) => boolean,
@@ -567,16 +576,16 @@ function build(state, config, hooks, layout) {
     if (t.from > at) characters(at, t.from);
     at = t.to;
     const next = tokens[i + 1];
-    if (t.kind === "start" && Object.hasOwn(config.marks, t.name) && next?.kind === "end" && next.name === t.name && next.from === t.to) {
+    if (t.kind === "start" && isMark(config, t.name) && next?.kind === "end" && next.name === t.name && next.from === t.to) {
       // An empty mark is drawn as a narrow box in its colour in place of its
       // end tag, so that it is seen and the caret before the box stands in it.
       hidePiece(t.from, t.to, t);
       flush(first);
       first = false;
       const attrs = text.slice(t.from + 1 + t.name.length, t.to - 1);
-      const unlinked = config.linked.includes(t.name) && !attributeOf(attrs, "ref");
+      const unlinked = !!config.missing?.(t.name, attrs);
       const open = spots.some((s) => s.from >= t.to && s.to <= next.from);
-      const tip = `Leere Auszeichnung „${config.marks[t.name]}“ (<${t.name}>) ohne Text${open ? ", noch offen" : ""}. Getippter Text kommt hinein; Rücktaste oder Entf entfernt sie.`;
+      const tip = `Leere Auszeichnung „${markName(config, t.name)}“ (<${t.name}>) ohne Text${open ? ", noch offen" : ""}. Getippter Text kommt hinein; Rücktaste oder Entf entfernt sie.`;
       const cls = `tv-empty tv-el-${t.name}${unlinked ? " tv-unlinked" : ""}${open ? " tv-open" : ""}`;
       hide(next.from, next.to, new Label("", cls, tip), "markup", { from: t.from, to: next.to });
       marks.push({ name: t.name, attrs, openFrom: t.from, openTo: t.to, closeFrom: next.from, closeTo: next.to });
@@ -596,7 +605,7 @@ function build(state, config, hooks, layout) {
     const tag = t.kind === "start" || t.kind === "end" || t.kind === "empty";
     // Comments and processing instructions are hidden like tags but carry no layout.
     hidePiece(t.from, t.to, tag ? t : null);
-    if (!tag || !Object.hasOwn(config.marks, t.name)) continue;
+    if (!tag || !isMark(config, t.name)) continue;
     if (t.kind === "start") stack.push({ name: t.name, attrs: text.slice(t.from + 1 + t.name.length, t.to - 1), openFrom: t.from, openTo: t.to });
     else if (t.kind === "end") {
       const i = stack.findLastIndex((m) => m.name === t.name);
@@ -622,7 +631,7 @@ function build(state, config, hooks, layout) {
 
   for (const m of marks) {
     if (m.closeFrom <= m.openTo) continue;
-    const unlinked = config.linked.includes(m.name) && !attributeOf(m.attrs, "ref");
+    const unlinked = !!config.missing?.(m.name, m.attrs);
     decos.push(Decoration.mark({ class: `tv-mark tv-el-${m.name}${unlinked ? " tv-unlinked" : ""}`, attributes: { "data-el": m.name } }).range(m.openTo, m.closeFrom));
   }
   // Open spots: orange, with their delimiters hidden and badges in place of
@@ -1118,7 +1127,7 @@ function placeProblem(built, config, p) {
   const t = around(built.tokens, p);
   if (t) {
     if (t.kind === "comment" || t.kind === "pi" || t.kind === "cdata") return INSIDE[t.kind];
-    return Object.hasOwn(config.marks, t.name) ? REFUSED : markupHere("geschrieben", tagName(t));
+    return isMark(config, t.name) ? REFUSED : markupHere("geschrieben", tagName(t));
   }
   const h = around(built.hidden, p);
   if (h) return h.kind === "markup" ? sourceHere("geschrieben") : INSIDE[h.kind];
@@ -1177,7 +1186,7 @@ function rangeProblem(built, config, doc, from, to, verb, back, own = false) {
   }
   if (unmatched.length) {
     const t = nearest(unmatched);
-    if (Object.hasOwn(config.marks, t.name)) return REFUSED;
+    if (isMark(config, t.name)) return REFUSED;
     return back === null ? markupHere(verb, tagName(t)) : beside(`Auszeichnung, die die Textansicht nicht zeigt (${tagName(t)})`);
   }
   // An end in hidden source that is no tag: indentation, a reference, a badge.
@@ -1189,7 +1198,7 @@ function rangeProblem(built, config, doc, from, to, verb, back, own = false) {
   const drawn = (/** @type {{ start: Token, end: Token }} */ e) =>
     e.start.name === config.lineBreak ||
     e.start.name === config.pageBreak ||
-    (e.start !== e.end && (visibleIn(built, e.start.to, e.end.from) || (e.start.to === e.end.from && Object.hasOwn(config.marks, e.start.name))));
+    (e.start !== e.end && (visibleIn(built, e.start.to, e.end.from) || (e.start.to === e.end.from && isMark(config, e.start.name))));
   const unseen = elements.find((e) => !drawn(e));
   if (unseen) return elementLost(verb, unseen.start.name);
   if (!elements.length && !visibleIn(built, from, to)) {
@@ -1262,6 +1271,12 @@ export function textView(config, hooks, layout) {
     const built = info(state);
     if (!built) return null;
     return built.marks.filter((m) => m.openTo <= pos && pos <= m.closeFrom).sort((a, b) => b.openTo - a.openTo)[0] ?? null;
+  };
+  /** The mark that directly encloses a mark, or null. @param {EditorState} state @param {Mark} mark */
+  const outerMark = (state, mark) => {
+    const built = info(state);
+    if (!built) return null;
+    return built.marks.filter((m) => m !== mark && m.openFrom <= mark.openFrom && mark.closeTo <= m.closeTo && !(m.openFrom === mark.openFrom && m.closeTo === mark.closeTo && m.openTo >= mark.openTo)).sort((a, b) => b.openTo - a.openTo)[0] ?? null;
   };
 
   // The arrow keys of the editor, run so that the guard knows a move comes
@@ -1538,6 +1553,7 @@ export function textView(config, hooks, layout) {
     ],
     info,
     markAt,
+    outerMark,
     /** What the view draws of a state as one string, as the guard compares it before and after a deletion. @param {EditorState} state */
     drawn(state) {
       const built = info(state);

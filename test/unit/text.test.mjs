@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { conflictMarkers, hunks, jumpLine, lineDiff } from "../../docs/core/js/diff.js";
 import { lineEndings, sameLineBreaks } from "../../docs/core/js/editor.js";
-import { isGndId } from "../../docs/core/js/gnd.js";
+import { isGndId } from "../editions/szd/edition/gnd.js";
 import { labelText } from "../../docs/core/js/iiif.js";
 import { documentPath } from "../../tools/build-document-index.mjs";
 import { EditorState, history, historyKeymap } from "../../docs/core/vendor/codemirror/codemirror.js";

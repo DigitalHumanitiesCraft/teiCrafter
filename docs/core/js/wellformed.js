@@ -406,7 +406,41 @@ export function verdictOf(reading) {
   // libxml2 stops at a limit, or reads on only to report what the limit cut off, so nothing after it is a finding.
   if (isLimit(first)) return { state: "unchecked", why: limitReason(first) };
   if (reading.unchecked) return { state: "unchecked", why: reading.unchecked };
-  return { state: "error", error: { message: first.message, line: first.line, column: first.column } };
+  return { state: "error", error: { message: plainMessage(first), line: first.line, column: first.column } };
+}
+
+/**
+ * The common faults libxml2 reports, each as a German sentence that says what
+ * is wrong; the line stands beside it in the status. Keyed by the code and
+ * read from the message only for the names it holds, so each sentence can be
+ * moved into the interface labels as it is.
+ * @type {{ code: number, pattern: RegExp, say: (...parts: string[]) => string }[]}
+ */
+const SENTENCES = [
+  { code: 76, pattern: /^Opening and ending tag mismatch: (\S+) line (\d+) and (\S+)$/, say: (open, line, close) => `<${open}> aus Zeile ${line} wird mit </${close}> geschlossen. Start- und Endtag müssen gleich heißen.` },
+  { code: 77, pattern: /^Premature end of data in tag (\S+) line (\d+)$/, say: (open, line) => `Das Dokument endet, bevor <${open}> aus Zeile ${line} geschlossen ist.` },
+  { code: 26, pattern: /^Entity '([^']+)' not defined$/, say: (name) => `Die Entität &${name}; ist nicht deklariert. Das Zeichen lässt sich direkt oder als Zeichenreferenz wie &#160; schreiben.` },
+  { code: 68, pattern: /^xmlParseEntityRef: no name$/, say: () => "Ein „&“ steht ohne Namen einer Entität. Als Zeichen wird es &amp; geschrieben." },
+  { code: 23, pattern: /^EntityRef: expecting ';'$/, say: () => "Nach „&“ und einem Namen fehlt das „;“. Als Zeichen wird „&“ als &amp; geschrieben." },
+  { code: 68, pattern: /^StartTag: invalid element name$/, say: () => "Ein „<“ beginnt hier keinen Tag. Als Zeichen wird es &lt; geschrieben." },
+  { code: 38, pattern: /^Unescaped '<' not allowed in attributes values$/, say: () => "Ein „<“ steht in einem Attributwert. Dort wird es &lt; geschrieben." },
+  { code: 42, pattern: /^Attribute (\S+) redefined$/, say: (name) => `Das Attribut @${name} steht zweimal im selben Tag.` },
+  { code: 5, pattern: /^Extra content at the end of the document$/, say: () => "Nach dem Ende des Wurzelelements steht noch Inhalt. Ein Dokument hat genau ein Wurzelelement." },
+];
+
+/**
+ * A message of libxml2 as a German sentence where it is a common fault;
+ * any other keeps the parser's English text, marked as the parser's message.
+ * The editor's own messages are German already and pass unchanged.
+ * @param {XmlMessage} m
+ */
+export function plainMessage(m) {
+  if (m.code === OWN) return m.message;
+  for (const s of SENTENCES) {
+    const found = s.code === m.code ? s.pattern.exec(m.message) : null;
+    if (found) return s.say(...found.slice(1));
+  }
+  return `Meldung des Parsers: „${m.message}“`;
 }
 
 /** @param {XmlMessage} m */

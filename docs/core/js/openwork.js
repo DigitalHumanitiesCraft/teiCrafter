@@ -1,23 +1,26 @@
 // What counts as open work in a text: the markers the action registry
 // resolves, then the rules of the edition, which arrive as data so that the
-// check worker can build them without loading the edition. A rule set the
-// edition does not give adds nothing.
+// check worker can build them without loading the edition, and last the marks
+// that still lack a required attribute of their registry entry. A rule set
+// the edition does not give adds nothing.
 
-import { markerDetectors } from "./actions.js";
+import { attributesOf, entryFor, markerDetectors, missing } from "./actions.js";
 import { matchesOf } from "./state.js";
 
 /**
  * @typedef {{ key: string, label: string, pattern: string, flags?: string }} PatternRule
- * @typedef {{ elements: string[], linked: string }} UnlinkedGroup an element of
- *   `elements` counts as linked when the attributes of its start tag match `linked`
  * @typedef {{
  *   patterns?: PatternRule[],
  *   leftover?: PatternRule,
- *   unlinked?: { key: string, label: string, groups: UnlinkedGroup[] },
+ *   missing?: { label: string },
  * }} OpenWorkRules the slot openWork of an edition: text patterns that are
  *   open work, marker syntax left over outside every marker an action
- *   resolves, and marks still without their link or value
+ *   resolves, and the name under which marks without a required value are
+ *   listed
  */
+
+/** The name of marks without a required value, where the edition gives none. */
+export const MISSING_LABEL = "Angabe fehlt";
 
 /** A pattern of the edition, always global, since every match counts. @param {PatternRule} rule */
 const regexOf = (rule) => new RegExp(rule.pattern, (rule.flags ?? "").includes("g") ? rule.flags : `g${rule.flags ?? ""}`);
@@ -46,27 +49,34 @@ export function openWorkFor(actions, rules = {}) {
       },
     });
   }
-  if (rules.unlinked?.groups.length) detectors.push(unlinkedDetector(rules.unlinked));
+  const required = actions.filter((a) => !a.refused && ((a.attributes ?? []).some((x) => x.required) || a.requireOne?.length));
+  if (required.length) detectors.push(missingDetector(actions, required, rules.missing?.label ?? MISSING_LABEL));
   return detectors;
 }
 
 /**
- * Marks whose start tag lacks what links them: the content of every
- * non-empty element of a group whose attributes do not match its pattern.
- * @param {NonNullable<OpenWorkRules["unlinked"]>} rule
+ * Marks that lack a required attribute or every attribute of a required
+ * group of the registry entry they belong to: the content of each such
+ * non-empty element. A mark another entry claims, by its fixed values, is
+ * judged by that entry.
+ * @param {import("./actions.js").LoadedAction[]} actions all entries, for matching
+ * @param {import("./actions.js").LoadedAction[]} required the entries with requirements
+ * @param {string} label
  * @returns {import("./state.js").Detector}
  */
-function unlinkedDetector({ key, label, groups }) {
-  const linkedBy = new Map(groups.flatMap((g) => g.elements.map((name) => [name, new RegExp(g.linked)])));
-  const names = [...linkedBy.keys()].map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  const start = new RegExp(`<(${names.join("|")})(?=[\\s>/])([^>]*?)(/?)>`, "g");
+function missingDetector(actions, required, label) {
+  const names = [...new Set(required.map((a) => a.element))].map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const start = new RegExp(`<(${names.join("|")})(?=[\\s>/])[^>]*?(/?)>`, "g");
   return {
-    key,
+    key: "unlinked",
     label,
     find(text) {
       const ranges = [];
       for (const m of text.matchAll(start)) {
-        if (m[3] || linkedBy.get(m[1])?.test(m[2])) continue;
+        if (m[2]) continue;
+        const attrs = attributesOf(m[0]);
+        const entry = entryFor(actions, m[1], attrs);
+        if (!entry || !missing(entry, attrs).length) continue;
         const from = (m.index ?? 0) + m[0].length;
         const close = text.indexOf(`</${m[1]}>`, from);
         if (close >= 0) ranges.push({ from, to: close });

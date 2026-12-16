@@ -1498,10 +1498,10 @@ test("TC-VAL-01 a limit of libxml2 makes a text not checked only when it is the 
   const line = (/** @type {string} */ text, /** @type {string} */ part) => text.slice(0, text.indexOf(part)).split("\n").length;
   const cases = [
     // XML 1.1 with an end tag that closes another element: the version is a warning, the end tag the fault.
-    { name: "XML 1.1 with a wrong end tag", text: ORIGINAL.replace('<?xml version="1.0"', '<?xml version="1.1"').replace("</p>", "</div>"), fault: /^Zeile \d+ Nicht wohlgeformt: Opening and ending tag mismatch: p line \d+ and div$/, part: "</div>" },
+    { name: "XML 1.1 with a wrong end tag", text: ORIGINAL.replace('<?xml version="1.0"', '<?xml version="1.1"').replace("</p>", "</div>"), fault: /^Zeile \d+ Nicht wohlgeformt: <p> aus Zeile \d+ wird mit <\/div> geschlossen\. Start- und Endtag müssen gleich heißen\.$/, part: "</div>" },
     // The name of an option of libxml2 is text of the document, never a sign of a limit.
-    { name: "an entity named like an option of libxml2", text: ORIGINAL.replace("Liebe Frau Meingast!", "Liebe Frau Meingast!&XML_PARSE_HUGE;"), fault: /^Zeile \d+ Nicht wohlgeformt: Entity 'XML_PARSE_HUGE' not defined$/, part: "&XML_PARSE_HUGE;" },
-    { name: "a version beyond 1.x", text: ORIGINAL.replace('<?xml version="1.0"', '<?xml version="2.0"'), fault: /^Zeile \d+ Nicht wohlgeformt: Unsupported version '2\.0'$/, part: "<?xml" },
+    { name: "an entity named like an option of libxml2", text: ORIGINAL.replace("Liebe Frau Meingast!", "Liebe Frau Meingast!&XML_PARSE_HUGE;"), fault: /^Zeile \d+ Nicht wohlgeformt: Die Entität &XML_PARSE_HUGE; ist nicht deklariert\. /, part: "&XML_PARSE_HUGE;" },
+    { name: "a version beyond 1.x", text: ORIGINAL.replace('<?xml version="1.0"', '<?xml version="2.0"'), fault: /^Zeile \d+ Nicht wohlgeformt: Meldung des Parsers: „Unsupported version '2\.0'“$/, part: "<?xml" },
     // A reference to a character neither version allows, found by the editor in the text and named in words, also under 1.1.
     { name: "XML 1.1 with a reference to U+0000", text: ORIGINAL.replace('<?xml version="1.0"', '<?xml version="1.1"').replace("Liebe Frau Meingast!", "Liebe Frau Meingast!&#0;"), fault: /^Zeile \d+ Nicht wohlgeformt: Der Zeichenverweis verweist auf U\+0000, und das ist in XML nicht erlaubt, weder in Version 1\.0 noch in 1\.1\.$/, part: "&#0;" },
     { name: "a reference beyond Unicode", text: ORIGINAL.replace("Liebe Frau Meingast!", "Liebe Frau Meingast!&#x110000;"), fault: /^Zeile \d+ Nicht wohlgeformt: Der Zeichenverweis verweist auf eine Zahl jenseits von Unicode, und das ist in XML nicht erlaubt, weder in Version 1\.0 noch in 1\.1\.$/, part: "&#x110000;" },

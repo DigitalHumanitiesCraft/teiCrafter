@@ -6,6 +6,7 @@
 // an edition: the actions and the declarations come from the caller.
 
 import { Decoration, EditorView, StateEffect, StateField } from "../vendor/codemirror/codemirror.js";
+import { entryFor } from "./actions.js";
 import { findElement, readAttribute, referenceEnd, scan, textProblem } from "./lib/xmlscan.js";
 import { unreadable } from "./state.js";
 
@@ -320,26 +321,36 @@ export const proposalField = StateField.define({
 const PENDING = new Set(["proposed", "proposed-open", "propose", "needs_expert"]);
 
 /**
- * Why a raw proposal cannot be used, or "".
- * @param {any} raw
- * @param {{ element: string, attributes: { name: string }[] }[]} actions
+ * @typedef {(action: import("./actions.js").LoadedAction, attrs: Record<string, string>) => string} ValuesCheck
+ *   why the values of a proposal cannot be written by its action, or "", by
+ *   the rules the dialog holds to (valuesProblem in js/valueeditors.js)
  */
-function refusal(raw, actions) {
+
+/**
+ * Why a raw proposal cannot be used, or "". Its values pass the same rules
+ * as values typed in the dialog, so a proposal writes nothing the dialog
+ * would refuse.
+ * @param {any} raw
+ * @param {import("./actions.js").LoadedAction[]} actions
+ * @param {ValuesCheck} [values]
+ */
+function refusal(raw, actions, values) {
   if (!raw || typeof raw !== "object") return "kein Eintrag";
   if (typeof raw.text !== "string" || !raw.text.trim()) return "ohne Text";
   const state = raw.verdict ?? raw.status;
   if (state !== undefined && !PENDING.has(state)) return `Zustand „${state}“: Annehmen ist der Prüfung vorbehalten`;
   if ("reviewer" in raw || "review" in raw || "accepted" in raw) return "enthält eine Prüfung, die der Prüfung vorbehalten ist";
-  const action = actions.find((a) => a.element === raw.element);
-  if (!action) return `kein Element mit Aktion: ${raw.element}`;
   const attrs = raw.attributes ?? {};
-  if (typeof attrs !== "object") return "Attribute unlesbar";
+  if (typeof attrs !== "object" || Array.isArray(attrs)) return "Attribute unlesbar";
   for (const [name, value] of Object.entries(attrs)) {
     if (name === "resp") return "@resp setzt der Editor beim Annehmen";
-    if (!action.attributes.some((a) => a.name === name)) return `@${name} gehört nicht zur Aktion für <${raw.element}>`;
     if (typeof value !== "string") return `@${name} ist kein Text`;
   }
-  return "";
+  const action = typeof raw.element === "string" ? entryFor(actions, raw.element, attrs) : undefined;
+  if (!action) return `kein Element mit Aktion: ${raw.element}`;
+  if (values) return values(action, attrs);
+  const unknown = Object.keys(attrs).find((name) => !(action.attributes ?? []).some((a) => a.name === name) && !Object.hasOwn(action.fixed ?? {}, name));
+  return unknown ? `@${unknown} gehört nicht zur Aktion für <${raw.element}>` : "";
 }
 
 /**
@@ -388,10 +399,10 @@ function anchor(raw, text, { scanned, bodyFrom, unreadFrom, crossable }) {
  * Reads a proposal file for the open document.
  * @param {any} json the parsed file
  * @param {string} text the document with line breaks as \n, whose positions are the editor's
- * @param {{ documentId: string, actions: { element: string, attributes: { name: string }[] }[], lineBreak?: string }} options
+ * @param {{ documentId: string, actions: import("./actions.js").LoadedAction[], values?: ValuesCheck, lineBreak?: string }} options
  * @returns {{ placed: Proposal[], stale: { id: string, text: string }[], refused: { id: string, why: string }[], producer: string }}
  */
-export function readProposals(json, text, { documentId, actions, lineBreak = "lb" }) {
+export function readProposals(json, text, { documentId, actions, values, lineBreak = "lb" }) {
   if (!json || typeof json !== "object" || !Array.isArray(json.proposals)) throw new Error("Das ist keine Vorschlagsdatei: Es fehlt die Liste „proposals“.");
   if (json.document && documentId && json.document !== documentId) throw new Error(`Die Vorschläge gehören zu ${json.document}, geöffnet ist ${documentId}.`);
   const scanned = scan(text);
@@ -404,7 +415,7 @@ export function readProposals(json, text, { documentId, actions, lineBreak = "lb
   for (const [i, raw] of json.proposals.entries()) {
     const id = String(raw?.id ?? `#${i + 1}`);
     if (raw?.verdict === "reject") continue;
-    const why = refusal(raw, actions);
+    const why = refusal(raw, actions, values);
     if (why) {
       refused.push({ id, why });
       continue;

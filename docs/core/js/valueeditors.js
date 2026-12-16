@@ -1,0 +1,516 @@
+// The editors of attribute values in the annotation dialog, one per kind of
+// value (js/actions.js, Field): a line of text, a list, a number, a date and a
+// reference. The date attributes of one element form one editor, and so do
+// the searches of a reference in its registers and authority lookups. Each
+// editor reads what the person entered; the dialog checks it against the
+// schema and writes it. Every text an editor shows is built here, in one
+// place per editor, so that the interface texts can later move to labels.
+
+import { dateContext, isIsoDate, parseDate } from "./dates.js";
+import { cleanQuery, documentEntries, registerEntry, searchEntries, searchRegister } from "./register.js";
+import { arrowNavigation, renderResults, setStatus } from "./ui.js";
+
+/**
+ * @typedef {import("./actions.js").Field} Field
+ * @typedef {{
+ *   label: string, file?: string, element?: string, name?: string, ignore?: string[], idExample?: string,
+ *   ref?: (id: string) => string, idOf?: (ref: string) => string, isId?: (value: string) => boolean,
+ *   choiceOf?: (entry: any) => string, metaOf?: (entry: any) => string[],
+ * }} Register a register of the edition: a file of entries, or the elements
+ *   with xml:id of the document that `element` selects, named by their child `name`
+ * @typedef {{
+ *   label: string, where?: string, idExample?: string, search?: (query: string, type: string, helpers: { fold: (s: string) => string }) => Promise<any[]>,
+ *   isId: (value: string) => boolean, ref: (id: string) => string, idOf: (ref: string) => string,
+ *   choiceOf?: (hit: any) => string, metaOf?: (hit: any) => string[],
+ * }} Authority an authority lookup of the edition; `where` names it after
+ *   "suchen", as "in der Normdatei", by default "in" and its label
+ * @typedef {{
+ *   registers: Record<string, Register>, authorities: Record<string, Authority>,
+ *   fold: (s: string) => string, searchText: (text: string) => string,
+ *   docText: () => string, documentDate: () => string | null,
+ * }} Sources what the editors read beyond the field: the registers and
+ *   authorities of the edition, the folding of searches, the marked text as a
+ *   query, the document and its date
+ * @typedef {{
+ *   names: string[], element: HTMLElement,
+ *   read: () => { attrs: Record<string, string>, error: string },
+ *   focus: () => void,
+ *   range?: () => { from: number, to: number } | null,
+ *   requiredNote?: (names: string[]) => string,
+ * }} ValueEditor one editor in the dialog: the attributes it writes, its
+ *   element, what it holds now (each name with "" for none) or why it holds
+ *   nothing that can be written, where the focus goes, for the date the part
+ *   of the selection the mark is to cover, and what to say when a required
+ *   value is missing
+ * @typedef {{
+ *   sel: { from: number, to: number, text: string }, current: Record<string, string> | null,
+ *   sources: Sources, changed: () => void, chosen: () => void,
+ * }} Context the selection the dialog writes around, the values of the mark
+ *   when it is changed, and the calls back to the dialog
+ */
+
+/** Creates an element with properties and children. @param {string} tag @param {Record<string, any>} [props] @param {(Node | string)[]} [children] */
+function el(tag, props = {}, children = []) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+}
+
+/** The id of an input of an attribute; the attribute name may hold a colon, as xml:lang. @param {string} name @param {string} [part] */
+export const fieldId = (name, part = "") => `mark-${name.replace(/[^\w-]/g, "_")}${part ? `-${part}` : ""}`;
+
+/** A field with its label, the description of the schema as its tooltip, and a line for its message. @param {Field} f @param {HTMLElement} input */
+function labelled(f, input) {
+  const message = el("p", { className: "field-message", id: fieldId(f.name, "message") });
+  message.setAttribute("role", "status");
+  const caption = el("span", { className: "field-label", textContent: f.label }, [" ", el("code", { textContent: `@${f.name}` })]);
+  const label = el("label", { className: "field" }, [caption, input]);
+  if (f.description) label.dataset.tip = f.description;
+  return { box: el("div", { className: "field-box" }, [label, message]), message };
+}
+
+/** Builds the editor for a field, or for a group of date fields. @param {Field[]} fields @param {Context} ctx @returns {ValueEditor} */
+export function editorFor(fields, ctx) {
+  const f = fields[0];
+  if (fields.length > 1 || (f.kind === "date" && DATE_NAMES.includes(f.name))) return dateEditor(fields, ctx);
+  if (f.kind === "reference") return referenceEditor(f, ctx);
+  if (f.kind === "list") return listEditor(f, ctx);
+  return lineEditor(f, ctx);
+}
+
+/**
+ * A line of text, also for a number and a date outside the date group: the
+ * value as typed, checked against the schema by the dialog, whose message
+ * stands at the field.
+ * @param {Field} f @param {Context} ctx @returns {ValueEditor}
+ */
+function lineEditor(f, ctx) {
+  const input = el("input", { type: "text", id: fieldId(f.name), autocomplete: "off", value: ctx.current?.[f.name] ?? "" });
+  if (f.kind === "number") input.inputMode = "decimal";
+  if (f.kind === "date") input.placeholder = "JJJJ-MM-TT";
+  if (f.several) input.placeholder = "Mehrere Werte durch Leerzeichen getrennt";
+  const { box } = labelled(f, input);
+  input.addEventListener("input", ctx.changed);
+  return { names: [f.name], element: box, read: () => ({ attrs: { [f.name]: input.value.trim() }, error: "" }), focus: () => input.focus() };
+}
+
+/**
+ * A list: a choice of the allowed values where the list is closed, else a
+ * line with the values as suggestions. Below it stands the meaning of the
+ * value chosen, where the registry or the schema gives one.
+ * @param {Field} f @param {Context} ctx @returns {ValueEditor}
+ */
+function listEditor(f, ctx) {
+  const current = ctx.current?.[f.name] ?? "";
+  const hint = el("p", { className: "field-hint", id: fieldId(f.name, "meaning") });
+  /** @type {HTMLInputElement | HTMLSelectElement} */
+  let input;
+  /** @type {HTMLElement[]} */
+  const extra = [];
+  if (f.closed && !f.several) {
+    const select = el("select", { id: fieldId(f.name) });
+    select.append(el("option", { value: "", textContent: f.required ? "Bitte wählen" : "Ohne Wert" }));
+    for (const v of f.values) select.append(el("option", { value: v.value, textContent: v.label === v.value ? v.value : `${v.label} (${v.value})` }));
+    // A value of the file outside the list stays visible and is kept unless changed.
+    if (current && !f.values.some((v) => v.value === current)) select.append(el("option", { value: current, textContent: `${current} (nicht in der Liste)` }));
+    select.value = current;
+    input = select;
+  } else {
+    const list = el("datalist", { id: fieldId(f.name, "values") });
+    for (const v of f.values) list.append(el("option", { value: v.value, label: v.label === v.value ? v.meaning : v.label }));
+    input = el("input", { type: "text", id: fieldId(f.name), autocomplete: "off", value: current });
+    input.setAttribute("list", list.id);
+    extra.push(list);
+  }
+  const showMeaning = () => {
+    const v = f.values.find((x) => x.value === input.value.trim());
+    hint.textContent = v?.meaning ?? "";
+    hint.hidden = !hint.textContent;
+  };
+  input.addEventListener("input", () => {
+    showMeaning();
+    ctx.changed();
+  });
+  input.addEventListener("change", showMeaning);
+  const { box } = labelled(f, input);
+  box.append(...extra, hint);
+  showMeaning();
+  return { names: [f.name], element: box, read: () => ({ attrs: { [f.name]: input.value.trim() }, error: "" }), focus: () => input.focus() };
+}
+
+/** The date attributes that form the date editor, in the order of its forms. */
+const DATE_NAMES = ["when", "from", "to", "notBefore", "notAfter"];
+/** The forms of a date and the attributes each writes. */
+const FORMS = [
+  { key: "when", label: "Genau oder teilweise", names: ["when"], captions: { when: "Datum" }, placeholder: "JJJJ, JJJJ-MM oder JJJJ-MM-TT" },
+  { key: "range", label: "Zeitraum", names: ["from", "to"], captions: { from: "von", to: "bis" }, placeholder: "JJJJ-MM-TT" },
+  { key: "span", label: "Ungefähr, zwischen", names: ["notBefore", "notAfter"], captions: { notBefore: "frühestens", notAfter: "spätestens" }, placeholder: "JJJJ" },
+];
+
+/**
+ * The date: the reading of the marked words proposed in one of the forms the
+ * entry allows (a day or part of one, a span, an earliest and latest date),
+ * completed from the date of the document where the edition gives one. A
+ * selection with words around the date is offered trimmed to the date part.
+ * A date inferred rather than read sets a certainty attribute of the entry to
+ * low, which the person can change.
+ * @param {Field[]} fields @param {Context} ctx @returns {ValueEditor}
+ */
+function dateEditor(fields, ctx) {
+  const names = fields.map((f) => f.name);
+  const forms = FORMS.filter((form) => form.names.some((n) => names.includes(n)));
+  const box = el("div", { className: "field-box date-editor" });
+  const inputs = /** @type {Record<string, HTMLInputElement>} */ ({});
+  const trimRow = el("label", { className: "check-row", id: "mark-date-trim-row" });
+  const trim = el("input", { type: "checkbox", id: "mark-date-trim" });
+  const partText = el("span", { id: "mark-date-part" });
+  trimRow.append(trim, el("span", {}, ["Nur „", partText, "“ auszeichnen"]));
+  const fieldset = el("fieldset", { className: "date-forms" }, [el("legend", { textContent: "Form" })]);
+  const groups = forms.map((form) => {
+    const radio = el("input", { type: "radio", name: "mark-date-form", value: form.key });
+    fieldset.append(el("label", {}, [radio, ` ${form.label}`]));
+    const group = el("div", { className: "date-fields" });
+    group.dataset.form = form.key;
+    for (const n of form.names.filter((x) => names.includes(x))) {
+      const f = /** @type {Field} */ (fields.find((x) => x.name === n));
+      inputs[n] = el("input", { type: "text", id: fieldId(n), autocomplete: "off", placeholder: form.placeholder });
+      const label = el("label", {}, [`${form.captions[/** @type {keyof typeof form.captions} */ (n)] ?? f.label} `, el("code", { textContent: `@${n}` }), inputs[n]]);
+      if (f.description) label.dataset.tip = f.description;
+      group.append(label);
+    }
+    return { form, radio, group };
+  });
+  // A form only shows where there are several to choose from.
+  fieldset.hidden = forms.length < 2;
+  const message = el("p", { className: "field-message", id: "mark-date-message" });
+  // A note that the date was read only in part stays while the values change.
+  const note = el("p", { className: "field-hint", id: "mark-date-note" });
+  box.append(trimRow, fieldset, ...groups.map((g) => g.group), note, message);
+
+  const chosen = () => groups.find((g) => g.radio.checked) ?? groups[0];
+  const showForm = () => {
+    for (const g of groups) g.group.hidden = g !== chosen();
+  };
+  let part = { from: 0, to: ctx.sel.text.length };
+  for (const n of names) if (inputs[n]) inputs[n].value = ctx.current?.[n] ?? "";
+  let form = forms[0]?.key;
+  if (ctx.current) {
+    form = (ctx.current.from || ctx.current.to ? "range" : ctx.current.notBefore || ctx.current.notAfter ? "span" : "when");
+    trimRow.hidden = true;
+  } else {
+    const parsed = parseDate(ctx.sel.text, dateContext(ctx.sources.documentDate()));
+    part = parsed ? parsed.at : part;
+    if (parsed?.form === "range" && inputs.from) {
+      inputs.from.value = parsed.from;
+      if (inputs.to) inputs.to.value = parsed.to;
+      form = "range";
+    } else if (parsed?.form === "span" && inputs.notBefore) {
+      inputs.notBefore.value = parsed.notBefore;
+      if (inputs.notAfter) inputs.notAfter.value = parsed.notAfter;
+      form = "span";
+    } else if (parsed?.form === "when" && inputs.when) inputs.when.value = parsed.when;
+    if (parsed?.inferred) box.dataset.inferred = "";
+    const around = !!parsed && (part.from > 0 || part.to < ctx.sel.text.length);
+    // Words around the date, as in „Nizza, den 4.Januar 1935.“, stay outside
+    // by default; digits or numerals left outside mean the date was read only
+    // in part, as „1 4 СЕН 1928“ read as 1928, so nothing is trimmed unasked.
+    const rest = ctx.sel.text.slice(0, part.from) + ctx.sel.text.slice(part.to);
+    const partial = around && /\d|(?<![\p{L}])[IVX]{1,4}(?![\p{L}])/u.test(rest.replace(/<[^>]*>/g, ""));
+    trimRow.hidden = !around;
+    partText.textContent = parsed ? ctx.sel.text.slice(part.from, part.to) : "";
+    trim.checked = around && !partial;
+    note.textContent = partial ? `Nur „${ctx.sel.text.slice(part.from, part.to)}“ wurde als Datum erkannt. Bitte den Wert prüfen.` : "";
+  }
+  for (const g of groups) g.radio.checked = g.form.key === form;
+  if (!groups.some((g) => g.radio.checked) && groups[0]) groups[0].radio.checked = true;
+  showForm();
+  box.addEventListener("input", ctx.changed);
+  box.addEventListener("change", () => {
+    showForm();
+    ctx.changed();
+  });
+
+  return {
+    names,
+    element: box,
+    read() {
+      /** @type {Record<string, string>} */
+      const attrs = Object.fromEntries(names.map((n) => [n, ""]));
+      const g = chosen();
+      for (const n of g?.form.names ?? []) {
+        if (!inputs[n]) continue;
+        const value = inputs[n].value.trim();
+        if (value && !isIsoDate(value)) return { attrs, error: `@${n}: „${value}“ ist kein Datum der Form JJJJ, JJJJ-MM oder JJJJ-MM-TT.` };
+        attrs[n] = value;
+      }
+      const [a, b] = (g?.form.names ?? []).map((n) => attrs[n]);
+      // Compared at their common precision, so 1935-05 to 1935 counts as one year.
+      const common = Math.min(a?.length ?? 0, b?.length ?? 0);
+      if (a && b && a.slice(0, common) > b.slice(0, common)) return { attrs, error: "Das Ende liegt vor dem Anfang." };
+      return { attrs, error: "" };
+    },
+    focus: () => inputs[chosen()?.form.names.find((n) => inputs[n]) ?? names[0]]?.focus(),
+    range: () => (!trimRow.hidden && trim.checked ? part : null),
+    requiredNote: () => "Bitte ein Datum eintragen, etwa 1935-01-04, 1935-01 oder 1935.",
+  };
+}
+
+/** Whether a date editor proposed its value as inferred, not read. @param {ValueEditor} editor */
+export const inferredDate = (editor) => "inferred" in editor.element.dataset;
+
+/**
+ * A reference: typing searches the registers the rule names at once; the
+ * authority lookups of the edition are asked on request, since they are
+ * network services and the registers cover the edition's names; an
+ * identifier can also be typed. A chosen hit fills the identifier, and the
+ * dialog writes the reference the identifier stands for.
+ * @param {Field} f @param {Context} ctx @returns {ValueEditor & { refs: () => string[] | null }}
+ */
+function referenceEditor(f, ctx) {
+  const registers = f.registers.map((key) => ({ key, ...ctx.sources.registers[key] })).filter((r) => r.label);
+  const authorities = Object.entries(f.authorities)
+    .map(([key, type]) => ({ key, type, ...ctx.sources.authorities[key] }))
+    .filter((a) => a.label);
+  const searching = authorities.filter((a) => a.search);
+  const where = searching.map((a) => a.where ?? `in ${a.label}`).join(" und ");
+  const box = el("div", { className: "field-box reference-editor" });
+  const ignore = registers.flatMap((r) => r.ignore ?? []);
+  const name = ctx.sources.searchText(ctx.sel.text);
+  const query = el("input", { type: "search", id: fieldId(f.name, "query"), autocomplete: "off", placeholder: "Name suchen", value: cleanQuery(name, ignore) || name });
+  const searchButton = el("button", { type: "button", id: fieldId(f.name, "search"), textContent: registers.length ? `Auch ${where} suchen` : `${where.charAt(0).toUpperCase()}${where.slice(1)} suchen` });
+  searchButton.hidden = !searching.length;
+  const queryRow = el("div", { className: "toolbar" }, [el("label", { className: "grow" }, [el("span", { className: "visually-hidden", textContent: "Name suchen" }), query]), searchButton]);
+  queryRow.hidden = !registers.length && !searching.length;
+  const status = el("p", { className: "status", id: fieldId(f.name, "status") });
+  status.setAttribute("role", "status");
+  const registerLists = el("div", { id: fieldId(f.name, "registers") });
+  const authorityHeading = el("h3", { className: "results-heading", textContent: searching.map((a) => a.label).join(", ") });
+  authorityHeading.hidden = true;
+  const authorityList = el("ul", { className: "results", id: fieldId(f.name, "authority") });
+  const examples = [...registers.map((r) => r.idExample), ...authorities.map((a) => a.idExample)].filter(Boolean);
+  const manual = el("input", { type: "text", id: fieldId(f.name), autocomplete: "off", placeholder: examples.length ? `z. B. ${examples.join(" oder ")}` : "" });
+  const manualLabel = el("label", { className: "manual" }, [el("span", { textContent: `Kennung${[...registers, ...authorities].length ? ` (${[...registers, ...authorities].map((s) => s.label).join(" oder ")})` : ""}` }), manual]);
+  if (f.description) manualLabel.dataset.tip = f.description;
+  box.append(queryRow, status, registerLists, authorityHeading, authorityList, manualLabel);
+  /** Counts the searches, so a late answer for an earlier query is dropped. */
+  let asked = 0;
+
+  /** Each source the dialog resolves an identifier through, registers first. */
+  const resolvers = [
+    ...registers.map((r) =>
+      r.file
+        ? { isId: r.isId ?? (() => false), ref: r.ref ?? ((/** @type {string} */ id) => id) }
+        : // A register of the document takes an identifier it holds, as "#id".
+          { isId: (/** @type {string} */ v) => documentEntries(ctx.sources.docText(), /** @type {any} */ (r)).some((e) => e.id === v), ref: r.ref ?? ((/** @type {string} */ id) => `#${id}`) },
+    ),
+    ...authorities.map((a) => ({ isId: a.isId, ref: a.ref })),
+  ];
+  /** The references the typed identifiers stand for; null when one stands for none. */
+  function refs() {
+    const tokens = manual.value.trim().split(/\s+/).filter(Boolean);
+    const out = [];
+    for (const token of tokens) {
+      const r = resolvers.find((x) => x.isId(token));
+      if (!r) return null;
+      out.push(r.ref(token));
+    }
+    return out;
+  }
+  /** The identifiers of the current references, to prefill a change. */
+  const idsOf = (/** @type {string} */ value) =>
+    value
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((ref) => {
+        for (const r of registers) {
+          const id = r.idOf?.(ref) ?? (!r.file && ref.startsWith("#") ? ref.slice(1) : "");
+          if (id) return id;
+        }
+        for (const a of authorities) {
+          const id = a.idOf(ref);
+          if (id) return id;
+        }
+        return ref;
+      })
+      .join(" ");
+  manual.value = ctx.current?.[f.name] ? idsOf(ctx.current[f.name]) : "";
+
+  const pick = (/** @type {string} */ id) => {
+    manual.value = id;
+    ctx.changed();
+    ctx.chosen();
+  };
+  async function searchRegisters() {
+    const mine = ++asked;
+    try {
+      const sections = await Promise.all(
+        registers.map(async (r) => {
+          const hits = r.file ? await searchRegister(r.file, query.value, r.ignore) : searchEntries(documentEntries(ctx.sources.docText(), /** @type {any} */ (r)), query.value, r.ignore);
+          return { r, hits };
+        }),
+      );
+      if (mine !== asked) return;
+      registerLists.replaceChildren(
+        ...sections.flatMap(({ r, hits }) => {
+          const list = el("ul", { className: "results", id: fieldId(f.name, `register-${r.key}`) });
+          const heading = el("h3", { className: "results-heading", textContent: `${r.label}${hits.length ? "" : ": keine Treffer"}` });
+          renderResults(
+            list,
+            box,
+            hits.map((h) => ({ id: r.choiceOf?.(h) ?? h.id, title: h.name, meta: (r.metaOf?.(h) ?? [h.dates, h.id]).filter(Boolean).join(" | ") })),
+            pick,
+          );
+          return [heading, list];
+        }),
+      );
+    } catch (err) {
+      setStatus(status, "error", err instanceof Error ? err.message : String(err));
+    }
+  }
+  async function searchAuthorities() {
+    const cleaned = cleanQuery(query.value, ignore);
+    if (!cleaned || !searching.length) return;
+    authorityHeading.hidden = false;
+    // Hits of an earlier query must not be chosen while this one runs.
+    authorityList.replaceChildren();
+    setStatus(status, "", `Suche ${where} …`);
+    const mine = ++asked;
+    try {
+      const all = await Promise.all(searching.map(async (a) => ({ a, hits: await /** @type {NonNullable<Authority["search"]>} */ (a.search)(cleaned, a.type, { fold: ctx.sources.fold }) })));
+      if (mine !== asked) return;
+      const items = all.flatMap(({ a, hits }) => hits.map((h) => ({ id: a.choiceOf?.(h) ?? h.id, title: h.name, meta: (a.metaOf?.(h) ?? [h.dates, h.info, `${a.label} ${h.id}`]).filter(Boolean).join(" | ") })));
+      setStatus(status, "", items.length ? "" : `Keine Treffer ${where}. Suchbegriff ändern oder Kennung direkt eingeben.`);
+      renderResults(authorityList, box, items, pick);
+    } catch (err) {
+      setStatus(status, "error", err instanceof Error ? err.message : String(err));
+    }
+  }
+  let timer = 0;
+  query.addEventListener("input", () => {
+    clearTimeout(timer);
+    timer = window.setTimeout(searchRegisters, 150);
+  });
+  query.addEventListener("keydown", (/** @type {KeyboardEvent} */ e) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    searchAuthorities();
+  });
+  searchButton.addEventListener("click", searchAuthorities);
+  // All result lists are one list for the arrow keys.
+  arrowNavigation(box, ".result", query);
+  manual.addEventListener("input", ctx.changed);
+  if (registers.length) searchRegisters();
+
+  return {
+    names: [f.name],
+    element: box,
+    refs,
+    read() {
+      const r = refs();
+      if (r === null) return { attrs: { [f.name]: "" }, error: `„${manual.value.trim()}“ ist keine Kennung ${[...registers, ...authorities].length ? `aus ${[...registers, ...authorities].map((s) => s.label).join(" oder ")}` : "eines Registers"}.` };
+      if (r.length > 1 && !f.several) return { attrs: { [f.name]: "" }, error: `@${f.name} nimmt nur einen Verweis.` };
+      return { attrs: { [f.name]: r.join(" ") }, error: "" };
+    },
+    focus: () => (queryRow.hidden ? manual : query).focus(),
+    requiredNote: () => `Bitte einen Treffer wählen oder eine Kennung eingeben${examples.length ? `, etwa ${examples.join(" oder ")}` : ""}.`,
+  };
+}
+
+/**
+ * What a reference stands for, for the card: the register entry with its
+ * dates, or the authority and its identifier, for each reference of the value.
+ * @param {Field} f @param {string} value @param {Sources} sources
+ */
+export async function identify(f, value, sources) {
+  const parts = [];
+  for (const ref of value.split(/\s+/).filter(Boolean)) {
+    let said = "";
+    for (const key of f.registers) {
+      const r = sources.registers[key];
+      if (!r) continue;
+      const id = r.idOf?.(ref) ?? (!r.file && ref.startsWith("#") ? ref.slice(1) : "");
+      if (!id) continue;
+      const entry = r.file ? await registerEntry(r.file, id).catch(() => null) : (documentEntries(sources.docText(), /** @type {any} */ (r)).find((e) => e.id === id) ?? null);
+      said = [entry?.name, entry?.dates, id].filter(Boolean).join(" | ");
+      break;
+    }
+    if (!said) {
+      for (const key of Object.keys(f.authorities)) {
+        const a = sources.authorities[key];
+        const id = a?.idOf(ref);
+        if (id) {
+          said = `${a.label} ${id}`;
+          break;
+        }
+      }
+    }
+    parts.push(said || ref);
+  }
+  return parts.join(" | ");
+}
+
+/**
+ * Why a reference cannot be written as it stands, or "": each of its
+ * pointers must be one the dialog writes, the reference form of an entry of
+ * one of the registers or of an identifier of one of the lookups its rule
+ * names. Values from outside the editor, such as proposals, pass here.
+ * @param {Field} f @param {string} value @param {Pick<Sources, "registers" | "authorities" | "docText">} sources
+ */
+export function referenceProblem(f, value, sources) {
+  const tokens = value.split(/\s+/).filter(Boolean);
+  if (tokens.length > 1 && !f.several) return `@${f.name} nimmt nur einen Verweis`;
+  for (const ref of tokens) {
+    const known =
+      f.registers.some((key) => {
+        const r = sources.registers[key];
+        if (!r) return false;
+        if (!r.file) {
+          const id = r.idOf?.(ref) ?? (ref.startsWith("#") ? ref.slice(1) : "");
+          return !!id && documentEntries(sources.docText(), /** @type {any} */ (r)).some((e) => e.id === id);
+        }
+        const id = r.idOf?.(ref) ?? "";
+        return !!id && (r.isId?.(id) ?? false) && (r.ref ?? ((/** @type {string} */ x) => x))(id) === ref;
+      }) ||
+      Object.keys(f.authorities).some((key) => {
+        const a = sources.authorities[key];
+        const id = a?.idOf(ref) ?? "";
+        return !!id && a.isId(id) && a.ref(id) === ref;
+      });
+    if (!known) return `„${ref}“ in @${f.name} verweist auf keinen Eintrag ${[...f.registers.map((k) => sources.registers[k]?.label), ...Object.keys(f.authorities).map((k) => sources.authorities[k]?.label)].filter(Boolean).join(" oder ").replace(/^(?=.)/, "aus ") || "eines Registers"}`;
+  }
+  return "";
+}
+
+/**
+ * Why attribute values from outside the dialog cannot be written by an
+ * action, or "": an attribute the action does not set, a value outside a
+ * closed list, a value the schema refuses or a reference no register or
+ * lookup of the rule stands behind. The same rules the editors hold to.
+ * @param {import("./actions.js").LoadedAction} action
+ * @param {Record<string, string>} attrs
+ * @param {Pick<Sources, "registers" | "authorities" | "docText">} sources
+ * @param {(name: string, value: string) => string} check the reason the schema refuses a value, or ""
+ */
+export function valuesProblem(action, attrs, sources, check) {
+  for (const [name, value] of Object.entries(attrs)) {
+    if (Object.hasOwn(action.fixed ?? {}, name)) {
+      if (action.fixed?.[name] !== value) return `@${name} muss „${action.fixed?.[name]}“ sein`;
+      continue;
+    }
+    const f = action.fields.find((x) => x.name === name);
+    if (!f) return `@${name} gehört nicht zur Aktion „${action.label}“`;
+    if (typeof value !== "string") return `@${name} ist kein Text`;
+    if (!value.trim()) continue;
+    if (f.closed) {
+      const outside = (f.several ? value.trim().split(/\s+/) : [value.trim()]).find((v) => !f.values.some((x) => x.value === v));
+      if (outside !== undefined) return `„${outside}“ ist kein erlaubter Wert von @${name}, erlaubt sind ${f.values.map((x) => x.value).join(", ")}`;
+    }
+    const refused = check(name, value);
+    if (refused) return refused.replace(/\.$/, "");
+    if (f.kind === "reference") {
+      const problem = referenceProblem(f, value, sources);
+      if (problem) return problem;
+    }
+  }
+  return "";
+}

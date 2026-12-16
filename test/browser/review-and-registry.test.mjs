@@ -259,9 +259,10 @@ test("TC-PRO-01 accepting a proposal, or deciding it through „Ändern“, leav
     await page.locator('[data-proposal="B"]').first().click();
     await page.waitForSelector("#proposal-card:not([hidden])");
     await page.click("#proposal-change");
-    await page.waitForSelector("#place-dialog[open]");
-    await page.click("#place-apply");
-    await page.waitForFunction(() => !document.querySelector("#place-dialog[open]"), null, { timeout: 5000 }).catch(() => {});
+    await page.waitForSelector("#mark-dialog[open]");
+    // A place without identifier is marked on request, as a person is.
+    await page.click("#mark-unlinked");
+    await page.waitForFunction(() => !document.querySelector("#mark-dialog[open]"), null, { timeout: 5000 }).catch(() => {});
     assert.deepEqual(await pendingIds(page), []);
     assert.deepEqual(await decisions(page), ["A:accepted", "B:edited"]);
     assert.deepEqual(app.errors, []);
@@ -322,14 +323,14 @@ test("TC-FID-04 accepting, and „Ändern“ through the person, place and date 
     assert.match(await app.text(), /Herrn <persName resp="[^"]+">Fuchs<\/persName>/);
     assert.deepEqual(await page.evaluate(() => /** @type {any} */ (window).__named.at(-1)), ["f1"], "the acceptance was written without naming its proposal");
     const steps = [
-      { id: "p1", dialog: "#person-dialog", write: () => page.click("#person-unlinked"), markup: /Liebe Frau <persName>Meingast<\/persName>!/ },
-      { id: "o1", dialog: "#place-dialog", write: () => page.click("#place-apply"), markup: /Hotel <placeName>Westminster<\/placeName>/ },
+      { id: "p1", dialog: "#mark-dialog", write: () => page.click("#mark-unlinked"), markup: /Liebe Frau <persName>Meingast<\/persName>!/ },
+      { id: "o1", dialog: "#mark-dialog", write: () => page.click("#mark-unlinked"), markup: /Hotel <placeName>Westminster<\/placeName>/ },
       {
         id: "d1",
-        dialog: "#date-dialog",
+        dialog: "#mark-dialog",
         write: async () => {
-          await page.fill("#date-when", "1935-01-04");
-          await page.click("#date-apply");
+          await page.fill("#mark-when", "1935-01-04");
+          await page.click("#mark-apply");
         },
         markup: /<date when="1935-01-04">4\.Januar 1935<\/date>/,
       },
@@ -373,8 +374,8 @@ test("TC-FID-04 markup written by hand around a passage, or a letter typed at it
     await page.keyboard.press("Control+.");
     await page.waitForSelector("#actions:not([hidden])");
     await page.keyboard.press("p");
-    await page.waitForSelector("#person-dialog[open]");
-    await page.click("#person-unlinked");
+    await page.waitForSelector("#mark-dialog[open]");
+    await page.click("#mark-unlinked");
     assert.match(await app.text(), /Herr <persName>Reichner<\/persName> hat/);
     assert.deepEqual(await pendingIds(page), ["n1"]);
     // A letter typed right after the place name changes the word the proposal names.

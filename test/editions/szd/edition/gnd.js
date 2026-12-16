@@ -1,5 +1,5 @@
-// GND identifiers, which the person and place dialogs accept as typed. The
-// search in the GND is a slot of the edition (authoritySearch).
+// GND identifiers as typed in the annotation dialog, which the authority
+// lookup of this edition accepts besides its search (lobid.js).
 
 /**
  * GND identifiers: digits with a check character, plain or, in the older
