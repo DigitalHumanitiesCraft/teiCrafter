@@ -768,6 +768,8 @@ test("TC-SAV-04 a file opened as accepted but not well-formed is remembered as a
     await app.page.keyboard.press("Control+z");
     assert.equal(await editorText(app), opened);
     await save(app.page, /Gespeichert in|Nicht gespeichert/);
+    // The status still shows the first confirmation when the second save starts, so the case waits for its write.
+    await app.page.waitForFunction(() => /** @type {any} */ (window).__disk.writes.length === 2, null, { timeout: 15000 });
     const writes = await app.writes();
     sameWrites([writes[writes.length - 1]], [utf8(opened)]);
   } finally {

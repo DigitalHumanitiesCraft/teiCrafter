@@ -267,9 +267,11 @@ export const sameLineBreaks = EditorState.transactionFilter.of((tr) => {
     lines.forEach((line, i) => {
       for (const m of line.matchAll(/\r\n|\r|\n/g)) {
         const at = pos + (m.index ?? 0);
-        // In an LF document a CR before a real break is the rest of a CRLF.
-        const trailing = separator === "\n" && m[0] === "\r" && at + 1 === pos + line.length && i < lines.length - 1;
-        fixes.push({ from: at, to: at + m[0].length, insert: trailing ? "" : separator });
+        // In an LF document a CR before a real break is the rest of a CRLF, in a CR document an LF after one.
+        const rest =
+          (separator === "\n" && m[0] === "\r" && at + 1 === pos + line.length && i < lines.length - 1) ||
+          (separator === "\r" && m[0] === "\n" && at === pos && i > 0);
+        fixes.push({ from: at, to: at + m[0].length, insert: rest ? "" : separator });
       }
       pos += line.length + 1;
     });
@@ -286,7 +288,9 @@ export function lineEndings(text) {
   const crlf = text.match(/\r\n/g)?.length ?? 0;
   const lf = (text.match(/\n/g)?.length ?? 0) - crlf;
   const cr = text.match(/\r(?!\n)/g)?.length ?? 0;
-  return { separator: crlf > lf ? "\r\n" : "\n", crlf, lf, cr, mixed: [crlf, lf, cr].filter(Boolean).length > 1 };
+  // A file whose lines end in CR alone (classic Mac OS) keeps CR; CodeMirror accepts it as separator.
+  const separator = cr > crlf && cr > lf ? "\r" : crlf > lf ? "\r\n" : "\n";
+  return { separator, crlf, lf, cr, mixed: [crlf, lf, cr].filter(Boolean).length > 1 };
 }
 
 /**

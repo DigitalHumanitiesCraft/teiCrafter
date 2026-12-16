@@ -1,27 +1,35 @@
-// Builds data/index.json of the SZD edition under test/editions/szd, the
-// document list the editor offers, from the working set
-// (tools/working-set.json) and each TEI file, grouped by the collections of
-// its edition.js: title, pages, open work as its edition.js and
-// edition/actions.json define it, and the working state of revisionDesc
-// (ADR-011). The editor reads this list instead of every file, so it stays
-// fast with many documents.
-// Run after imports and commits:
-//   node tools/build-document-index.mjs
-// The browser check imports buildIndex() and fails when the file is stale.
+// Builds the document index of an edition, the document list the editor
+// offers: per document its title, pages, open work as the edition's
+// edition.js and action registry define it, and the working state of
+// revisionDesc, grouped by the collections of edition.js. The editor reads
+// this list instead of every file, so it stays fast with many documents.
+//
+//   node tools/build-document-index.mjs [DIR] [--list FILE]
+//
+// DIR is the edition folder, which holds edition/ and data/, by default docs/.
+// The index is written where the slot `documents` of edition.js points, by
+// default data/index.json; the editor shows the list once that slot names it.
+// Without --list every XML file below data/ is a document, in the collection
+// named by its first folder; an edition without collections has one, named
+// after the edition. FILE lists the documents in the order shown, as
+// { documents: [{ objectId, collection, target? }] } with paths relative to DIR,
+// for an edition whose files do not lie in their collection's folder.
+// Run after imports and commits; a unit test fails when an index is stale.
 
+import { readdirSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
-import { pathToFileURL } from "node:url";
+import { join, relative, resolve, sep } from "node:path";
+import { parseArgs } from "node:util";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadActions } from "../docs/core/js/actions.js";
 import { openWorkFor } from "../docs/core/js/openwork.js";
-import source from "../test/editions/szd/edition/edition.js";
 import { openSpots, storedStatus } from "../docs/core/js/state.js";
 
-// Paths in the working set and the index are relative to the edition folder, as the page sees them.
-const ROOT = new URL("../", import.meta.url);
-const APP = new URL("test/editions/szd/", ROOT);
-export const INDEX_FILE = new URL("data/index.json", APP);
+/** The default edition folder. */
+export const DOCS = fileURLToPath(new URL("../docs/", import.meta.url));
 
-const OBJECT_ID = /^o_szd\.\d+$/;
+/** An object id is a file name without folders. */
+const OBJECT_ID = /^[\w.-]+$/;
 
 const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
 
@@ -37,29 +45,64 @@ function titleText(/** @type {string} */ xml) {
 }
 
 /**
- * The repository path of a working-set entry. working-set.json builds file
- * paths, so its values are checked as tools/import-working-set.mjs checks them.
+ * The path of a listed document relative to the edition folder. The list
+ * builds file paths, so its values are checked before use.
  * @param {{ objectId: string, collection: string, target?: string }} d
  */
 export function documentPath(d) {
-  if (!OBJECT_ID.test(d.objectId)) throw new Error(`Invalid objectId ${d.objectId}`);
+  if (!OBJECT_ID.test(d.objectId) || /^\.+$/.test(d.objectId)) throw new Error(`Invalid objectId ${d.objectId}`);
   const path = d.target ?? `data/${d.collection}/${d.objectId}.tei.xml`;
-  if (!/^data\/[\w./-]+\.tei\.xml$/.test(path) || path.includes("..")) throw new Error(`Target ${path} of ${d.objectId} is not a TEI file under data/`);
+  if (!/^data\/[\w./-]+\.xml$/.test(path) || path.includes("..")) throw new Error(`Target ${path} of ${d.objectId} is not an XML file under data/`);
   return path;
 }
 
-/** The text data/index.json must have for the current working set and files. */
-export async function buildIndex() {
-  const set = JSON.parse(await readFile(new URL("tools/working-set.json", ROOT), "utf8"));
-  const collections = source.collections.map(({ key, label }) => ({ key, label, documents: [] }));
+/** The edition of an edition folder. @param {string} dir */
+const editionOf = async (dir) => (await import(pathToFileURL(join(dir, "edition", "edition.js")).href)).default;
+
+/** Where the index of an edition folder lies. @param {string} [dir] */
+export async function indexFileOf(dir = DOCS) {
+  return join(dir, (await editionOf(dir)).documents ?? "data/index.json");
+}
+
+/**
+ * Every XML file below data/ of an edition folder, as a list entry: in the
+ * collection its first folder names, or in the one collection of an edition
+ * that names none.
+ * @param {string} dir @param {string | null} only the key of that one collection
+ */
+function scanned(dir, only) {
+  const data = join(dir, "data");
+  /** @param {string} at @returns {string[]} */
+  const walk = (at) => readdirSync(at, { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? walk(join(at, d.name)) : d.name.endsWith(".xml") ? [join(at, d.name)] : []));
+  return walk(data)
+    .map((f) => relative(dir, f).split(sep).join("/"))
+    .sort()
+    .map((path) => {
+      const collection = only ?? (path.split("/").length > 2 ? path.split("/")[1] : "");
+      return { objectId: /** @type {string} */ (path.split("/").pop()).replace(/(?:\.tei)?\.xml$/, ""), collection, target: path };
+    });
+}
+
+/**
+ * The text the index of an edition folder must have for its files.
+ * @param {string} [dir] the edition folder
+ * @param {{ list?: string }} [options] a file listing the documents
+ */
+export async function buildIndex(dir = DOCS, { list } = {}) {
+  const source = await editionOf(dir);
+  const named = !!source.collections?.length;
+  const configured = named ? source.collections : [{ key: "documents", label: source.name }];
+  const collections = configured.map((/** @type {{ key: string, label: string }} */ { key, label }) => ({ key, label, documents: /** @type {any[]} */ ([]) }));
+  const entries = list ? JSON.parse(await readFile(list, "utf8")).documents : scanned(dir, named ? null : "documents");
   // Open work as the editor counts it, from the same action registry.
-  const openWork = openWorkFor(loadActions(JSON.parse(await readFile(new URL(source.actions, APP), "utf8"))), source.openWork);
-  for (const d of set.documents) {
+  const actions = source.actions ? loadActions(JSON.parse(await readFile(join(dir, source.actions), "utf8"))) : [];
+  const openWork = openWorkFor(actions, source.openWork);
+  for (const d of entries) {
     const collection = collections.find((c) => c.key === d.collection);
-    if (!collection) throw new Error(`Unknown collection ${d.collection} for ${d.objectId}`);
     const path = documentPath(d);
-    const xml = await readFile(new URL(path, APP), "utf8");
-    // The first title is the document title of the szd-htr conversion.
+    if (!collection) throw new Error(`${path} lies in no collection of the edition (${collections.map((c) => c.key).join(", ")})`);
+    const xml = await readFile(join(dir, path), "utf8");
+    // The first title, the one of titleStmt, names the document.
     const raw = /<title\b[^>]*>([\s\S]*?)<\/title>/.exec(xml)?.[1];
     const title = raw ? titleText(raw) : d.objectId;
     // Read as the editor reads it, so the list and the editor agree.
@@ -73,8 +116,12 @@ export async function buildIndex() {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
-  const text = await buildIndex();
-  await writeFile(INDEX_FILE, text);
+  const { values, positionals } = parseArgs({ options: { list: { type: "string" } }, allowPositionals: true });
+  const dir = resolve(positionals[0] ?? DOCS);
+  const text = await buildIndex(dir, { list: values.list && resolve(values.list) });
+  const file = await indexFileOf(dir);
+  await writeFile(file, text);
   const { collections } = JSON.parse(text);
-  console.log(`test/editions/szd/data/index.json: ${collections.map((c) => `${c.key} ${c.documents.length}`).join(", ")}`);
+  console.log(`${relative(process.cwd(), file)}: ${collections.map((/** @type {any} */ c) => `${c.key} ${c.documents.length}`).join(", ")}`);
+  if (!(await editionOf(dir)).documents) console.log(`The editor shows the list once edition/edition.js names it: documents: "data/index.json"`);
 }

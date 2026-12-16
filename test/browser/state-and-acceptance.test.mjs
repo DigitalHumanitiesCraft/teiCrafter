@@ -5,7 +5,7 @@
 import { after, before, test } from "node:test";
 import { readFileSync } from "node:fs";
 import { launch, startServer, openFromDisk } from "./harness.mjs";
-import { ALL_DOCS, INDEX, REICHNER, REICHNER_TEXT, chooseDocument, docState, editorText, label, lf, scenario, validate } from "./scenario.mjs";
+import { ALL_DOCS, INDEX, REICHNER, REICHNER_TEXT, chooseDocument, docStateText, editorText, label, lf, scenario, validate } from "./scenario.mjs";
 
 /** @type {Awaited<ReturnType<typeof startServer>>} */
 let server;
@@ -102,12 +102,12 @@ test("the document list, the hanging indent, and the working state from validati
     );
     check("the facsimile follows the chosen document", !!(await manifest) && (await label(page, "#page-label .page-long")) === `Seite 1 von ${REICHNER.pages}`, await label(page, "#page-label .page-long"));
 
-    check("a document without open spots asks for validation", (await docState(page)) === "In Bearbeitung | noch nicht validiert", await docState(page));
+    check("a document without open spots asks for validation", (await docStateText(page)) === "In Bearbeitung | noch nicht validiert", await docStateText(page));
     check("the chosen document is valid against TEI All", (await validate(page)) === "TEI-konform", await label(page, "#xml-status"));
     check(
       "a valid document without open spots is ready for acceptance",
-      (await docState(page)) === "Bereit zur Abnahme" && (await page.isVisible("#accept")) && (await label(page, "#accept")) === "Abnehmen",
-      await docState(page),
+      (await docStateText(page)) === "Bereit zur Abnahme" && (await page.isVisible("#accept")) && (await label(page, "#accept")) === "Abnehmen",
+      await docStateText(page),
     );
 
     // An edit inside the check's debounce interval must not be accepted on the
@@ -124,16 +124,16 @@ test("the document list, the hanging indent, and the working state from validati
     await page.waitForTimeout(400);
     check(
       "acceptance inside the debounce interval is refused",
-      (await docState(page)) === "In Bearbeitung | noch nicht validiert" && !(await editorText(page)).includes('status="approved"') && (await label(page, "#xml-status")).startsWith("Nicht abgenommen"),
-      `${await docState(page)}: ${await label(page, "#xml-status")}`,
+      (await docStateText(page)) === "In Bearbeitung | noch nicht validiert" && !(await editorText(page)).includes('status="approved"') && (await label(page, "#xml-status")).startsWith("Nicht abgenommen"),
+      `${await docStateText(page)}: ${await label(page, "#xml-status")}`,
     );
     await page.locator(".cm-content").click();
     await page.keyboard.press("Control+z");
     await page.waitForTimeout(400);
     check(
       "undoing back to the validated text restores its validation",
-      (await editorText(page)) === validText && (await label(page, "#valid-label")) === "TEI-konform" && (await docState(page)) === "Bereit zur Abnahme",
-      `${await label(page, "#valid-label")}, ${await docState(page)}`,
+      (await editorText(page)) === validText && (await label(page, "#valid-label")) === "TEI-konform" && (await docStateText(page)) === "Bereit zur Abnahme",
+      `${await label(page, "#valid-label")}, ${await docStateText(page)}`,
     );
     // Validating right after typing: the pending check must not discard the
     // result. A space after the root element keeps the document valid.
@@ -145,11 +145,11 @@ test("the document list, the hanging indent, and the working state from validati
     check("a validation right after typing stays shown", (await label(page, "#valid-label")) === "TEI-konform", await label(page, "#valid-label"));
     await page.keyboard.press("Control+z");
     await page.waitForTimeout(400);
-    check("the restored text needs validating again", (await editorText(page)) === validText && (await validate(page)) === "TEI-konform" && (await docState(page)) === "Bereit zur Abnahme", await docState(page));
+    check("the restored text needs validating again", (await editorText(page)) === validText && (await validate(page)) === "TEI-konform" && (await docStateText(page)) === "Bereit zur Abnahme", await docStateText(page));
 
     await page.click("#accept");
     await page.waitForFunction(() => document.getElementById("valid-label").textContent === "TEI-konform", null, { timeout: 60000 }).catch(() => {});
-    check("acceptance shows Abgenommen", (await docState(page)) === "Abgenommen" && (await page.isHidden("#accept")), await docState(page));
+    check("acceptance shows Abgenommen", (await docStateText(page)) === "Abgenommen" && (await page.isHidden("#accept")), await docStateText(page));
     check(
       "acceptance validates the accepted text again",
       (await label(page, "#valid-label")) === "TEI-konform" && (await label(page, "#xml-status")).startsWith("Abgenommen und gültig gegen TEI All"),
@@ -163,7 +163,7 @@ test("the document list, the hanging indent, and the working state from validati
       accepted.match(/<revisionDesc\b/g)?.length === 1 && block.test(accepted) && accepted.replace(block, "") === REICHNER_TEXT,
     );
     check("the accepted document stays valid against TEI All", (await validate(page)) === "TEI-konform", await label(page, "#xml-status"));
-    check("validation keeps the accepted state", (await docState(page)) === "Abgenommen", await docState(page));
+    check("validation keeps the accepted state", (await docStateText(page)) === "Abgenommen", await docStateText(page));
     await page.click("#docs-button");
     check("the list shows the accepted state", (await page.getAttribute(".doc-item[aria-current='true'] .doc-state-icon svg", "aria-label")) === "Abgenommen");
     await page.click("#docs-close");
@@ -171,7 +171,7 @@ test("the document list, the hanging indent, and the working state from validati
     await page.keyboard.press("Control+End");
     await page.keyboard.type(" ");
     await page.waitForTimeout(500);
-    check("an edit after acceptance is named", (await docState(page)) === "Abgenommen | seither geändert", await docState(page));
+    check("an edit after acceptance is named", (await docStateText(page)) === "Abgenommen | seither geändert", await docStateText(page));
     check("no console errors (document list run)", errors.length === 0, errors.slice(0, 3).join(" | "));
   });
 });
@@ -205,7 +205,7 @@ test("a document that already has a revisionDesc gets its status set and opens a
     );
     await openFromDisk(page);
     await page.waitForTimeout(800);
-    check("a draft revisionDesc is in progress", (await docState(page)).startsWith("In Bearbeitung"), await docState(page));
+    check("a draft revisionDesc is in progress", (await docStateText(page)).startsWith("In Bearbeitung"), await docStateText(page));
     check("the fixture with revisionDesc is valid against TEI All", (await validate(page)) === "TEI-konform", await label(page, "#xml-status"));
     await page.click("#accept");
     await page.waitForTimeout(300);
@@ -222,7 +222,7 @@ test("a document that already has a revisionDesc gets its status set and opens a
     check("the accepted fixture stays valid against TEI All", (await validate(page)) === "TEI-konform", await label(page, "#xml-status"));
     await openFromDisk(page);
     await page.waitForTimeout(800);
-    check("an accepted file opens as accepted", (await docState(page)) === "Abgenommen" && (await page.isHidden("#accept")), await docState(page));
+    check("an accepted file opens as accepted", (await docStateText(page)) === "Abgenommen" && (await page.isHidden("#accept")), await docStateText(page));
     check("no console errors (revisionDesc run)", errors.length === 0, errors.slice(0, 3).join(" | "));
   });
 });

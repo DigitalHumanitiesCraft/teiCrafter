@@ -1,5 +1,5 @@
 // Measures how the editor behaves with growing documents, the source of the
-// size limits in knowledge/specification.md (NFR-05). The largest work of the
+// size limits in knowledge/specification.md (TC-NFR-04). The largest work of the
 // working set is repeated inside its body up to each size and served in place
 // of the start document, so nothing is written to disk.
 //
@@ -15,7 +15,7 @@ import { chromium } from "playwright";
 const BASE_URL = process.env.BASE_URL ?? "http://127.0.0.1:8000/";
 // The editor starts empty; the checks open the example letter through ?doc=.
 const START_URL = new URL("?doc=data/o_szd.1222.tei.xml", BASE_URL).href;
-const SOURCE = readFileSync(new URL("../docs/core/data/werke/o_szd.273.tei.xml", import.meta.url), "utf8");
+const SOURCE = readFileSync(new URL("editions/szd/data/werke/o_szd.273.tei.xml", import.meta.url), "utf8");
 const sizes = (process.argv.length > 2 ? process.argv.slice(2) : ["0.3", "1", "5", "20"]).map(Number);
 
 /** The source with its body repeated until the text reaches about `mb` megabytes. */

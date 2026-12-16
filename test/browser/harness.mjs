@@ -4,6 +4,8 @@
 // recorded, and a stubbed File System Access handle whose disk is a byte
 // array in the page. A case compares the bytes handed to the handle, not the
 // editor state, and fails on a request to another host it did not expect.
+// The cases written as single tests use this module; the files that record a
+// scenario of checks use scenario.mjs, whose docStateText returns one string.
 
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -188,7 +190,7 @@ export async function openFromDisk(page) {
   await page.click("#tei-open");
 }
 
-/** The state of the document as the bar shows it, label and detail. @param {import("playwright").Page} page */
+/** The state of the document as the bar shows it, as the pair [label, detail]. @param {import("playwright").Page} page */
 export const docState = (page) => page.evaluate(() => [document.getElementById("doc-state-label")?.textContent ?? "", document.getElementById("doc-state-detail")?.textContent ?? ""]);
 
 /**

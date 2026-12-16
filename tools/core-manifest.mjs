@@ -1,10 +1,13 @@
 // The hash list of the core: MANIFEST.sha256 in docs/core names the SHA-256
-// of every other file of that folder, in the format of sha256sum, so a copy
-// of the core in an edition repository can be compared with the version it
-// claims. A changed, missing or added file fails the check.
+// of every other file of that folder, in the format of sha256sum, so a file
+// changed since the list was written is found. A changed, missing or added
+// file fails the check. The list is written for this repository's own core
+// only: written for a copy, it would declare any change of that copy correct.
+// docs/core/.gitattributes keeps Git from converting line endings in the core,
+// so an edition repository holds its bytes whatever its settings.
 //
 //   node tools/core-manifest.mjs            checks docs/core against its list
-//   node tools/core-manifest.mjs --write    writes the list after a change of the core
+//   node tools/core-manifest.mjs --write    writes the list after a change of docs/core
 //   node tools/core-manifest.mjs DIR        checks the core folder DIR, such as docs/core of an edition repository
 
 import { createHash } from "node:crypto";
@@ -46,6 +49,8 @@ export function manifestProblems(dir = CORE) {
   } catch {
     return [`${NAME} is missing; write it with node tools/core-manifest.mjs --write`];
   }
+  // A list with CRLF was converted on checkout, and so probably was every text file of the core.
+  if (recorded.includes("\r\n")) return [`${NAME} has CRLF line endings: Git converted the core on checkout. docs/core/.gitattributes must be committed with it`];
   /** @param {string} text */
   const parse = (text) => new Map(text.split("\n").filter(Boolean).map((line) => [line.slice(66), line.slice(0, 64)]));
   const want = parse(recorded);
@@ -63,8 +68,13 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const args = process.argv.slice(2);
   const dir = resolve(args.find((a) => !a.startsWith("--")) ?? CORE);
   if (args.includes("--write")) {
-    writeFileSync(join(dir, NAME), manifestOf(dir));
-    console.log(`${NAME} written for ${files(dir).length} files`);
+    if (relative(dir, CORE) !== "") {
+      console.log(`--write writes the list of this repository's core (${resolve(CORE)}) only, not of ${dir}`);
+      process.exitCode = 1;
+    } else {
+      writeFileSync(join(dir, NAME), manifestOf(dir));
+      console.log(`${NAME} written for ${files(dir).length} files`);
+    }
   } else {
     const problems = manifestProblems(dir);
     for (const p of problems) console.log(p);

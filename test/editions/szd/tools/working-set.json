@@ -1,5 +1,5 @@
 {
-  "about": "Working set imported from szd-htr by tools/import-working-set.mjs (ADR-010). Documents are chosen for the variety of their TEI profiles. Each was checked for well-formed XML, idno[@type='objectId'], pb/@facs on every page and a GAMS IIIF manifest that parses as JSON.",
+  "about": "Working set imported from szd-htr by import-working-set.mjs beside this file (ADR-010). Documents are chosen for the variety of their TEI profiles. Each was checked for well-formed XML, idno[@type='objectId'], pb/@facs on every page and a GAMS IIIF manifest that parses as JSON.",
   "excluded": [
     { "objectId": "o_szd.67", "collection": "lebensdokumente", "reason": "GAMS manifest is invalid JSON (unescaped quotes in a range label), so the facsimile cannot load." },
     { "objectId": "o_szd.174", "collection": "lebensdokumente", "reason": "GAMS manifest is invalid JSON (unescaped quotes in a range label), so the facsimile cannot load." }

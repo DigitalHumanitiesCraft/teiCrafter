@@ -2,6 +2,12 @@
 // filled for its holdings. The editor loads this module through
 // core/js/boot.js; it imports nothing of the core, and the helpers it needs
 // arrive as arguments of its functions.
+//
+// Provenance: the core and this edition derive from the editor in the
+// repository szd-teiCrafter at commit 2db102b. The decision numbers ADR-...
+// in the comments of the core, of this edition and of the tools are that
+// repository's decisions at that commit; the core cannot name it, since its
+// boundary check refuses the name of an edition in any core file.
 
 import { isGndId } from "./gnd.js";
 import { searchGnd } from "./lobid.js";
@@ -28,13 +34,17 @@ export default {
     { label: "GitHub", href: "https://github.com/DigitalHumanitiesCraft/szd-teiCrafter", icon: "github" },
     { label: "Impressum", href: "https://dhcraft.org/imprint/" },
   ],
-  /** The document list by collection, built by tools/build-document-index.mjs. */
+
+  /**
+   * The document list by collection, built by
+   * node tools/build-document-index.mjs test/editions/szd --list test/editions/szd/tools/working-set.json
+   */
   documents: "data/index.json",
 
   /**
    * The collections of the holdings, one folder under data/ each (ADR-009).
    * The document list, tools/build-document-index.mjs and
-   * tools/import-working-set.mjs read them from here.
+   * the import of the working set in test/editions/szd/tools/ read them from here.
    */
   collections: [
     { key: "korrespondenzen", label: "Korrespondenzen", description: "Briefe von und an Stefan Zweig, mit Umschlägen und Beilagen." },

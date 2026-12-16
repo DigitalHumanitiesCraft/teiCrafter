@@ -113,6 +113,19 @@ test("in-place save through a file handle: annotating a person, the changes view
     await page.click("#tei-save");
     await page.waitForTimeout(300);
     check("the next save writes without asking again", (await page.evaluate(() => window.__writes.length)) === 3 && !(await page.isVisible("#ask-dialog")), `${await page.evaluate(() => window.__writes.length)} writes: ${await label(page, "#xml-status")}`);
+    // Another program writes other bytes and keeps the modification time, as a copy that keeps timestamps does.
+    await page.evaluate(() => window.__writes.push(`${window.__writes.at(-1)}<!-- elsewhere -->`));
+    await page.locator(".cm-content").click();
+    await page.keyboard.press("Control+End");
+    await page.keyboard.type("y");
+    await page.click("#tei-save");
+    await page.waitForTimeout(300);
+    check(
+      "other bytes on disk under the same modification time ask before they are overwritten",
+      (await page.isVisible("#ask-dialog")) && (await label(page, "#ask-title")) === "Datei auf der Festplatte geändert" && (await page.evaluate(() => window.__writes.length)) === 4,
+    );
+    await page.click("#ask-actions button[value='']");
+    await page.waitForTimeout(200);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(800);
     check("no horizontal scroll at 390px", !(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)));
