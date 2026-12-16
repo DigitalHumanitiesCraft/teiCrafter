@@ -5,7 +5,7 @@
 // binding and a person trying an edition use it.
 //
 // Usage: node test/serve.mjs [--edition DIR] [--port N]
-// DIR holds edition/ and data/, by default docs/ with the default edition.
+// DIR holds edition/ and data/, by default docs/ with the example edition.
 
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -18,6 +18,8 @@ const REPO = fileURLToPath(new URL("../", import.meta.url));
 export const DOCS = join(REPO, "docs");
 /** The edition folder the browser cases start with. */
 export const SZD = join(REPO, "test", "editions", "szd");
+/** The default edition, which fills only name, product, storage key and schema (TC-EDN-03). */
+export const DEFAULT = join(REPO, "test", "editions", "default");
 
 const TYPES = {
   ".html": "text/html; charset=utf-8",

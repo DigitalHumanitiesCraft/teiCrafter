@@ -93,6 +93,12 @@ test("the document type declaration and its internal subset hold no open work, a
   assert.deepEqual(kinds(declared('<!DOCTYPE TEI [ <!ENTITY a "x]>y [?]"> <!ENTITY b \'x]>y [?]\'> <!-- ]> [?] --> <?pi ]> [?] ?> ]>')), ["unsure:[?]"]);
 });
 
+test("a name in the standOff is the entry of a register and no mark, so it lacks no reference; a name in the text without one does", () => {
+  const text = '<TEI><teiHeader/><standOff><listPerson><person xml:id="lucy"><persName>Lucy</persName></person></listPerson></standOff><text><body><p><persName>Lucy</persName> und <persName ref="#lucy">Lucy</persName></p></body></text></TEI>';
+  const spots = openSpots(text, openWork).map((s) => [s.key, s.from]);
+  assert.deepEqual(spots, [["unlinked", text.indexOf("<persName>Lucy</persName> und") + "<persName>".length]]);
+});
+
 test("open work finds gaps with and without a length", () => {
   assert.deepEqual(kinds(doc("vor [...] und [...5...] nach")), ["gap:[...]", "gap:[...5...]"]);
 });

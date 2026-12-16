@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { LETTER, LETTER_MANIFEST, launch, openEditor, openLetter, sameWrites, save, saveState, startServer, status } from "./harness.mjs";
-import { DOCS } from "../serve.mjs";
+import { DEFAULT } from "../serve.mjs";
 
 /** @type {Awaited<ReturnType<typeof startServer>>} */
 let szd;
@@ -18,7 +18,7 @@ let plain;
 let browser;
 before(async () => {
   szd = await startServer();
-  plain = await startServer(DOCS);
+  plain = await startServer(DEFAULT);
   browser = await launch();
 });
 after(async () => {

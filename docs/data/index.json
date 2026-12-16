@@ -1,0 +1,19 @@
+{
+  "collections": [
+    {
+      "key": "documents",
+      "label": "Beispieledition",
+      "documents": [
+        {
+          "path": "data/wordsworth-song.tei.xml",
+          "objectId": "wordsworth-song",
+          "shelfmark": "",
+          "title": "Song (She dwelt among th’ untrodden ways)",
+          "pages": 0,
+          "open": 0,
+          "status": "draft"
+        }
+      ]
+    }
+  ]
+}

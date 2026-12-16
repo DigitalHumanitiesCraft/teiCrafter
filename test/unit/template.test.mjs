@@ -15,7 +15,7 @@ import { checkEdition, withDefaults } from "../../docs/core/js/edition-check.js"
 import { openWorkFor } from "../../docs/core/js/openwork.js";
 import { openSpots } from "../../docs/core/js/state.js";
 import { EMPTY_BODY, bodyFromText, fieldProblem, fileNameProblem, fillTemplate, proposedFileName, templateProblems } from "../../docs/core/js/template.js";
-import defaultEdition from "../../docs/edition/edition.js";
+import defaultEdition from "../editions/default/edition/edition.js";
 import szd from "../editions/szd/edition/edition.js";
 
 const DOCS = new URL("../../docs/", import.meta.url);
