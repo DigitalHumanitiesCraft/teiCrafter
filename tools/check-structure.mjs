@@ -1,8 +1,9 @@
 // The boundary of the core in its files: only js/boot.js reaches the
-// edition, and no file of the core names an edition, a holding or an
-// authority service of one project. Every file is searched, whatever its
-// ending, the TEI schema included; only the vendored libraries, which are
-// third-party files, and the hash list stay out.
+// edition, only js/app.js, the composition root, reads it from js/slots.js,
+// and no file of the core names an edition, a holding or an authority
+// service of one project. Every file is searched, whatever its ending, the
+// TEI schema included; only the vendored libraries, which are third-party
+// files, and the hash list stay out.
 //
 //   node tools/check-structure.mjs [DIR]   checks docs/core, or the core folder DIR
 
@@ -23,6 +24,10 @@ const PROJECTS = /szd|gams|zweig|lobid|wenzelsbibel|hersch/i;
 const EDITION = /["'`](?:[^"'`\n]*\/)?edition\/[^"'`\n]*["'`]/g;
 /** A module specifier that names boot.js, which no other module imports. */
 const BOOT = /["'`](?:[^"'`\n]*\/)?boot\.js["'`]/g;
+/** A module specifier that names slots.js, which holds the edition boot.js set. */
+const SLOTS = /["'`](?:[^"'`\n]*\/)?slots\.js["'`]/g;
+/** The modules that may read the edition from slots.js: boot.js sets it, app.js reads it. */
+const READERS = new Set(["js/boot.js", "js/app.js"]);
 
 /** @param {string} dir @returns {string[]} */
 function coreFiles(dir) {
@@ -45,7 +50,8 @@ export function structureProblems(dir = CORE) {
     const named = PROJECTS.exec(text);
     if (named) problems.push(`${file} names ${named[0]}`);
     if (!/\.m?js$/.test(file) || file === "js/boot.js") continue;
-    for (const [literal] of [...text.matchAll(EDITION), ...text.matchAll(BOOT)]) problems.push(`${file} reaches ${literal.slice(1, -1)}`);
+    const reached = [...text.matchAll(EDITION), ...text.matchAll(BOOT), ...(READERS.has(file) ? [] : text.matchAll(SLOTS))];
+    for (const [literal] of reached) problems.push(`${file} reaches ${literal.slice(1, -1)}`);
   }
   return problems;
 }

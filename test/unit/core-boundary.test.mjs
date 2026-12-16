@@ -1,7 +1,8 @@
 // The core as one versioned unit: its files are the ones MANIFEST.sha256
-// lists, only js/boot.js imports the edition, and no file of it names an
-// edition or the services of one. Each check is also shown to fail on a
-// planted fault, since a check that cannot fail proves nothing.
+// lists, only js/boot.js imports the edition and only js/app.js reads it,
+// and no file of it names an edition or the services of one. Each check is
+// also shown to fail on a planted fault, since a check that cannot fail
+// proves nothing.
 
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -32,7 +33,7 @@ test("both checks fail on a planted fault in a copy of the core", () => {
     appendFileSync(join(copy, "js", "app.js"), 'const plant = await import("../../edition/edition.js");\n');
     writeFileSync(join(copy, "js", "plant.js"), "// Briefe von Zweig\n");
     // Variants a narrower check let through: a name inside a word, other ways of reaching the edition, files of any ending, the schema folder.
-    writeFileSync(join(copy, "js", "hidden.js"), "const szdObject = 1;\nawait import(`../../edition/edition.js`);\nnew Worker(new URL('../../edition/w.js', import.meta.url));\n");
+    writeFileSync(join(copy, "js", "hidden.js"), "const szdObject = 1;\nawait import(`../../edition/edition.js`);\nnew Worker(new URL('../../edition/w.js', import.meta.url));\nimport { edition } from './slots.js';\n");
     writeFileSync(join(copy, "css", "logo.svg"), "<svg><title>Stefanzweig</title></svg>\n");
     writeFileSync(join(copy, "schemas", "plant.rng"), "<grammar><!-- gams --></grammar>\n");
     assert.deepEqual(structureProblems(copy).sort(), [
@@ -41,6 +42,7 @@ test("both checks fail on a planted fault in a copy of the core", () => {
       "js/hidden.js names szd",
       "js/hidden.js reaches ../../edition/edition.js",
       "js/hidden.js reaches ../../edition/w.js",
+      "js/hidden.js reaches ./slots.js",
       "js/plant.js names Zweig",
       "schemas/plant.rng names gams",
     ]);
