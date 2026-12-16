@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/index
 status: complete
 created: 2026-05-27
-updated: 2026-12-15
+updated: 2026-12-16
 language: en
 version: "0.23"
 topics: ["[[TEI XML]]", "[[Knowledge Base]]", "[[Promptotyping]]"]
@@ -23,7 +23,7 @@ related: [project, data, specification, architecture, design, views, plan, plan-
 
 This repository holds the knowledge about an editor core for digital editions and the code of that core, from which the tool of an edition is derived in a repository of its own. The [specification](specification.md) states the requirements of the core and the mandatory check, the [architecture](architecture.md) its layout, library layer, save path, edition contract and trust boundaries, and the [plan](plan.md#milestones-of-version-10) the work in three milestones. The [variant](variant-common-core.md) keeps the goal, the completion criteria, the reasons and the decisions.
 
-Two earlier states remain in the repository, and each document that describes one says so in its first sentence. The application under `docs/` stays published until the public address is decided. It is a client-side, byte-faithful TEI editor that derives an editing surface from each document and lets a project manifest state explicit policy, and its [output contract](project.md#output-trust-boundary) distinguishes schema validation, reference checks and editorial review. The library under `src/` is paused. Specification and architecture keep the sections on both below their first part. [Derivation](derivation.md) describes how the three edition editors came about.
+Two earlier states remain in the repository, and each document that describes one says so in its first sentence. The application under `docs/` stays published until version 1.0 of the core replaces it at the public address. It is a client-side, byte-faithful TEI editor that derives an editing surface from each document and lets a project manifest state explicit policy, and its [output contract](project.md#output-trust-boundary) distinguishes schema validation, reference checks and editorial review. The library under `src/` is paused. Specification and architecture keep the sections on both below their first part. [Derivation](derivation.md) describes how the three edition editors came about.
 
 ## Documentation maintenance
 

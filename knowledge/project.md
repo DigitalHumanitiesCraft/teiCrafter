@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/project
 status: complete
 created: 2026-02-05
-updated: 2026-12-15
+updated: 2026-12-16
 language: en
 topics: ["[[Digital Scholarly Editing]]", "[[TEI XML]]", "[[Scholar-Centered Design]]"]
 related: [data, specification, architecture, design, journal, integration, plan, testing, worked-examples, wenzelsbibel]
@@ -20,7 +20,7 @@ related: [data, specification, architecture, design, journal, integration, plan,
 
 # teiCrafter Project Overview
 
-This document describes the application under `docs/`, which stays published and unchanged until the public address is decided. The product since 2026-12-14 is the editor core under `core/` ([variant](variant-common-core.md)).
+This document describes the application under `docs/`, which stays published and unchanged until version 1.0 of the core replaces it at the public address. The product since 2026-12-14 is the editor core under `core/` ([variant](variant-common-core.md)).
 
 ## Identity
 
@@ -28,7 +28,7 @@ teiCrafter is a client-side editor for existing TEI documents and deterministic 
 
 The tool serves editors who must correct, annotate, review, and return heterogeneous TEI without first translating every project into one internal edition type. Its central contribution is a compositional Source Profile. The profile derives capabilities and navigation from the loaded TEI, can receive conservative Schema Profile evidence, and accepts explicit project policy from a manifest.
 
-This repository holds the knowledge about the software and the code of the editor core under `core/`, from which the tool of an edition is derived. The editions are tools of their own in repositories of their own, among them szd-teiCrafter and hersch-teiCrafter, and no edition runs in this repository. The Wenzelsbibel editor stays a separate product ([derivation](derivation.md)). The application under `docs/` stays published and unchanged until the public address is decided, and editors can use it with an [existing project manifest](../README.md#open-an-edition-project). The library under `src/` has no application shell, and its [rebuild is paused](plan-frozen-application.md#rebuild-phase).
+This repository holds the knowledge about the software and the code of the editor core under `core/`, from which the tool of an edition is derived. The editions are tools of their own in repositories of their own, among them szd-teiCrafter and hersch-teiCrafter, and no edition runs in this repository. The Wenzelsbibel editor stays a separate product ([derivation](derivation.md)). The application under `docs/` stays published and unchanged until version 1.0 of the core replaces it at the public address, and editors can use it with an [existing project manifest](../README.md#open-an-edition-project). The library under `src/` has no application shell, and its [rebuild is paused](plan-frozen-application.md#rebuild-phase).
 
 ## Product promise
 

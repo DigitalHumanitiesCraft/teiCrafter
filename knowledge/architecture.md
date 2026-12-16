@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/architecture
 status: draft
 created: 2026-02-05
-updated: 2026-12-15
+updated: 2026-12-16
 language: en
 topics: ["[[Software Architecture]]", "[[TEI XML]]"]
 related: [specification, data, design, testing, derivation, views]
@@ -159,7 +159,7 @@ The [mandatory check](specification.md#mandatory-check) is `core/tools/check.mjs
 
 ## Frozen application under `docs/`
 
-The sections below describe the application published under `docs/`, which stays unchanged until the public address is decided, except the section on the paused library under `src/`.
+The sections below describe the application published under `docs/`, which stays unchanged until version 1.0 of the core replaces it at the public address, except the section on the paused library under `src/`.
 
 ## Application and canonical state
 

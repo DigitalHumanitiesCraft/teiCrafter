@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/specification
 status: active
 created: 2026-12-14
-updated: 2026-12-14
+updated: 2026-12-16
 language: en
 topics: ["[[Requirements Engineering]]", "[[TEI XML]]"]
 related: [plan, project, specification, architecture, derivation, testing, journal]
@@ -48,11 +48,11 @@ Criteria 6 and 7 are deliverables of the release. They are met by existing and m
 
 The examiner of the criteria is an LLM agent in a fresh context. That separates examining from building and does not replace an examiner from outside, because builder and examiner can share a misreading of the specification. Three measures narrow this: a run of the same scripted edits against the SZD editor, expected files written from the description of an operation and not from its code, and a hand sample of fixed size by the maintainer.
 
-For version 1.0 the work of editors is examined by simulated editors who complete fixed tasks on the example edition, by a walk through each task and by a review against usability heuristics. The obstacles found this way are a list of work and no evidence that editors work well with the editor. That judgement comes from the editions afterwards. The [Wenzelsbibel editor](derivation.md#wenzelsbibel-standalone-editor) is finished on its own code and by its own criteria, so its evidence supports the concept and not the core. Passing these checks shows that the editor fits the examined tasks, which is less than perfection.
+For version 1.0 the work of editors is examined by simulated editors who complete fixed tasks on the test edition, by a walk through each task and by a review against usability heuristics. The obstacles found this way are a list of work and no evidence that editors work well with the editor. That judgement comes from the editions afterwards. The [Wenzelsbibel editor](derivation.md#wenzelsbibel-standalone-editor) is finished on its own code and by its own criteria, so its evidence supports the concept and not the core. Passing these checks shows that the editor fits the examined tasks, which is less than perfection.
 
 ## What people do with it
 
-Each use is accepted when the named observation can be made on the example edition and on one edition that the maintainers did not build.
+Each use is accepted when the named observation can be made on the test edition and on one edition that the maintainers did not build.
 
 1. An editor opens a TEI document, reads it as XML or as text without visible markup, and corrects it beside the facsimile. The saved file then differs from the opened file only in the corrected places and in the record of the editor, where one is configured.
 2. A project sets its schema, its annotation actions, its registers and its image source in its edition folder. No file outside that folder changes.
@@ -117,7 +117,7 @@ An edition is one folder with its configuration, its action registry, its regist
 - An agent instruction that says where edition specifics belong and which files of the core are not changed.
 - The edition folder as the only place of adaptation.
 - A check that runs in a short time on a clean checkout without private data and shows that the editor still saves byte-exactly.
-- An example edition with freely licensed data whose provenance is marked.
+- A small test edition with freely licensed data whose provenance is marked. It serves the checks and is not presented on the public page. The worked example for people is the SZD edition in its own repository.
 
 The contract is not reached yet. The Hersch editor had to change several modules outside its configuration, and the Wenzelsbibel editor replaced or removed parts of the copied code that the SZD editor still needs. The contract also needs a rule that the copies lacked: an edition changes only its folder, and a change to the core is made in this repository and reaches the editions as a new core version. Without that rule the copies drift apart again.
 
@@ -141,9 +141,18 @@ The maintainer took these decisions on 2026-12-14.
 | Several files and the Wenzelsbibel | Work on several files in one editor state is not part of version 1.0. The Wenzelsbibel editor is a separate product that can take over the [library layer](architecture.md#library-layer) | It differs from the core in its word model and its file model, and the Hersch tool needs only read access to named files beside the document |
 | Existing editions | The Wenzelsbibel editor is finished on its present code. A move of any edition to the core is agreed with its team | The Wenzelsbibel project has decided not to maintain a core shared with the SZD editor, and only its team can revise that |
 
+### Public page
+
+The maintainer decided on 2026-12-16 what the public address serves.
+
+- The public address of this repository presents teiCrafter as the editor core. Visitors can open a TEI file of their own there through the default edition.
+- The page lists editions built on the core and links each to its own published site. An edition is tried there and never inside the page of the core. The first entry is Stefan Zweig Digital with the [SZD editor](https://dhcraft.org/szd-teiCrafter/).
+- Further editions of the maintainers can be added to the list. The Wenzelsbibel and the Hersch edition are not listed.
+
+The reason is that a visitor sees what the core is and tries it on a real edition, and that the page agrees with the rule that no edition runs in this repository. It replaces the earlier proposal to serve the core together with an example edition. The present application leaves the address when version 1.0 is published. Publication, tags and repository settings are carried out by the maintainer.
+
 ## Open
 
-- What the public address serves. The proposal is the core with the example edition at the public address and the present application under a tag. Publication, tags and repository settings are carried out by the maintainer.
 - The removal of `src/`, `public/` and of the knowledge documents that describe them and the frozen application. Their findings are harvested first, and each deletion needs an explicit yes.
 
 ## Order of work

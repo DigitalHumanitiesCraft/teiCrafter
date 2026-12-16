@@ -31,6 +31,10 @@ Received deltas awaiting verification and integration. Verify each source and cu
 
 Entries older than the five newest are condensed below into one entry per phase, and their full text stands in the [journal archive](journal-archive.md).
 
+## 2026-12-16 | Decided | The public address presents the core and links to editions
+
+The operator rejected the proposal to show the core with a constructed example edition. The [public page](variant-common-core.md#public-page) presents teiCrafter as the core and links to editions on their own sites, first to Stefan Zweig Digital. A real edition shows more than a constructed one, and the list can take in further editions of the maintainers. The Wenzelsbibel and the Hersch edition are not listed. The small neutral edition of package C2.7 remains as a test edition for the checks, a choice of the session that can be reversed. The application under `docs/` is unchanged.
+
 ## 2026-12-16 | Corrected | Text view empty lines and CRLF offsets, unified revisionDesc status readers, escaped record values, and independent review findings
 
 The remaining autonomous defects of [milestone 1](plan.md#milestone-1-safe-starting-state) were closed in two steps and examined by an independent read-only reader before the final commit.

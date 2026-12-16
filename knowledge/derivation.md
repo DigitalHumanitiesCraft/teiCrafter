@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/integration
 status: complete
 created: 2026-10-30
-updated: 2026-12-15
+updated: 2026-12-16
 language: en
 topics: ["[[TEI XML]]", "[[Promptotyping]]"]
 related: [integration, architecture, specification, plan, wenzelsbibel, journal]
@@ -125,7 +125,7 @@ The start page's gallery Editions built on teiCrafter renders `docs/data/derivat
 
 ### teiCrafter SZD, standalone editor
 
-- Origin: a standalone editor for a freely licensed Stefan Zweig Digital letter, in a public repository with its own published site. The base gallery describes the case without a launch link, because the gallery links only pages of this site. See the [publication decision](plan-frozen-application.md#operator-decisions-from-the-workshop-audit).
+- Origin: a standalone editor for a freely licensed Stefan Zweig Digital letter, in a public repository with its own published site. The base gallery describes the case without a launch link, because the gallery links only pages of this site. The page of the core will link to it as its first listed edition ([variant](variant-common-core.md#public-page)). See the [publication decision](plan-frozen-application.md#operator-decisions-from-the-workshop-audit).
 - Taken over: libxml2-wasm 0.7.1 and the TEI P5 4.11.0 `tei_all.rng`, byte-identical to the base's copy; CodeMirror 6, bundled once with esbuild into a vendored module; OpenSeadragon; the byte-fidelity rule and the lessons on `sliceDoc`, editor theming and the pending check before save. No module of `docs/js/editor/` or `src/` is copied. Its modules for editor, TEI facts, IIIF resolution, viewer, validation, split, person register and GND search are its own, and `js/source.js` holds the IIIF manifest rule, the element suggestions, the HTR marker actions and the person index with its reference forms (ADR-002, ADR-003).
 - Recorded departures from the base: the standalone editor allowed saving independently of schema validity (ADR-008), used auto-closing tags and ran validation on the main thread. It was served without a build step (ADR-001). Its interface was German, and the editor and research data were kept together in Git (ADR-004). Its register linked persons to the Stefan Zweig Digital person index with the GND as fallback (ADR-007).
 - Why: project partners should run and host the editor without a toolchain; interrupted work belongs in the repository, where Git keeps it, and visibility rather than a gate keeps unfinished and finished files apart (operator, 2026-10-30); one source configuration per edition is meant to let another edition derive its editor by replacing one file (ADR-002, ADR-009).

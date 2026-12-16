@@ -35,7 +35,6 @@ No open decision blocks milestone 1. These decisions of the operator are needed 
 - XSD and Schematron in the schema set of version 1.0, needed before C2.5.
 - Where the runnable tree lies in a repository, needed before C2.1.
 - A tag of the present state and the removal of `src/`, `public/` and the documents of the two earlier states, needed before the release.
-- What the public address serves, needed before the release.
 - Whether an LLM of another family and a person from outside take part in milestone 3.
 
 ## How a work package proceeds
@@ -85,11 +84,12 @@ The operator can trigger each reproduced defect once by hand before and after it
 | C2.3 Derivation of an edition from outside | A public, freely licensed TEI edition with page images, of another genre than letters and philosophical writings, is set up by a coding agent with an empty configuration. One arm derives from the core, the other copies and rebuilds the SZD editor, as the Hersch editor came about. A script of the harness measures both | Criteria 3 and 4 | The record per arm: the file opens, saving without an edit returns the same bytes, three given annotations yield their expected files, a page turn shows the right image, the core is unchanged. Beside it the lines of own code, the places that needed a change of the core, and the tool calls |
 | C2.4 Slots from the register | Each recorded place becomes a slot of the edition module or a correction of the core, among them English interface texts with overrides, the authority service, the kinds of dialog and the facsimile source | TC-EDN-02, TC-EDN-05, TC-EDN-07, TC-FAC-01, TC-REG-01, TC-EDT-02 | The derivations of C2.2 and C2.3 are repeated without a change of a core file |
 | C2.5 Schema set and acceptance | Every entry runs, fallback entries, the checks an acceptance requires. With the operator's decision, XSD and Schematron from the schema runtime of the frozen application | TC-VAL-02, TC-VAL-03 | A set with two entries reports two results |
-| C2.6 Network and files beside the document | The Content Security Policy from the declared hosts, known fields of an image description, the document list under the check of the address parameter, proposals bound to their document, limits and duplicate identifiers, write permission per file | TC-SEC-01, TC-SEC-03, TC-SEC-04, TC-PRO-01 | A request of the example edition to an undeclared host fails the check |
-| C2.7 Example edition and default edition | A neutral edition with freely licensed data and marked provenance, and the default edition without a folder | TC-EDN-03, TC-FID-02, uses 1 and 2 of the variant | The operations of the example edition yield their expected files |
+| C2.6 Network and files beside the document | The Content Security Policy from the declared hosts, known fields of an image description, the document list under the check of the address parameter, proposals bound to their document, limits and duplicate identifiers, write permission per file | TC-SEC-01, TC-SEC-03, TC-SEC-04, TC-PRO-01 | A request of the test edition to an undeclared host fails the check |
+| C2.7 Test edition and default edition | A small neutral edition for the checks with freely licensed data and marked provenance, and the default edition without a folder | TC-EDN-03, TC-FID-02, uses 1 and 2 of the variant | The operations of the test edition yield their expected files |
+| C2.9 Public page | The page of the core with the default edition and the list of editions, which links to the published site of each and starts with Stefan Zweig Digital. It is built and shown locally, and publication belongs to milestone 3 | [Public page](variant-common-core.md#public-page) | A new entry needs a change of the list only, and every link opens the named edition |
 | C2.8 Candidate | `core/tools/check.mjs` as the one command with a run summary in which a skipped check is a failure, the listing of requirements without a check, a check for each requirement that no other package names, with a correction and its regression test where that check finds a deviation, the remaining modules of the library layer, the size measurement on a named machine, the Firefox download path, and the register in which every public statement points to its evidence | TC-NFR-01, TC-NFR-02, TC-NFR-04, TC-NFR-05, TC-EDT-01, TC-EDT-03, TC-SAV-01, TC-SAV-06, TC-TEAM-01 | The mandatory check passes without a skip |
 
-C2.1 precedes the derivations, and C2.4 follows them. C2.5 and C2.6 do not depend on the derivations.
+C2.1 precedes the derivations, and C2.4 follows them. C2.5 and C2.6 do not depend on the derivations. C2.9 precedes the candidate in C2.8.
 
 ### Milestone 3, independent repetition and release
 
@@ -98,4 +98,4 @@ C2.1 precedes the derivations, and C2.4 follows them. C2.5 and C2.6 do not depen
 3. The derivation trial is repeated on editions drawn with a seed from a public list. A run that needs a change of the core counts as a gap of the core.
 4. The list of deviations leads to a second candidate and a complete repetition.
 5. szd-teiCrafter and hersch-teiCrafter take over the core in their own repositories. The move of the Hersch tool is agreed with its team.
-6. A new `SECURITY.md` for the core, the public address, tag and release, carried out by the operator.
+6. A new `SECURITY.md` for the core. The operator then publishes the [public page](variant-common-core.md#public-page) at the public address, with tag and release. The SZD tool has taken over the core by then (step 5), so the page links to an edition that runs on it.

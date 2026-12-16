@@ -13,14 +13,14 @@ template:
   alias: https://dhcraft.org/Promptotyping/#promptotyping-document-plan
 status: complete
 created: 2026-12-14
-updated: 2026-12-14
+updated: 2026-12-16
 language: en
 related: [project, architecture, specification, testing, wenzelsbibel, derivation, views, journal, INDEX]
 ---
 
 # Open work in the frozen application and the paused library
 
-This document concerns the frozen application under `docs/` and the paused library under `src/`, not the editor core. The application stays published and unchanged until the public address is decided, and a change needs the operator's yes. The library is a tested set of modules without an application shell, and its steps need a new decision to resume. The work on the core stands in the [plan](plan.md).
+This document concerns the frozen application under `docs/` and the paused library under `src/`, not the editor core. The application stays published and unchanged until version 1.0 of the core replaces it at the public address, and a change needs the operator's yes. The library is a tested set of modules without an application shell, and its steps need a new decision to resume. The work on the core stands in the [plan](plan.md).
 
 ## Completed
 
