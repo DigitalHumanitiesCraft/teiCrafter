@@ -1,9 +1,10 @@
-// Checks an annotated working copy against the original in docs/data/
+// Checks an annotated working copy against the original in the data of the SZD edition
 // and against the editor, the same yardstick for every way of annotating.
 //
 //   node tools/check-annotated-copy.mjs <annotated file> [more files]
 //
-// Needs the editor served on BASE_URL (default http://127.0.0.1:8000/).
+// Needs the editor served with the SZD edition on BASE_URL (default
+// http://127.0.0.1:8000/), as node test/serve.mjs --edition test/editions/szd does.
 // Prints one JSON object per file:
 //   preserved   removing persName/placeName/orgName/date tags gives the original
 //   header      everything before <text is unchanged
@@ -21,7 +22,7 @@ const START_URL = new URL("?doc=data/o_szd.1222.tei.xml", BASE_URL).href;
 const MARKUP = /<\/?(?:persName|placeName|orgName|date)\b[^>]*>/g;
 
 function originalOf(/** @type {string} */ name) {
-  const data = new URL("docs/core/data/", REPO);
+  const data = new URL("test/editions/szd/data/", REPO);
   for (const dir of ["", ...readdirSync(data, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name + "/")]) {
     const file = new URL(dir + name, data);
     if (existsSync(file)) return readFileSync(file, "utf8");
@@ -64,7 +65,7 @@ for (const path of process.argv.slice(2)) {
   const page = await ctx.newPage();
   try {
     await page.goto(START_URL);
-    await page.waitForFunction(() => document.getElementById("doc-meta").textContent.length > 0 && document.getElementById("wf-label").textContent !== "", null, { timeout: 60000 });
+    await page.waitForFunction(() => document.getElementById("doc-meta")?.textContent.length > 0 && document.getElementById("wf-label").textContent !== "", null, { timeout: 60000 });
     row.wellFormed = await page.textContent("#wf-label");
     await page.click("#check-button");
     await page.waitForFunction(() => document.getElementById("valid-label").textContent !== "Prüfe …", null, { timeout: 120000 });

@@ -1,27 +1,29 @@
 // Place dialog: a marked place becomes a placeName, linked to the GND and,
 // where the GND record names one, to GeoNames, and left as „noch nicht
-// verknüpft“ otherwise. The GND is asked only on request and only where the
-// action configures a lookup.
+// verknüpft“ otherwise. The authority search of the edition is asked only on
+// request and only where the action configures a lookup and the edition has
+// a search.
 
 import { wrapChanges } from "./actions.js";
-import { isGndId, searchGnd } from "./gnd.js";
+import { isGndId } from "./gnd.js";
 import { $, arrowNavigation, renderResults, setStatus } from "./ui.js";
 
 /**
  * @param {{
  *   editor: ReturnType<typeof import("./editor.js").createEditor>,
- *   place: typeof import("./source.js").source.place,
+ *   place: any,
+ *   search: import("./person.js").Search | null,
  *   nameOf: (text: string) => string,
  *   tagsOf: (action: import("./actions.js").Action, ref: string, quiet?: boolean) => { open: string, close: string } | null,
  *   onStale: (message: string) => void,
- * }} options `nameOf` turns the selection into a search query, `tagsOf`
+ * }} options `place` is the slot place of the edition, `search` its authority search or null, `nameOf` turns the selection into a search query, `tagsOf`
  * gives the tags of the place action or null when it cannot write them,
  * reporting why unless asked `quiet` for a preview
  * @returns {(sel: { from: number, to: number, text: string, effects?: any[] }, action: import("./actions.js").Action, apply?: (ref: string) => void, currentRef?: string) => void}
  * opens the dialog for a selection with the place action; with `apply` it
  * changes the reference of an existing placeName
  */
-export function createPlaceDialog({ editor, place, nameOf, tagsOf, onStale }) {
+export function createPlaceDialog({ editor, place, search, nameOf, tagsOf, onStale }) {
   const dialog = /** @type {HTMLDialogElement} */ ($("place-dialog"));
   const query = /** @type {HTMLInputElement} */ ($("place-query"));
   const idInput = /** @type {HTMLInputElement} */ ($("place-id"));
@@ -68,11 +70,11 @@ export function createPlaceDialog({ editor, place, nameOf, tagsOf, onStale }) {
 
   async function runSearch() {
     const type = action?.lookup?.gnd;
-    if (!type || !query.value.trim()) return;
+    if (!type || !search || !query.value.trim()) return;
     setStatus(status, "", "Suche in der GND …");
     const asked = session;
     try {
-      const hits = await searchGnd(query.value.trim(), type);
+      const hits = await search(query.value.trim(), type);
       if (asked !== session) return;
       setStatus(status, "", hits.length ? "" : "Keine GND-Treffer. Suchbegriff ändern, eine Kennung eingeben oder ohne Verknüpfung markieren.");
       const list = $("place-results");
@@ -135,7 +137,7 @@ export function createPlaceDialog({ editor, place, nameOf, tagsOf, onStale }) {
     change = apply ?? null;
     $("place-text").textContent = nameOf(sel.text);
     $("place-apply").textContent = apply ? "Ändern" : "Markieren";
-    const lookup = !!placeAction.lookup?.gnd;
+    const lookup = !!placeAction.lookup?.gnd && !!search;
     $("place-lookup").hidden = !lookup;
     query.value = nameOf(sel.text);
     // A change starts from the links the place already has.

@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { readXml, verdictOf } from "../../docs/core/js/wellformed.js";
 
-const LETTER = readFileSync(new URL("../../docs/core/data/o_szd.1222.tei.xml", import.meta.url), "utf8");
+const LETTER = readFileSync(new URL("../editions/szd/data/o_szd.1222.tei.xml", import.meta.url), "utf8");
 const deep = (/** @type {number} */ n) => "<a>".repeat(n) + "</a>".repeat(n);
 const verdict = async (/** @type {string} */ text) => verdictOf(await readXml(text));
 

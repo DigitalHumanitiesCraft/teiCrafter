@@ -1,0 +1,152 @@
+// The check of an edition against core/edition.schema.json and the values
+// the core takes for the slots an edition leaves out. Free of the DOM, so the
+// unit tests run it as the page does. The checker reads the part of JSON
+// Schema the slot schema uses, and the mark x-function for a slot that takes
+// a function, which JSON Schema cannot describe.
+
+/**
+ * @typedef {{ slot: string, reason: string, hint: string }} Problem
+ * @typedef {Record<string, any>} Schema
+ */
+
+const TYPES = {
+  string: (/** @type {unknown} */ v) => typeof v === "string",
+  boolean: (/** @type {unknown} */ v) => typeof v === "boolean",
+  number: (/** @type {unknown} */ v) => typeof v === "number" && Number.isFinite(v),
+  array: (/** @type {unknown} */ v) => Array.isArray(v),
+  object: (/** @type {unknown} */ v) => typeof v === "object" && v !== null && !Array.isArray(v),
+};
+const NAMES = { string: "eine Zeichenkette", boolean: "true oder false", number: "eine Zahl", array: "eine Liste", object: "ein Objekt" };
+
+/**
+ * Every problem of an edition, each naming its slot, what is wrong and what
+ * is expected. An empty list means the editor may start.
+ * @param {unknown} edition the default export of edition/edition.js
+ * @param {Schema} schema the parsed edition.schema.json
+ * @returns {Problem[]}
+ */
+export function checkEdition(edition, schema) {
+  /** @type {Problem[]} */
+  const problems = [];
+  if (!TYPES.object(edition)) {
+    problems.push({ slot: "edition.js", reason: "exportiert kein Objekt als default", hint: "Erwartet wird `export default { name: \"…\", … }`." });
+    return problems;
+  }
+  visit(edition, schema, "", schema, problems);
+  return problems;
+}
+
+/**
+ * @param {unknown} value @param {Schema} node @param {string} path
+ * @param {Schema} root @param {Problem[]} problems
+ * @param {Record<string, unknown>} [parent] the object that holds the value, whose `flags` belong to a pattern
+ */
+function visit(value, node, path, root, problems, parent) {
+  const resolved = node.$ref ? { ...resolve(root, node.$ref), description: node.description ?? resolve(root, node.$ref).description } : node;
+  const slot = path || "edition";
+  const hint = (/** @type {string} */ expected) => [expected, resolved.description].filter(Boolean).join(" ");
+  if (resolved["x-function"]) {
+    if (typeof value !== "function") problems.push({ slot, reason: "ist keine Funktion", hint: hint(`Erwartet wird eine Funktion ${resolved["x-function"]}.`) });
+    return;
+  }
+  const type = /** @type {keyof typeof TYPES | undefined} */ (resolved.type);
+  if (type && !TYPES[type](value)) {
+    problems.push({ slot, reason: `ist ${describe(value)}`, hint: hint(`Erwartet wird ${NAMES[type]}.`) });
+    return;
+  }
+  if (type === "string") {
+    const s = /** @type {string} */ (value);
+    if (resolved.minLength && s.length < resolved.minLength) problems.push({ slot, reason: "ist leer", hint: hint("Erwartet wird eine Zeichenkette, die nicht leer ist.") });
+    else if (resolved.pattern && !new RegExp(resolved.pattern, "u").test(s)) problems.push({ slot, reason: `hat nicht die Form ${resolved.pattern}`, hint: hint("") });
+    if (resolved["x-regex"]) {
+      const flags = typeof parent?.flags === "string" && /^[gimsuy]*$/.test(parent.flags) ? parent.flags : "";
+      try {
+        new RegExp(s, flags);
+      } catch (err) {
+        problems.push({ slot, reason: `ist kein gültiger regulärer Ausdruck (${err instanceof Error ? err.message : err})`, hint: hint("Erwartet wird ein regulärer Ausdruck in der Schreibweise von JavaScript.") });
+      }
+    }
+  }
+  if (type === "array") {
+    const list = /** @type {unknown[]} */ (value);
+    if (resolved.minItems && list.length < resolved.minItems) problems.push({ slot, reason: "ist leer", hint: hint(`Erwartet werden mindestens ${resolved.minItems} Einträge.`) });
+    if (resolved.items) list.forEach((item, i) => visit(item, resolved.items, `${slot}[${i}]`, root, problems));
+  }
+  if (type === "object") {
+    const object = /** @type {Record<string, unknown>} */ (value);
+    const properties = resolved.properties ?? {};
+    for (const name of resolved.required ?? []) {
+      if (!(name in object) || object[name] === undefined) problems.push({ slot: join(path, name), reason: "fehlt", hint: hint(`${slot === "edition" ? "Die Edition" : slot} braucht ${name}.`) });
+    }
+    for (const [name, child] of Object.entries(object)) {
+      if (child === undefined) continue;
+      if (Object.hasOwn(properties, name)) visit(child, properties[name], join(path, name), root, problems, object);
+      else if (resolved.additionalProperties === false) problems.push({ slot: join(path, name), reason: "ist kein bekannter Slot", hint: `Bekannt sind ${Object.keys(properties).join(", ")}.` });
+      else if (TYPES.object(resolved.additionalProperties)) visit(child, resolved.additionalProperties, join(path, name), root, problems);
+    }
+  }
+}
+
+/** @param {string} path @param {string} name */
+const join = (path, name) => (path ? `${path}.${name}` : name);
+
+/** @param {Schema} root @param {string} ref a pointer of the form #/$defs/name */
+function resolve(root, ref) {
+  const node = ref.replace(/^#\//, "").split("/").reduce((/** @type {any} */ n, key) => n?.[key], root);
+  if (!node) throw new Error(`edition.schema.json: ${ref} is not defined`);
+  return node;
+}
+
+/** @param {unknown} value */
+function describe(value) {
+  if (value === null) return "null";
+  if (Array.isArray(value)) return "eine Liste";
+  if (typeof value === "function") return "eine Funktion";
+  if (typeof value === "object") return "ein Objekt";
+  return `${typeof value === "string" ? "die Zeichenkette" : "der Wert"} ${JSON.stringify(value)}`;
+}
+
+/** The TEI All schema of the core, for an edition that names none. Its path is relative to index.html. */
+export const TEI_ALL = { url: "core/schemas/tei-p5-4.11.0/tei_all.rng", label: "TEI All (P5 4.11.0)", fallback: true };
+
+/** The text view of the core, which an edition changes property by property. */
+const TEXT_VIEW = {
+  root: "body",
+  lineBreak: "lb",
+  pageBreak: "pb",
+  blocks: ["div", "p", "head", "ab", "lg", "l", "list", "item", "opener", "closer", "dateline", "salute", "signed", "postscript", "note", "table", "row", "fw"],
+  marks: {},
+  linked: [],
+  delimiters: [],
+  badges: [],
+};
+
+/**
+ * The edition with the value of the core for every slot it leaves out. A slot
+ * whose feature is off stays null, and the composition root asks for it
+ * before it uses it.
+ * @param {Record<string, any>} edition an edition that passed checkEdition
+ */
+export function withDefaults(edition) {
+  return {
+    product: "teiCrafter",
+    storageKey: "teicrafter",
+    documents: null,
+    collections: [],
+    titleParts: (/** @type {string} */ title) => ({ title, shelfmark: "" }),
+    manifestFor: () => null,
+    documentDate: () => null,
+    elements: [],
+    actions: null,
+    schemas: [TEI_ALL],
+    person: null,
+    organisation: null,
+    place: null,
+    authoritySearch: null,
+    editorRecord: null,
+    review: null,
+    openWork: {},
+    ...edition,
+    textView: { ...TEXT_VIEW, ...edition.textView },
+  };
+}

@@ -126,8 +126,8 @@ test("a newly chosen file is written without comparison", async () => {
 // TC-FID-03: a public document of the working set that holds ASCII characters
 // only, so its UTF-16 bytes are valid UTF-8 and nothing but the encoding check
 // can refuse them, and the example letter, whose UTF-16 bytes are not.
-const ASCII_DOCUMENT = readFileSync(new URL("../../docs/core/data/korrespondenzen/o_szd.1481.tei.xml", import.meta.url));
-const LETTER = readFileSync(new URL("../../docs/core/data/o_szd.1222.tei.xml", import.meta.url));
+const ASCII_DOCUMENT = readFileSync(new URL("../editions/szd/data/korrespondenzen/o_szd.1481.tei.xml", import.meta.url));
+const LETTER = readFileSync(new URL("../editions/szd/data/o_szd.1222.tei.xml", import.meta.url));
 const utf16 = (/** @type {Buffer} */ file, /** @type {"le" | "be"} */ order) => {
   const le = Buffer.from(file.toString("utf8"), "utf16le");
   return new Uint8Array(order === "le" ? le : Buffer.from(le).swap16());
@@ -204,7 +204,7 @@ test("TC-FID-03 a UTF-32 file without a byte order mark is refused as UTF-32, al
 });
 
 test("TC-FID-05 a dropped file opens by the ending the file input names, in any letter case, and never by a media type or without an ending", () => {
-  const accept = readFileSync(new URL("../../docs/core/index.html", import.meta.url), "utf8").match(/id="tei-file" type="file" accept="([^"]+)"/)?.[1] ?? "";
+  const accept = readFileSync(new URL("../../docs/core/shell.html", import.meta.url), "utf8").match(/id="tei-file" type="file" accept="([^"]+)"/)?.[1] ?? "";
   const endings = endingsOf(accept);
   assert.deepEqual(endings, [".xml"]);
   for (const name of ["o_szd.1222.xml", "o_szd.1222.XML", "o_szd.1222.tei.xml", "Brief.Xml"]) assert.equal(hasEnding(endings, name), true, name);

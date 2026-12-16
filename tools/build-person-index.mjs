@@ -1,4 +1,4 @@
-// Builds docs/data/register/szd-persons.json from the person index of Stefan Zweig
+// Builds edition/register/szd-persons.json of the SZD edition from the person index of Stefan Zweig
 // Digital (GAMS object o:szd.personen, CC BY 4.0), so the editor searches a
 // small prebuilt list instead of parsing the TEI at runtime.
 //
@@ -12,7 +12,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { fold } from "../docs/core/js/register.js";
 
 const SOURCE = "https://gams.uni-graz.at/o:szd.personen/TEI_SOURCE";
-const OUT = new URL("../docs/core/data/register/szd-persons.json", import.meta.url);
+const OUT = new URL("../test/editions/szd/edition/register/szd-persons.json", import.meta.url);
 
 const text = (s) => (s ?? "").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
 const decode = (s) => s.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'");

@@ -6,7 +6,8 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { loadActions } from "../../docs/core/js/actions.js";
 import { sameLineBreaks } from "../../docs/core/js/editor.js";
-import { openWorkFor, source } from "../../docs/core/js/source.js";
+import { openWorkFor } from "../../docs/core/js/openwork.js";
+import source from "../editions/szd/edition/edition.js";
 import { openSpots } from "../../docs/core/js/state.js";
 import { drawnQuote, hasLineBreaks, plainText, REFUSED, textView } from "../../docs/core/js/textview.js";
 import { escapeText } from "../../docs/core/js/lib/escape.js";
@@ -14,9 +15,9 @@ import { TEI_NS, wellFormed, withDocument } from "./parsers.mjs";
 import { referenceEnd } from "../../docs/core/js/lib/xmlscan.js";
 import { defaultKeymap, EditorSelection, EditorState, EditorView, history, historyKeymap, keymap } from "../../docs/core/vendor/codemirror/codemirror.js";
 
-const LETTER = readFileSync(new URL("../../docs/core/data/o_szd.1222.tei.xml", import.meta.url), "utf8");
+const LETTER = readFileSync(new URL("../editions/szd/data/o_szd.1222.tei.xml", import.meta.url), "utf8");
 const EVIDENCE = readFileSync(new URL("../evidence/review/o_szd.1222/o_szd.1222.geprueft.tei.xml", import.meta.url), "utf8");
-const openWork = openWorkFor(loadActions(JSON.parse(readFileSync(new URL("../../docs/core/data/actions.json", import.meta.url), "utf8"))));
+const openWork = openWorkFor(loadActions(JSON.parse(readFileSync(new URL("../editions/szd/edition/actions.json", import.meta.url), "utf8"))), source.openWork);
 const refusals = [];
 const hooks = { openWork: (/** @type {string} */ t) => openSpots(t, openWork), onRefuse: (/** @type {string} */ m) => refusals.push(m), onPage: () => {}, onMarkKey: () => {} };
 
@@ -1562,8 +1563,8 @@ test("TC-SEC-02 in a document with CRLF line ends the caret stands right behind 
 const BETWEEN = "Nichts geschrieben: Die Auswahl beginnt zwischen Absätzen oder Seiten, vor dem ersten oder hinter dem letzten Text, wo kein Text stehen kann. Einen markierten Seitenumbruch entfernen Rücktaste und Entf.";
 
 test("TC-SEC-02 typing or pasting over a selection between blocks or pages is refused with the reason, and Backspace on a selected page break removes it", async () => {
-  const paper = readFileSync(new URL("../../docs/core/data/aufsatzablage/o_szd.2412.tei.xml", import.meta.url), "utf8");
-  const card = readFileSync(new URL("../../docs/core/data/lebensdokumente/o_szd.153.tei.xml", import.meta.url), "utf8");
+  const paper = readFileSync(new URL("../editions/szd/data/aufsatzablage/o_szd.2412.tei.xml", import.meta.url), "utf8");
+  const card = readFileSync(new URL("../editions/szd/data/lebensdokumente/o_szd.153.tei.xml", import.meta.url), "utf8");
   const pb3 = paper.indexOf('<pb n="3"');
   const pb3End = paper.indexOf("/>", pb3) + 2;
   const div = card.indexOf(">", card.indexOf("<div")) + 1;

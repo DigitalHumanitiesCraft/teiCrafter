@@ -3,7 +3,8 @@
 // working set is repeated inside its body up to each size and served in place
 // of the start document, so nothing is written to disk.
 //
-// Run with the server up:  node size-check.mjs [sizes in MB, default 0.3 1 5 20]
+// Run with the SZD edition served, node test/serve.mjs --edition test/editions/szd,
+// then: node test/size-check.mjs [sizes in MB, default 0.3 1 5 20]
 // Prints one row per size: the check after each typing pause (parse and open
 // work), validation with the schema already prepared, switching to the text
 // view, and the JS heap. The first row also reports the schema preparation.
@@ -47,7 +48,7 @@ for (const mb of sizes) {
   const row = { MB: (text.length / 1e6).toFixed(1) };
   try {
     await page.goto(START_URL);
-    await page.waitForFunction(() => document.getElementById("doc-meta").textContent.length > 0 && document.getElementById("wf-label").textContent === "Wohlgeformt", null, { timeout: 300000 });
+    await page.waitForFunction(() => document.getElementById("doc-meta")?.textContent.length > 0 && document.getElementById("wf-label").textContent === "Wohlgeformt", null, { timeout: 300000 });
     const validate = async () => {
       const t = Date.now();
       await page.evaluate(() => (window.__maxStall = 0));
@@ -63,11 +64,12 @@ for (const mb of sizes) {
     Object.assign(
       row,
       await page.evaluate(async (doc) => {
-        const { parseXml } = await import("./js/tei.js");
-        const { openSpots } = await import("./js/state.js");
-        const { openWorkFor } = await import("./js/source.js");
-        const { loadActions } = await import("./js/actions.js");
-        const work = openWorkFor(loadActions(await (await fetch("./data/actions.json")).json()));
+        const { parseXml } = await import("./core/js/tei.js");
+        const { openSpots } = await import("./core/js/state.js");
+        const { openWorkFor } = await import("./core/js/openwork.js");
+        const { default: source } = await import("./edition/edition.js");
+        const { loadActions } = await import("./core/js/actions.js");
+        const work = openWorkFor(loadActions(await (await fetch("./edition/actions.json")).json()), source.openWork);
         const t0 = performance.now();
         parseXml(doc);
         const t1 = performance.now();

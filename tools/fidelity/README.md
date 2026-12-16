@@ -2,7 +2,7 @@
 
 This folder holds an independent check of requirement TC-FID-01 of the [specification](../../knowledge/specification.md#fidelity): a UTF-8 TEI file opened and saved without an edit is byte-identical, including a byte order mark, line endings, the final line break, character references, quoting and the form of empty elements.
 
-The judge is `fidelity.py`, a Python program that uses the standard library and lxml and shares no code with the editor. The editor's own code opens and saves every file: `test/fidelity/bind.mjs` starts the editor of `docs/core/` in Chromium through Playwright, opens each file through the address parameter `?doc=`, and clicks save without an edit. The binding records the bytes the save handed to the file handle and the text the editor holds. The judge compares both with the bytes of the file. For every file it also establishes which features of the [feature matrix](CORPUS.md#feature-matrix) the file shows, and it reports which features the corpus shows and which it does not.
+The judge is `fidelity.py`, a Python program that uses the standard library and lxml and shares no code with the editor. The editor's own code opens and saves every file: `test/fidelity/bind.mjs` starts the editor of `docs/core/` with the SZD edition of `test/editions/szd/` in Chromium through Playwright, opens each file through the address parameter `?doc=`, and clicks save without an edit. The binding records the bytes the save handed to the file handle and the text the editor holds. The judge compares both with the bytes of the file. For every file it also establishes which features of the [feature matrix](CORPUS.md#feature-matrix) the file shows, and it reports which features the corpus shows and which it does not.
 
 ## Run
 

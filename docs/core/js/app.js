@@ -5,6 +5,7 @@
 import { checkAgainstSchema, elementSuggestions, loadActions, offered, tags, withAttributes, wrapChanges } from "./actions.js";
 import { showChanges } from "./changes.js";
 import { createDateDialog } from "./datedialog.js";
+import { parseDate } from "./dates.js";
 import { conflictMarkers } from "./diff.js";
 import { createDocumentList } from "./docs.js";
 import { createEditor } from "./editor.js";
@@ -15,12 +16,13 @@ import { createActionMenu } from "./menu.js";
 import { createPersonDialog } from "./person.js";
 import { createPlaceDialog } from "./place.js";
 import { declarationEdits, dropProposal, proposalField } from "./proposals.js";
-import { registerEntry } from "./register.js";
+import { fold, registerEntry } from "./register.js";
 import { createReview } from "./review.js";
 import { schemaChecker } from "./schema.js";
 import { createSettings } from "./settings.js";
 import { createWorkerClient } from "./lib/worker-client.js";
-import { openWorkFor, source } from "./source.js";
+import { openWorkFor } from "./openwork.js";
+import { edition } from "./slots.js";
 import { attachSplit } from "./split.js";
 import { openSpotsField, openSpotsIn, setOpenSpots } from "./spots.js";
 import { acceptanceEdits, scannedFacts, withdrawalEdits, workChangeEdits, workingState, writeProblem } from "./state.js";
@@ -119,14 +121,14 @@ window.addEventListener("unhandledrejection", (e) => unhandled(e.reason));
 // Per-browser conveniences; blocked storage only loses the preference.
 const remembered = (/** @type {string} */ key) => {
   try {
-    return localStorage.getItem(`${source.storageKey}:${key}`);
+    return localStorage.getItem(`${edition.storageKey}:${key}`);
   } catch {
     return null;
   }
 };
 const remember = (/** @type {string} */ key, /** @type {string} */ value) => {
   try {
-    localStorage.setItem(`${source.storageKey}:${key}`, value);
+    localStorage.setItem(`${edition.storageKey}:${key}`, value);
   } catch {
     // Not persisted; the choice holds for this session.
   }
@@ -176,14 +178,14 @@ let actions = [];
 /** The registry as plain data, as the check worker receives it; a new object for every change of the registry. @type {any[]} */
 let actionsData = [];
 /** @type {import("./state.js").Detector[]} */
-let openWork = openWorkFor([]);
+let openWork = openWorkFor([], edition.openWork);
 
-// The schema: the strictest of the source configuration that loads (ADR-014).
+// The schema: the strictest of the edition that loads (ADR-014).
 // The worker compiles it right away, so the first validation finds it ready.
 const validator = createValidator(LIMITS.validation);
-const schemaReady = chooseSchema(source.schemas);
+const schemaReady = chooseSchema(edition.schemas);
 schemaReady.then((schema) => validator.prepare(schema.url)).catch(() => {});
-const schemaNames = source.schemas.map((s) => s.label).join(", ");
+const schemaNames = edition.schemas.map((s) => s.label).join(", ");
 
 /** What a valid result says about the schema it was checked against. @param {Awaited<typeof schemaReady>} schema */
 function schemaNote(schema) {
@@ -194,18 +196,22 @@ function schemaNote(schema) {
 
 /** Reads data/actions.json and refuses the actions the schema does not know. */
 async function loadRegistry() {
-  const text = await fetch(source.actions).then((r) => (r.ok ? r.text() : Promise.reject(new Error(`Status ${r.status}`))));
+  const text = await fetch(edition.actions).then((r) => (r.ok ? r.text() : Promise.reject(new Error(`Status ${r.status}`))));
   let json;
   try {
     json = JSON.parse(text);
   } catch (err) {
-    throw new Error(`${source.actions} ist kein gültiges JSON: ${err instanceof Error ? err.message : err}`);
+    throw new Error(`${edition.actions} ist kein gültiges JSON: ${err instanceof Error ? err.message : err}`);
   }
   const loaded = loadActions(json);
   try {
     checkAgainstSchema(loaded, schemaChecker((await schemaReady).text));
   } catch (err) {
     for (const a of loaded) a.refused ||= `Kein Schema geladen (${schemaNames}) ${err instanceof Error ? `: ${err.message}` : ""}, daher bleibt die Aktion aus.`;
+  }
+  // A dialog whose slot the edition leaves out is off, and so is an action that opens it.
+  for (const a of loaded) {
+    if ((a.dialog === "person" || a.dialog === "organisation" || a.dialog === "place") && !edition[a.dialog]) a.refused ||= `Die Edition richtet den Dialog ${a.dialog} nicht ein, daher bleibt die Aktion aus.`;
   }
   return { text, actions: loaded, comment: json.$comment };
 }
@@ -257,7 +263,7 @@ function checkSpots(text) {
       text,
       actions: sent,
       document: opened,
-      answer: patterns.request({ kind: "spots", text, actions: sent }, { limit: LIMITS.patterns, key: "spots" }).then((r) => (!r.ok && r.cause === "superseded" ? null : r)),
+      answer: patterns.request({ kind: "spots", text, actions: sent, rules: edition.openWork }, { limit: LIMITS.patterns, key: "spots" }).then((r) => (!r.ok && r.cause === "superseded" ? null : r)),
     };
     // A request is superseded only by a newer one, which has taken its place here by then, so a text that returns is asked again.
     askingSpots = request;
@@ -309,7 +315,7 @@ function currentSpots() {
 function applyActions(list) {
   actions = list;
   actionsData = JSON.parse(JSON.stringify(list));
-  openWork = openWorkFor(list);
+  openWork = openWorkFor(list, edition.openWork);
   const refused = list.filter((a) => a.refused).length;
   const on = list.filter((a) => a.enabled && !a.refused).length;
   $("actions-button").dataset.tip = `Annotationsaktionen einrichten\n${on} eingeschaltet${refused ? `, ${refused} nicht geladen` : ""}`;
@@ -321,13 +327,28 @@ function applyActions(list) {
 }
 
 let editorReady = false;
-const settings = createSettings({ path: source.actions, load: loadRegistry, onChange: applyActions });
-try {
-  await settings.init();
-} catch (err) {
+// From here the interface answers. js/boot.js starts this module once the
+// edition has passed its check, which can be after the load event of the
+// page, so whoever drives the page waits for this mark instead.
+document.documentElement.dataset.started = "";
+
+// An edition without an action registry offers no actions, and no control to set them up.
+const settings = createSettings({ path: edition.actions ?? "", load: loadRegistry, onChange: applyActions });
+if (!edition.actions) {
   applyActions([]);
-  report("error", `Aktionen nicht geladen: ${err instanceof Error ? err.message : err}`);
+  $("actions-button").hidden = true;
+} else {
+  try {
+    await settings.init();
+  } catch (err) {
+    applyActions([]);
+    report("error", `Aktionen nicht geladen: ${err instanceof Error ? err.message : err}`);
+  }
 }
+// An edition without review roles loads no proposals.
+if (!edition.review) $("proposals-button").hidden = true;
+// The header names the editor of the edition until a document is open.
+$("doc-title").textContent = edition.product;
 
 /** @type {string[]} */
 let pageLabels = [];
@@ -407,7 +428,7 @@ let tv = null;
 let scrollFrame = 0;
 
 const editor = createEditor($("editor"), {
-  elements: elementSuggestions(actions, source.elements),
+  elements: elementSuggestions(actions, edition.elements),
   // The reading version offers no command of the editor and no edit: no keyboard opens and no caret writes.
   keys: reading
     ? []
@@ -465,17 +486,20 @@ viewer.onError((message) => {
   toggleSource(true);
 });
 
-attachSplit({ workspace: $("workspace"), splitter: $("splitter"), hide: $("facs-hide"), show: $("facs-show"), storageKey: `${source.storageKey}:split` });
+attachSplit({ workspace: $("workspace"), splitter: $("splitter"), hide: $("facs-hide"), show: $("facs-show"), storageKey: `${edition.storageKey}:split` });
 
 const stale = (/** @type {string} */ message) => report("error", message);
 
 // The pseudonymous editor (ADR-018). The code becomes part of an xml:id, so
 // only a short NCName-safe code is accepted; the hint asks for no real name.
+// An edition without an editor record asks for no code and records no work.
 const PSEUDONYM = /^[A-Za-z][A-Za-z0-9_-]{0,15}$/;
-let pseudonym = PSEUDONYM.test(remembered("pseudonym") ?? "") ? /** @type {string} */ (remembered("pseudonym")) : "";
+const recording = !!edition.editorRecord;
+let pseudonym = recording && PSEUDONYM.test(remembered("pseudonym") ?? "") ? /** @type {string} */ (remembered("pseudonym")) : "";
 /** Whether the person chose to work without a code; it holds for the session of this tab. */
-const DECLINED = `${source.storageKey}:pseudonym-declined`;
+const DECLINED = `${edition.storageKey}:pseudonym-declined`;
 let declined = (() => {
+  if (!recording) return true;
   try {
     return sessionStorage.getItem(DECLINED) === "1";
   } catch {
@@ -486,7 +510,7 @@ let declined = (() => {
 /** The header shows a code once there is one, or that the person works without one, quietly, as the way to change it. */
 function showPseudonym() {
   const label = pseudonym || (declined ? "Ohne Kürzel" : "");
-  $("editor-button").hidden = !label;
+  $("editor-button").hidden = !recording || !label;
   $("editor-label").textContent = label;
   $("editor-button").setAttribute("aria-label", pseudonym ? `Kürzel ${pseudonym}` : label);
   $("editor-button").dataset.tip = pseudonym
@@ -565,7 +589,7 @@ $("editor-form").addEventListener("submit", (/** @type {SubmitEvent} */ e) => {
  */
 function workRecordEdits(/** @type {string} */ text) {
   if (!pseudonym) return { edits: [], reason: "" };
-  const { id, xml, note } = source.editorRecord;
+  const { id, xml, note } = edition.editorRecord;
   const declared = declarationEdits(text, [{ id: id(pseudonym), xml: xml(pseudonym) }]);
   const work = workChangeEdits(text, { date: localDate(), who: id(pseudonym), note });
   const reason = declared.reason || work.reason;
@@ -687,7 +711,7 @@ const files = createFiles({
         : `der Text beim Speichern nicht als wohlgeformt bestätigt war: Der Parser des Browsers las ihn als nicht wohlgeformt, und die Prüfung der Wohlgeformtheit ${known.ended ? "war für ihn ohne Ergebnis geblieben" : "hatte für ihn noch kein Ergebnis"}`;
       notes.push(`Die Bearbeitung als ${pseudonym} wurde nicht vermerkt, weil ${why}. Der Eintrag wird mit dem nächsten Speichern eines wohlgeformten Textes geschrieben.`);
     } else if (record.edits.length) {
-      const id = source.editorRecord.id(pseudonym);
+      const id = edition.editorRecord.id(pseudonym);
       const checked = checkedPlan([...edits, ...record.edits], { wasWellFormed, pointers: [id], status: edits.length ? "draft" : undefined });
       if (checked.problem) {
         complete = false;
@@ -772,27 +796,32 @@ function tagsOf(action, attrs, what, quiet = false) {
   }
 }
 
+/** The authority search of the edition, with the folding of the register search; null without one, which asks no service. */
+const search = edition.authoritySearch ? (/** @type {string} */ query, /** @type {string} */ type) => edition.authoritySearch(query, type, { fold }) : null;
+
 const openPersonDialog = createPersonDialog({
   editor,
-  person: source.person,
+  person: edition.person,
+  search,
   tagsOf: (ref, authority, quiet) => {
-    const kind = authority === source.organisation ? "organisation" : "person";
+    const kind = authority === edition.organisation ? "organisation" : "person";
     return tagsOf(actionFor(kind), { ref }, authority.title, quiet);
   },
   onStale: stale,
 });
 const openPlaceDialog = createPlaceDialog({
   editor,
-  place: source.place,
-  nameOf: source.person.nameOf,
+  place: edition.place,
+  search,
+  nameOf: edition.person?.nameOf ?? ((/** @type {string} */ text) => text.trim()),
   tagsOf: (action, ref, quiet) => tagsOf(action, { ref }, action.label, quiet),
   onStale: stale,
 });
-const openDateDialog = createDateDialog({ editor, onStale: stale, documentDate: () => source.documentDate(editor.docText()) });
+const openDateDialog = createDateDialog({ editor, onStale: stale, documentDate: () => edition.documentDate(editor.docText(), { parseDate }) });
 
 const menu = createActionMenu({
   editor,
-  lineBreak: source.textView.lineBreak,
+  lineBreak: edition.textView.lineBreak,
   // The action that resolves the open spot the selection is, known without asking the patterns.
   spotAction() {
     if (spotState() !== "ok") return null;
@@ -803,7 +832,7 @@ const menu = createActionMenu({
   },
   onDialog(action, sel) {
     if (action.dialog === "person") openPersonDialog(sel);
-    else if (action.dialog === "organisation") openPersonDialog(sel, undefined, source.organisation);
+    else if (action.dialog === "organisation") openPersonDialog(sel, undefined, edition.organisation);
     else if (action.dialog === "place") openPlaceDialog(sel, action);
     else if (action.dialog === "date") openDateDialog(sel, action);
   },
@@ -849,9 +878,9 @@ function rememberFileAnswer() {
 }
 
 createDocumentList({
-  index: source.documents,
-  collections: source.collections,
-  titleParts: source.titleParts,
+  index: edition.documents,
+  collections: edition.collections,
+  titleParts: edition.titleParts,
   current: () => ({ path: files.path, open: spotsInText(), status: statusRead ? docStatus : null, ready: updateDocState().state === "ready" }),
   answered: (path) => {
     const answer = fileAnswers.get(path);
@@ -924,7 +953,7 @@ function setOpenWork(state, label, count = "", kinds = "") {
 
 /** The file name is known even when the document cannot be parsed. It is the description of the title for assistive technology, and the tooltip of saving shows it. */
 function showMeta() {
-  $("doc-meta").textContent = [files.name, source.name].filter(Boolean).join(" | ");
+  $("doc-meta").textContent = [files.name, edition.name].filter(Boolean).join(" | ");
 }
 
 /** Whether the last validation ran on exactly the text in the editor. */
@@ -1082,7 +1111,7 @@ function render() {
   const problems = [...references.filter((problem) => !problem.inherited), ...schemaProblems, ...references.filter((problem) => problem.inherited)];
   showStatus([...noticeMessages(text), ...problems, ...spotMessages()], validated() && !schemaProblems.length ? validSummary : "");
   editor.setProblems(problems);
-  $("doc-title").textContent = source.titleParts(known.facts.title).title || files.name;
+  $("doc-title").textContent = edition.titleParts(known.facts.title).title || files.name;
   docStatus = known.facts.status;
   statusRead = true;
   statusOf = { text, status: known.facts.status };
@@ -1260,14 +1289,14 @@ $("accept").addEventListener("click", async () => {
     return;
   }
   const text = editor.docText();
-  const who = pseudonym ? source.editorRecord.id(pseudonym) : undefined;
-  const { edits, reason } = acceptanceEdits(text, { date: localDate(), note: `Abgenommen im ${source.product}.`, who });
+  const who = pseudonym ? edition.editorRecord.id(pseudonym) : undefined;
+  const { edits, reason } = acceptanceEdits(text, { date: localDate(), note: `Abgenommen im ${edition.product}.`, who });
   if (!edits.length) {
     report("error", `Nicht abgenommen: ${reason || "Die Abnahme hat im teiHeader keinen Platz"}.`);
     return;
   }
   // The record names its editor, so the editor is declared in the same step.
-  const declared = who ? declarationEdits(text, [{ id: who, xml: source.editorRecord.xml(pseudonym) }]) : { edits: [], reason: "" };
+  const declared = who ? declarationEdits(text, [{ id: who, xml: edition.editorRecord.xml(pseudonym) }]) : { edits: [], reason: "" };
   if (declared.reason) {
     report("error", `Nicht abgenommen: Der Eintrag der Abnahme verweist auf ${who}, das sich nicht eintragen lässt: ${declared.reason}.`);
     return;
@@ -1384,14 +1413,14 @@ document.addEventListener("keydown", (e) => {
  * @param {"person" | "organisation" | "place"} dialog @param {string} ref
  */
 async function identify(dialog, ref) {
-  const authority = dialog === "person" ? source.person : dialog === "organisation" ? source.organisation : null;
+  const authority = dialog === "person" ? edition.person : dialog === "organisation" ? edition.organisation : null;
   const id = authority?.registerIdOf(ref) ?? "";
   if (authority && id) {
     const entry = await registerEntry(authority.register, id).catch(() => null);
     return [entry?.name, entry?.dates, id].filter(Boolean).join(" | ");
   }
-  const gnd = (authority ?? source.place).gndOf(ref);
-  const geonames = dialog === "place" ? source.place.geonamesOf(ref) : "";
+  const gnd = (authority ?? edition.place)?.gndOf(ref) ?? "";
+  const geonames = dialog === "place" ? (edition.place?.geonamesOf(ref) ?? "") : "";
   return [gnd && `GND ${gnd}`, geonames && `GeoNames ${geonames}`].filter(Boolean).join(" | ") || ref;
 }
 
@@ -1400,7 +1429,7 @@ const card = createMarkCard({
   markAt: (pos) => tv?.markAt(editor.state, pos) ?? null,
   describe: (mark) =>
     describeMark(mark, actionForElement(mark.name), {
-      fallbackTitle: source.textView.marks[/** @type {keyof typeof source.textView.marks} */ (mark.name)] ?? mark.name,
+      fallbackTitle: edition.textView.marks[/** @type {keyof typeof edition.textView.marks} */ (mark.name)] ?? mark.name,
       identify,
     }),
   onChange(mark) {
@@ -1422,8 +1451,8 @@ const card = createMarkCard({
       editor.replace(mark.openFrom, mark.openTo, next.tag);
     };
     const ref = attributeOf(mark.attrs, "ref");
-    if (action.dialog === "person") openPersonDialog(sel, (r) => change({ ref: r || null }), source.person, ref);
-    else if (action.dialog === "organisation") openPersonDialog(sel, (r) => change({ ref: r || null }), source.organisation, ref);
+    if (action.dialog === "person") openPersonDialog(sel, (r) => change({ ref: r || null }), edition.person, ref);
+    else if (action.dialog === "organisation") openPersonDialog(sel, (r) => change({ ref: r || null }), edition.organisation, ref);
     else if (action.dialog === "place") openPlaceDialog(sel, action, (r) => change({ ref: r || null }), ref);
     else if (action.dialog === "date") {
       const attrs = Object.fromEntries(action.attributes.map(({ name }) => [name, attributeOf(mark.attrs, name)]));
@@ -1438,10 +1467,10 @@ const review = createReview({
   editor,
   documentId: () => {
     const { doc } = parseXml(editor.text);
-    return doc ? source.review.documentId(documentFacts(doc).idnos) : "";
+    return doc && edition.review ? edition.review.documentId(documentFacts(doc).idnos) : "";
   },
   actions: () => actions.filter((a) => !a.refused),
-  lineBreak: source.textView.lineBreak,
+  lineBreak: edition.textView.lineBreak,
   async describe(p) {
     const action = actionForElement(p.element);
     const title = action?.label ?? p.element;
@@ -1459,7 +1488,7 @@ const review = createReview({
     const action = actionForElement(p.element);
     const text = editor.docText();
     if (!action || text.slice(p.from, p.to) !== p.text) return "Der Vorschlag passt nicht mehr zum Text und wurde nicht übernommen.";
-    const { producer, reviewer } = source.review;
+    const { producer, reviewer } = edition.review;
     // Markup whose @resp points to undeclared roles is not written at all.
     const declared = declarationEdits(text, [producer, reviewer]);
     if (declared.reason) return `Der Vorschlag ist nicht übernommen, weil sich die Rollen für @resp nicht eintragen lassen: ${declared.reason}.`;
@@ -1483,8 +1512,8 @@ const review = createReview({
     const sel = { from: p.from, to: p.to, text: p.text, effects: [dropProposal.of(p.id)] };
     editor.select(p.from, p.to);
     const ref = p.attributes.ref ?? "";
-    if (action.dialog === "person") openPersonDialog(sel, undefined, source.person, ref);
-    else if (action.dialog === "organisation") openPersonDialog(sel, undefined, source.organisation, ref);
+    if (action.dialog === "person") openPersonDialog(sel, undefined, edition.person, ref);
+    else if (action.dialog === "organisation") openPersonDialog(sel, undefined, edition.organisation, ref);
     else if (action.dialog === "place") openPlaceDialog(sel, action, undefined, ref);
     else if (action.dialog === "date") openDateDialog(sel, action);
   },
@@ -1515,7 +1544,7 @@ const hooks = {
 
 /** The layout a document opens in: the remembered choice for its kind, else lines where it marks line breaks. */
 function layoutFor(/** @type {string} */ text) {
-  const kind = hasLineBreaks(text, source.textView) ? "lb" : "plain";
+  const kind = hasLineBreaks(text, edition.textView) ? "lb" : "plain";
   const stored = remembered(`layout:${kind}`);
   return stored === "lines" || stored === "flow" ? stored : kind === "lb" ? "lines" : "flow";
 }
@@ -1534,7 +1563,7 @@ function setView(next, { remember: keep = true, layout: chosen } = {}) {
   mode = next;
   if (next === "text") {
     layout = chosen ?? layoutFor(editor.text);
-    tv = textView(source.textView, hooks, layout);
+    tv = textView(edition.textView, hooks, layout);
     editor.present(tv.extension);
     // A caret inside hidden markup moves to the visible text after it.
     const { from, to } = editor.selection();
@@ -1624,7 +1653,7 @@ $("view-text").addEventListener("click", async () => {
 });
 for (const [id, value] of /** @type {const} */ ([["layout-lines", "lines"], ["layout-flow", "flow"]])) {
   $(id).addEventListener("click", async () => {
-    remember(`layout:${hasLineBreaks(editor.text, source.textView) ? "lb" : "plain"}`, value);
+    remember(`layout:${hasLineBreaks(editor.text, edition.textView) ? "lb" : "plain"}`, value);
     await check();
     setView("text", { layout: value });
   });
@@ -1711,7 +1740,7 @@ function documentOpened(notice) {
 function showFacsimile(facts) {
   if (facsimileOf === opened || iiifInput.value) return;
   facsimileOf = opened;
-  const manifest = source.manifestFor(facts.idnos);
+  const manifest = edition.manifestFor(facts.idnos);
   if (manifest) {
     iiifInput.value = manifest;
     loadImages(manifest);

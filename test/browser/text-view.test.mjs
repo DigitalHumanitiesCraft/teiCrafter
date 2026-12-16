@@ -9,7 +9,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { after, before, test } from "node:test";
-import { launch, openLetter, startServer, status, openFromDisk } from "./harness.mjs";
+import { launch, openLetter, started, startServer, status, openFromDisk } from "./harness.mjs";
 import { ORIGINAL, bareLf, caretAt, doubleClickWord, editorText, label, paste, pressed, scenario, selectText, selection, shownText, validate } from "./scenario.mjs";
 
 /** @type {Awaited<ReturnType<typeof startServer>>} */
@@ -339,6 +339,7 @@ test("the text view: annotating, undo across the switch, refused edits, the mark
     await page.click("#view-text");
     const again = await page.context().newPage();
     await again.goto(startUrl);
+    await started(again);
     await again.waitForFunction(() => document.getElementById("page-label").textContent.includes("von"), null, { timeout: 30000 });
     await again.waitForTimeout(500);
     check("the text view is remembered per browser", (await again.getAttribute("#view-text", "aria-pressed")) === "true");
@@ -375,7 +376,7 @@ const settledScroll = (page) =>
 const textIs = (page, expected) =>
   page
     .waitForFunction(async (e) => {
-      const { EditorView } = await import("./vendor/codemirror/codemirror.js");
+      const { EditorView } = await import("./core/vendor/codemirror/codemirror.js");
       return EditorView.findFromDOM(/** @type {HTMLElement} */ (document.querySelector(".cm-editor")))?.state.sliceDoc() === e;
     }, expected, { timeout: 5000 })
     .catch(() => {});
@@ -525,13 +526,13 @@ test("TC-SEC-02 Ctrl+Home and Ctrl+End place the caret at the start and the end 
     await caretAt(page, "Liebe Frau Meingast");
     await page.keyboard.press("Control+Home");
     await page.waitForFunction(async (f) => {
-      const { EditorView } = await import("./vendor/codemirror/codemirror.js");
+      const { EditorView } = await import("./core/vendor/codemirror/codemirror.js");
       return EditorView.findFromDOM(/** @type {HTMLElement} */ (document.querySelector(".cm-editor")))?.state.selection.main.head === f;
     }, first, { timeout: 5000 }).catch(() => {});
     assert.deepEqual(await selection(page), { from: first, to: first }, "the caret after Ctrl+Home");
     await page.keyboard.press("Control+End");
     await page.waitForFunction(async (l) => {
-      const { EditorView } = await import("./vendor/codemirror/codemirror.js");
+      const { EditorView } = await import("./core/vendor/codemirror/codemirror.js");
       return EditorView.findFromDOM(/** @type {HTMLElement} */ (document.querySelector(".cm-editor")))?.state.selection.main.head === l;
     }, last, { timeout: 5000 }).catch(() => {});
     assert.deepEqual(await selection(page), { from: last, to: last }, "the caret after Ctrl+End");
@@ -557,7 +558,7 @@ test("TC-SEC-02 Ctrl+Z in the text view takes back an attribute added in the XML
     const p = before.indexOf("<p>", before.indexOf("<body")) + 2;
     const added = `${before.slice(0, p)} rend="x"${before.slice(p)}`;
     await page.evaluate(async (at) => {
-      const { EditorView } = await import("./vendor/codemirror/codemirror.js");
+      const { EditorView } = await import("./core/vendor/codemirror/codemirror.js");
       EditorView.findFromDOM(/** @type {HTMLElement} */ (document.querySelector(".cm-editor"))).dispatch({ changes: { from: at, insert: ' rend="x"' }, userEvent: "input.type" });
     }, p);
     await textIs(page, added);
@@ -598,13 +599,14 @@ test("TC-SEC-02 Ctrl+Z in the text view takes back an attribute added in the XML
  */
 const sweep = (page, doc, layout, span = null) =>
   page.evaluate(async ([doc, layout, span]) => {
-    const { defaultKeymap } = await import("./vendor/codemirror/codemirror.js");
-    const { createEditor } = await import("./js/editor.js");
-    const { textView } = await import("./js/textview.js");
-    const { openWorkFor, source } = await import("./js/source.js");
-    const { openSpots } = await import("./js/state.js");
-    const { loadActions } = await import("./js/actions.js");
-    const detectors = openWorkFor(loadActions(await (await fetch("data/actions.json")).json()));
+    const { defaultKeymap } = await import("./core/vendor/codemirror/codemirror.js");
+    const { createEditor } = await import("./core/js/editor.js");
+    const { textView } = await import("./core/js/textview.js");
+    const { openWorkFor } = await import("./core/js/openwork.js");
+    const { default: source } = await import("./edition/edition.js");
+    const { openSpots } = await import("./core/js/state.js");
+    const { loadActions } = await import("./core/js/actions.js");
+    const detectors = openWorkFor(loadActions(await (await fetch("edition/actions.json")).json()), source.openWork);
     /** @type {string[]} */
     const said = [];
     const hooks = { openWork: (/** @type {string} */ t) => openSpots(t, detectors), onRefuse: (/** @type {string} */ m) => said.push(m), onPage() {}, onMarkKey() {} };
@@ -747,7 +749,7 @@ const sweep = (page, doc, layout, span = null) =>
  * draws nothing for (an anchor the test adds) and a page break.
  */
 const PASSAGE = /** @type {[string, string]} */ (["nur gleichwertig", "die Bedingungen"]);
-const SHORT = (await readFile(new URL("../../docs/core/data/o_szd.1222.tei.xml", import.meta.url), "utf8"))
+const SHORT = (await readFile(new URL("../editions/szd/data/o_szd.1222.tei.xml", import.meta.url), "utf8"))
   .replace("Herr Reichner", 'Herr <persName ref="#reichner">Reichner</persName>')
   .replace("Fuchs, der", 'Fuchs,<anchor xml:id="sweep-a1"/> der');
 for (const layout of /** @type {const} */ (["lines", "flow"])) {
@@ -768,7 +770,7 @@ for (const layout of /** @type {const} */ (["lines", "flow"])) {
 }
 
 const DOCUMENTS = /** @type {const} */ ([
-  ["the letter", "../../docs/core/data/o_szd.1222.tei.xml"],
+  ["the letter", "../editions/szd/data/o_szd.1222.tei.xml"],
   ["its reviewed evidence file", "../evidence/review/o_szd.1222/o_szd.1222.geprueft.tei.xml"],
 ]);
 // The complete sweep takes about a minute and a half per document and layout,
@@ -829,7 +831,7 @@ test("TC-SEC-02 behind the end of a page the arrow key brings the caret to the t
     await page.keyboard.press("ArrowRight");
     const die = before.indexOf("die Bedingungen");
     await page.waitForFunction(async (d) => {
-      const { EditorView } = await import("./vendor/codemirror/codemirror.js");
+      const { EditorView } = await import("./core/vendor/codemirror/codemirror.js");
       return EditorView.findFromDOM(/** @type {HTMLElement} */ (document.querySelector(".cm-editor")))?.state.selection.main.head === d;
     }, die, { timeout: 5000 }).catch(() => {});
     assert.equal(await head(page), die);

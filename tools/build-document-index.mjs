@@ -1,7 +1,8 @@
-// Builds docs/data/index.json, the document list the editor offers, from the
-// working set (tools/working-set.json) and each TEI file, grouped by the
-// collections of js/source.js: title, pages, open work as js/source.js and
-// data/actions.json define it, and the working state of revisionDesc
+// Builds data/index.json of the SZD edition under test/editions/szd, the
+// document list the editor offers, from the working set
+// (tools/working-set.json) and each TEI file, grouped by the collections of
+// its edition.js: title, pages, open work as its edition.js and
+// edition/actions.json define it, and the working state of revisionDesc
 // (ADR-011). The editor reads this list instead of every file, so it stays
 // fast with many documents.
 // Run after imports and commits:
@@ -11,12 +12,13 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { loadActions } from "../docs/core/js/actions.js";
-import { openWorkFor, source } from "../docs/core/js/source.js";
+import { openWorkFor } from "../docs/core/js/openwork.js";
+import source from "../test/editions/szd/edition/edition.js";
 import { openSpots, storedStatus } from "../docs/core/js/state.js";
 
-// Paths in the working set and the index are relative to the application root docs/.
+// Paths in the working set and the index are relative to the edition folder, as the page sees them.
 const ROOT = new URL("../", import.meta.url);
-const APP = new URL("docs/core/", ROOT);
+const APP = new URL("test/editions/szd/", ROOT);
 export const INDEX_FILE = new URL("data/index.json", APP);
 
 const OBJECT_ID = /^o_szd\.\d+$/;
@@ -51,7 +53,7 @@ export async function buildIndex() {
   const set = JSON.parse(await readFile(new URL("tools/working-set.json", ROOT), "utf8"));
   const collections = source.collections.map(({ key, label }) => ({ key, label, documents: [] }));
   // Open work as the editor counts it, from the same action registry.
-  const openWork = openWorkFor(loadActions(JSON.parse(await readFile(new URL(source.actions, APP), "utf8"))));
+  const openWork = openWorkFor(loadActions(JSON.parse(await readFile(new URL(source.actions, APP), "utf8"))), source.openWork);
   for (const d of set.documents) {
     const collection = collections.find((c) => c.key === d.collection);
     if (!collection) throw new Error(`Unknown collection ${d.collection} for ${d.objectId}`);
@@ -74,5 +76,5 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const text = await buildIndex();
   await writeFile(INDEX_FILE, text);
   const { collections } = JSON.parse(text);
-  console.log(`docs/data/index.json: ${collections.map((c) => `${c.key} ${c.documents.length}`).join(", ")}`);
+  console.log(`test/editions/szd/data/index.json: ${collections.map((c) => `${c.key} ${c.documents.length}`).join(", ")}`);
 }

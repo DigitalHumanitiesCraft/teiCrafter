@@ -727,6 +727,17 @@
   .start-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2); }
   .start-hint { color: var(--muted); font-size: 0.875rem; }
   body[data-empty] :is(#workspace, .doc-work, #tei-save, #proposals-button, #proposals-log, #reading-switch) { display: none; }
+  /* An edition that fails its check: the problems instead of the editor (js/boot.js). */
+  .edition-problems {
+    max-inline-size: 48rem;
+    margin-inline: auto;
+    padding: var(--space-3);
+    display: grid;
+    gap: var(--space-2);
+  }
+  .edition-problems h1 { font-size: 1.25rem; }
+  .edition-problems ul { padding-inline-start: var(--space-3); display: grid; gap: var(--space-2); }
+  .edition-problems code { font-family: var(--font-code); color: var(--error); }
   /* The code is set once, at the first save, so its button stays quiet. */
   .quiet-button { border-color: transparent; background: none; color: var(--muted); &:hover { color: var(--text); background: color-mix(in oklch, var(--blue) 10%, transparent); } }
   #editor-dialog { inline-size: min(36rem, calc(100vi - 2rem)); & .status:empty { min-block-size: 0; } }

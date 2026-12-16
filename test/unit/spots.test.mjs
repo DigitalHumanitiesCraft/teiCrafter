@@ -7,12 +7,13 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { EditorState } from "../../docs/core/vendor/codemirror/codemirror.js";
 import { loadActions } from "../../docs/core/js/actions.js";
-import { openWorkFor } from "../../docs/core/js/source.js";
+import { openWorkFor } from "../../docs/core/js/openwork.js";
+import source from "../editions/szd/edition/edition.js";
 import { openSpotsField, openSpotsIn, setOpenSpots } from "../../docs/core/js/spots.js";
 import { openSpots } from "../../docs/core/js/state.js";
 
-const LETTER = readFileSync(new URL("../../docs/core/data/o_szd.1222.tei.xml", import.meta.url), "utf8").replace(/\r\n/g, "\n");
-const openWork = openWorkFor(loadActions(JSON.parse(readFileSync(new URL("../../docs/core/data/actions.json", import.meta.url), "utf8"))));
+const LETTER = readFileSync(new URL("../editions/szd/data/o_szd.1222.tei.xml", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+const openWork = openWorkFor(loadActions(JSON.parse(readFileSync(new URL("../editions/szd/edition/actions.json", import.meta.url), "utf8"))), source.openWork);
 const found = (/** @type {string} */ text) => openSpots(text, openWork);
 const texts = (/** @type {EditorState} */ state) => openSpotsIn(state).map((s) => `${s.key}:${state.doc.sliceString(s.from, s.to)}`);
 

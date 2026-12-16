@@ -2,13 +2,13 @@
 // (js/validate-worker.js), so compiling a large schema, which takes seconds for
 // TEI All, never blocks typing or the interface. `prepare` compiles the schema
 // ahead of the first validation, and the worker keeps it for the session.
-// Which schema is used is decided by `chooseSchema` from the source
-// configuration: the strictest one that loads, with TEI All as the fallback.
+// Which schema is used is decided by `chooseSchema` from the schemas
+// of the edition: the strictest one that loads, with TEI All as the fallback.
 
 import { createWorkerClient } from "./lib/worker-client.js";
 
 /** @typedef {{ message: string, line: number, column: number }} Diagnostic */
-/** @typedef {{ url: string, label: string, fallback?: boolean }} SchemaEntry an entry of source.schemas */
+/** @typedef {{ url: string, label: string, fallback?: boolean }} SchemaEntry an entry of the slot schemas of the edition */
 
 /**
  * The first schema of the list, ordered strictest first, whose file loads,

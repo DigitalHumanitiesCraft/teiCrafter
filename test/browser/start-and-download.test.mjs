@@ -6,7 +6,7 @@
 import { after, before, test } from "node:test";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { launch, startServer } from "./harness.mjs";
+import { launch, started, startServer } from "./harness.mjs";
 import { ORIGINAL, REICHNER_URL, checkSelection, docState, doubleClickWord, editorText, label, scenario, unsavedDot } from "./scenario.mjs";
 
 /** @type {Awaited<ReturnType<typeof startServer>>} */
@@ -32,6 +32,7 @@ test("the editor starts without a document and offers to open one; Ctrl+S saves 
     let downloads = 0;
     page.on("download", () => downloads++);
     await page.goto(baseUrl);
+    await started(page);
     await page.waitForTimeout(1500);
     check("the editor starts without a document and offers to open one", (await page.isVisible("#start")) && (await page.isVisible("#start-open")) && (await page.isVisible("#start-docs")));
     check("nothing that acts on a document is shown before one is open", !(await page.isVisible("#workspace")) && !(await page.isVisible("#tei-save")) && !(await page.isVisible("#doc-state")));
@@ -168,7 +169,7 @@ test("download path without the File System Access API: annotating persons, vali
     await page.keyboard.press("Control+.");
     const beforeMenu = await editorText(page);
     await page.evaluate(async () => {
-      const { EditorView } = await import("./vendor/codemirror/codemirror.js");
+      const { EditorView } = await import("./core/vendor/codemirror/codemirror.js");
       const view = EditorView.findFromDOM(document.querySelector(".cm-editor"));
       const { head } = view.state.selection.main;
       // Back into the line above, so the selection takes in the opening <p>;
@@ -185,7 +186,7 @@ test("download path without the File System Access API: annotating persons, vali
 
     // A second question while one is open is answered as dismissed and leaves the first in place.
     const second = await page.evaluate(async () => {
-      const { ask } = await import("./js/ui.js");
+      const { ask } = await import("./core/js/ui.js");
       ask({ title: "Erste Frage", text: "", choices: [{ value: "", label: "Abbrechen" }] });
       // Bounded, so a second question that never resolves fails instead of hanging the run.
       const answer = await Promise.race([ask({ title: "Zweite Frage", text: "", choices: [{ value: "x", label: "X" }] }), new Promise((resolve) => setTimeout(() => resolve("pending"), 1000))]);

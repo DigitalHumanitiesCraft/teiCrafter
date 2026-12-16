@@ -2,7 +2,7 @@
 // js/lib/worker-client.js, which ends this worker when a request exceeds its
 // time limit. Requests, each answered with { id, value } or { id, error }:
 //   { id, kind: "wellformed", text }       well-formedness and header facts, read by libxml2 (js/wellformed.js)
-//   { id, kind: "spots", text, actions }   the open spots the detectors of the edition find
+//   { id, kind: "spots", text, actions, rules }   the open spots the markers of the actions and the open-work rules of the edition find
 //   { id, kind: "match", text, actions }   what the patterns of the actions say about a selection
 // The page runs two instances, one for libxml2 and one for the patterns, so a
 // pattern caught in backtracking does not cost the compiled parser and does
@@ -10,21 +10,21 @@
 // request that needs it, so the instance for the patterns never loads it.
 //
 // The patterns of the action registry are data a person edits under
-// "Aktionen"; the detectors that apply them are code of the edition
-// (js/source.js), which is why this worker imports it.
+// "Aktionen", and the open-work rules of the edition arrive as data in the
+// request, so this worker never loads the edition.
 
 import { keptRange, suggests } from "./actions.js";
-import { openWorkFor } from "./source.js";
+import { openWorkFor } from "./openwork.js";
 import { openSpots } from "./state.js";
 import { readXml, verdictOf } from "./wellformed.js";
 
-/** The detectors of the registry last sent, since most requests repeat it. */
+/** The detectors of the registry and rules last sent, since most requests repeat them. */
 let registry = { key: "", detectors: /** @type {import("./state.js").Detector[]} */ ([]) };
 
-/** @param {number} id @param {string} text @param {import("./actions.js").LoadedAction[]} actions */
-function spots(id, text, actions) {
-  const key = JSON.stringify(actions);
-  if (key !== registry.key) registry = { key, detectors: openWorkFor(actions) };
+/** @param {number} id @param {string} text @param {import("./actions.js").LoadedAction[]} actions @param {import("./openwork.js").OpenWorkRules} rules */
+function spots(id, text, actions, rules) {
+  const key = JSON.stringify([actions, rules]);
+  if (key !== registry.key) registry = { key, detectors: openWorkFor(actions, rules) };
   // Each detector is named before it runs, so a time-out can say which one it was.
   return openSpots(text, registry.detectors, (d) => self.postMessage({ id, step: d.label }));
 }
@@ -54,9 +54,9 @@ function match(id, text, actions) {
 }
 
 self.addEventListener("message", async (/** @type {MessageEvent} */ event) => {
-  const { id, kind, text, actions } = event.data;
+  const { id, kind, text, actions, rules } = event.data;
   try {
-    const value = kind === "wellformed" ? verdictOf(await readXml(text)) : kind === "spots" ? spots(id, text, actions) : kind === "match" ? match(id, text, actions) : null;
+    const value = kind === "wellformed" ? verdictOf(await readXml(text)) : kind === "spots" ? spots(id, text, actions, rules) : kind === "match" ? match(id, text, actions) : null;
     if (value === null) throw new Error(`Unbekannte Anfrage ${kind}`);
     self.postMessage({ id, value });
   } catch (err) {

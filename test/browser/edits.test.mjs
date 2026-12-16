@@ -41,7 +41,7 @@ async function selectAcrossTheDeviatingLineEnd(page) {
   await page.keyboard.press("Shift+ArrowDown");
   await page.keyboard.press("Shift+End");
   return page.evaluate(async () => {
-    const { EditorView } = await import("./vendor/codemirror/codemirror.js");
+    const { EditorView } = await import("./core/vendor/codemirror/codemirror.js");
     const { from, to } = EditorView.findFromDOM(/** @type {HTMLElement} */ (document.querySelector(".cm-editor"))).state.selection.main;
     return { from, to };
   });

@@ -1,0 +1,85 @@
+// A static server of this machine that composes the runnable tree from the
+// core under docs/ and an edition folder chosen by the caller, so that the
+// same core runs with any edition: index.html and core/ come from docs/,
+// edition/ and data/ from the edition folder. The browser cases, the fidelity
+// binding and a person trying an edition use it.
+//
+// Usage: node test/serve.mjs [--edition DIR] [--port N]
+// DIR holds edition/ and data/, by default docs/ with the default edition.
+
+import { readFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { extname, join, normalize, resolve, sep } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { parseArgs } from "node:util";
+
+const REPO = fileURLToPath(new URL("../", import.meta.url));
+/** The folder of the core and the stub, as GitHub Pages serves it. */
+export const DOCS = join(REPO, "docs");
+/** The edition folder the browser cases start with. */
+export const SZD = join(REPO, "test", "editions", "szd");
+
+const TYPES = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json",
+  ".xml": "application/xml",
+  ".rng": "application/xml",
+  ".wasm": "application/wasm",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+};
+
+/**
+ * The file a path of the site names, or null outside the composed tree.
+ * @param {string} path the decoded path of a request
+ * @param {string} edition the edition folder
+ * @param {{ prefix: string, dir: string }[]} extra further folders under a prefix of the site
+ */
+function fileOf(path, edition, extra) {
+  const mounts = [
+    ...extra.map(({ prefix, dir }) => ({ prefix, dir })),
+    { prefix: "/core/", dir: join(DOCS, "core") },
+    { prefix: "/edition/", dir: join(edition, "edition") },
+    { prefix: "/data/", dir: join(edition, "data") },
+  ];
+  if (path === "/" || path === "/index.html") return join(DOCS, "index.html");
+  const mount = mounts.find((m) => path.startsWith(m.prefix));
+  if (!mount) return null;
+  const base = normalize(mount.dir).replace(/[\\/]?$/, sep);
+  const file = normalize(join(base, path.slice(mount.prefix.length)));
+  return file.startsWith(base) ? file : null;
+}
+
+/**
+ * Serves the core with an edition on a free port of 127.0.0.1, or on `port`.
+ * @param {{ edition?: string, extra?: { prefix: string, dir: string }[], port?: number }} [options]
+ * @returns {Promise<{ origin: string, close: () => Promise<void> }>}
+ */
+export async function serve({ edition = SZD, extra = [], port = 0 } = {}) {
+  const server = createServer(async (req, res) => {
+    const file = fileOf(decodeURIComponent(new URL(req.url ?? "/", "http://x").pathname), resolve(edition), extra);
+    if (!file) {
+      res.writeHead(404).end();
+      return;
+    }
+    try {
+      const body = await readFile(file);
+      res.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream", "cache-control": "no-store" }).end(body);
+    } catch {
+      res.writeHead(404).end();
+    }
+  });
+  await new Promise((done) => server.listen(port, "127.0.0.1", () => done(undefined)));
+  const { port: bound } = /** @type {import("node:net").AddressInfo} */ (server.address());
+  return { origin: `http://127.0.0.1:${bound}`, close: () => new Promise((done) => server.close(() => done(undefined))) };
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+  const { values } = parseArgs({ options: { edition: { type: "string", default: DOCS }, port: { type: "string", default: "8000" } } });
+  const { origin } = await serve({ edition: values.edition, port: Number(values.port) });
+  console.log(`${origin}/ serves docs/core with the edition in ${resolve(values.edition)}`);
+}

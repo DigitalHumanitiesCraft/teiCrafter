@@ -105,10 +105,10 @@ const faults = (page, row) =>
 
 /** Lets the open spots of every text with „§§“ be checked without an answer, so their label stays the running one. */
 const unansweredSpots = async (/** @type {import("playwright").BrowserContext} */ context, /** @type {string} */ origin) => {
-  await context.route(`${origin}/js/check-worker.js`, (route) =>
+  await context.route(`${origin}/core/js/check-worker.js`, (route) =>
     route.fulfill({ status: 200, contentType: "text/javascript", body: 'import "./drop-spots.js";\nimport "./check-worker.js?own";\n' }),
   );
-  await context.route(`${origin}/js/drop-spots.js`, (route) =>
+  await context.route(`${origin}/core/js/drop-spots.js`, (route) =>
     route.fulfill({ status: 200, contentType: "text/javascript", body: 'self.addEventListener("message", (e) => { if (e.data.kind === "spots" && e.data.text.includes("§§")) e.stopImmediatePropagation(); });\n' }),
   );
 };
@@ -153,7 +153,7 @@ for (const wide of [false, true]) {
       await page.setViewportSize({ width: 1440, height: 900 });
       // The longest labels: the open spots of an edited text whose check does not answer.
       await page.evaluate(async () => {
-        const { EditorView } = await import("./vendor/codemirror/codemirror.js");
+        const { EditorView } = await import("./core/vendor/codemirror/codemirror.js");
         const view = /** @type {any} */ (EditorView.findFromDOM(/** @type {HTMLElement} */ (document.querySelector(".cm-editor"))));
         const text = view.state.doc.toString();
         view.dispatch({ changes: { from: text.indexOf("Liebe Frau Meingast!") + 20, insert: "§§" }, userEvent: "input.type" });

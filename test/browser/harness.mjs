@@ -1,59 +1,37 @@
-// What the browser cases share: a static server of their own over docs/core,
-// a Chromium page whose every request outside that server is aborted and
+// What the browser cases share: a static server of their own over the core
+// under docs/ with the SZD edition of test/editions/szd (../serve.mjs), a
+// Chromium page whose every request outside that server is aborted and
 // recorded, and a stubbed File System Access handle whose disk is a byte
 // array in the page. A case compares the bytes handed to the handle, not the
 // editor state, and fails on a request to another host it did not expect.
 
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { createServer } from "node:http";
 import { afterEach } from "node:test";
-import { extname, join, normalize, sep } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { chromium } from "playwright";
-
-const ROOT = fileURLToPath(new URL("../../docs/core/", import.meta.url));
-const TYPES = {
-  ".html": "text/html; charset=utf-8",
-  ".js": "text/javascript; charset=utf-8",
-  ".mjs": "text/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8",
-  ".json": "application/json",
-  ".xml": "application/xml",
-  ".rng": "application/xml",
-  ".wasm": "application/wasm",
-  ".svg": "image/svg+xml",
-  ".png": "image/png",
-  ".woff2": "font/woff2",
-};
+import { serve, SZD } from "../serve.mjs";
 
 /** The public letter the cases open, as bytes on disk. */
-export const LETTER = await readFile(join(ROOT, "data", "o_szd.1222.tei.xml"));
+export const LETTER = await readFile(join(SZD, "data", "o_szd.1222.tei.xml"));
 /** The IIIF manifest the letter asks for once it is open; aborted, since no case needs the images. */
 export const LETTER_MANIFEST = "https://gams.uni-graz.at/o:szd.1222/sdef:IIIF/getManifest";
 
-/** Serves docs/core on a free port of this machine. @returns {Promise<{ origin: string, close: () => Promise<void> }>} */
-export async function startServer() {
-  const server = createServer(async (req, res) => {
-    const path = decodeURIComponent(new URL(req.url ?? "/", "http://x").pathname);
-    const file = normalize(join(ROOT, path.endsWith("/") ? `${path}index.html` : path));
-    if (!file.startsWith(ROOT.endsWith(sep) ? ROOT : ROOT + sep)) {
-      res.writeHead(403).end();
-      return;
-    }
-    try {
-      const body = await readFile(file);
-      res.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream", "cache-control": "no-store" }).end(body);
-    } catch {
-      res.writeHead(404).end();
-    }
-  });
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(undefined)));
-  const { port } = /** @type {import("node:net").AddressInfo} */ (server.address());
-  return { origin: `http://127.0.0.1:${port}`, close: () => new Promise((resolve) => server.close(() => resolve(undefined))) };
-}
+/**
+ * Serves the core with an edition folder, by default the SZD edition, on a free port of this machine.
+ * @param {string} [edition] @returns {Promise<{ origin: string, close: () => Promise<void> }>}
+ */
+export const startServer = (edition = SZD) => serve({ edition });
 
 export const launch = () => chromium.launch();
+
+/**
+ * Waits until the editor has started after a navigation, or the edition was
+ * refused: boot.js starts the editor once the edition has passed its check,
+ * which can be after the load event that navigation waits for.
+ * @param {import("playwright").Page} page
+ */
+export const started = (page) => page.waitForFunction(() => "started" in document.documentElement.dataset || !!document.querySelector(".edition-problems"), null, { timeout: 15000 });
 
 /** The outside requests each editor a case opened did not expect, cleared after every case. @type {(() => string[])[]} */
 const opened = [];
@@ -170,6 +148,7 @@ export async function openEditor(browser, origin, { bytes = LETTER, name = "o_sz
   const unexpected = () => outside.filter((url) => !expected.includes(url));
   opened.push(unexpected);
   await page.goto(`${origin}${path}`);
+  await started(page);
   return {
     page,
     errors,
@@ -178,7 +157,7 @@ export async function openEditor(browser, origin, { bytes = LETTER, name = "o_sz
     /** The text in the editor as saving would write it, read from the CodeMirror view. */
     text: () =>
       page.evaluate(async () => {
-        const { EditorView } = await import("./vendor/codemirror/codemirror.js");
+        const { EditorView } = await import("./core/vendor/codemirror/codemirror.js");
         return /** @type {any} */ (EditorView.findFromDOM(/** @type {HTMLElement} */ (document.querySelector(".cm-editor"))))?.state.sliceDoc();
       }),
     /** Outside requests the case did not expect. */

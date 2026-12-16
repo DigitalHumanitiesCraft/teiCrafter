@@ -15,7 +15,7 @@ export function createViewer(element, onPage) {
 
   const viewer = OSD({
     element,
-    prefixUrl: "vendor/openseadragon/images/",
+    prefixUrl: new URL("../vendor/openseadragon/images/", import.meta.url).href,
     showNavigationControl: false,
     showNavigator: true,
     navigatorPosition: "BOTTOM_RIGHT",

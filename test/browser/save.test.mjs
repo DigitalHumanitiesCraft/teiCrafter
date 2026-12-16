@@ -606,7 +606,7 @@ test("TC-SAV-03 a caret movement during a slow write does not keep the entries o
     await app.page.click("#tei-save");
     await caretAfter(app.page, "Hotel Westminster");
     const line = await app.page.evaluate(async () => {
-      const { EditorView } = await import("./vendor/codemirror/codemirror.js");
+      const { EditorView } = await import("./core/vendor/codemirror/codemirror.js");
       const v = /** @type {any} */ (EditorView.findFromDOM(/** @type {HTMLElement} */ (document.querySelector(".cm-editor"))));
       return v.state.doc.lineAt(v.state.selection.main.head).text;
     });
@@ -615,7 +615,7 @@ test("TC-SAV-03 a caret movement during a slow write does not keep the entries o
     sameWrites(await app.writes(), [utf8(expected)]);
     assert.equal(await editorText(app), expected);
     const after = await app.page.evaluate(async () => {
-      const { EditorView } = await import("./vendor/codemirror/codemirror.js");
+      const { EditorView } = await import("./core/vendor/codemirror/codemirror.js");
       const v = /** @type {any} */ (EditorView.findFromDOM(/** @type {HTMLElement} */ (document.querySelector(".cm-editor"))));
       const head = v.state.selection.main.head;
       return { text: v.state.doc.lineAt(head).text, atEnd: head === v.state.doc.lineAt(head).to };

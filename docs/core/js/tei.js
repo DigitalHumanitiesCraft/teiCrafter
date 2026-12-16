@@ -1,5 +1,5 @@
 // Generic TEI reading: well-formedness, header facts and page breaks. Nothing
-// here knows about a particular source; source specifics live in source.js.
+// here knows about a particular edition; its specifics live in the edition.
 
 import { xml } from "../vendor/codemirror/codemirror.js";
 

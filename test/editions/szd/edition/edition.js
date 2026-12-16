@@ -1,10 +1,9 @@
-// Source-specific configuration for Stefan Zweig Digital. A derivation for
-// another edition replaces this file and data/actions.json; the generic
-// modules stay untouched.
+// The edition of Stefan Zweig Digital: the slots of core/edition.schema.json
+// filled for its holdings. The editor loads this module through
+// core/js/boot.js; it imports nothing of the core, and the helpers it needs
+// arrive as arguments of its functions.
 
-import { markerDetectors } from "./actions.js";
-import { parseDate } from "./dates.js";
-import { matchesOf } from "./state.js";
+import { searchGnd } from "./lobid.js";
 
 // Reference forms of the Stefan Zweig Digital holdings: persons point to the
 // person index as "#SZDPER.n", because the GAMS RDF transform appends @ref to
@@ -14,7 +13,10 @@ const GND_PREFIX = "http://d-nb.info/gnd/";
 const GEONAMES_PREFIX = "http://www.geonames.org/";
 const ORGANISATION_INDEX = "https://gams.uni-graz.at/o:szd.organisation#";
 
-export const source = {
+/** Elements that point to an authority with @ref; without it they show as not yet linked. */
+const LINKED = ["persName", "placeName", "orgName"];
+
+export default {
   name: "Stefan Zweig Digital",
   /** Product name for the title fallback, the acceptance note and browser storage. */
   product: "teiCrafter SZD",
@@ -62,9 +64,10 @@ export const source = {
    * dates (knowledge/annotation.md): the converter writes it into the title,
    * „vom 4. Januar 1935“ or „1906-11-23“, and „o. D.“ (ohne Datum) names none.
    * @param {string} xml
+   * @param {{ parseDate: (text: string) => any }} helpers the date parser of the core
    * @returns {string | null} an ISO value
    */
-  documentDate(xml) {
+  documentDate(xml, { parseDate }) {
     const title = /<titleStmt\b[\s\S]*?<title\b[^>]*>([\s\S]*?)<\/title>/.exec(xml)?.[1].replace(/<[^>]*>/g, "") ?? "";
     if (!title || /\bo\.\s*D\./.test(title)) return null;
     const date = parseDate(title);
@@ -83,22 +86,21 @@ export const source = {
    * dialog, views and the HTR marker each resolves. The schema refuses an
    * action whose markup it does not know when the editor loads.
    */
-  actions: "data/actions.json",
+  actions: "edition/actions.json",
   /**
    * The schemas, strictest first (ADR-014). The editor validates against the
    * first one that loads. The project schema is the RELAX NG generated from
-   * the ODD of SZD-split, pinned here once it exists (ADR-010); TEI All is
-   * the fallback, which constrains little and compiles slowly.
-   * @type {import("./validate.js").SchemaEntry[]}
+   * the ODD of SZD-split, pinned here once it exists (ADR-010); TEI All of
+   * the core is the fallback, which constrains little and compiles slowly.
    */
-  schemas: [{ url: "schemas/tei-p5-4.11.0/tei_all.rng", label: "TEI All (P5 4.11.0)", fallback: true }],
+  schemas: [{ url: "core/schemas/tei-p5-4.11.0/tei_all.rng", label: "TEI All (P5 4.11.0)", fallback: true }],
 
   /**
    * Person annotation: the SZD person index first, the GND for persons not
    * in it. `ignore` lists words of address that a marked name often carries.
    */
   person: {
-    register: "data/register/szd-persons.json",
+    register: "edition/register/szd-persons.json",
     registerLabel: "SZD-Personenindex",
     /** An identifier of the register, named as an example in messages. */
     idExample: "SZDPER.2188",
@@ -130,7 +132,7 @@ export const source = {
    * GND (SZD-split knowledge/collections.md); the GND for bodies outside it.
    */
   organisation: {
-    register: "data/register/szd-organisations.json",
+    register: "edition/register/szd-organisations.json",
     registerLabel: "SZD-Organisationsindex",
     idExample: "SZDORG.42",
     ignore: ["der", "die", "das", "dem", "den", "des"],
@@ -151,6 +153,9 @@ export const source = {
     /** An entry with a GND is referenced by it. @param {{ id: string, gnd: string }} entry */
     choiceOf: (entry) => entry.gnd || entry.id,
   },
+
+  /** The authority search of the person and place dialogs: lobid-gnd, asked only on request. */
+  authoritySearch: searchGnd,
 
   /**
    * The pseudonymous editor (ADR-018): a short code chosen per browser, never
@@ -209,12 +214,11 @@ export const source = {
     blocks: ["div", "p", "head", "ab", "lg", "l", "list", "item", "opener", "closer", "dateline", "salute", "signed", "postscript", "note", "table", "row", "fw"],
     /** Element labels for the card of a marked passage. */
     marks: { persName: "Person", placeName: "Ort", orgName: "Organisation", date: "Datum", del: "Streichung", add: "Ergänzung", unclear: "Unsicher" },
-    /** Elements that point to an authority with @ref; without it they show as not yet linked. */
-    linked: ["persName", "placeName", "orgName"],
+    linked: LINKED,
     /**
      * Open spots drawn in their meaning: the text before and after the content
      * of a marker of each kind is hidden, and the content is styled by its
-     * kind (tv-open-<key>). They match the markers of data/actions.json; a
+     * kind (tv-open-<key>). They match the markers of edition/actions.json; a
      * spot that does not start and end with them shows its marker text.
      */
     delimiters: [
@@ -227,81 +231,42 @@ export const source = {
       { pattern: "\\[\\.\\.\\.(?:\\d+\\.\\.\\.)?\\]", text: "Lücke", tip: "Unlesbare Stelle, noch offen" },
     ],
   },
-};
 
-/**
- * Open work without an action yet: HTR output of szd-htr that has no
- * encoding rule (S4 in knowledge/plan.md), so F8 selects it and the menu says
- * so. Brackets count only standing apart from words, so a supplied "G[ro]d" or
- * a numbered "[3500]" is left alone, and the header is not searched.
- * @type {import("./state.js").Detector[]}
- */
-const unresolved = [
-  {
-    // [?] or [?3?] on its own, not attached to a word as the Unsicher marker is.
-    key: "unsure",
-    label: "Unsicher ohne Wort",
-    find: matchesOf(/(?<![^\s<>[\]{}])\[\?(?:\d+\?)?\]/g),
-  },
-  {
-    // [...] and [...5...]: an illegible passage, with the estimated number of characters.
-    key: "gap",
-    label: "Lücke",
-    find: matchesOf(/\[\.\.\.(?:\d+\.\.\.)?\]/g),
-  },
-  {
-    // A remark of the transcription such as [Randnotiz links:] or [Unterschrift unleserlich].
-    key: "remark",
-    label: "HTR-Kommentar",
-    find: matchesOf(/(?<![\p{L}\p{N}])\[\p{L}[^[\]<>\n]{2,}\](?![\p{L}\p{N}])/gu),
-  },
-];
-
-/**
- * What counts as open work in this edition: the markers the actions of the
- * registry resolve, then the kinds without an action.
- * @param {import("./actions.js").LoadedAction[]} actions
- * @returns {import("./state.js").Detector[]}
- */
-export function openWorkFor(actions) {
-  const markers = markerDetectors(actions);
   /**
-   * Marker syntax the actions do not resolve, such as a deletion running over
-   * a line break ("~~a raison<lb/>de nouvelles~~"): each leftover "~~", "{" or
-   * "}" counts, so such a document is not ready for acceptance.
-   * @type {import("./state.js").Detector}
+   * Open work besides the markers of the actions: HTR output of szd-htr that
+   * has no encoding rule (S4 in knowledge/plan.md), so F8 selects it and the
+   * menu says so, marker syntax the actions do not resolve, and marks still
+   * without their authority or value. Brackets count only standing apart from
+   * words, so a supplied "G[ro]d" or a numbered "[3500]" is left alone, and
+   * the header is not searched.
    */
-  const stray = {
-    key: "stray",
-    label: "HTR-Marker über eine Zeile hinaus",
-    find(text) {
-      const resolved = markers.flatMap((d) => d.find(text));
-      return matchesOf(/~~|[{}]/g)(text).filter((r) => !resolved.some((c) => c.from <= r.from && r.to <= c.to));
+  openWork: {
+    patterns: [
+      // [?] or [?3?] on its own, not attached to a word as the Unsicher marker is.
+      { key: "unsure", label: "Unsicher ohne Wort", pattern: "(?<![^\\s<>[\\]{}])\\[\\?(?:\\d+\\?)?\\]", flags: "g" },
+      // [...] and [...5...]: an illegible passage, with the estimated number of characters.
+      { key: "gap", label: "Lücke", pattern: "\\[\\.\\.\\.(?:\\d+\\.\\.\\.)?\\]", flags: "g" },
+      // A remark of the transcription such as [Randnotiz links:] or [Unterschrift unleserlich].
+      { key: "remark", label: "HTR-Kommentar", pattern: "(?<![\\p{L}\\p{N}])\\[\\p{L}[^[\\]<>\\n]{2,}\\](?![\\p{L}\\p{N}])", flags: "gu" },
+    ],
+    /**
+     * Marker syntax the actions do not resolve, such as a deletion running over
+     * a line break ("~~a raison<lb/>de nouvelles~~"): each leftover "~~", "{" or
+     * "}" counts, so such a document is not ready for acceptance.
+     */
+    leftover: { key: "stray", label: "HTR-Marker über eine Zeile hinaus", pattern: "~~|[{}]", flags: "g" },
+    /**
+     * Marks still without their authority or value (knowledge/annotation.md): a
+     * linked element without @ref, a date without an ISO value. They block
+     * acceptance like the HTR markers, and F8 opens their card to link them.
+     */
+    unlinked: {
+      key: "unlinked",
+      label: "Noch nicht verknüpft",
+      groups: [
+        { elements: LINKED, linked: "\\sref\\s*=\\s*(?:\"\\s*[^\"\\s][^\"]*\"|'\\s*[^'\\s][^']*')" },
+        { elements: ["date"], linked: '\\s(?:when|from|to|notBefore|notAfter)="[^"]+"' },
+      ],
     },
-  };
-  return [...markers, ...unresolved, stray, unlinked];
-}
-
-/**
- * Marks still without their authority or value (knowledge/annotation.md): a
- * linked element without @ref, a date without an ISO value. They block
- * acceptance like the HTR markers, and F8 opens their card to link them.
- * @type {import("./state.js").Detector}
- */
-const unlinked = {
-  key: "unlinked",
-  label: "Noch nicht verknüpft",
-  find(text) {
-    const names = [...source.textView.linked, "date"].join("|");
-    const ranges = [];
-    for (const m of text.matchAll(new RegExp(`<(${names})(?=[\\s>/])([^>]*?)(/?)>`, "g"))) {
-      if (m[3]) continue;
-      const linked = m[1] === "date" ? /\s(?:when|from|to|notBefore|notAfter)="[^"]+"/.test(m[2]) : /\sref\s*=\s*(?:"\s*[^"\s][^"]*"|'\s*[^'\s][^']*')/.test(m[2]);
-      if (linked) continue;
-      const from = (m.index ?? 0) + m[0].length;
-      const close = text.indexOf(`</${m[1]}>`, from);
-      if (close >= 0) ranges.push({ from, to: close });
-    }
-    return ranges;
   },
 };

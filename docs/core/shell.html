@@ -1,12 +1,6 @@
-<!doctype html>
-<html lang="de">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>teiCrafter SZD</title>
-  <link rel="stylesheet" href="css/app.css">
-</head>
-<body>
+<!-- The interface of the core, which js/boot.js puts into the body of index.html
+     once the edition has passed its check. Texts that name an edition are set
+     by the composition root from the slots of the edition. -->
   <!-- Icon sprite: stroke icons drawn in currentColor, referenced with <use>. -->
   <svg class="sprite" aria-hidden="true">
     <symbol id="i-open" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1H7.5a2 2 0 0 0-1.9 1.4L3.5 18"/><path d="M3.5 18 6 11h16l-2.4 7a2 2 0 0 1-1.9 1H5a2 2 0 0 1-1.5-1z"/></symbol>
@@ -48,7 +42,7 @@
   <header class="app-header">
     <h1 class="doc-id">
       <button id="docs-button" class="doc-switch" type="button" aria-haspopup="dialog" aria-describedby="doc-meta" data-tip="Dokument wechseln">
-        <span id="doc-title">teiCrafter SZD</span>
+        <span id="doc-title"></span>
         <svg id="docs-arrow" class="icon" aria-hidden="true"><use href="#i-down"/></svg>
       </button>
     </h1>
@@ -240,8 +234,8 @@
       <h3 id="gnd-heading" class="results-heading" hidden>GND</h3>
       <ul id="person-results" class="results" aria-labelledby="gnd-heading"></ul>
       <label class="manual">
-        <span id="person-manual">Kennung (SZD-Personenindex oder GND)</span>
-        <input id="person-gnd" type="text" autocomplete="off" placeholder="z. B. SZDPER.2188 oder 116402873">
+        <span id="person-manual">Kennung</span>
+        <input id="person-gnd" type="text" autocomplete="off" placeholder="">
       </label>
       <p id="person-preview" class="preview"></p>
       <div class="toolbar dialog-actions">
@@ -385,10 +379,3 @@
       <div id="ask-actions" class="toolbar dialog-actions"></div>
     </form>
   </dialog>
-
-  <!-- OpenSeadragon ships as UMD, so it loads as a classic script that sets
-       window.OpenSeadragon for the modules below. -->
-  <script src="vendor/openseadragon/openseadragon.min.js"></script>
-  <script type="module" src="js/app.js"></script>
-</body>
-</html>

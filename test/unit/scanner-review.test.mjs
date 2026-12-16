@@ -11,13 +11,13 @@ import { sameLineBreaks } from "../../docs/core/js/editor.js";
 import * as escape from "../../docs/core/js/lib/escape.js";
 import * as menu from "../../docs/core/js/menu.js";
 import * as proposals from "../../docs/core/js/proposals.js";
-import { source } from "../../docs/core/js/source.js";
+import source from "../editions/szd/edition/edition.js";
 import * as state from "../../docs/core/js/state.js";
 import { attributeOf, textView } from "../../docs/core/js/textview.js";
 import { EditorState, history } from "../../docs/core/vendor/codemirror/codemirror.js";
 import { withDocument } from "./parsers.mjs";
 
-const LETTER = readFileSync(new URL("../../docs/core/data/o_szd.1222.tei.xml", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+const LETTER = readFileSync(new URL("../editions/szd/data/o_szd.1222.tei.xml", import.meta.url), "utf8").replace(/\r\n/g, "\n");
 const ROLES = [{ id: "producer", xml: '<respStmt xml:id="producer"/>' }, { id: "reviewer", xml: '<respStmt xml:id="reviewer"/>' }];
 const WORK = { date: "2026-12-15", who: "editor-E01", note: "Bearbeitet." };
 /** Line of an offset, counted from 1. @param {string} text @param {number} at */

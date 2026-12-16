@@ -34,7 +34,7 @@ const OTHER_NAME = "o_szd.1481.tei.xml";
 const OTHER_MANIFEST = "https://gams.uni-graz.at/o:szd.1481/sdef:IIIF/getManifest";
 /** For a case that opens both letters. */
 const BOTH_MANIFESTS = { expected: [LETTER_MANIFEST, OTHER_MANIFEST] };
-const OTHER = await readFile(fileURLToPath(new URL(`../../docs/core/data/korrespondenzen/${OTHER_NAME}`, import.meta.url)));
+const OTHER = await readFile(fileURLToPath(new URL(`../editions/szd/data/korrespondenzen/${OTHER_NAME}`, import.meta.url)));
 assert.ok(OTHER.every((b) => b < 0x80), "the second document is not of ASCII characters only");
 /** The second document in UTF-16, little endian, without a byte order mark. */
 const OTHER_UTF16 = Buffer.from(OTHER.toString("utf8"), "utf16le");
@@ -42,7 +42,7 @@ const OTHER_UTF16 = Buffer.from(OTHER.toString("utf8"), "utf16le");
 /** The text and the caret of the editor, the caret as an offset of the text as saving writes it. @param {import("playwright").Page} page */
 const textAndCaret = (page) =>
   page.evaluate(async () => {
-    const { EditorView } = await import("./vendor/codemirror/codemirror.js");
+    const { EditorView } = await import("./core/vendor/codemirror/codemirror.js");
     const { state } = /** @type {any} */ (EditorView.findFromDOM(/** @type {HTMLElement} */ (document.querySelector(".cm-editor"))));
     return { text: /** @type {string} */ (state.sliceDoc()), caret: /** @type {number} */ (state.sliceDoc(0, state.selection.main.head).length) };
   });

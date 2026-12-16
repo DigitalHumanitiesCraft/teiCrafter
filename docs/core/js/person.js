@@ -1,29 +1,33 @@
 // Authority dialog for persons and organisations: a marked name becomes a
-// reference to the source's register first and to the GND second. Typing
-// searches the register at once; the GND is asked on request, since it is a
-// network service and the register covers the edition's names.
+// reference to the edition's register first and to the GND second. Typing
+// searches the register at once; the authority search of the edition is asked
+// on request, since it is a network service and the register covers the
+// edition's names. Without one, a GND identifier is taken as typed.
 
 import { wrapChanges } from "./actions.js";
-import { isGndId, searchGnd } from "./gnd.js";
+import { isGndId } from "./gnd.js";
 import { cleanQuery, searchRegister } from "./register.js";
 import { $, arrowNavigation, renderResults, setStatus } from "./ui.js";
 
 /**
- * @typedef {typeof import("./source.js").source.person | typeof import("./source.js").source.organisation} Authority
+ * @typedef {any} Authority the slot person or organisation of the edition (core/edition.schema.json)
+ * @typedef {(query: string, type: string) => Promise<{ id: string, name: string, dates: string, info: string, geonames: string }[]>} Search
  * @param {{
  *   editor: ReturnType<typeof import("./editor.js").createEditor>,
  *   person: Authority,
+ *   search: Search | null,
  *   tagsOf: (ref: string, authority: Authority, quiet?: boolean) => { open: string, close: string } | null,
  *   onStale: (message: string) => void,
  * }} options `person` is the authority the dialog opens with unless told
- * otherwise, `tagsOf` gives the tags of the authority's action or null when it cannot write them,
+ * otherwise, `search` the authority search of the edition or null,
+ * `tagsOf` gives the tags of the authority's action or null when it cannot write them,
  * reporting why unless asked `quiet` for a preview, `onStale`
  * reports that the marked text changed while the dialog was open.
  * @returns {(sel: { from: number, to: number, text: string, effects?: any[] }, apply?: (ref: string) => void, authority?: Authority, currentRef?: string) => void}
  * opens the dialog for a selection; with `apply` it changes an existing
  * reference instead of wrapping the selection
  */
-export function createPersonDialog({ editor, person, tagsOf, onStale }) {
+export function createPersonDialog({ editor, person, search, tagsOf, onStale }) {
   /** The tags around the pending selection as two point changes, so its text keeps every byte. @param {string} ref */
   const annotate = (ref) => {
     const t = tagsOf(ref, authority);
@@ -84,14 +88,14 @@ export function createPersonDialog({ editor, person, tagsOf, onStale }) {
 
   async function runGndSearch() {
     const cleaned = cleanQuery(query.value, authority.ignore);
-    if (!cleaned) return;
+    if (!cleaned || !search) return;
     $("gnd-heading").hidden = false;
     // Hits of an earlier query must not be chosen while this one runs.
     $("person-results").replaceChildren();
     setStatus(status, "", "Suche in der GND …");
     const asked = session;
     try {
-      const hits = await searchGnd(cleaned, authority.gndType);
+      const hits = await search(cleaned, authority.gndType);
       if (asked !== session) return;
       setStatus(status, "", hits.length ? "" : "Keine GND-Treffer. Suchbegriff ändern oder Kennung direkt eingeben.");
       showResults(
@@ -115,6 +119,7 @@ export function createPersonDialog({ editor, person, tagsOf, onStale }) {
   // Both result lists are one list for the arrow keys.
   arrowNavigation(dialog, ".result", query);
   $("person-search").addEventListener("click", runGndSearch);
+  $("person-search").hidden = !search;
   refInput.addEventListener("input", updatePreview);
   $("person-cancel").addEventListener("click", () => dialog.close());
   // A name that cannot be identified yet is marked without a reference and

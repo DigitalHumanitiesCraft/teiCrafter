@@ -10,7 +10,7 @@ import { escapeAttribute, escapeText } from "../../docs/core/js/lib/escape.js";
 import { attributeChange, elementAttribute, elementEnd, findElement, quietRanges, readAttribute, readTag, referenceEnd, scan, textProblem } from "../../docs/core/js/lib/xmlscan.js";
 import { lezerMarkup, wellFormed, withDocument } from "./parsers.mjs";
 
-const LETTER = readFileSync(new URL("../../docs/core/data/o_szd.1222.tei.xml", import.meta.url), "utf8");
+const LETTER = readFileSync(new URL("../editions/szd/data/o_szd.1222.tei.xml", import.meta.url), "utf8");
 
 const CORPUS = {
   "values holding > and the other quote": `<a n="x>y" m='say "hi"' o="it's" p='a>b'><b q="&lt;c d=&quot;e&quot;&gt;"/></a>`,

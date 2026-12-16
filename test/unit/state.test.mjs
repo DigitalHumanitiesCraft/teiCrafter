@@ -6,7 +6,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { loadActions } from "../../docs/core/js/actions.js";
-import { openWorkFor } from "../../docs/core/js/source.js";
+import { openWorkFor } from "../../docs/core/js/openwork.js";
+import source from "../editions/szd/edition/edition.js";
 import { acceptanceEdits, openSpots, scannedFacts, storedStatus, withdrawalEdits, workChangeEdits, workingState } from "../../docs/core/js/state.js";
 import { readXml, verdictOf } from "../../docs/core/js/wellformed.js";
 import { withDocument } from "./parsers.mjs";
@@ -71,7 +72,7 @@ test("acceptance without a header changes nothing", () => {
   assert.deepEqual(acceptanceEdits("<TEI><text/></TEI>", CHANGE).edits, []);
 });
 
-const openWork = openWorkFor(loadActions(JSON.parse(readFileSync(new URL("../../docs/core/data/actions.json", import.meta.url), "utf8"))));
+const openWork = openWorkFor(loadActions(JSON.parse(readFileSync(new URL("../editions/szd/edition/actions.json", import.meta.url), "utf8"))), source.openWork);
 const kinds = (/** @type {string} */ text) => openSpots(text, openWork).map((s) => `${s.key}:${text.slice(s.from, s.to)}`);
 const doc = (/** @type {string} */ body) => `<TEI><teiHeader><title>Briefregister [I] [?]</title></teiHeader><text><body><p>${body}</p></body></text></TEI>`;
 

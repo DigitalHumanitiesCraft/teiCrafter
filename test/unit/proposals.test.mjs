@@ -8,10 +8,10 @@ import { test } from "node:test";
 import { EditorState, history, historyKeymap } from "../../docs/core/vendor/codemirror/codemirror.js";
 import { loadActions, wrapChanges } from "../../docs/core/js/actions.js";
 import { declarationEdits, dropProposal, proposalField, readProposals, setProposals } from "../../docs/core/js/proposals.js";
-import { source } from "../../docs/core/js/source.js";
+import source from "../editions/szd/edition/edition.js";
 
-const LETTER = readFileSync(new URL("../../docs/core/data/o_szd.1222.tei.xml", import.meta.url), "utf8").replace(/\r\n/g, "\n");
-const actions = loadActions(JSON.parse(readFileSync(new URL("../../docs/core/data/actions.json", import.meta.url), "utf8")));
+const LETTER = readFileSync(new URL("../editions/szd/data/o_szd.1222.tei.xml", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+const actions = loadActions(JSON.parse(readFileSync(new URL("../editions/szd/edition/actions.json", import.meta.url), "utf8")));
 const read = (/** @type {any[]} */ proposals, document = "o_szd.1222") => readProposals({ document, proposals }, LETTER, { documentId: "o_szd.1222", actions });
 
 test("proposals are placed at their offsets, by context or by occurrence", () => {
@@ -309,7 +309,7 @@ test("an edit inside a proposal withdraws it, an edit elsewhere moves it", () =>
 
 test("TC-PRO-01 typing with two hundred pending proposals behind line breaks scans the text at most once per key, and not at all where no edit comes near an edge whose neighbour is markup", (t) => {
   // The longest work of the repository, with a proposal on the word after two hundred of its line breaks, spread over the whole body.
-  const text = readFileSync(new URL("../../docs/core/data/werke/o_szd.273.tei.xml", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  const text = readFileSync(new URL("../editions/szd/data/werke/o_szd.273.tei.xml", import.meta.url), "utf8").replace(/\r\n/g, "\n");
   const lb = /<lb\/>(\p{L}{4,})/gu;
   lb.lastIndex = text.indexOf("<body");
   const words = [...text.matchAll(lb)].filter((m) => /** @type {number} */ (m.index) > text.indexOf("<body"));

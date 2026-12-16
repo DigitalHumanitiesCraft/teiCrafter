@@ -115,7 +115,7 @@ test("the document list, the hanging indent, and the working state from validati
     // not know, inserted and accepted at once.
     const validText = await editorText(page);
     await page.evaluate(async () => {
-      const { EditorView } = await import("./vendor/codemirror/codemirror.js");
+      const { EditorView } = await import("./core/vendor/codemirror/codemirror.js");
       const view = EditorView.findFromDOM(document.querySelector(".cm-editor"));
       const at = view.state.doc.toString().indexOf("<p>") + 3;
       view.dispatch({ changes: { from: at, insert: "<unbekannt/>" } });

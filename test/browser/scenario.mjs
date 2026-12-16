@@ -9,7 +9,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { installServices } from "./services.mjs";
 
-const DOCS = new URL("../../docs/core/", import.meta.url);
+/** The edition folder the scenarios open, with its edition/ and data/. */
+const DOCS = new URL("../editions/szd/", import.meta.url);
 
 export const ORIGINAL = readFileSync(new URL("data/o_szd.1222.tei.xml", DOCS), "utf8");
 export const INDEX = JSON.parse(readFileSync(new URL("data/index.json", DOCS), "utf8"));
@@ -18,7 +19,7 @@ export const REICHNER = ALL_DOCS.find((/** @type {any} */ d) => d.objectId === "
 export const lf = (/** @type {string} */ text) => text.replace(/\r\n/g, "\n");
 export const REICHNER_TEXT = lf(readFileSync(new URL(REICHNER.path, DOCS), "utf8"));
 export const REICHNER_URL = new URL(REICHNER.path, DOCS);
-export const ACTIONS_TEXT = readFileSync(new URL("data/actions.json", DOCS), "utf8");
+export const ACTIONS_TEXT = readFileSync(new URL("edition/actions.json", DOCS), "utf8");
 export const ACTIONS = JSON.parse(ACTIONS_TEXT).actions;
 
 /**
@@ -111,7 +112,7 @@ export const label = (page, sel) => /** @type {Promise<string>} */ (page.textCon
 /** The editor's text as saving would write it, read from the CodeMirror view. @param {Page} page */
 export const editorText = (page) =>
   page.evaluate(async () => {
-    const { EditorView } = await import("./vendor/codemirror/codemirror.js");
+    const { EditorView } = await import("./core/vendor/codemirror/codemirror.js");
     return EditorView.findFromDOM(/** @type {HTMLElement} */ (document.querySelector(".cm-editor"))).state.sliceDoc();
   });
 
@@ -228,7 +229,7 @@ export async function chooseDocument(page, objectId) {
 export const selectText = (page, needle, offset = 0, length = needle.length) =>
   page.evaluate(
     async ([n, o, l]) => {
-      const { EditorView } = await import("./vendor/codemirror/codemirror.js");
+      const { EditorView } = await import("./core/vendor/codemirror/codemirror.js");
       const view = EditorView.findFromDOM(/** @type {HTMLElement} */ (document.querySelector(".cm-editor")));
       const at = view.state.doc.toString().indexOf(/** @type {string} */ (n)) + /** @type {number} */ (o);
       view.dispatch({ selection: { anchor: at, head: at + /** @type {number} */ (l) }, scrollIntoView: true });
@@ -241,7 +242,7 @@ export const caretAt = (page, needle, offset = 0) => selectText(page, needle, of
 /** @param {Page} page */
 export const selection = (page) =>
   page.evaluate(async () => {
-    const { EditorView } = await import("./vendor/codemirror/codemirror.js");
+    const { EditorView } = await import("./core/vendor/codemirror/codemirror.js");
     const { from, to } = EditorView.findFromDOM(/** @type {HTMLElement} */ (document.querySelector(".cm-editor"))).state.selection.main;
     return { from, to };
   });

@@ -226,7 +226,7 @@ export function withAttributes(tag, changes) {
 
 /**
  * Element suggestions for the code editor from the actions, merged with the
- * structural elements of the source configuration.
+ * structural elements the edition names.
  * @param {LoadedAction[]} actions @param {any[]} structural
  */
 export function elementSuggestions(actions, structural) {

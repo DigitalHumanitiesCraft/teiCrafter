@@ -25,8 +25,8 @@ after(async () => {
 });
 
 const ORIGINAL = LETTER.toString("utf8");
-const REGISTRY = JSON.parse(await readFile(new URL("../../docs/core/data/actions.json", import.meta.url), "utf8"));
-const INDEX = JSON.parse(await readFile(new URL("../../docs/core/data/index.json", import.meta.url), "utf8"));
+const REGISTRY = JSON.parse(await readFile(new URL("../editions/szd/edition/actions.json", import.meta.url), "utf8"));
+const INDEX = JSON.parse(await readFile(new URL("../editions/szd/data/index.json", import.meta.url), "utf8"));
 
 /**
  * The registry of the repository with one field of one action replaced.
@@ -67,7 +67,7 @@ const reads = (page, id, label, timeout = 8000) => page.waitForFunction(([i, l])
 /** Selects a passage of the document by its text, as a pointer selection would. @param {import("playwright").Page} page @param {string} passage */
 const select = (page, passage) =>
   page.evaluate(async (p) => {
-    const { EditorView } = await import("./vendor/codemirror/codemirror.js");
+    const { EditorView } = await import("./core/vendor/codemirror/codemirror.js");
     const view = /** @type {any} */ (EditorView.findFromDOM(/** @type {HTMLElement} */ (document.querySelector(".cm-editor"))));
     const at = view.state.doc.toString().indexOf(p);
     view.dispatch({ selection: { anchor: at, head: at + p.length }, scrollIntoView: true });
@@ -82,7 +82,7 @@ assert.ok(ORIGINAL.includes(LONG_PASSAGE), "the letter no longer holds the passa
 test("TC-VAL-04 a marker pattern that backtracks catastrophically is ended at its limit: open spots count as not checked with the pattern named, typing stays responsive and nothing is annotated", { timeout: 90000 }, async () => {
   // The marker of the deletion as a person could enter it: a repeated group inside a repetition.
   const registry = registryWith("del", (a) => (a.resolves.marker = "((?:[^<>~]+)+)~~~"));
-  const app = await openLetter(browser, server.origin, { limits: { patterns: 500 }, prepare: answered("data/actions.json", registry, "application/json") });
+  const app = await openLetter(browser, server.origin, { limits: { patterns: 500 }, prepare: answered("edition/actions.json", registry, "application/json") });
   try {
     const { page } = app;
     await reads(page, "work-label", "Offene Stellen nicht geprüft");
@@ -141,7 +141,7 @@ test("TC-VAL-04 a marker pattern that backtracks catastrophically is ended at it
 
 test("TC-VAL-04 the document list does not show the open document as free of open spots when they were not checked", async () => {
   const registry = registryWith("del", (a) => (a.resolves.marker = "((?:[^<>~]+)+)~~~"));
-  const app = await openEditor(browser, server.origin, { path: "/?doc=data/o_szd.1222.tei.xml", limits: { patterns: 500 }, prepare: answered("data/actions.json", registry, "application/json") });
+  const app = await openEditor(browser, server.origin, { path: "/?doc=data/o_szd.1222.tei.xml", limits: { patterns: 500 }, prepare: answered("edition/actions.json", registry, "application/json") });
   try {
     const { page } = app;
     await reads(page, "work-label", "Offene Stellen nicht geprüft");
@@ -159,7 +159,7 @@ test("TC-VAL-04 the document list does not show the open document as free of ope
 
 test("TC-VAL-04 a suggestion pattern that backtracks catastrophically costs the suggestion and nothing else", { timeout: 90000 }, async () => {
   const registry = registryWith("person", (a) => (a.suggest = "^(?:[\\p{L} ]+)+$"));
-  const app = await openLetter(browser, server.origin, { limits: { patterns: 500 }, prepare: answered("data/actions.json", registry, "application/json") });
+  const app = await openLetter(browser, server.origin, { limits: { patterns: 500 }, prepare: answered("edition/actions.json", registry, "application/json") });
   try {
     const { page } = app;
     await reads(page, "work-label", "7 offene Stellen");
@@ -231,8 +231,8 @@ const SLOW_FIRST = `self.addEventListener("message", (e) => { if (e.data.kind ==
 test("TC-VAL-04 an action whose pattern is still running when the menu is closed writes nothing", async () => {
   const app = await openLetter(browser, server.origin, {
     prepare: async (context) => {
-      await answered("js/check-worker.js", SLOW_MATCH, "text/javascript")(context);
-      await answered("js/slow-first.js", SLOW_FIRST, "text/javascript")(context);
+      await answered("core/js/check-worker.js", SLOW_MATCH, "text/javascript")(context);
+      await answered("core/js/slow-first.js", SLOW_FIRST, "text/javascript")(context);
     },
   });
   try {
@@ -266,8 +266,8 @@ test("TC-VAL-01 TC-VAL-04 a well-formedness check that does not answer is shown 
   const app = await openLetter(browser, server.origin, {
     limits: { wellFormed: 2500 },
     prepare: async (context) => {
-      await answered("js/check-worker.js", HANGING_CHECK, "text/javascript")(context);
-      await answered("js/hang-first.js", HANG_FIRST, "text/javascript")(context);
+      await answered("core/js/check-worker.js", HANGING_CHECK, "text/javascript")(context);
+      await answered("core/js/hang-first.js", HANG_FIRST, "text/javascript")(context);
     },
   });
   try {
@@ -326,8 +326,8 @@ test("TC-VAL-04 saving a text whose check did not answer writes the text, and it
   const app = await openLetter(browser, server.origin, {
     limits: { wellFormed: 2500 },
     prepare: async (context) => {
-      await answered("js/check-worker.js", HANGING_CHECK, "text/javascript")(context);
-      await answered("js/hang-first.js", HANG_FIRST, "text/javascript")(context);
+      await answered("core/js/check-worker.js", HANGING_CHECK, "text/javascript")(context);
+      await answered("core/js/hang-first.js", HANG_FIRST, "text/javascript")(context);
     },
   });
   try {
@@ -354,8 +354,8 @@ test("TC-SAV-03 a save that leaves the record out because the check of the text 
     code: "E01",
     limits: { wellFormed: 1000 },
     prepare: async (context) => {
-      await answered("js/check-worker.js", HANGING_CHECK, "text/javascript")(context);
-      await answered("js/hang-first.js", HANG_FIRST, "text/javascript")(context);
+      await answered("core/js/check-worker.js", HANGING_CHECK, "text/javascript")(context);
+      await answered("core/js/hang-first.js", HANG_FIRST, "text/javascript")(context);
     },
   });
   try {
@@ -554,7 +554,7 @@ test("TC-SAV-03 a validation after a save ends what the save reported, and its r
 test("TC-SAV-07 a validation that does not answer ends in a message with its limit, and the document counts as not validated", { timeout: 90000 }, async () => {
   const app = await openLetter(browser, server.origin, {
     limits: { validation: 700 },
-    prepare: answered("js/validate-worker.js", `self.addEventListener("message", () => {});\n`, "text/javascript"),
+    prepare: answered("core/js/validate-worker.js", `self.addEventListener("message", () => {});\n`, "text/javascript"),
   });
   try {
     const { page } = app;
@@ -578,7 +578,7 @@ test("TC-SAV-07 a validation that does not answer ends in a message with its lim
 test("TC-SAV-07 a check worker that does not load ends in a message with the cause for both of its checks", { timeout: 90000 }, async () => {
   const app = await openLetter(browser, server.origin, {
     prepare: async (context) => {
-      await context.route(`${server.origin}/js/check-worker.js`, (route) => route.fulfill({ status: 404, contentType: "text/plain", body: "" }));
+      await context.route(`${server.origin}/core/js/check-worker.js`, (route) => route.fulfill({ status: 404, contentType: "text/plain", body: "" }));
     },
   });
   try {
@@ -599,7 +599,7 @@ test("TC-VAL-04 the browser reads title and idnos of a document as the worker do
   const app = await openLetter(browser, server.origin);
   try {
     const facts = await app.page.evaluate(async () => {
-      const { parseXml, documentFacts } = await import("./js/tei.js");
+      const { parseXml, documentFacts } = await import("./core/js/tei.js");
       const doc = (/** @type {string} */ fileDesc) =>
         `<TEI xmlns="http://www.tei-c.org/ns/1.0"><teiHeader>${fileDesc}</teiHeader><text><body><p><title>Im Text</title><idno type="objectId">o_szd.999</idno></p></body></text></TEI>`;
       const read = (/** @type {string} */ text) => documentFacts(/** @type {Document} */ (parseXml(text).doc));
@@ -618,9 +618,9 @@ test("TC-VAL-01 the check in the worker agrees with the parser of the browser on
     const paths = INDEX.collections.flatMap((/** @type {any} */ c) => c.documents.map((/** @type {any} */ d) => d.path));
     assert.ok(paths.length >= 40, "the document list is shorter than the working set");
     const result = await app.page.evaluate(async (list) => {
-      const { createWorkerClient } = await import("./js/lib/worker-client.js");
-      const { parseXml, documentFacts } = await import("./js/tei.js");
-      const client = createWorkerClient(() => new Worker(new URL("./js/check-worker.js", document.baseURI), { type: "module" }));
+      const { createWorkerClient } = await import("./core/js/lib/worker-client.js");
+      const { parseXml, documentFacts } = await import("./core/js/tei.js");
+      const client = createWorkerClient(() => new Worker(new URL("./core/js/check-worker.js", document.baseURI), { type: "module" }));
       // Damage a person causes while typing: a lost bracket, a bare ampersand, an end tag
       // that closes another element, an attribute twice, a prefix nobody declared, an unknown entity.
       const damages = {
@@ -688,8 +688,8 @@ test("TC-VAL-01 the check in the worker agrees with the parser of the browser on
  * @param {"spots" | "match" | "wellformed"} kind @param {number} ms
  */
 const slowCheck = (kind, ms) => async (/** @type {import("playwright").BrowserContext} */ context) => {
-  await answered("js/check-worker.js", `import "./slow-first.js";\nimport "./check-worker.js?own";\n`, "text/javascript")(context);
-  await answered("js/slow-first.js", `self.addEventListener("message", (e) => { if (e.data.kind === ${JSON.stringify(kind)}) for (const until = Date.now() + ${ms}; Date.now() < until; ); });\n`, "text/javascript")(context);
+  await answered("core/js/check-worker.js", `import "./slow-first.js";\nimport "./check-worker.js?own";\n`, "text/javascript")(context);
+  await answered("core/js/slow-first.js", `self.addEventListener("message", (e) => { if (e.data.kind === ${JSON.stringify(kind)}) for (const until = Date.now() + ${ms}; Date.now() < until; ); });\n`, "text/javascript")(context);
 };
 
 /**
@@ -701,9 +701,9 @@ const slowCheck = (kind, ms) => async (/** @type {import("playwright").BrowserCo
  * @param {"spots" | "match" | "wellformed"} kind
  */
 const heldCheck = (kind) => async (/** @type {import("playwright").BrowserContext} */ context) => {
-  await answered("js/check-worker.js", `import "./held-first.js";\nimport "./check-worker.js?own";\n`, "text/javascript")(context);
+  await answered("core/js/check-worker.js", `import "./held-first.js";\nimport "./check-worker.js?own";\n`, "text/javascript")(context);
   await answered(
-    "js/held-first.js",
+    "core/js/held-first.js",
     `const channel = new BroadcastChannel("held-check");
 const held = [];
 let passing = null;
@@ -745,8 +745,8 @@ const heldCount = (page) => page.evaluate(() => /** @type {any} */ (window).__re
 /** The open spots the editor holds, each as the text it covers in the text the editor holds. @param {import("playwright").Page} page */
 const spotTexts = (page) =>
   page.evaluate(async () => {
-    const { EditorView } = await import("./vendor/codemirror/codemirror.js");
-    const { openSpotsIn } = await import("./js/spots.js");
+    const { EditorView } = await import("./core/vendor/codemirror/codemirror.js");
+    const { openSpotsIn } = await import("./core/js/spots.js");
     const { state } = /** @type {any} */ (EditorView.findFromDOM(/** @type {HTMLElement} */ (document.querySelector(".cm-editor"))));
     return openSpotsIn(state).map((/** @type {any} */ s) => /** @type {string} */ (state.sliceDoc(s.from, s.to)));
   });
@@ -754,7 +754,7 @@ const spotTexts = (page) =>
 /** The text of the selection in the editor. @param {import("playwright").Page} page */
 const selectedText = (page) =>
   page.evaluate(async () => {
-    const { EditorView } = await import("./vendor/codemirror/codemirror.js");
+    const { EditorView } = await import("./core/vendor/codemirror/codemirror.js");
     const { state } = /** @type {any} */ (EditorView.findFromDOM(/** @type {HTMLElement} */ (document.querySelector(".cm-editor"))));
     return /** @type {string} */ (state.sliceDoc(state.selection.main.from, state.selection.main.to));
   });
@@ -773,8 +773,8 @@ test("TC-VAL-04 an answer about the open spots that arrives while the editor hol
     assert.equal(opened.length, 7);
     // "a" is asked, "b" is typed before its answer arrives, and Backspace returns to the text asked before the next check.
     const seen = await page.evaluate(async () => {
-      const { EditorView } = await import("./vendor/codemirror/codemirror.js");
-      const { openSpotsIn } = await import("./js/spots.js");
+      const { EditorView } = await import("./core/vendor/codemirror/codemirror.js");
+      const { openSpotsIn } = await import("./core/js/spots.js");
       const view = /** @type {any} */ (EditorView.findFromDOM(/** @type {HTMLElement} */ (document.querySelector(".cm-editor"))));
       const at = view.state.doc.toString().indexOf("Liebe Frau Meingast!") + 20;
       view.focus();
@@ -815,7 +815,7 @@ test("TC-VAL-04 while the open spots of an edited text are checked, button, badg
     assert.equal(await labelOf(page, "work-label"), "Keine offenen Stellen");
     // A deletion written by hand in the body: the edited text has one open spot.
     const seen = await page.evaluate(async () => {
-      const { EditorView } = await import("./vendor/codemirror/codemirror.js");
+      const { EditorView } = await import("./core/vendor/codemirror/codemirror.js");
       const view = /** @type {any} */ (EditorView.findFromDOM(/** @type {HTMLElement} */ (document.querySelector(".cm-editor"))));
       const text = view.state.doc.toString();
       const at = text.indexOf("</p>", text.indexOf("<body"));
@@ -898,7 +898,7 @@ test("TC-VAL-04 a document left while the open spots of an edited text are check
     const indexLine = countLine(collection.documents.length, collection.documents.filter((/** @type {any} */ d) => d.status === "approved").length, collection.documents.filter((/** @type {any} */ d) => d.open > 0).length);
     // An edit starts a check of the open spots, which is held while the document is left.
     await page.evaluate(async () => {
-      const { EditorView } = await import("./vendor/codemirror/codemirror.js");
+      const { EditorView } = await import("./core/vendor/codemirror/codemirror.js");
       const view = /** @type {any} */ (EditorView.findFromDOM(/** @type {HTMLElement} */ (document.querySelector(".cm-editor"))));
       const text = view.state.doc.toString();
       view.dispatch({ changes: { from: text.indexOf("</p>", text.indexOf("<body")), insert: " x" }, userEvent: "input.type" });
@@ -971,7 +971,7 @@ for (const listOpened of [false, true]) {
         await label(answer);
         // A marker of an open spot typed into the text, then discarded.
         await page.evaluate(async () => {
-          const { EditorView } = await import("./vendor/codemirror/codemirror.js");
+          const { EditorView } = await import("./core/vendor/codemirror/codemirror.js");
           const view = /** @type {any} */ (EditorView.findFromDOM(/** @type {HTMLElement} */ (document.querySelector(".cm-editor"))));
           const text = view.state.doc.toString();
           view.dispatch({ changes: { from: text.indexOf("</p>", text.indexOf("<body")), insert: " ~~x~~" }, userEvent: "input.type" });
@@ -1022,7 +1022,7 @@ for (const [answeredFirst, picked] of /** @type {const} */ ([[true, "o_szd.1207-
       await reads(page, "work-label", "3 offene Stellen", 10000);
       assert.equal(await labelOf(page, "work-label"), "3 offene Stellen");
       await page.evaluate(async () => {
-        const { EditorView } = await import("./vendor/codemirror/codemirror.js");
+        const { EditorView } = await import("./core/vendor/codemirror/codemirror.js");
         const view = /** @type {any} */ (EditorView.findFromDOM(/** @type {HTMLElement} */ (document.querySelector(".cm-editor"))));
         const text = view.state.doc.toString();
         view.dispatch({ changes: { from: text.indexOf("</p>", text.indexOf("<body")), insert: " ~~x~~" }, userEvent: "input.type" });
@@ -1121,7 +1121,7 @@ test("TC-VAL-04 while the open spots of the open document are checked it stays v
       });
     // A deletion written by hand in the body: the edited text has one open spot, and its check is held.
     await page.evaluate(async () => {
-      const { EditorView } = await import("./vendor/codemirror/codemirror.js");
+      const { EditorView } = await import("./core/vendor/codemirror/codemirror.js");
       const view = /** @type {any} */ (EditorView.findFromDOM(/** @type {HTMLElement} */ (document.querySelector(".cm-editor"))));
       const text = view.state.doc.toString();
       view.dispatch({ changes: { from: text.indexOf("</p>", text.indexOf("<body")), insert: "~~b~~" }, userEvent: "input.type" });
@@ -1165,8 +1165,8 @@ test("TC-SAV-05 when the check of the opened text ends without a result, the fir
     bytes: Buffer.from(hanging, "utf8"),
     limits: { wellFormed: 1000 },
     prepare: async (context) => {
-      await answered("js/check-worker.js", HANGING_CHECK, "text/javascript")(context);
-      await answered("js/hang-first.js", HANG_FIRST, "text/javascript")(context);
+      await answered("core/js/check-worker.js", HANGING_CHECK, "text/javascript")(context);
+      await answered("core/js/hang-first.js", HANG_FIRST, "text/javascript")(context);
     },
   });
   try {
@@ -1175,7 +1175,7 @@ test("TC-SAV-05 when the check of the opened text ends without a result, the fir
     assert.equal(await labelOf(page, "wf-label"), "Nicht geprüft");
     assert.equal(await page.inputValue("#iiif-url"), "");
     await page.evaluate(async () => {
-      const { EditorView } = await import("./vendor/codemirror/codemirror.js");
+      const { EditorView } = await import("./core/vendor/codemirror/codemirror.js");
       const view = /** @type {any} */ (EditorView.findFromDOM(/** @type {HTMLElement} */ (document.querySelector(".cm-editor"))));
       const at = view.state.doc.toString().indexOf("<!-- §§ -->\n  ");
       view.dispatch({ changes: { from: at, to: at + "<!-- §§ -->\n  ".length }, userEvent: "delete" });
@@ -1559,7 +1559,7 @@ test("TC-SEC-02 an action whose selection changed while its pattern ran writes n
     await page.keyboard.press("s");
     // Another passage is selected while the menu keeps the focus, as an undo does.
     await page.evaluate(async () => {
-      const { EditorView } = await import("./vendor/codemirror/codemirror.js");
+      const { EditorView } = await import("./core/vendor/codemirror/codemirror.js");
       const view = /** @type {any} */ (EditorView.findFromDOM(/** @type {HTMLElement} */ (document.querySelector(".cm-editor"))));
       const at = view.state.doc.toString().indexOf("Liebe Frau Meingast!");
       view.dispatch({ selection: { anchor: at, head: at + 10 } });
@@ -1576,7 +1576,7 @@ test("TC-SEC-02 an action whose selection changed while its pattern ran writes n
 test("TC-SAV-07 a validation that waited behind the preparation of the schema names the time it really took", { timeout: 90000 }, async () => {
   const app = await openLetter(browser, server.origin, {
     limits: { validation: 6000 },
-    prepare: answered("js/validate-worker.js", `self.addEventListener("message", () => {});\n`, "text/javascript"),
+    prepare: answered("core/js/validate-worker.js", `self.addEventListener("message", () => {});\n`, "text/javascript"),
   });
   try {
     const { page } = app;
@@ -1611,8 +1611,8 @@ test("TC-VAL-04 validation reads the text as the string it is, whatever encoding
     };
     assert.ok(Object.values(variants).slice(1).every((v) => v !== named), "the letter no longer declares UTF-8");
     const result = await app.page.evaluate(async (list) => {
-      const { chooseSchema, createValidator } = await import("./js/validate.js");
-      const { source } = await import("./js/source.js");
+      const { chooseSchema, createValidator } = await import("./core/js/validate.js");
+      const { default: source } = await import("./edition/edition.js");
       const schema = await chooseSchema(source.schemas);
       const validator = createValidator(60000);
       /** @type {Record<string, string>} */

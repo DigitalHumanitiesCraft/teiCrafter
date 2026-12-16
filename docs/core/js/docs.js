@@ -2,7 +2,7 @@
 // (tools/build-document-index.mjs). The list carries title, pages, open spots
 // and working state per document, so it stays usable with many documents
 // without reading every file. Collections, their labels and descriptions come
-// from the source configuration. A document loaded from the list is saved by
+// from the edition. A document loaded from the list is saved by
 // download or to a chosen file; opening it from the local clone with the open
 // button saves it in place.
 
@@ -34,7 +34,7 @@ function stateOf(d) {
 
 /**
  * @param {{
- *   index: string,
+ *   index: string | null,
  *   collections: { key: string, label: string, description: string }[],
  *   current: () => { path: string, open: number | null | "checking", status: string | null, ready: boolean },
  *   answered: (path: string) => { open?: number | null, status?: string } | null,
@@ -192,8 +192,8 @@ export function createDocumentList({ index, collections: configured, current, an
   $("docs-state").addEventListener("change", renderDocs);
   arrowNavigation(dialog, ".doc-item", query);
 
-  fetch(index)
-    .then((r) => (r.ok ? r.json() : { collections: [] }))
+  // Without a document index of the edition the list stays empty, and a file is opened from the computer.
+  (index ? fetch(index).then((r) => (r.ok ? r.json() : { collections: [] })) : Promise.resolve({ collections: [] }))
     .then((data) => {
       // The configuration names and explains the collections; the index fills them.
       collections = (data.collections ?? []).map((/** @type {any} */ c) => {

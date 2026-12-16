@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { readFileSync } from "node:fs";
-import { launch, openLetter, startServer } from "./harness.mjs";
+import { launch, openLetter, started, startServer } from "./harness.mjs";
 import { ACTIONS, ACTIONS_TEXT, editorText, label, scenario, validate } from "./scenario.mjs";
 
 /** @type {Awaited<ReturnType<typeof startServer>>} */
@@ -28,7 +28,7 @@ after(async () => {
 test("proposals: F8 walks to them, Delete rejects, Enter accepts with producer and review declared, the log names each decision", async (t) => {
   await scenario(t, { browser, origin: server.origin }, async ({ check, open }) => {
     const { page, errors } = await open({ colorScheme: "light" });
-    const { source } = await import("../../docs/core/js/source.js");
+    const { default: source } = await import("../editions/szd/edition/edition.js");
     const { producer, reviewer } = source.review;
     const file = {
       format: "teicrafter-proposals/0.2",
@@ -94,9 +94,9 @@ test("the action registry: settings view, switching an action off and on, byte-s
         getFile: async () => new File([window.__registry.at(-1) ?? registry], "actions.json"),
         createWritable: async () => ({ write: async (t) => window.__registry.push(typeof t === "string" ? t : new TextDecoder("utf-8", { ignoreBOM: true }).decode(t)), close: async () => {} }),
       };
-      const data = { name: "data", getFileHandle: async (n) => (n === "actions.json" ? file : Promise.reject(new Error("missing"))) };
-      // The repository root as picked: the application and its data lie under docs/.
-      const docs = { name: "docs", getDirectoryHandle: async (n) => (n === "data" ? data : Promise.reject(new Error("missing"))) };
+      const edition = { name: "edition", getFileHandle: async (n) => (n === "actions.json" ? file : Promise.reject(new Error("missing"))) };
+      // The repository root as picked: the application and its edition lie under docs/.
+      const docs = { name: "docs", getDirectoryHandle: async (n) => (n === "edition" ? edition : Promise.reject(new Error("missing"))) };
       const root = { name: "szd-teiCrafter", getDirectoryHandle: async (n) => (n === "docs" ? docs : Promise.reject(new Error("missing"))) };
       window.showDirectoryPicker = async () => root;
     }, ACTIONS_TEXT);
@@ -108,7 +108,7 @@ test("the action registry: settings view, switching an action off and on, byte-s
     check("switching an action off removes it from the menu", (await page.locator("#actions-items [data-action='del']").count()) === 0);
     await page.click("#actions-folder");
     await page.waitForTimeout(200);
-    check("the repository root is accepted and the registry found under docs/", (await label(page, "#actions-status")).includes("docs/data/actions.json"), await label(page, "#actions-status"));
+    check("the repository root is accepted and the registry found under docs/", (await label(page, "#actions-status")).includes("docs/edition/actions.json"), await label(page, "#actions-status"));
     await page.click("#actions-save");
     await page.waitForTimeout(300);
     const written = await page.evaluate(() => window.__registry.at(-1) ?? "");
@@ -135,9 +135,10 @@ test("the action registry: settings view, switching an action off and on, byte-s
     const ctx = await newContext();
     const extra = JSON.parse(ACTIONS_TEXT);
     extra.actions.push({ ...extra.actions[3], id: "foo", key: "f", label: "Unbekannt", element: "foobar" });
-    await ctx.route("**/data/actions.json", (route) => route.fulfill({ body: JSON.stringify(extra), contentType: "application/json" }));
+    await ctx.route("**/edition/actions.json", (route) => route.fulfill({ body: JSON.stringify(extra), contentType: "application/json" }));
     const other = await ctx.newPage();
     await other.goto(startUrl);
+    await started(other);
     await other.waitForTimeout(2500);
     await other.click("#actions-button");
     check(
@@ -204,8 +205,8 @@ test("TC-FID-04 accepting a proposal withdraws exactly that one, and „Alle ers
  */
 const recordDecisions = (page) =>
   page.evaluate(async () => {
-    const { EditorView, StateEffect } = await import("./vendor/codemirror/codemirror.js");
-    const { dropProposal } = await import("./js/proposals.js");
+    const { EditorView, StateEffect } = await import("./core/vendor/codemirror/codemirror.js");
+    const { dropProposal } = await import("./core/js/proposals.js");
     const view = /** @type {any} */ (EditorView.findFromDOM(/** @type {HTMLElement} */ (document.querySelector(".cm-editor"))));
     const w = /** @type {any} */ (window);
     w.__named = [];
@@ -218,8 +219,8 @@ const recordDecisions = (page) =>
 /** The ids of the proposals still pending. @param {import("playwright").Page} page */
 const pendingIds = (page) =>
   page.evaluate(async () => {
-    const { EditorView } = await import("./vendor/codemirror/codemirror.js");
-    const { proposalField } = await import("./js/proposals.js");
+    const { EditorView } = await import("./core/vendor/codemirror/codemirror.js");
+    const { proposalField } = await import("./core/js/proposals.js");
     const view = /** @type {any} */ (EditorView.findFromDOM(/** @type {HTMLElement} */ (document.querySelector(".cm-editor"))));
     return view.state.field(proposalField).map((/** @type {any} */ p) => p.id);
   });
@@ -309,8 +310,8 @@ test("TC-FID-04 accepting, and „Ändern“ through the person, place and date 
     await recordDecisions(page);
     // The passage lies further down than the editor renders on opening.
     await page.evaluate(async () => {
-      const { EditorView } = await import("./vendor/codemirror/codemirror.js");
-      const { proposalField } = await import("./js/proposals.js");
+      const { EditorView } = await import("./core/vendor/codemirror/codemirror.js");
+      const { proposalField } = await import("./core/js/proposals.js");
       const view = /** @type {any} */ (EditorView.findFromDOM(/** @type {HTMLElement} */ (document.querySelector(".cm-editor"))));
       const p = view.state.field(proposalField).find((/** @type {any} */ q) => q.id === "f1");
       view.dispatch({ effects: EditorView.scrollIntoView(p.from, { y: "center" }) });
@@ -363,7 +364,7 @@ test("TC-FID-04 markup written by hand around a passage, or a letter typed at it
     assert.deepEqual(await pendingIds(page), ["n1", "r1"]);
     // Through the menu, as a person marks a name without looking at the proposal.
     await page.evaluate(async () => {
-      const { EditorView } = await import("./vendor/codemirror/codemirror.js");
+      const { EditorView } = await import("./core/vendor/codemirror/codemirror.js");
       const view = /** @type {any} */ (EditorView.findFromDOM(/** @type {HTMLElement} */ (document.querySelector(".cm-editor"))));
       const at = view.state.doc.toString().indexOf("Herr Reichner") + 5;
       view.dispatch({ selection: { anchor: at, head: at + 8 }, scrollIntoView: true });
@@ -378,7 +379,7 @@ test("TC-FID-04 markup written by hand around a passage, or a letter typed at it
     assert.deepEqual(await pendingIds(page), ["n1"]);
     // A letter typed right after the place name changes the word the proposal names.
     await page.evaluate(async () => {
-      const { EditorView } = await import("./vendor/codemirror/codemirror.js");
+      const { EditorView } = await import("./core/vendor/codemirror/codemirror.js");
       const view = /** @type {any} */ (EditorView.findFromDOM(/** @type {HTMLElement} */ (document.querySelector(".cm-editor"))));
       const at = view.state.doc.toString().indexOf("Nizza") + 5;
       view.focus();
@@ -397,8 +398,8 @@ test("TC-FID-04 a checked edit applied after the selection moved still carries t
   const app = await openLetter(browser, server.origin);
   try {
     const seen = await app.page.evaluate(async () => {
-      const { createEditor } = await import("./js/editor.js");
-      const { StateEffect, StateField } = await import("./vendor/codemirror/codemirror.js");
+      const { createEditor } = await import("./core/js/editor.js");
+      const { StateEffect, StateField } = await import("./core/vendor/codemirror/codemirror.js");
       const decided = StateEffect.define();
       const named = StateField.define({ create: () => /** @type {string[]} */ ([]), update: (v, tr) => [...v, ...tr.effects.filter((e) => e.is(decided)).map((e) => /** @type {string} */ (e.value))] });
       const host = document.createElement("div");

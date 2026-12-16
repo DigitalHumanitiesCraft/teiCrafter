@@ -1,0 +1,96 @@
+// The core with the default edition under docs/, which fills only name,
+// product, storage key and schema: every other feature is off without an
+// error, a TEI file from the computer opens, validates against TEI All and
+// saves, and no request leaves the test server. An edition whose slots fail
+// the check is named slot by slot, and the editor does not start.
+
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { caretAfter, launch, openEditor, openLetter, sameWrites, save, startServer, status } from "./harness.mjs";
+import { DOCS } from "../serve.mjs";
+
+/** @type {Awaited<ReturnType<typeof startServer>>} */
+let server;
+/** @type {import("playwright").Browser} */
+let browser;
+before(async () => {
+  server = await startServer(DOCS);
+  browser = await launch();
+});
+after(async () => {
+  await browser?.close();
+  await server?.close();
+});
+
+const POEM = `<?xml version="1.0" encoding="UTF-8"?>
+<TEI xmlns="http://www.tei-c.org/ns/1.0">
+  <teiHeader>
+    <fileDesc>
+      <titleStmt><title>Ein Gedicht</title></titleStmt>
+      <publicationStmt><p>Testdatei</p></publicationStmt>
+      <sourceDesc><p>Für diese Prüfung geschrieben</p></sourceDesc>
+    </fileDesc>
+  </teiHeader>
+  <text>
+    <body>
+      <lg>
+        <l>Erste Zeile</l>
+        <l>Zweite Zeile</l>
+      </lg>
+    </body>
+  </text>
+</TEI>
+`;
+
+test("an absent slot switches its feature off without an error: no actions, proposals, editor code or document list", async () => {
+  const app = await openEditor(browser, server.origin, { expected: [], askCode: true });
+  try {
+    await app.page.waitForSelector("#start-open");
+    assert.equal(await app.page.title(), "teiCrafter");
+    assert.ok(await app.page.isHidden("#actions-button"), "the actions control is off");
+    assert.ok(await app.page.isHidden("#proposals-button"), "loading proposals is off");
+    assert.ok(await app.page.isHidden("#editor-button"), "the editor code is off");
+    assert.ok(await app.page.isHidden("#start-docs"), "the document list offers no documents");
+    assert.equal(await status(app.page), "");
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("a TEI file of the computer opens, validates against TEI All and saves without an editor record", async () => {
+  const bytes = Buffer.from(POEM, "utf8");
+  const app = await openLetter(browser, server.origin, { bytes, name: "gedicht.xml", expected: [], askCode: true });
+  try {
+    await app.page.click("#check-button");
+    await app.page.waitForFunction(() => document.getElementById("valid-label")?.textContent !== "Prüfe …", null, { timeout: 60000 });
+    assert.equal(await app.page.locator("#valid-label").textContent(), "TEI-konform", await status(app.page));
+    // The caret after the first line of the poem; a space written there is all the edit.
+    await caretAfter(app.page, "Erste Zeile");
+    await app.page.keyboard.type(" ");
+    await save(app.page, /^Gespeichert in/);
+    sameWrites(await app.writes(), [Buffer.from(POEM.replace("<l>Erste Zeile</l>", "<l>Erste Zeile</l> "), "utf8")]);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("an edition whose slots fail the check is named slot by slot, and the editor does not start", async () => {
+  const broken = 'export default { name: "", actoins: "edition/actions.json", titleParts: "Titel" };\n';
+  const app = await openEditor(browser, server.origin, {
+    expected: [],
+    prepare: (context) => context.route(`${server.origin}/edition/edition.js`, (route) => route.fulfill({ status: 200, contentType: "text/javascript", body: broken })),
+  });
+  try {
+    await app.page.waitForSelector(".edition-problems");
+    const shown = await app.page.locator(".edition-problems").innerText();
+    for (const slot of ["name", "actoins", "titleParts"]) assert.ok(shown.includes(slot), `${slot} is named in: ${shown}`);
+    assert.match(shown, /kein bekannter Slot/);
+    assert.match(shown, /keine Funktion/);
+    assert.equal(await app.page.locator(".cm-editor").count(), 0);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});

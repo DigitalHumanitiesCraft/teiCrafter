@@ -27,7 +27,7 @@ after(async () => {
 // without dropping a byte order mark, so the checks compare text as before.
 test("saving while another document is chosen, undo across a switch, permission and overwrite order, a failing write, encodings, line endings and open work without a rule", async (t) => {
   await scenario(t, { browser, origin: server.origin }, async ({ check, open }) => {
-    const raw = readFileSync(new URL(`../../docs/core/${REICHNER.path}`, import.meta.url), "utf8");
+    const raw = readFileSync(new URL(`../editions/szd/${REICHNER.path}`, import.meta.url), "utf8");
     const approved = REICHNER_TEXT.replace(/\n([ \t]*)<\/teiHeader>/, (_, indent) =>
       `\n${indent}  <revisionDesc status="approved">\n${indent}    <change when="2026-10-01" status="approved">ok</change>\n${indent}  </revisionDesc>\n${indent}</teiHeader>`,
     );

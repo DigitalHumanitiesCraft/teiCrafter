@@ -33,7 +33,7 @@ import { readAttribute, readTag, referenceEnd, scan } from "./lib/xmlscan.js";
  *   badges: { pattern: string, text: string, tip: string }[],
  *   delimiters?: { key: string, open: string, close: string }[],
  *   container?: string, header?: string, corpus?: string, member?: string,
- * }} TextViewConfig the part of the source configuration this module reads;
+ * }} TextViewConfig the slot textView of the edition, which this module reads;
  * the shown root is a child of `container` in the root element or in a
  * `member` of a `corpus`, outside `header`; by default the TEI elements
  * text, TEI, teiCorpus and teiHeader

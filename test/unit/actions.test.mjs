@@ -8,13 +8,13 @@ import { checkAgainstSchema, loadActions, markerDetectors, serializeRegistry, st
 import { dateContext, isIsoDate, parseDate } from "../../docs/core/js/dates.js";
 import { schemaChecker } from "../../docs/core/js/schema.js";
 import { readable } from "../../docs/core/js/settings.js";
-import { source } from "../../docs/core/js/source.js";
+import source from "../editions/szd/edition/edition.js";
 
-const FILE = new URL("../../docs/core/data/actions.json", import.meta.url);
+const FILE = new URL("../editions/szd/edition/actions.json", import.meta.url);
 const text = readFileSync(FILE, "utf8");
 const registry = JSON.parse(text);
 const byId = (/** @type {string} */ id) => registry.actions.find((/** @type {any} */ a) => a.id === id);
-const problem = schemaChecker(readFileSync(new URL(`../../docs/core/${source.schemas.at(-1).url}`, import.meta.url), "utf8"));
+const problem = schemaChecker(readFileSync(new URL(`../../docs/${source.schemas.at(-1).url}`, import.meta.url), "utf8"));
 
 test("the registry loads, and the schema knows every action", () => {
   const actions = checkAgainstSchema(loadActions(registry), problem);
@@ -145,12 +145,12 @@ test("dates of the working set in German, English, French and Roman forms", () =
 
 test("the document date comes from the title, and „o. D.“ names none", () => {
   const doc = (/** @type {string} */ title) => `<TEI><teiHeader><fileDesc><titleStmt><title>${title}</title></titleStmt></fileDesc></teiHeader></TEI>`;
-  assert.equal(source.documentDate(doc("Brief an Anna Meingast vom 4. Januar 1935, SZ-SAM/B7.52")), "1935-01-04");
-  assert.equal(source.documentDate(doc("Postkarte, 1906-11-23, Palermo")), "1906-11-23");
-  assert.equal(source.documentDate(doc('Deckblatt "Copyr. Bureau Korresp. 1939", o. D.')), null);
+  assert.equal(source.documentDate(doc("Brief an Anna Meingast vom 4. Januar 1935, SZ-SAM/B7.52"), { parseDate }), "1935-01-04");
+  assert.equal(source.documentDate(doc("Postkarte, 1906-11-23, Palermo"), { parseDate }), "1906-11-23");
+  assert.equal(source.documentDate(doc('Deckblatt "Copyr. Bureau Korresp. 1939", o. D.'), { parseDate }), null);
 });
 
 test("the settings view shows a marker pattern as a person writes the marker", () => {
-  const markers = JSON.parse(readFileSync(new URL("../../docs/core/data/actions.json", import.meta.url), "utf8")).actions.flatMap((a) => (a.resolves ? [readable(a.resolves.marker)] : []));
+  const markers = JSON.parse(readFileSync(new URL("../editions/szd/edition/actions.json", import.meta.url), "utf8")).actions.flatMap((a) => (a.resolves ? [readable(a.resolves.marker)] : []));
   assert.deepEqual(markers, ["~~…~~", "…[?]", "{…}"]);
 });

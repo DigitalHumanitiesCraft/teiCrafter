@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { caretAfter, launch, openEditor, openLetter, startServer } from "./harness.mjs";
+import { caretAfter, launch, openEditor, openLetter, started, startServer } from "./harness.mjs";
 import { ACTIONS_TEXT, ORIGINAL, doubleClickWord } from "./scenario.mjs";
 
 /** @type {Awaited<ReturnType<typeof startServer>>} */
@@ -140,10 +140,10 @@ test("a suggestion that answers late moves nothing under the pointer, and moves 
   const app = await openLetter(browser, server.origin, {
     prepare: async (context) => {
       const body = (/** @type {string} */ text, /** @type {string} */ type) => (/** @type {any} */ route) => route.fulfill({ status: 200, contentType: type, body: text });
-      await context.route(`${server.origin}/data/actions.json`, body(JSON.stringify(registry, null, 2), "application/json"));
-      await context.route(`${server.origin}/js/check-worker.js`, body(`import "./slow-first.js";\nimport "./check-worker.js?own";\n`, "text/javascript"));
+      await context.route(`${server.origin}/edition/actions.json`, body(JSON.stringify(registry, null, 2), "application/json"));
+      await context.route(`${server.origin}/core/js/check-worker.js`, body(`import "./slow-first.js";\nimport "./check-worker.js?own";\n`, "text/javascript"));
       await context.route(
-        `${server.origin}/js/slow-first.js`,
+        `${server.origin}/core/js/slow-first.js`,
         body(`self.addEventListener("message", (e) => { if (e.data.kind === "match") for (const until = Date.now() + 600; Date.now() < until; ); });\n`, "text/javascript"),
       );
     },
@@ -227,6 +227,7 @@ test("on a phone a document that is not well-formed says so in a sentence, and t
     assert.equal(await page.isVisible("#reading-note"), true);
     assert.equal(await page.isHidden("#editor"), true, "the XML shows on the phone");
     await page.goto(`${server.origin}/`);
+    await started(page);
     assert.deepEqual([await page.isHidden("#start-open"), await page.isVisible("#start-docs")], [true, true]);
     assert.deepEqual(app.errors, []);
   } finally {

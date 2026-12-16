@@ -12,29 +12,14 @@
 // --plant changes the string the page hands to its UTF-8 encoder, which is the
 // last step of every save, to show that the comparison fails on a normalisation.
 
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
-import { createServer } from "node:http";
-import { extname, join, normalize, sep } from "node:path";
-import { fileURLToPath } from "node:url";
+import { mkdir, readdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { chromium } from "playwright";
+import { serve, SZD } from "../serve.mjs";
 
-const ROOT = fileURLToPath(new URL("../../docs/core/", import.meta.url));
 /** Corpus files are served under this folder of the site, which the address parameter accepts. */
 const PREFIX = "/data/__fidelity/";
-const TYPES = {
-  ".html": "text/html; charset=utf-8",
-  ".js": "text/javascript; charset=utf-8",
-  ".mjs": "text/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8",
-  ".json": "application/json",
-  ".xml": "application/xml",
-  ".rng": "application/xml",
-  ".wasm": "application/wasm",
-  ".svg": "image/svg+xml",
-  ".png": "image/png",
-  ".woff2": "font/woff2",
-};
 const PLANTS = ["line-endings", "char-ref", "empty-element", "bom"];
 const LIMIT = 60000;
 
@@ -44,28 +29,8 @@ if (values.plant && !PLANTS.includes(values.plant)) throw new Error(`unknown pla
 const corpus = values.corpus;
 const out = values.out;
 
-/** Serves docs/core, and the corpus folder under PREFIX, on a free port of this machine. */
-async function startServer() {
-  const server = createServer(async (req, res) => {
-    const path = decodeURIComponent(new URL(req.url ?? "/", "http://x").pathname);
-    const [base, rel] = path.startsWith(PREFIX) ? [corpus, path.slice(PREFIX.length)] : [ROOT, path.endsWith("/") ? `${path}index.html` : path];
-    const file = normalize(join(base, rel));
-    const inside = normalize(base).replace(/[\\/]?$/, sep);
-    if (!file.startsWith(inside)) {
-      res.writeHead(403).end();
-      return;
-    }
-    try {
-      const body = await readFile(file);
-      res.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream", "cache-control": "no-store" }).end(body);
-    } catch {
-      res.writeHead(404).end();
-    }
-  });
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(undefined)));
-  const { port } = /** @type {import("node:net").AddressInfo} */ (server.address());
-  return { origin: `http://127.0.0.1:${port}`, close: () => new Promise((resolve) => server.close(() => resolve(undefined))) };
-}
+/** Serves the core with the SZD edition, and the corpus folder under PREFIX, on a free port of this machine. */
+const startServer = () => serve({ edition: SZD, extra: [{ prefix: PREFIX, dir: corpus }] });
 
 /**
  * Runs in the page before its scripts: a save picker that returns a handle on
@@ -135,7 +100,7 @@ async function bindOne(page, origin, name) {
     const opened = await page.evaluate((n) => document.getElementById("doc-meta")?.textContent?.startsWith(n), name);
     if (!opened) return { error: `not opened: ${await page.locator("#xml-status").innerText()}` };
     const text = await page.evaluate(async () => {
-      const { EditorView } = await import("./vendor/codemirror/codemirror.js");
+      const { EditorView } = await import("./core/vendor/codemirror/codemirror.js");
       return /** @type {any} */ (EditorView.findFromDOM(/** @type {HTMLElement} */ (document.querySelector(".cm-editor"))))?.state.sliceDoc();
     });
     await page.click("#tei-save");

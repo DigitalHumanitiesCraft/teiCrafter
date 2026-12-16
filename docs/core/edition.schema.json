@@ -1,0 +1,202 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "edition.schema.json",
+  "title": "Slots of a teiCrafter edition",
+  "description": "The default export of edition/edition.js. Each property is a slot. A slot that is absent switches its feature off. Paths are relative to index.html. A slot marked x-function takes a pure function, which JSON Schema cannot describe; core/js/edition-check.js reads the mark. A string marked x-regex must compile as a regular expression, with the flags of its sibling `flags` where it has one.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name"],
+  "properties": {
+    "name": { "type": "string", "minLength": 1, "description": "The name of the edition, shown beside the name of the open document." },
+    "product": { "type": "string", "minLength": 1, "description": "The name of the editor of this edition: the title of the page before a document is open, and the place named in the note of an acceptance." },
+    "storageKey": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$", "description": "The prefix of the preferences this edition keeps in the browser, letters, digits, hyphen and underscore." },
+    "documents": { "type": "string", "minLength": 1, "description": "The path of the document index. Absent, the document list offers no documents and a file is opened from the computer." },
+    "collections": {
+      "type": "array",
+      "description": "The collections of the document index, with the label and the description the document list shows.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["key", "label"],
+        "properties": {
+          "key": { "type": "string", "minLength": 1 },
+          "label": { "type": "string", "minLength": 1 },
+          "description": { "type": "string" }
+        }
+      }
+    },
+    "titleParts": { "x-function": "(title: string) => { title: string, shelfmark: string }", "description": "Splits the title of a document into the title the header shows and a shelfmark. Absent, the title is shown whole." },
+    "manifestFor": { "x-function": "(idnos: Record<string, string>) => string | null", "description": "The address of the IIIF manifest of a document from the idno elements of its header, by @type. Absent, no page images are loaded by themselves." },
+    "documentDate": { "x-function": "(xml: string, helpers: { parseDate }) => string | null", "description": "The date of a document as an ISO value, from which the date dialog completes incomplete dates. Absent, nothing is completed." },
+    "elements": {
+      "type": "array",
+      "description": "The elements the editor suggests after typing <, besides those of the actions.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "attributes": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+        }
+      }
+    },
+    "actions": { "type": "string", "minLength": 1, "description": "The path of the action registry. Absent, the editor offers no actions." },
+    "schemas": {
+      "type": "array",
+      "minItems": 1,
+      "description": "The schemas, strictest first. Absent, the editor validates against TEI All of the core.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["url", "label"],
+        "properties": {
+          "url": { "type": "string", "minLength": 1 },
+          "label": { "type": "string", "minLength": 1 },
+          "fallback": { "type": "boolean" }
+        }
+      }
+    },
+    "person": { "$ref": "#/$defs/authority", "description": "The register and the reference form of the person dialog. Absent, an action that opens it is not loaded." },
+    "organisation": { "$ref": "#/$defs/authority", "description": "The register and the reference form of the organisation dialog. Absent, an action that opens it is not loaded." },
+    "place": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ref", "gndOf", "geonamesOf"],
+      "description": "The reference form of the place dialog. Absent, an action that opens it is not loaded.",
+      "properties": {
+        "ref": { "x-function": "(gnd: string, geonames: string) => string" },
+        "gndOf": { "x-function": "(ref: string) => string" },
+        "geonamesOf": { "x-function": "(ref: string) => string" }
+      }
+    },
+    "authoritySearch": { "x-function": "(query: string, type: string) => Promise<{ id, name, dates, info, geonames }[]>", "description": "The search in an authority file that the person and place dialogs offer on request. Absent, the dialogs take an identifier as typed and ask no service." },
+    "editorRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "xml", "note"],
+      "description": "How a pseudonymous editor is declared and their work recorded. Absent, the editor asks for no code and records no work.",
+      "properties": {
+        "id": { "x-function": "(code: string) => string" },
+        "xml": { "x-function": "(code: string) => string" },
+        "note": { "type": "string", "minLength": 1 }
+      }
+    },
+    "review": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["producer", "reviewer", "documentId"],
+      "description": "The roles an accepted proposal names in @resp and the identifier a proposal file must name. Absent, the editor loads no proposals.",
+      "properties": {
+        "producer": { "$ref": "#/$defs/role" },
+        "reviewer": { "$ref": "#/$defs/role" },
+        "documentId": { "x-function": "(idnos: Record<string, string>) => string" }
+      }
+    },
+    "textView": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "How the text view draws the document. Each absent property keeps the value of the core.",
+      "properties": {
+        "root": { "type": "string", "minLength": 1 },
+        "lineBreak": { "type": "string", "minLength": 1 },
+        "pageBreak": { "type": "string", "minLength": 1 },
+        "blocks": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "marks": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Elements drawn as marks, with the label of their card." },
+        "linked": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Marks that show as not linked without @ref." },
+        "delimiters": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["key", "open", "close"],
+            "properties": { "key": { "type": "string", "minLength": 1 }, "open": { "type": "string", "minLength": 1 }, "close": { "type": "string", "minLength": 1 } }
+          }
+        },
+        "badges": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["pattern", "text", "tip"],
+            "properties": { "pattern": { "type": "string", "minLength": 1, "x-regex": true }, "text": { "type": "string" }, "tip": { "type": "string" } }
+          }
+        },
+        "container": { "type": "string", "minLength": 1 },
+        "header": { "type": "string", "minLength": 1 },
+        "corpus": { "type": "string", "minLength": 1 },
+        "member": { "type": "string", "minLength": 1 }
+      }
+    },
+    "openWork": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "What counts as open work besides the markers of the actions. The check worker receives these rules as data.",
+      "properties": {
+        "patterns": { "type": "array", "items": { "$ref": "#/$defs/pattern" } },
+        "leftover": { "$ref": "#/$defs/pattern", "description": "Marker syntax that counts wherever it lies outside a marker an action resolves." },
+        "unlinked": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["key", "label", "groups"],
+          "description": "Marks without their link or value: an element of a group whose start tag does not match `linked`.",
+          "properties": {
+            "key": { "type": "string", "minLength": 1 },
+            "label": { "type": "string", "minLength": 1 },
+            "groups": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["elements", "linked"],
+                "properties": {
+                  "elements": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+                  "linked": { "type": "string", "minLength": 1, "x-regex": true }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "pattern": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "label", "pattern"],
+      "properties": {
+        "key": { "type": "string", "minLength": 1 },
+        "label": { "type": "string", "minLength": 1 },
+        "pattern": { "type": "string", "minLength": 1, "x-regex": true },
+        "flags": { "type": "string", "pattern": "^[gimsuy]*$" }
+      }
+    },
+    "role": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "xml"],
+      "properties": { "id": { "type": "string", "minLength": 1 }, "xml": { "type": "string", "minLength": 1 } }
+    },
+    "authority": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["register", "registerLabel", "idExample", "ignore", "registerRef", "gndRef", "isRegisterId", "registerIdOf", "gndOf", "nameOf", "title", "gndType", "choiceOf"],
+      "properties": {
+        "register": { "type": "string", "minLength": 1 },
+        "registerLabel": { "type": "string", "minLength": 1 },
+        "idExample": { "type": "string", "minLength": 1 },
+        "ignore": { "type": "array", "items": { "type": "string" } },
+        "registerRef": { "x-function": "(id: string) => string" },
+        "gndRef": { "x-function": "(id: string) => string" },
+        "isRegisterId": { "x-function": "(value: string) => boolean" },
+        "registerIdOf": { "x-function": "(ref: string) => string" },
+        "gndOf": { "x-function": "(ref: string) => string" },
+        "nameOf": { "x-function": "(text: string) => string" },
+        "title": { "type": "string", "minLength": 1 },
+        "gndType": { "type": "string", "pattern": "^[A-Za-z]+$" },
+        "choiceOf": { "x-function": "(entry: { id: string, gnd?: string }) => string" }
+      }
+    }
+  }
+}

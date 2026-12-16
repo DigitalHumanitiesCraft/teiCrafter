@@ -99,7 +99,7 @@ test("every document of the working set loads from the list, well-formed and wit
       await page.waitForTimeout(350);
       const wf = await label(page, "#wf-label");
       const title = (await label(page, "#doc-title")).replace(/\s+/g, " ");
-      timings.push({ id: d.objectId, kb: Math.round(Buffer.byteLength(readFileSync(new URL(`../../docs/core/${d.path}`, import.meta.url))) / 1024), load, typing });
+      timings.push({ id: d.objectId, kb: Math.round(Buffer.byteLength(readFileSync(new URL(`../editions/szd/${d.path}`, import.meta.url))) / 1024), load, typing });
       if (wf !== "Wohlgeformt" || errors.length > before || (await label(page, "#save-state")) || title !== shownTitle(d.title)) {
         problems.push(`${d.objectId}: ${wf}, ${errors.slice(before).join(" ") || "no errors"}, title "${title}"`);
       }

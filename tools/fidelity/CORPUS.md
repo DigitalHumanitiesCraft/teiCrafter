@@ -4,9 +4,9 @@ This file fixes which files the fidelity comparison runs over and which features
 
 ## Selection rule
 
-1. A file enters when it is a TEI file (`*.xml` with a `TEI` root) that this repository already holds as public data, and a notice in the repository states its source, its licence and the day it was imported. The first corpus takes the TEI files under `docs/core/data/`, whose notices are `docs/core/data/IMPORT.md` (source, import day and hash of each file) and `docs/core/data/NOTICE.md` (licence and source of `o_szd.1222.tei.xml`). `IMPORT.md` states the licence CC BY 4.0 for every file it lists.
-2. A file whose current bytes differ from the hash the notice records for its source stays out, because the notice then no longer describes these bytes. No file under `docs/core/data/` is affected at the time of selection.
-3. Files that are not TEI stay out: the registers under `docs/core/data/register/` (JSON, with their own notice), `index.json` and `actions.json`.
+1. A file enters when it is a TEI file (`*.xml` with a `TEI` root) that this repository already holds as public data, and a notice in the repository states its source, its licence and the day it was imported. The first corpus takes the TEI files under `test/editions/szd/data/`, whose notices are `test/editions/szd/data/IMPORT.md` (source, import day and hash of each file) and `test/editions/szd/data/NOTICE.md` (licence and source of `o_szd.1222.tei.xml`). `IMPORT.md` states the licence CC BY 4.0 for every file it lists.
+2. A file whose current bytes differ from the hash the notice records for its source stays out, because the notice then no longer describes these bytes. No file under `test/editions/szd/data/` is affected at the time of selection.
+3. Files that are not TEI stay out: the registers under `test/editions/szd/edition/register/` (JSON, with their own notice), `index.json` and `actions.json`.
 4. Nothing is fetched from the network. Which external files enter later is the maintainer's decision.
 5. A feature that no selected file shows is covered by a derived variant: a selected file changed by a named rule in [fidelity.py](fidelity.py) (`derive`). A derived variant carries the licence of its base file, is marked as derived in the manifest with its base and its rule, and is regenerated on every run and checked against the hash in the manifest. No TEI is written by hand.
 

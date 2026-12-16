@@ -2,16 +2,17 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { loadActions } from "../../docs/core/js/actions.js";
-import { openWorkFor } from "../../docs/core/js/source.js";
+import { openWorkFor } from "../../docs/core/js/openwork.js";
+import source from "../editions/szd/edition/edition.js";
 import { openSpots } from "../../docs/core/js/state.js";
 import { labelReferenceProblems, referenceProblems } from "../../docs/core/js/tei.js";
 
 const reviewed = readFileSync(new URL("../evidence/review/o_szd.1222/o_szd.1222.geprueft.tei.xml", import.meta.url), "utf8");
-const actions = loadActions(JSON.parse(readFileSync(new URL("../../docs/core/data/actions.json", import.meta.url), "utf8")));
+const actions = loadActions(JSON.parse(readFileSync(new URL("../editions/szd/edition/actions.json", import.meta.url), "utf8")));
 
 test("reviewed SZD 1222 resolves local facsimile and responsibility references", () => {
   assert.deepEqual(referenceProblems(reviewed), []);
-  const unlinked = (text) => openSpots(text, openWorkFor(actions)).filter((spot) => spot.key === "unlinked");
+  const unlinked = (text) => openSpots(text, openWorkFor(actions, source.openWork)).filter((spot) => spot.key === "unlinked");
   assert.equal(unlinked(reviewed).length, 4);
   const explicit = reviewed.replace(/<orgName(?=[\s>])(?=[^>]*\sresp=)(?![^>]*\sref=)/, '<orgName ref=""');
   assert.notEqual(explicit, reviewed);

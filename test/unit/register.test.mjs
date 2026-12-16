@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { searchRegister } from "../../docs/core/js/register.js";
 
-const INDEX = readFileSync(new URL("../../docs/core/data/register/szd-persons.json", import.meta.url), "utf8");
+const INDEX = readFileSync(new URL("../editions/szd/edition/register/szd-persons.json", import.meta.url), "utf8");
 globalThis.fetch = /** @type {any} */ (async () => new Response(INDEX, { status: 200 }));
 
 test("names beginning with the query come first", async () => {
@@ -24,7 +24,7 @@ test("forms of address are ignored", async () => {
 });
 
 test("person references use the form of the holdings and read the older full URI", async () => {
-  const { source } = await import("../../docs/core/js/source.js");
+  const { default: source } = await import("../editions/szd/edition/edition.js");
   assert.equal(source.person.registerRef("SZDPER.2188"), "#SZDPER.2188");
   assert.equal(source.person.registerIdOf("#SZDPER.2188"), "SZDPER.2188");
   assert.equal(source.person.registerIdOf("https://gams.uni-graz.at/o:szd.personen#SZDPER.2188"), "SZDPER.2188");
@@ -32,7 +32,7 @@ test("person references use the form of the holdings and read the older full URI
 });
 
 test("place references hold the GND and GeoNames, organisations their index URI or GND", async () => {
-  const { source } = await import("../../docs/core/js/source.js");
+  const { default: source } = await import("../editions/szd/edition/edition.js");
   const ref = source.place.ref("4066009-6", "2761367");
   assert.equal(ref, "http://d-nb.info/gnd/4066009-6 http://www.geonames.org/2761367");
   assert.equal(source.place.gndOf(ref), "4066009-6");
