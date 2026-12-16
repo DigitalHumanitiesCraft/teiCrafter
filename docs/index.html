@@ -23,7 +23,7 @@
   <main>
     <h1>A TEI editor you adapt to your edition</h1>
     <p class="lede">teiCrafter is an open source editor for TEI-XML that runs in the browser. You correct and annotate your texts beside the facsimile, and everything you did not edit is saved unchanged.</p>
-    <p class="lede">You build your own version of it with a coding agent. It then offers exactly the TEI elements, registers and checks that your edition needs.</p>
+    <p class="lede">You build your own version of it with a coding agent, an AI program that works with the files on your computer. Your version offers exactly the TEI elements that your edition uses, with your lists of persons and places and your schema.</p>
     <p class="open">
       <a class="button" href="https://dhcraft.org/szd-teiCrafter/">Open the demo</a>
       <a class="button second" href="https://github.com/DigitalHumanitiesCraft/teiCrafter"><svg viewBox="0 0 16 16" aria-hidden="true"><use href="#github"/></svg>Repository on GitHub</a>
@@ -33,30 +33,30 @@
     <figure>
       <a href="https://dhcraft.org/szd-teiCrafter/">
         <picture>
-          <source media="(max-width: 40rem)" srcset="site/editor-narrow.webp" width="780" height="1240">
+          <source media="(max-width: 40rem)" srcset="site/editor-narrow.webp" width="780" height="1290">
           <img src="site/editor-wide.webp" width="1920" height="1200" alt="Open the demo: the editor with a letter by Stefan Zweig from 1901, the transcribed lines of page 3 beside the facsimile of the handwritten page.">
         </picture>
       </a>
-      <figcaption>The demo is the editor of Stefan Zweig Digital, in German, which was adapted to letters, life documents, works and essays. Letter and facsimile from Stefan Zweig Digital, Literaturarchiv Salzburg, under <a href="https://creativecommons.org/licenses/by/4.0/">CC&nbsp;BY&nbsp;4.0</a>. The transcription was produced by an LLM and has not been reviewed by an editor.</figcaption>
+      <figcaption>The demo is a version of teiCrafter adapted to Stefan Zweig Digital. Its interface is German. Letter and facsimile from Stefan Zweig Digital, Literaturarchiv Salzburg, under <a href="https://creativecommons.org/licenses/by/4.0/">CC&nbsp;BY&nbsp;4.0</a>. The transcription was produced by an LLM and has not been reviewed by an editor.</figcaption>
     </figure>
 
     <section aria-labelledby="adapt">
       <h2 id="adapt">Adapt it to your edition</h2>
-      <p>Open a new project folder in your AI harness, such as Claude Code or Google Antigravity, and paste this prompt. The agent reads the repository, asks you about your material and your annotation, and then builds the editor with you. You do not need to program.</p>
+      <p>Open the folder with your material in a coding agent such as Claude Code or Google Antigravity and paste this prompt. The agent reads the repository, asks you about your material and your annotation, and then builds the editor with you. You do not need to program. The agent sends what it reads, your texts included, to the provider of its LLM, which may charge for it.</p>
       <div class="prompt">
         <button id="copy" type="button" hidden>Copy prompt</button>
         <pre id="prompt" tabindex="0" aria-label="Prompt">Build a TEI editor for my edition from teiCrafter:
 https://github.com/DigitalHumanitiesCraft/teiCrafter
 
-1. Clone the repository into a folder of its own and analyse it. Read AGENTS.md, README.md and guide.md, and look at how docs/core, docs/edition and the example edition work together. Change nothing in the clone. Tell me in a few sentences what teiCrafter can do for an edition.
+1. Clone the repository into the subfolder teiCrafter of this folder and analyse it. Read AGENTS.md, README.md and guide.md. Look at how docs/core and docs/edition work together, and at the Stefan Zweig Digital edition in test/editions/szd as a larger example. Change nothing in the clone. Tell me in a few sentences what teiCrafter can do for an edition.
 
 2. Then ask me about my project, a few questions at a time, and wait for my answers.
 - What is my material, where is it, and in what form is it (TEI, plain text, images)? Are there facsimiles? May the material be published?
 - What do I want to annotate, and what do I need the annotation for?
 - Have I already thought about how it should be encoded in TEI, for example elements, attributes, annotation rules or a schema?
-Where I have no answer yet, look at my material and make a proposal with examples from it and links to the TEI Guidelines. I decide.
+Where I have no answer yet, look at my material and make a proposal with examples from it and links to the TEI Guidelines. Ask for at most three decisions in one message. I decide.
 
-3. Summarise what we agreed and wait for my go-ahead. Then follow guide.md and build the editor in a project folder of its own, starting with one document. Check the result, open the editor in my browser and tell me what to try first.
+3. Summarise what we agreed and wait for my go-ahead. Then follow guide.md and build the editor in a second subfolder, as a new Git repository, starting with one document. Check the result, open the editor in my browser and tell me what to try first.
 
 Ask me whenever a decision about my edition is open. Explain technical steps in plain words. Answer in the language I write in. Publish nothing without asking me.</pre>
       </div>
