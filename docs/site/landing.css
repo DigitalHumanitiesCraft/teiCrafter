@@ -96,7 +96,6 @@ li { padding-left: 0.25rem; }
 li + li { margin-top: 0.5rem; }
 li::marker { color: var(--text); font-weight: 600; }
 section p { margin-top: 1rem; }
-.note { font-size: 0.8125rem; }
 
 /* Text and prompt stand side by side where both keep a readable width. */
 .adapt { display: grid; gap: 1.5rem 3.5rem; }
