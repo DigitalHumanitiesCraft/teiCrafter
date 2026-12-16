@@ -3,64 +3,87 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="light dark">
-  <meta name="description" content="teiCrafter is a browser editor for TEI-XML from which an edition project builds its own editor.">
-  <title>teiCrafter, a browser editor for TEI-XML</title>
+  <meta name="description" content="teiCrafter is an open source TEI editor for the browser that you adapt to your own edition with a coding agent.">
+  <title>teiCrafter, a TEI editor you adapt to your edition</title>
   <link rel="icon" href="site/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="site/landing.css">
+  <script type="module" src="site/landing.js"></script>
 </head>
 <body>
   <header>
-    <span class="name"><i>&lt;</i>tei<i>Crafter</i><i>&gt;</i></span>
+    <a class="name" href="./" aria-label="teiCrafter"><i>&lt;</i>tei<i>Crafter</i><i>&gt;</i></a>
     <nav aria-label="Site">
-      <a href="https://github.com/DigitalHumanitiesCraft/teiCrafter">GitHub</a>
       <a class="pill" href="#status">Research preview</a>
+      <a class="github" href="https://github.com/DigitalHumanitiesCraft/teiCrafter"><svg viewBox="0 0 16 16" aria-hidden="true"><use href="#github"/></svg>GitHub</a>
     </nav>
   </header>
 
   <main>
-    <h1>A browser editor for TEI-XML</h1>
-    <p class="lede">teiCrafter opens your TEI files and lets you correct the text and add TEI markup. Where a facsimile is linked, text and page image appear side by side. Your file stays on your computer, and everything you did not edit is saved unchanged.</p>
-    <p class="note" id="status"><strong>Research preview.</strong> teiCrafter is a research prototype developed with coding agents. Check your saved files before you reuse them. Feedback belongs in the <a href="https://github.com/DigitalHumanitiesCraft/teiCrafter/issues">issues of the repository</a>.</p>
+    <h1>A TEI editor you adapt to your edition</h1>
+    <p class="lede">teiCrafter is an open source editor for TEI-XML that runs in the browser. You correct and annotate your texts beside the facsimile, and everything you did not edit is saved unchanged.</p>
+    <p class="lede">You build your own version of it with a coding agent. It then offers exactly the TEI elements, registers and checks that your edition needs.</p>
     <p class="open">
-      <a class="button" href="editor.html">Open the editor</a>
-      <a class="example" href="editor.html?doc=data/wordsworth-song.tei.xml">Open the example poem (Wordsworth, 1800)</a>
+      <a class="button" href="https://dhcraft.org/szd-teiCrafter/">Open the demo</a>
+      <a class="button second" href="https://github.com/DigitalHumanitiesCraft/teiCrafter"><svg viewBox="0 0 16 16" aria-hidden="true"><use href="#github"/></svg>Repository on GitHub</a>
+      <a class="example" href="#adapt">Adapt it to your edition</a>
     </p>
 
     <figure>
-      <picture>
-        <source media="(max-width: 40rem)" srcset="site/editor-narrow.webp" width="780" height="1240">
-        <img src="site/editor-wide.webp" width="1920" height="1200" alt="The editor with a letter by Stefan Zweig from 1901. The transcribed lines of page 3 stand beside the facsimile of the handwritten page.">
-      </picture>
-      <figcaption>The editor of Stefan Zweig Digital, in German, with a letter to Max Fleischer from 1901. Letter and facsimile from Stefan Zweig Digital, Literaturarchiv Salzburg, under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. The transcription was produced by an LLM and has not been reviewed by an editor.</figcaption>
+      <a href="https://dhcraft.org/szd-teiCrafter/">
+        <picture>
+          <source media="(max-width: 40rem)" srcset="site/editor-narrow.webp" width="780" height="1240">
+          <img src="site/editor-wide.webp" width="1920" height="1200" alt="Open the demo: the editor with a letter by Stefan Zweig from 1901, the transcribed lines of page 3 beside the facsimile of the handwritten page.">
+        </picture>
+      </a>
+      <figcaption>The demo is the editor of Stefan Zweig Digital, in German, which was adapted to letters, life documents, works and essays. Letter and facsimile from Stefan Zweig Digital, Literaturarchiv Salzburg, under <a href="https://creativecommons.org/licenses/by/4.0/">CC&nbsp;BY&nbsp;4.0</a>. The transcription was produced by an LLM and has not been reviewed by an editor.</figcaption>
     </figure>
 
-    <section aria-labelledby="editions">
-      <h2 id="editions">Editions built on teiCrafter</h2>
-      <!-- One li per edition the operator names; each opens on its own site. -->
-      <ul>
-        <li>
-          <h3>Stefan Zweig Digital</h3>
-          <p>For correcting and annotating the LLM transcriptions of Stefan Zweig’s papers at the Literaturarchiv Salzburg.</p>
-          <a href="https://dhcraft.org/szd-teiCrafter/">Open the Stefan Zweig Digital editor (in German)</a>
-        </li>
-      </ul>
+    <section aria-labelledby="adapt">
+      <h2 id="adapt">Adapt it to your edition</h2>
+      <p>Open a new project folder in your AI harness, such as Claude Code or Google Antigravity, and paste this prompt. The agent reads the repository, asks you about your material and your annotation, and then builds the editor with you. You do not need to program.</p>
+      <div class="prompt">
+        <button id="copy" type="button" hidden>Copy prompt</button>
+        <pre id="prompt" tabindex="0" aria-label="Prompt">Build a TEI editor for my edition from teiCrafter:
+https://github.com/DigitalHumanitiesCraft/teiCrafter
+
+1. Clone the repository into a folder of its own and analyse it. Read AGENTS.md, README.md and guide.md, and look at how docs/core, docs/edition and the example edition work together. Change nothing in the clone. Tell me in a few sentences what teiCrafter can do for an edition.
+
+2. Then ask me about my project, a few questions at a time, and wait for my answers.
+- What is my material, where is it, and in what form is it (TEI, plain text, images)? Are there facsimiles? May the material be published?
+- What do I want to annotate, and what do I need the annotation for?
+- Have I already thought about how it should be encoded in TEI, for example elements, attributes, annotation rules or a schema?
+Where I have no answer yet, look at my material and make a proposal with examples from it and links to the TEI Guidelines. I decide.
+
+3. Summarise what we agreed and wait for my go-ahead. Then follow guide.md and build the editor in a project folder of its own, starting with one document. Check the result, open the editor in my browser and tell me what to try first.
+
+Ask me whenever a decision about my edition is open. Explain technical steps in plain words. Answer in the language I write in. Publish nothing without asking me.</pre>
+      </div>
+      <p>The <a href="https://github.com/DigitalHumanitiesCraft/teiCrafter/blob/main/guide.md">guide</a> describes every step the agent follows and what you decide in it.</p>
     </section>
 
-    <section aria-labelledby="build">
-      <h2 id="build">Build an editor for your own edition</h2>
-      <p>The editor on this site opens any TEI file and checks it against the general TEI schema. An editor for your edition offers exactly the elements you use and checks against your own schema. You describe your texts and annotation rules, and a coding agent such as Claude Code sets the editor up. You do not need to program, and the guide names the decisions you make at each step.</p>
-      <p><a href="https://github.com/DigitalHumanitiesCraft/teiCrafter/blob/main/guide.md">Read the guide</a></p>
+    <section aria-labelledby="try">
+      <h2 id="try">Try it without adapting it</h2>
+      <p><a href="editor.html">Open a TEI file of your own</a> in the general editor, which checks it against the full TEI schema. Your file stays on your computer.</p>
+    </section>
+
+    <section aria-labelledby="status">
+      <h2 id="status">Research preview</h2>
+      <p>teiCrafter is a research prototype developed with coding agents. Check your saved files before you reuse them. Feedback belongs in the <a href="https://github.com/DigitalHumanitiesCraft/teiCrafter/issues">issues of the repository</a>.</p>
     </section>
   </main>
 
   <footer>
-    <a href="https://dhcraft.org/en/"><img src="site/dhcraft-logo.png" width="24" height="24" alt=""> Digital Humanities Craft</a>
+    <a href="https://dhcraft.org/en/"><img src="site/dhcraft-logo.png" width="24" height="24" alt="">Digital Humanities Craft</a>
     <nav aria-label="Publisher">
-      <a href="https://github.com/DigitalHumanitiesCraft/teiCrafter">GitHub</a>
+      <a href="https://github.com/DigitalHumanitiesCraft/teiCrafter"><svg viewBox="0 0 16 16" aria-hidden="true"><use href="#github"/></svg>GitHub</a>
       <a href="https://dhcraft.org/en/imprint/">Imprint</a>
     </nav>
   </footer>
+
+  <svg hidden>
+    <symbol id="github" viewBox="0 0 16 16"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></symbol>
+  </svg>
 </body>
 </html>

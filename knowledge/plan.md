@@ -82,7 +82,7 @@ A finding that contradicts the specification or the architecture is written into
 - A test edition for the operations with its hostile corpus and expected files (TC-FID-02), and a default edition that reports an unresolved inclusion (TC-EDN-03).
 - The size check takes a named file (TC-NFR-04).
 - The library modules, the Firefox download path and the register of public statements (TC-NFR-01, TC-NFR-02, TC-EDT-01, TC-SAV-01, TC-SAV-06, TC-TEAM-01).
-- The public page lists the editions built on the core ([public page](project.md#public-page)).
+- The public page says what teiCrafter is, links the demo and offers the prompt that starts an adaptation ([public page](project.md#public-page)).
 
 ### Needs reported by the SZD edition
 

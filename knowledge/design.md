@@ -73,6 +73,7 @@ The operator's words of 2026-12-16 on the redesigned interface, each with the ru
 The operator opened a letter, marked a salutation and a date and accepted the look of the interface („Finde ich, das User Interface, ehrlich gesagt, schön.“).
 
 - „Im Impressum oder im Footer unten soll auf jeden Fall das DH-Craft-Logo sein, das bunte, und auch der Link zum GitHub-Repository mit dem GitHub-Icon.“ The footer takes its links, logo and imprint from the edition. Status: open.
+- „einheitliche footer und header!“ (2026-12-16, for the start page and the editor). Both carry the blue bar with `<teiCrafter>` on the left, in the editor followed by the title of the open document, and the same footer. Status: open.
 - „müsste ich nicht auch beliebige Elemente hinzufügen können?“ Beside the set of the edition, the menu offers any element of the schema and checks before writing whether it may stand there. Status: open.
 - „sowas soll in einem tool tips stehen oder mit einem (i) icon klar gemacht werden damit user:innen das immer verstehen, wie das zustande kommt. auch beim datum!“ Wherever the editor proposes or computes a value, an (i) beside it explains how. Status: open.
 - Place and date, salutation, closing formula and signature belong to the set of the SZD edition (paraphrase, the operator agreed to the proposal). Status: open.

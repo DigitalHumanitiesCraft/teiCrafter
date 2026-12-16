@@ -2,7 +2,24 @@
 
 This guide leads an edition project from its sources to an editor of its own built on the teiCrafter core. It is written for the people of the project, who know their sources and TEI, and for the coding agent that works with them. The agent carries out every technical step. Each step says what the people decide and how they recognise that the result is right, so nobody has to read code.
 
-To begin, give your coding agent this repository and your texts and say: "Read guide.md of teiCrafter and set up an editor for the texts in this folder. Ask us whenever a step needs our decision."
+To begin, open a new project folder in your AI harness and give the agent this prompt, which also stands on the [start page](https://dhcraft.org/teiCrafter/#adapt).
+
+```text
+Build a TEI editor for my edition from teiCrafter:
+https://github.com/DigitalHumanitiesCraft/teiCrafter
+
+1. Clone the repository into a folder of its own and analyse it. Read AGENTS.md, README.md and guide.md, and look at how docs/core, docs/edition and the example edition work together. Change nothing in the clone. Tell me in a few sentences what teiCrafter can do for an edition.
+
+2. Then ask me about my project, a few questions at a time, and wait for my answers.
+- What is my material, where is it, and in what form is it (TEI, plain text, images)? Are there facsimiles? May the material be published?
+- What do I want to annotate, and what do I need the annotation for?
+- Have I already thought about how it should be encoded in TEI, for example elements, attributes, annotation rules or a schema?
+Where I have no answer yet, look at my material and make a proposal with examples from it and links to the TEI Guidelines. I decide.
+
+3. Summarise what we agreed and wait for my go-ahead. Then follow guide.md and build the editor in a project folder of its own, starting with one document. Check the result, open the editor in my browser and tell me what to try first.
+
+Ask me whenever a decision about my edition is open. Explain technical steps in plain words. Answer in the language I write in. Publish nothing without asking me.
+```
 
 ## What you need
 
