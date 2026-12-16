@@ -111,7 +111,7 @@ The whole path runs inside one error handler, and a global handler shows errors 
 
 The edition folder holds a JavaScript module beside its data files, because the three editors hold small transformations beside their data: the form of an authority reference, a fallback between two fields, the joining of two addresses, the formatting of a place in the manuscript. Expressing these as data would need transformations, fallbacks and conditions in the declaration, which is a small programming language. A slot therefore takes data where data suffice and a pure function where the schema provides one.
 
-The slots are not designed beforehand. The plan derives the SZD edition, the Hersch edition and one edition from outside, and every place where a derivation has to change a core file becomes a slot or a correction of the core. The reviews of the starting state expect these places:
+The slots are not designed beforehand. The plan derives the SZD edition, the Hersch edition and two editions from outside, an account book and a language corpus, and every place where a derivation has to change a core file becomes a slot or a correction of the core. The reviews of the starting state expect these places:
 
 - interface texts, which are German in most modules
 - the authority service, of which one is fixed in the code
@@ -154,7 +154,7 @@ The [mandatory check](specification.md#mandatory-check) is `core/tools/check.mjs
 1. The reproduced defects that can change a document, each with a regression test that failed before the correction. The scanner of the library layer is written here, because the role declaration and the attribute setter need it.
 2. The checks of the core in the workflow of the repository, and the fidelity chain over a first corpus.
 3. The flattening of the import and the move of the SZD edition into `edition/`, without a change of behaviour, shown by the run against the SZD editor.
-4. The derivations of the Hersch edition and of an edition from outside, with a register of every place that needed a change of the core.
+4. The derivations of the Hersch edition and of two editions from outside, with a register of every place that needed a change of the core.
 5. The slots, the English labels and the remaining modules of the library layer, in the order the register gives.
 
 ## Frozen application under `docs/`

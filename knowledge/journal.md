@@ -31,6 +31,10 @@ Received deltas awaiting verification and integration. Verify each source and cu
 
 Entries older than the five newest are condensed below into one entry per phase, and their full text stands in the [journal archive](journal-archive.md).
 
+## 2026-12-16 | Decided | The core serves any material that TEI can encode
+
+The operator found the core too close to the SZD edition and set its breadth: historical account books, a language corpus and whatever else TEI can encode, with a clean model and architecture as basic equipment from which an editor is built for given texts. The [variant](variant-common-core.md#breadth-of-the-core) states what follows. The trial of package C2.3 now takes an account book and a language corpus, a choice of the session from the operator's examples. The SZD edition takes over the core after the separation in C2.1 instead of after the release, as the operator agreed.
+
 ## 2026-12-16 | Decided | The public address presents the core and links to editions
 
 The operator rejected the proposal to show the core with a constructed example edition. The [public page](variant-common-core.md#public-page) presents teiCrafter as the core and links to editions on their own sites, first to Stefan Zweig Digital. A real edition shows more than a constructed one, and the list can take in further editions of the maintainers. The Wenzelsbibel and the Hersch edition are not listed. The small neutral edition of package C2.7 remains as a test edition for the checks, a choice of the session that can be reversed. The application under `docs/` is unchanged.

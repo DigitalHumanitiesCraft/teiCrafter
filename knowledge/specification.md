@@ -64,7 +64,7 @@ The requirements stem from decisions of the maintainer and from reviews of the t
 
 ### Edition contract
 
-A setting of the edition enters version 1.0 only when one of its editions uses it: the SZD edition, the Hersch edition or the edition of the derivation trial ([plan](plan.md#milestone-2-edition-boundary-found-by-derivation)).
+A setting of the edition enters version 1.0 only when one of its editions uses it: the SZD edition, the Hersch edition or one of the editions of the derivation trial, an account book and a language corpus ([plan](plan.md#milestone-2-edition-boundary-found-by-derivation)).
 
 - **TC-EDN-01 One folder.** An edition is one folder that holds its module `edition.js`, its action registry, its labels, its registers and its data. Setting up an edition changes no file outside that folder.
 - **TC-EDN-02 Slots, checked.** The module of an edition fills named slots. A slot that takes data is validated against a versioned schema that ships with the core, and a problem names the slot, the reason and a hint. The schema says which slots take a function. An absent slot switches its feature off.

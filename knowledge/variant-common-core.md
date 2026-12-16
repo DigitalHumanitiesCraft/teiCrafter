@@ -37,7 +37,7 @@ teiCrafter is an editor core with which edition teams correct and annotate machi
 The maintainer set this goal and the criteria below on 2026-12-14 and decided that version 1.0 is finished without people from the editions. Each criterion is fixed before its check runs, and a check is carried out by someone who did not build what it examines.
 
 1. Over a corpus of public TEI files, chosen beforehand across genres, sizes, encodings and line endings, opening and saving returns the same bytes and a correction returns exactly its difference. An independent program compares, and the check is shown to fail on faults introduced on purpose.
-2. The SZD edition and the Hersch edition are set up on the core in trial copies without a change to a core file. The tools themselves, szd-teiCrafter and hersch-teiCrafter, each in its own repository, take over the core after the release, the Hersch tool with the agreement of its team. The Wenzelsbibel editor stays a separate product.
+2. The SZD edition and the Hersch edition are set up on the core in trial copies without a change to a core file. The tools themselves, szd-teiCrafter and hersch-teiCrafter, each in its own repository, take over the core, the SZD tool before the release and the Hersch tool after it with the agreement of its team. The Wenzelsbibel editor stays a separate product.
 3. For several editions from outside, drawn with a seed from a public list, a coding agent without prior knowledge sets up the edition in repeated runs without touching the core. Failed runs are counted, and the number of runs and the share that must succeed are fixed before the first run.
 4. A coding agent without prior knowledge has a file of its own open by following the README alone. A person from outside repeats this after version 1.0.
 5. The required check runs on a clean checkout without private data and without services of third parties, and publication depends on it.
@@ -141,6 +141,15 @@ The maintainer took these decisions on 2026-12-14.
 | Several files and the Wenzelsbibel | Work on several files in one editor state is not part of version 1.0. The Wenzelsbibel editor is a separate product that can take over the [library layer](architecture.md#library-layer) | It differs from the core in its word model and its file model, and the Hersch tool needs only read access to named files beside the document |
 | Existing editions | The Wenzelsbibel editor is finished on its present code. A move of any edition to the core is agreed with its team | The Wenzelsbibel project has decided not to maintain a core shared with the SZD editor, and only its team can revise that |
 
+### Breadth of the core
+
+The maintainer stated on 2026-12-16 what the core has to be general enough for. It is the basic equipment for editors of any material that TEI can encode, with historical account books and a language corpus as examples beside letters. Someone takes teiCrafter and a set of texts, builds an editor for them with a coding agent, works with it and returns what was missing to the core.
+
+- The core works on the structures of XML and TEI in general and makes no assumption about a genre. What the SZD edition brought as an assumption is examined as such, among them four fixed kinds of annotation, one authority service and open work recognised by the markers of handwritten text recognition.
+- Any TEI document opens as XML, is validated and is saved byte-exactly. A reading view and annotation actions that suit a genre are set up by its edition. The generality of the core therefore lies in what an edition can set, and the core does not promise a finished view for every genre.
+- Letters, an account book and a language corpus are the trial genres. They put different demands on the model: tables with amounts and units in an account book, and in a corpus files in which every word is an element, annotations on words and many texts in one file. Selections across markup, which the SZD editor refuses, are therefore a question for the core and no longer a peculiarity of the Wenzelsbibel.
+- The SZD edition takes over the core as soon as the edition is separated from it and the checks pass, before the release, so that the same editor is not accepted twice.
+
 ### Public page
 
 The maintainer decided on 2026-12-16 what the public address serves.
@@ -157,4 +166,4 @@ The reason is that a visitor sees what the core is and tries it on a real editio
 
 ## Order of work
 
-The reproduced defects of the starting state are corrected first. The SZD edition then leaves the core, and the Hersch edition and an edition from outside are derived in trial copies. Every place where a derivation has to change the core goes back into the core as a slot or a correction. The existing tools take over the core after the release, the SZD tool first. Publication with a tagged release closes the change. The [plan](plan.md#milestones-of-version-10) holds the packages.
+The reproduced defects of the starting state are corrected first. The SZD edition then leaves the core, and the Hersch edition and two editions from outside are derived in trial copies. Every place where a derivation has to change the core goes back into the core as a slot or a correction. The SZD tool takes over the core after the separation, the Hersch tool after the release. Publication with a tagged release closes the change. The [plan](plan.md#milestones-of-version-10) holds the packages.
