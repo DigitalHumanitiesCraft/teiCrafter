@@ -8,27 +8,29 @@ To begin, open the folder with your material in your coding agent and give the a
 Adapt teiCrafter to my edition:
 https://github.com/DigitalHumanitiesCraft/teiCrafter
 
-Clone the repository, read AGENTS.md and guide.md, and tell me in a few sentences what teiCrafter can do for me. Look at my material in this folder.
+Clone the repository, read guide.md, and tell me in a few sentences what teiCrafter can do for me. Look at my material in this folder.
 
-Then ask me, a few questions at a time:
-- What is the material, and may it be published?
+Then ask me, one step at a time:
 - What do I want to annotate, and what for?
+- What is the material, and may it be published?
 - Do I already have ideas for the encoding in TEI?
 Where I have none, make a proposal with examples from my texts and links to the TEI Guidelines.
 
-Build the editor when I agree. Explain it in plain words, and publish nothing without asking me.
+Build the editor when I agree. Keep your messages short and in plain words, and publish nothing without asking me.
 ```
 
 ## How the agent works with you
 
 These rules are addressed to the agent.
 
-- Clone teiCrafter into the subfolder `teiCrafter` of the folder you were opened in and change nothing in the clone. `docs/edition/` and `docs/data/` show how an edition is set up, and `test/editions/szd/` shows a larger one.
+- Clone teiCrafter into the subfolder `teiCrafter` of the folder you were opened in, or use the clone that is already there, and change nothing in it. `docs/edition/` and `docs/data/` show a small edition, and `test/editions/szd/` shows a larger one with registers and many documents.
 - Read the material yourself before you ask about it, and ask nothing that the files already answer. Find out where the material is, in what form it is (TEI, plain text, images), whether there are facsimiles and whether it may be published.
-- Ask first what the annotation is for, because the choice of elements depends on it. Put at most three decisions into one message and wait for the answer. The people decide, and you propose with passages from their texts and with links to the [TEI Guidelines](https://tei-c.org/release/doc/tei-p5-doc/en/html/index.html).
+- Ask first what the annotation is for, because the choice of elements depends on it, and propose no element before the answer. Put at most three questions into one message, each a single decision that can be answered in a sentence, and wait for the answer. The people decide, and you propose with passages from their texts, naming the file of each passage, and with links to the [TEI Guidelines](https://tei-c.org/Vault/P5/4.11.0/doc/tei-p5-doc/en/html/index.html).
+- Compare a page of the transcription with its image before you convert it, and tell the people where they differ. Whether the transcription or the image counts is their decision.
+- Validate every example of an encoding against the schema in `docs/core/schemas/` before you propose it.
 - Summarise what was agreed and wait for the go-ahead. Then build the editor in a second subfolder as a new Git repository, beginning with one document, by the steps below.
 - Check the result, open the editor in the browser of the people and say what they can try first.
-- Write in the language of the people, briefly and without unexplained technical terms. Publish or push nothing without their consent.
+- Write in the language of the people, without unexplained technical terms, and keep a message short enough to be read aloud in a minute. Name a TEI element only together with what it marks in their text, and show XML only when they ask for it. Publish or push nothing without their consent.
 
 ## What you need
 
