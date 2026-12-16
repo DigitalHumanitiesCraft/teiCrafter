@@ -31,6 +31,14 @@ Received deltas awaiting verification and integration. Verify each source and cu
 
 Entries older than the five newest are condensed below into one entry per phase, and their full text stands in the [journal archive](journal-archive.md).
 
+## 2026-12-16 | Corrected | Requirement texts and architecture follow the text view as built
+
+The entry below records the code. This one brings the [specification](specification.md#requirements-of-the-core) and the [architecture](architecture.md#library-layer) to it: what the text view removes, writes and refuses (TC-SEC-02), how version 1.1 is judged when a document declares entities (TC-VAL-01), what an entry of the document list counts (TC-VAL-04) and how far a proposal looks (TC-PRO-01). The deviation on the count of open spots is gone, because the count had left out pending proposals since `68539c8`, and two rows name what the readers of the last rounds reported and what was not built.
+
+Why the text view was rebuilt and not corrected case by case: in five rounds each reader had found cases of the same kind, because every key had rules of its own for markup the view does not draw. The rules are now one statement each, that a change is judged by what the view draws before and after it, and that the caret has one place per drawn spot. An emptied mark stays as a visible box that keeps its attributes, because retyping a name must not lose its link. Both are decisions of the session and can be reversed.
+
+Evidence: the unit tests hold a seeded sequence of keys, insertions, selections and undo over both layouts, whose judge reads the source without the code of the editor. The session ran the unit tests, the browser cases and the fidelity comparison on `8969673`. Not checked: input methods on a real keyboard, browsers other than Chromium, and documents with tables, verse or notes, which the corpus does not hold.
+
 ## 2026-12-16 | Decided | The public address presents the core and links to editions
 
 The operator rejected the proposal to show the core with a constructed example edition. The [public page](variant-common-core.md#public-page) presents teiCrafter as the core and links to editions on their own sites, first to Stefan Zweig Digital. A real edition shows more than a constructed one, and the list can take in further editions of the maintainers. The Wenzelsbibel and the Hersch edition are not listed. The small neutral edition of package C2.7 remains as a test edition for the checks, a choice of the session that can be reversed. The application under `docs/` is unchanged.
