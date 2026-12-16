@@ -84,6 +84,13 @@ test("open work finds a standalone [?] and [?3?], but not one attached to a word
   assert.deepEqual(kinds(doc("<lb/>[?] Kopf [?3?] art[?]")), ["unsure:[?]", "unsure:[?3?]", "unclear:art[?]"]);
 });
 
+test("the document type declaration and its internal subset hold no open work, also unterminated", () => {
+  const declared = (/** @type {string} */ doctype) => `<?xml version="1.0"?>\n${doctype}\n${doc("<lb/>[?] da")}`;
+  assert.deepEqual(kinds(declared('<!DOCTYPE TEI [ <!ENTITY unsure "[?]"> ]>')), ["unsure:[?]"]);
+  assert.deepEqual(kinds(declared('<!DOCTYPE TEI SYSTEM "tei[?].dtd">')), ["unsure:[?]"]);
+  assert.deepEqual(kinds('<!DOCTYPE TEI [ <!ENTITY unsure "[?]">'), []);
+});
+
 test("open work finds gaps with and without a length", () => {
   assert.deepEqual(kinds(doc("vor [...] und [...5...] nach")), ["gap:[...]", "gap:[...5...]"]);
 });

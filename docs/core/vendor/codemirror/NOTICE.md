@@ -17,9 +17,11 @@ listed in `build/package-lock.json`, re-exporting the API surface in `build/entr
 In an empty directory outside the repository:
 
 ```
-cp <repo>/vendor/codemirror/build/{entry.js,package.json,package-lock.json} .
+cp <repo>/docs/core/vendor/codemirror/build/{entry.js,package.json,package-lock.json} .
 npm ci
-npx esbuild entry.js --bundle --format=esm --minify --legal-comments=eof --outfile=<repo>/vendor/codemirror/codemirror.js
+npx esbuild entry.js --bundle --format=esm --minify --legal-comments=eof --outfile=<repo>/docs/core/vendor/codemirror/codemirror.js
 ```
 
 To use a further CodeMirror export, add it to `build/entry.js` and rebuild.
+A rebuilt bundle changes the hash list of the core, so `node tools/core-manifest.mjs --write`
+follows, and the change is committed together with `MANIFEST.sha256`.

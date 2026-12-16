@@ -15,12 +15,13 @@ const TEI_NS = "http://www.tei-c.org/ns/1.0";
  */
 
 /**
- * Comments, CDATA sections and processing instructions, which hold no markup;
- * an unterminated one runs to the end of the text.
+ * Comments, CDATA sections, processing instructions and the document type
+ * declaration with its internal subset, which hold no markup of the
+ * transcription; an unterminated one runs to the end of the text.
  * @param {string} text
  */
 function nonMarkup(text) {
-  return [...text.matchAll(/<!--[\s\S]*?(?:-->|$)|<!\[CDATA\[[\s\S]*?(?:\]\]>|$)|<\?[\s\S]*?(?:\?>|$)/g)].map((m) => ({
+  return [...text.matchAll(/<!--[\s\S]*?(?:-->|$)|<!\[CDATA\[[\s\S]*?(?:\]\]>|$)|<\?[\s\S]*?(?:\?>|$)|<!DOCTYPE(?:"[^"]*"|'[^']*'|[^[>"'])*(?:\[[\s\S]*?(?:\]\s*>|$)|>|$)/g)].map((m) => ({
     from: m.index ?? 0,
     to: (m.index ?? 0) + m[0].length,
   }));
@@ -61,7 +62,8 @@ function blank(text, ranges) {
 
 /**
  * Open editorial work: what the detectors find in the transcription, outside
- * header, comments, CDATA and processing instructions, in document order.
+ * header, comments, CDATA, processing instructions and the document type
+ * declaration, in document order.
  * @param {string} text @param {Detector[]} detectors
  * @param {(detector: Detector) => void} [onStep] told each detector before it runs
  * @returns {{ from: number, to: number, key: string }[]}

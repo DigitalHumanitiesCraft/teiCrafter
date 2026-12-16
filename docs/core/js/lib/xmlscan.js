@@ -338,20 +338,6 @@ export function readAttribute(text, at, name) {
 }
 
 /**
- * One attribute of the first element on a path, for instance the status of
- * the revisionDesc in the header, with its value as written.
- * @param {string | Scan} source @param {string[]} path @param {string} name
- * @returns {{ attribute: Attribute | null, value: string | null, reason: string }}
- */
-export function elementAttribute(source, path, name) {
-  const s = asScan(source);
-  const { element, reason } = findElement(s, path);
-  if (!element) return { attribute: null, value: null, reason };
-  const read = readAttribute(s.text, element.start.from, name);
-  return { ...read, value: read.attribute ? s.text.slice(read.attribute.valueFrom, read.attribute.valueTo) : null };
-}
-
-/**
  * The change that sets or removes one attribute of the tag at `at`. An
  * existing value is replaced inside its quotes, a new attribute follows the
  * last one, and a removed attribute takes the white space before it along.

@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { escapeAttribute, escapeText } from "../../docs/core/js/lib/escape.js";
-import { attributeChange, elementAttribute, elementEnd, findElement, quietRanges, readAttribute, readTag, referenceEnd, scan, textProblem } from "../../docs/core/js/lib/xmlscan.js";
+import { attributeChange, elementEnd, findElement, quietRanges, readAttribute, readTag, referenceEnd, scan, textProblem } from "../../docs/core/js/lib/xmlscan.js";
 import { lezerMarkup, wellFormed, withDocument } from "./parsers.mjs";
 
 const LETTER = readFileSync(new URL("../editions/szd/data/o_szd.1222.tei.xml", import.meta.url), "utf8");
@@ -120,13 +120,19 @@ test("the attribute reader tells n from the text n= inside the value of orig", (
 test("an attribute of a named element in the header is read outside comments and values", () => {
   const text = `<TEI><!-- <teiHeader><revisionDesc status="approved"/></teiHeader> --><teiHeader n="<revisionDesc>"><fileDesc/><revisionDesc n=" status='approved'" status="draft"/></teiHeader><text><revisionDesc status="x"/></text></TEI>`;
   assert.equal(wellFormed(text), false, "libxml2 refuses < inside a value");
-  assert.ok(elementAttribute(text, ["teiHeader", "revisionDesc"], "status").reason, "a value holding < is not read past");
+  // Read as the editor reads it: the element on the path, then the attribute of its tag.
+  const statusOf = (/** @type {string} */ t, /** @type {string[]} */ path) => {
+    const { element, reason } = findElement(t, path);
+    if (!element) return { value: null, reason };
+    const { attribute } = readAttribute(t, element.start.from, "status");
+    return { value: attribute ? t.slice(attribute.valueFrom, attribute.valueTo) : null, reason: "" };
+  };
+  assert.ok(statusOf(text, ["teiHeader", "revisionDesc"]).reason, "a value holding < is not read past");
   const valid = text.replace('n="<revisionDesc>"', 'n="&lt;revisionDesc>"');
-  const { value } = elementAttribute(valid, ["teiHeader", "revisionDesc"], "status");
-  assert.equal(value, "draft");
+  assert.equal(statusOf(valid, ["teiHeader", "revisionDesc"]).value, "draft");
   withDocument(valid, (doc) => assert.equal(doc.get("/TEI/teiHeader/revisionDesc/@status")?.content, "draft"));
-  assert.equal(elementAttribute(valid, ["teiHeader", "listChange"], "status").reason, "");
-  assert.equal(elementAttribute(valid, ["teiHeader", "listChange"], "status").value, null);
+  assert.equal(statusOf(valid, ["teiHeader", "listChange"]).reason, "");
+  assert.equal(statusOf(valid, ["teiHeader", "listChange"]).value, null);
 });
 
 test("an element's end is found by nesting, and a wrong end tag stops the search", () => {

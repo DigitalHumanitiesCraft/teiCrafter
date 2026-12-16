@@ -42,6 +42,18 @@ test("undo restores a mixed file's own line ends unchanged", () => {
   assert.equal(state.sliceDoc(), mixed);
 });
 
+test("a file whose lines end in CR alone keeps CR, for lines, new breaks and pasted ones", () => {
+  const text = "<TEI>\r  <p>eins</p>\r  <p>zwei</p>\r</TEI>\r";
+  const endings = lineEndings(text);
+  assert.deepEqual(endings, { separator: "\r", crlf: 0, lf: 0, cr: 4, mixed: false });
+  let state = stateWith(text, endings.separator);
+  assert.equal(state.doc.lines, 5);
+  const at = text.indexOf("<p>zwei");
+  state = state.update({ changes: { from: at, insert: `${state.lineBreak}  ` } }).state;
+  state = state.update({ changes: { from: 0, insert: "a\nb\r\nc" } }).state;
+  assert.equal(state.sliceDoc(), "a\rb\rc<TEI>\r  <p>eins</p>\r  \r  <p>zwei</p>\r</TEI>\r");
+});
+
 test("a separator line counts only inside an open conflict", () => {
   assert.deepEqual(conflictMarkers("Titel\n=======\nText\n"), []);
   assert.deepEqual(conflictMarkers("<<<<<<< HEAD\na\n=======\nb\n>>>>>>> origin/main\n=======\n").map((c) => `${c.line}${c.kind}`), ["1start", "3middle", "5end"]);

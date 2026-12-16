@@ -1,7 +1,8 @@
-// The boundary of the core in its files: only js/boot.js imports the edition,
-// and no file of the core names an edition, a holding or an authority service
-// of one project. The vendored libraries and the TEI schema are third-party
-// files and stay out of the search.
+// The boundary of the core in its files: only js/boot.js reaches the
+// edition, and no file of the core names an edition, a holding or an
+// authority service of one project. Every file is searched, whatever its
+// ending, the TEI schema included; only the vendored libraries, which are
+// third-party files, and the hash list stay out.
 //
 //   node tools/check-structure.mjs [DIR]   checks docs/core, or the core folder DIR
 
@@ -10,22 +11,26 @@ import { join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const CORE = fileURLToPath(new URL("../docs/core/", import.meta.url));
-const THIRD_PARTY = new Set(["vendor", "schemas"]);
-const TEXT = /\.(?:js|mjs|html|css|json|md)$/;
-/** Names of editions, their holdings and services that a file of the core must not carry. */
-const PROJECTS = /\b(?:szd|gams|zweig|lobid|wenzelsbibel|hersch)\b/i;
-/** A module specifier in a static or dynamic import or an export from. */
-const SPECIFIER = /\b(?:import|export)\b[^;'"]*?(?:from\s*)?\(?\s*["']([^"']+)["']/g;
+/**
+ * Names of editions, their holdings and services that a file of the core must
+ * not carry, also as part of a word, so szdObject or Zweigs are found.
+ */
+const PROJECTS = /szd|gams|zweig|lobid|wenzelsbibel|hersch/i;
+/**
+ * A string or template literal with an edition/ path segment, however it is
+ * used: a static or dynamic import, a worker, a fetch.
+ */
+const EDITION = /["'`](?:[^"'`\n]*\/)?edition\/[^"'`\n]*["'`]/g;
+/** A module specifier that names boot.js, which no other module imports. */
+const BOOT = /["'`](?:[^"'`\n]*\/)?boot\.js["'`]/g;
 
 /** @param {string} dir @returns {string[]} */
-function textFiles(dir) {
+function coreFiles(dir) {
   /** @param {string} at @returns {string[]} */
-  const walk = (at) =>
-    readdirSync(at, { withFileTypes: true }).flatMap((d) => {
-      if (d.isDirectory()) return at === dir && THIRD_PARTY.has(d.name) ? [] : walk(join(at, d.name));
-      return TEXT.test(d.name) ? [join(at, d.name)] : [];
-    });
-  return walk(dir).map((f) => relative(dir, f).split(sep).join("/"));
+  const walk = (at) => readdirSync(at, { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? (at === dir && d.name === "vendor" ? [] : walk(join(at, d.name))) : [join(at, d.name)]));
+  return walk(dir)
+    .map((f) => relative(dir, f).split(sep).join("/"))
+    .filter((f) => f !== "MANIFEST.sha256");
 }
 
 /**
@@ -35,14 +40,12 @@ function textFiles(dir) {
  */
 export function structureProblems(dir = CORE) {
   const problems = [];
-  for (const file of textFiles(dir)) {
+  for (const file of coreFiles(dir)) {
     const text = readFileSync(join(dir, file), "utf8");
     const named = PROJECTS.exec(text);
     if (named) problems.push(`${file} names ${named[0]}`);
     if (!/\.m?js$/.test(file) || file === "js/boot.js") continue;
-    for (const [, specifier] of text.matchAll(SPECIFIER)) {
-      if (/(?:^|\/)edition\//.test(specifier) || /(?:^|\/)boot\.js$/.test(specifier)) problems.push(`${file} imports ${specifier}`);
-    }
+    for (const [literal] of [...text.matchAll(EDITION), ...text.matchAll(BOOT)]) problems.push(`${file} reaches ${literal.slice(1, -1)}`);
   }
   return problems;
 }

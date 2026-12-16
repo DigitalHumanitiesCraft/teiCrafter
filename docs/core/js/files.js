@@ -105,6 +105,38 @@ export async function mayWrite(target) {
 }
 
 /**
+ * What identifies the state of a file on disk: its modification time and a
+ * digest of its bytes. The time alone misses a write elsewhere that keeps it,
+ * such as a copy that keeps timestamps or a second write within the tick of a
+ * file system with a coarse clock.
+ * @param {number} modified @param {Uint8Array} bytes
+ * @returns {Promise<string>}
+ */
+export async function diskState(modified, bytes) {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return `${modified} ${Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("")}`;
+}
+
+/** The modification time a disk state names. @param {string} state */
+const timeOf = (state) => Number(state.split(" ")[0]);
+
+/**
+ * The disk state of the file behind a handle, or NaN when it cannot be read:
+ * moved or deleted on disk. NaN equals no state, so asking follows. The whole
+ * file is read, inside the time limit of the step that calls this.
+ * @param {any} target
+ * @returns {Promise<string | number>}
+ */
+export async function stateOnDisk(target) {
+  try {
+    const file = await target.getFile();
+    return await diskState(file.lastModified, new Uint8Array(await file.arrayBuffer()));
+  } catch {
+    return Number.NaN;
+  }
+}
+
+/**
  * Rejects with a German reason when a step on the disk does not end within
  * `ms`, so a hanging file system cannot keep the save path open for ever.
  * The step itself may still finish later; its result is then ignored.
@@ -201,12 +233,30 @@ export async function guardedWrite(target, bytes, { expected, stamp, confirm, li
         seen = expected === null ? null : current;
       }
     }
-    const writable = await within(target.createWritable(), limit, "Das Öffnen der Datei zum Schreiben");
+    const opening = target.createWritable();
+    let writable;
+    try {
+      writable = await within(opening, limit, "Das Öffnen der Datei zum Schreiben");
+    } catch (err) {
+      // A stream that opens after its limit is discarded, so no swap file of the browser stays beside the file.
+      opening.then((/** @type {any} */ late) => late?.abort?.()).catch(() => {});
+      throw err;
+    }
     const abort = () => within(writable.abort?.() ?? Promise.resolve(), Math.min(limit, ABORT_LIMIT), "Das Abbrechen des Schreibens");
-    if (seen !== null && !Object.is(await within(stamp(target), limit, "Das Lesen der Datei auf der Festplatte"), seen)) {
-      // Nothing was written into this stream, so a failed abort leaves the file as it was, and the comparison repeats.
-      await abort().catch(() => {});
-      continue;
+    if (seen !== null) {
+      // Read again just before the write, so the time in which another program's write goes unnoticed stays short.
+      let now;
+      try {
+        now = await within(stamp(target), limit, "Das Lesen der Datei auf der Festplatte");
+      } catch (err) {
+        await abort().catch(() => {});
+        throw err;
+      }
+      if (!Object.is(now, seen)) {
+        // Nothing was written into this stream, so a failed abort leaves the file as it was, and the comparison repeats.
+        await abort().catch(() => {});
+        continue;
+      }
     }
     try {
       await within(writable.write(bytes), limit, "Das Schreiben");
@@ -314,8 +364,8 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
   let path = "";
   /** File handle when the document was opened through the File System Access API. */
   let handle = /** @type {any} */ (null);
-  /** lastModified of the opened file on disk at open or last save, null without a handle. */
-  let diskModified = /** @type {number | null} */ (null);
+  /** diskState of the opened file at open or last save, null without a handle. */
+  let diskSeen = /** @type {string | null} */ (null);
   /** Whether the opened file began with a UTF-8 byte order mark. */
   let bom = false;
   let savedText = "";
@@ -371,7 +421,7 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
 
   /**
    * @param {ArrayBuffer} bytes
-   * @param {{ name: string, path?: string, handle?: any, modified?: number | null }} from
+   * @param {{ name: string, path?: string, handle?: any, seen?: string | null }} from
    */
   function open(bytes, from) {
     if (refuseWhileSaving()) return;
@@ -388,7 +438,7 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
     name = from.name;
     path = from.path ?? "";
     handle = from.handle ?? null;
-    diskModified = from.modified ?? null;
+    diskSeen = from.seen ?? null;
     bom = decoded.bom;
     handedOver = null;
     unconfirmedWrite = null;
@@ -402,7 +452,7 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
       endings.cr && `${endings.cr} mit CR`,
     ].filter(Boolean);
     const notice = endings.mixed
-      ? `${name} mischt Zeilenenden: ${kinds.join(", ")}. Sie bleiben beim Speichern, wie sie sind; neue Zeilen erhalten ${endings.separator === "\r\n" ? "CRLF" : "LF"}, und abweichende Zeilenenden sind im Text markiert.`
+      ? `${name} mischt Zeilenenden: ${kinds.join(", ")}. Sie bleiben beim Speichern, wie sie sind; neue Zeilen erhalten ${{ "\r\n": "CRLF", "\r": "CR", "\n": "LF" }[endings.separator]}, und abweichende Zeilenenden sind im Text markiert.`
       : "";
     // The checks of the opened text answer later and list their findings in
     // the same place, so the notice is handed over to stay above them.
@@ -448,28 +498,18 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
     }
   }
 
-  /** @param {any} target */
-  async function modifiedOf(target) {
-    try {
-      return (await target.getFile()).lastModified;
-    } catch {
-      // Moved or deleted on disk; NaN never equals a time, so asking follows.
-      return Number.NaN;
-    }
-  }
-
   /**
    * Asks what to do with a file changed on disk since opening or last saving,
    * as after a pull. Resolves to the handle to write to, or null when the user
    * keeps the file.
-   * @param {any} target @param {number} current its modification time, NaN when unreadable
+   * @param {any} target @param {string | number} current its disk state, NaN when unreadable
    */
   async function confirmChanged(target, current) {
-    const changed = Number.isNaN(current)
+    const changed = typeof current !== "string"
       ? `${target.name} ist auf der Festplatte nicht mehr lesbar, vielleicht verschoben oder gelöscht.`
       : unconfirmedWrite === target
-        ? `Der letzte Speichervorgang in ${target.name} wurde nicht bestätigt: Die Datei wurde vielleicht geschrieben, zuletzt geändert am ${new Date(current).toLocaleString("de-AT")}, ihr Stand ist unbekannt.`
-        : `${target.name} wurde seit dem ${savedBy} auf der Festplatte geändert, zuletzt am ${new Date(current).toLocaleString("de-AT")}, etwa durch einen Git-Pull.`;
+        ? `Der letzte Speichervorgang in ${target.name} wurde nicht bestätigt: Die Datei wurde vielleicht geschrieben, zuletzt geändert am ${new Date(timeOf(current)).toLocaleString("de-AT")}, ihr Stand ist unbekannt.`
+        : `${target.name} wurde seit dem ${savedBy} auf der Festplatte geändert, zuletzt am ${new Date(timeOf(current)).toLocaleString("de-AT")}, etwa durch einen Git-Pull.`;
     const choice = await ask({
       title: "Datei auf der Festplatte geändert",
       text: `${changed} Überschreiben ersetzt diese Fassung durch den Text im Editor. Der Text im Editor bleibt in jedem Fall erhalten.`,
@@ -556,8 +596,8 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
       // Only the opened file is compared; a newly chosen one has no earlier state.
       written = await guardedWrite(target, bytes, {
         // An unconfirmed write is a state on disk nobody has seen, so it is never taken as the one expected.
-        expected: target === unconfirmedWrite ? UNSEEN : diskModified !== null && target === handle ? diskModified : null,
-        stamp: modifiedOf,
+        expected: target === unconfirmedWrite ? UNSEEN : diskSeen !== null && target === handle ? diskSeen : null,
+        stamp: stateOnDisk,
         confirm: confirmChanged,
         limit: SAVE_LIMIT,
       });
@@ -569,6 +609,8 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
       reportSave("error", "Nicht gespeichert. Der Text im Editor ist erhalten und gilt als ungespeichert.");
       return;
     }
+    // The bytes read back equal the bytes written, so their digest is the one of the file.
+    const seen = await diskState(written.modified, bytes);
     // Opening is refused while a save runs, so the document is still the one saved; should it not be, nothing is said about it.
     if (opened !== generation) return;
     const late = plan.commit();
@@ -580,7 +622,7 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
     if (handle === null) path = "";
     handle = written.handle;
     name = written.handle.name;
-    diskModified = written.modified;
+    diskSeen = seen;
     unconfirmedWrite = null;
     markSaved(text);
     onSaved(overwrote);
@@ -646,7 +688,8 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
     try {
       const [picked] = await /** @type {any} */ (window).showOpenFilePicker({ types: XML_TYPES });
       const file = await picked.getFile();
-      open(await file.arrayBuffer(), { name: file.name, handle: picked, modified: file.lastModified });
+      const bytes = await file.arrayBuffer();
+      open(bytes, { name: file.name, handle: picked, seen: await diskState(file.lastModified, new Uint8Array(bytes)) });
     } catch (err) {
       if (/** @type {any} */ (err)?.name !== "AbortError") report("error", `Öffnen fehlgeschlagen: ${err}`);
     }

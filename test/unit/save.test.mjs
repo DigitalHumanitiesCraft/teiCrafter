@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as actions from "../../docs/core/js/actions.js";
 import { sameLineBreaks } from "../../docs/core/js/editor.js";
-import { encodeXml, guardedWrite } from "../../docs/core/js/files.js";
+import { encodeXml, guardedWrite, stateOnDisk } from "../../docs/core/js/files.js";
 import * as state from "../../docs/core/js/state.js";
 import { EditorState } from "../../docs/core/vendor/codemirror/codemirror.js";
 import { withDocument } from "./parsers.mjs";
@@ -97,6 +97,41 @@ test("an abort after a write that ran into its limit is not awaited beyond a sho
   const started = Date.now();
   await assert.rejects(guardedWrite(h, encodeXml("<TEI/>", false), { ...unguarded, limit: 2500 }), /Das Schreiben hat nicht innerhalb von 2,5 s/);
   assert.ok(Date.now() - started < 4500, `the abort was awaited for ${Date.now() - started - 2500} ms`);
+});
+
+test("other bytes on disk under an unchanged modification time count as a change and are not overwritten without asking", async () => {
+  const h = handle();
+  const expected = await stateOnDisk(h);
+  // Another program writes and keeps the time, as a copy that keeps timestamps does.
+  h.bytes = new Uint8Array([1, 2, 4]);
+  let asked = 0;
+  const written = await guardedWrite(h, encodeXml("<TEI/>", false), { expected, stamp: stateOnDisk, confirm: async () => (asked++, null) });
+  assert.equal(written, null);
+  assert.equal(asked, 1);
+  assert.deepEqual(h.bytes, new Uint8Array([1, 2, 4]));
+  // The unchanged file is written without a question.
+  const again = await guardedWrite(h, encodeXml("<TEI/>", false), { expected: await stateOnDisk(h), stamp: stateOnDisk, confirm: async () => (asked++, null) });
+  assert.equal(again?.handle, h);
+  assert.equal(asked, 1);
+});
+
+test("a stream that opens after its limit, or whose second reading of the disk runs out of time, is discarded", { timeout: 5000 }, async () => {
+  const late = handle();
+  const opened = late.createWritable;
+  late.createWritable = async () => {
+    await new Promise((r) => setTimeout(r, 150));
+    return opened();
+  };
+  await assert.rejects(guardedWrite(late, encodeXml("<TEI/>", false), { ...unguarded, limit: 50 }), /Öffnen der Datei zum Schreiben/);
+  await new Promise((r) => setTimeout(r, 250));
+  assert.deepEqual(late.log, ["abort"]);
+
+  const slow = handle();
+  let reads = 0;
+  const stamp = async () => (++reads > 1 ? never() : 0);
+  await assert.rejects(guardedWrite(slow, encodeXml("<TEI/>", false), { expected: 0, stamp, confirm: async () => null, limit: 50 }), /Lesen der Datei/);
+  assert.deepEqual(slow.log, ["abort"]);
+  assert.deepEqual(slow.bytes, new Uint8Array([1, 2, 3]));
 });
 
 /**
