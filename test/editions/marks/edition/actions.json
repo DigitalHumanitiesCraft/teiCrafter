@@ -1,0 +1,10 @@
+{
+  "actions": [
+    { "id": "measure", "label": "Menge", "key": "m", "element": "measure", "attributes": [{ "name": "quantity", "label": "Anzahl", "ask": true }, { "name": "unit", "label": "Einheit", "ask": true }], "views": ["xml", "text"], "enabled": true },
+    { "id": "word", "label": "Wort", "key": "w", "element": "w", "attributes": [{ "name": "lemma", "label": "Lemma" }], "views": ["xml", "text"], "enabled": true },
+    { "id": "salutation", "label": "Anrede", "key": "a", "element": "seg", "fixed": { "type": "salutation" }, "views": ["xml", "text"], "enabled": true },
+    { "id": "greeting", "label": "Gruß", "key": "g", "element": "seg", "fixed": { "type": "greeting" }, "views": ["xml", "text"], "enabled": true },
+    { "id": "emphasis", "label": "Hervorhebung", "key": "h", "element": "hi", "attributes": [{ "name": "rend", "label": "Darstellung" }], "views": ["xml", "text"], "enabled": true },
+    { "id": "person", "label": "Person", "key": "p", "element": "persName", "attributes": [{ "name": "key", "label": "Schlüssel" }], "views": ["xml", "text"], "enabled": true }
+  ]
+}

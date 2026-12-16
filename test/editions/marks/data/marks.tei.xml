@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TEI xmlns="http://www.tei-c.org/ns/1.0">
+  <teiHeader>
+    <fileDesc>
+      <titleStmt><title>Auszeichnungen</title></titleStmt>
+      <publicationStmt><p>Testdatei</p></publicationStmt>
+      <sourceDesc><p>Für die Prüfung der Auszeichnungen geschrieben</p></sourceDesc>
+    </fileDesc>
+  </teiHeader>
+  <text>
+    <body>
+      <p>Geliefert wurden drei Fässer und <measure quantity="12" unit="l">zwölf Liter</measure>, und er <w lemma="gehen">ging</w>, als sie lief.</p>
+      <p><seg type="salutation">Lieber Freund</seg>, schreibt sie, <seg type="greeting">herzlich</seg>.</p>
+      <p>Der Brief an <hi rend="italic">Frau <persName key="anna">Anna</persName> Meier</hi> kam.</p>
+      <p>Ein <name  type='ship' n="3" >Schiff</name> namens <persName cert='low'  key="kati">Kati</persName> lag dort.</p>
+    </body>
+  </text>
+</TEI>
