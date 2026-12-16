@@ -42,7 +42,8 @@ header, header a { color: #FFF; }
 header a { text-decoration: none; }
 svg { width: 1.1em; height: 1.1em; fill: currentColor; }
 .button, footer a { display: inline-flex; align-items: center; gap: 0.4rem; }
-.name { font: 600 1.125rem var(--mono); }
+/* Bold at 1.2rem the wordmark is large text, for which its yellow on the light bar (3.5:1) suffices; the editor sets it alike. */
+.name { font: 700 1.2rem var(--mono); }
 .name i { font-style: normal; color: var(--gold); }
 .pill {
   padding: 0.2rem 0.6rem;

@@ -204,3 +204,95 @@ test("the actions dialog says that the fallback schema allows almost everything,
     await app.close();
   }
 });
+
+/**
+ * The contrast of every visible control of the header against what it
+ * stands on, measured from the computed colours: text, the edge of a control,
+ * and the unsaved dot against the ring around it.
+ * @param {import("playwright").Page} page
+ */
+const headerContrast = (page) =>
+  page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 1;
+    const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext("2d", { willReadFrequently: true }));
+    /** @param {string} c @returns {number[]} */
+    const rgba = (c) => {
+      ctx.clearRect(0, 0, 1, 1);
+      ctx.fillStyle = c;
+      ctx.fillRect(0, 0, 1, 1);
+      const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+      return [r, g, b, a / 255];
+    };
+    /** @param {number[]} top @param {number[]} bottom */
+    const over = (top, bottom) => [0, 1, 2].map((i) => top[i] * top[3] + bottom[i] * (1 - top[3])).concat(1);
+    /** @param {number[]} c */
+    const lum = (c) => {
+      const f = (/** @type {number} */ v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+      return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]);
+    };
+    /** @param {number[]} a @param {number[]} b */
+    const ratio = (a, b) => {
+      const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
+      return (x + 0.05) / (y + 0.05);
+    };
+    /** @param {Element | null} el */
+    const ground = (el) => {
+      const chain = [];
+      for (let e = el; e; e = e.parentElement) chain.push(rgba(getComputedStyle(e).backgroundColor));
+      return chain.reverse().reduce((c, layer) => over(layer, c), [255, 255, 255, 1]);
+    };
+    const header = /** @type {HTMLElement} */ (document.querySelector(".app-header"));
+    const bar = ground(header);
+    /** @type {{ what: string, ratio: number, least: number }[]} */
+    const rows = [];
+    for (const el of header.querySelectorAll("a, button, .doc-state, .doc-state-detail, .wordmark i")) {
+      if (!(/** @type {HTMLElement} */ (el).checkVisibility())) continue;
+      const s = getComputedStyle(el);
+      const what = `${el.id || el.className}${/** @type {HTMLElement} */ (el).dataset.state ?? ""}`;
+      const back = ground(el);
+      // The wordmark is bold at 1.2rem, large text with 3:1.
+      const large = parseFloat(s.fontSize) >= 18.66 && Number(s.fontWeight) >= 700;
+      rows.push({ what, ratio: ratio(over(rgba(s.color), back), back), least: large ? 3 : 4.5 });
+      if (parseFloat(s.borderTopWidth) > 0 && rgba(s.borderTopColor)[3] > 0 && !el.matches(".doc-switch, .quiet-button")) {
+        const outside = ground(el.parentElement);
+        rows.push({ what: `${what} edge`, ratio: ratio(over(rgba(s.borderTopColor), outside), outside), least: 3 });
+      }
+      if (el.matches("#tei-save[data-unsaved]")) rows.push({ what: "unsaved dot", ratio: ratio(rgba(getComputedStyle(el, "::before").backgroundColor), bar), least: 3 });
+    }
+    const save = /** @type {HTMLElement} */ (header.querySelector("#tei-save"));
+    rows.push({ what: "focus ring", ratio: ratio(rgba(getComputedStyle(save).outlineColor), bar), least: 3 });
+    return { bar: getComputedStyle(header).backgroundColor, link: header.querySelector("a.wordmark")?.getAttribute("href"), first: header.firstElementChild?.className, rows };
+  });
+
+for (const scheme of /** @type {const} */ (["light", "dark"])) {
+  test(`the header is the blue bar with the wordmark before the title, and its controls keep their contrast in the ${scheme} scheme, also unsaved, accepted, changed and in error`, async () => {
+    const app = await openLetter(browser, server.origin, { device: { colorScheme: scheme } });
+    try {
+      const { page } = app;
+      await page.locator(".cm-content").click();
+      await page.keyboard.type("x");
+      await page.waitForSelector("#tei-save[data-unsaved]");
+      await page.locator("#tei-save").focus();
+      const measured = [await headerContrast(page)];
+      // The states the working letter does not reach on its own are set on their elements; the colours come from the stylesheet alone.
+      for (const [doc, work] of [["approved", "error"], ["changed", "unchecked"]]) {
+        await page.evaluate(([doc, work]) => {
+          /** @type {HTMLElement} */ (document.getElementById("doc-state")).dataset.state = doc;
+          /** @type {HTMLElement} */ (document.getElementById("doc-state-label")).textContent = doc;
+          /** @type {HTMLElement} */ (document.getElementById("work-button")).dataset.state = work;
+          /** @type {HTMLElement} */ (document.getElementById("accept")).hidden = false;
+        }, [doc, work]);
+        measured.push(await headerContrast(page));
+      }
+      const { bar, link, first } = measured[0];
+      assert.deepEqual([bar, link, first], [scheme === "light" ? "rgb(0, 89, 168)" : "rgb(10, 63, 115)", "https://dhcraft.org/teiCrafter/", "wordmark"]);
+      const low = measured.flatMap((m) => m.rows).filter((r) => r.ratio < r.least);
+      assert.deepEqual(low, [], `below the least contrast: ${JSON.stringify(low)}`);
+      assert.ok(measured[0].rows.some((r) => r.what === "unsaved dot"), "the unsaved dot was measured");
+      assert.deepEqual(app.errors, []);
+    } finally {
+      await app.close();
+    }
+  });
+}

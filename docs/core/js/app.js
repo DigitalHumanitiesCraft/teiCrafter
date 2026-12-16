@@ -269,9 +269,20 @@ const stale = (/** @type {string} */ message) => report("error", message);
 
 const pseudonym = createPseudonym({ recording: !!edition.editorRecord, storageKey: edition.storageKey, prefs });
 
-/** The file name is known even when the document cannot be parsed. It is the description of the title for assistive technology, and the tooltip of saving shows it. */
+/** The shelfmark the edition takes out of the title of the open document (titleParts), "" where it names none. */
+let shelfmark = "";
+
+/**
+ * The file name is known even when the document cannot be parsed. With the
+ * shelfmark it is the description of the title for assistive technology, the
+ * tooltip of the title names the shelfmark below its action, and the tooltip
+ * of saving shows the file name.
+ */
 function showMeta() {
-  $("doc-meta").textContent = [files.name, edition.name].filter(Boolean).join(" | ");
+  $("doc-meta").textContent = [files.name, shelfmark && `Signatur ${shelfmark}`, edition.name].filter(Boolean).join(" | ");
+  const button = $("docs-button");
+  const [action] = (button.dataset.tip ?? "").split("\n");
+  button.dataset.tip = shelfmark ? `${action}\nSignatur ${shelfmark}` : action;
 }
 
 const checks = createChecks({
@@ -290,7 +301,10 @@ const checks = createChecks({
     updateViewSwitch: () => views.updateViewSwitch(),
     showMeta,
     showFacts(facts) {
-      $("doc-title").textContent = edition.titleParts(facts.title).title || files.name;
+      const parts = edition.titleParts(facts.title);
+      $("doc-title").textContent = parts.title || files.name;
+      shelfmark = parts.shelfmark;
+      showMeta();
       facsimile.showFacsimile(facts);
     },
   },
@@ -567,6 +581,7 @@ function documentOpened(notice) {
   opened++;
   // The file is identified at once; the header facts follow with the first answer of the check that reads them.
   $("doc-title").textContent = files.name;
+  shelfmark = "";
   showMeta();
   acceptance.openedState = { text: editor.text, status: scannedFacts(editor.docText()).status };
   acceptance.withdrawalRefused = false;
@@ -636,12 +651,17 @@ $("diff-button").addEventListener("click", () =>
 
 // The editor starts empty and offers to open a document. ?doc= opens a
 // document of this site directly, for links and for the browser check; only
-// a TEI file under data/ is accepted, so the parameter cannot reach elsewhere.
+// an XML file under data/ is accepted, so the parameter cannot reach
+// elsewhere, and a refused address is named on the start page.
 const requested = new URLSearchParams(location.search).get("doc");
-if (requested && /^data\/[\w./-]+\.tei\.xml$/.test(requested) && !requested.includes("..")) files.load(requested);
+if (requested && /^data\/[\w./-]+\.xml$/.test(requested) && !requested.includes("..")) files.load(requested);
 else {
   document.body.dataset.empty = "";
   $("start").hidden = false;
+  if (requested) {
+    $("start-note").textContent = `Die Adresse nennt „${requested}“. Über ?doc= öffnet der Editor nur eine XML-Datei unter data/ dieser Seite.`;
+    $("start-note").hidden = false;
+  }
 }
 $("start-open").addEventListener("click", () => $("tei-open").click());
 attachTooltips();

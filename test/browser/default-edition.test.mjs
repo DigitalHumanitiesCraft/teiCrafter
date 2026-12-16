@@ -58,6 +58,25 @@ test("an absent slot switches its feature off without an error: no actions, prop
   }
 });
 
+test("?doc= opens an XML file under data/ whatever its name ends in, and a refused address is named on the start page", async () => {
+  const served = async (/** @type {import("playwright").BrowserContext} */ context) => {
+    await context.route(`${server.origin}/data/gedicht.xml`, (route) => route.fulfill({ status: 200, contentType: "application/xml", body: POEM }));
+  };
+  const app = await openEditor(browser, server.origin, { path: "/?doc=data/gedicht.xml", expected: [], prepare: served });
+  try {
+    await app.page.waitForFunction(() => document.getElementById("doc-meta")?.textContent?.startsWith("gedicht.xml"), null, { timeout: 15000 });
+    assert.equal(await app.text(), POEM);
+    for (const refused of ["data/../secret.xml", "elsewhere/gedicht.xml", "data/gedicht.txt"]) {
+      await app.page.goto(`${server.origin}/?doc=${encodeURIComponent(refused)}`);
+      await app.page.waitForSelector("#start-note:not([hidden])");
+      assert.match(/** @type {string} */ (await app.page.textContent("#start-note")), new RegExp(`„${refused.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}“.*nur eine XML-Datei unter data/`));
+    }
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
 test("a TEI file of the computer opens, validates against TEI All and saves without an editor record", async () => {
   const bytes = Buffer.from(POEM, "utf8");
   const app = await openLetter(browser, server.origin, { bytes, name: "gedicht.xml", expected: [], askCode: true });

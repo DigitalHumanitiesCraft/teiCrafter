@@ -61,6 +61,13 @@ test("the documents dialog: counts per collection, state icons, the collection s
     await chooseDocument(page, "o_szd.1222");
     await page.waitForFunction(() => document.getElementById("work-label")?.textContent === "7 offene Stellen");
     check("the header shows the title alone", (await label(page, "#doc-title")) === "Brief an Anna Meingast vom 4. Januar 1935", await label(page, "#doc-title"));
+    // The shelfmark the title gave up stands in the description of the title and in its tooltip.
+    check("the description of the title names the shelfmark", (await label(page, "#doc-meta")) === "o_szd.1222.tei.xml | Signatur SZ-SAM/B7.52 | Stefan Zweig Digital", await label(page, "#doc-meta"));
+    await page.hover("#docs-button");
+    await page.waitForSelector("#tooltip:popover-open");
+    const titleTip = await page.locator("#tooltip").innerText();
+    check("the tooltip of the title names the shelfmark below its action", /^Dokument wechseln\s+Signatur SZ-SAM\/B7\.52$/.test(titleTip), titleTip);
+    await page.mouse.move(640, 700);
     await page.hover("#work-button");
     await page.waitForSelector("#tooltip:popover-open");
     const tip = await page.locator("#tooltip").innerText();

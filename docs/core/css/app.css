@@ -28,6 +28,19 @@
     --hl-punct: color-mix(in oklch, var(--blue) 55%, var(--muted));
     --hl-value: color-mix(in oklch, var(--orange) 70%, var(--text));
     --hl-comment: var(--muted);
+    /* The header bar of every editor and of the start page of teiCrafter:
+       TEI blue, white text and the wordmark in TEI yellow. Fill and edge of a
+       control lie in the blue; the edge keeps 3:1 against the bar. */
+    --bar: light-dark(#0059A8, #0A3F73);
+    --on-bar: #FFF;
+    --bar-mark: #F7A824;
+    --bar-mark-hover: light-dark(#DE9712, #FFBE4D);
+    --on-mark: #1A1A1A;
+    --bar-fill: rgb(255 255 255 / 0.1);
+    --bar-fill-hover: rgb(255 255 255 / 0.18);
+    --bar-edge: rgb(255 255 255 / 0.6);
+    /* The one state that breaks with the bar. */
+    --bar-alarm: #A3161A;
     --font-ui: system-ui, sans-serif;
     --font-code: ui-monospace, "Cascadia Mono", Consolas, monospace;
     /* The text view reads in a book face. */
@@ -72,9 +85,10 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--space-1) var(--space-3);
+    min-block-size: 3.3rem;
     padding: var(--space-2) var(--space-3);
-    border-block-end: 1px solid var(--line);
-    background: var(--surface);
+    background: var(--bar);
+    color: var(--on-bar);
   }
   .workspace {
     --facs-share: 50%;
@@ -153,18 +167,25 @@
     flex: none;
   }
 
+  /* The wordmark of teiCrafter leads to its start page, the same in every
+     edition. Bold at 1.2rem it is large text, for which its yellow on the
+     light bar (3.5:1) suffices. */
+  .wordmark {
+    flex: none;
+    font: 700 1.2rem var(--font-code);
+    color: var(--on-bar);
+    text-decoration: none;
+    white-space: nowrap;
+    & i { font-style: normal; color: var(--bar-mark); }
+  }
   /* The title is the way to another document, so it reads as a heading and
      answers as a button. It keeps one line. */
-  .doc-id { flex: 1 1 20rem; min-inline-size: 0; font-size: 1.15rem; margin-inline-start: calc(-1 * var(--space-2)); }
+  .doc-id { flex: 1 1 20rem; min-inline-size: 0; font-size: 1.15rem; }
   .doc-switch {
     max-inline-size: 100%;
     min-block-size: 2.25rem;
-    border-color: transparent;
-    background: none;
     font-weight: 700;
-    &:hover { background: color-mix(in oklch, var(--blue) 10%, transparent); }
     & #doc-title { min-inline-size: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    & .icon { color: var(--muted); }
   }
   .doc-work { display: flex; align-items: center; gap: var(--space-2); }
   /* File actions stay at the right edge, also when the header wraps. */
@@ -747,9 +768,13 @@
   @media (width < 50rem) {
     .code { flex: none; block-size: 60dvb; }
     .viewer { flex: none; block-size: 70dvb; }
-    /* The header takes two rows: the title, and below it the work and the tools. */
+    /* The header takes two rows: the title, and below it the work and the
+       tools. The wordmark gives the title its room while a document is open
+       and stands beside the name of the editor while none is. */
     .app-header { column-gap: var(--space-2); }
     .doc-id { flex-basis: 100%; }
+    body:not([data-empty]) .wordmark { display: none; }
+    body[data-empty] .doc-id { flex-basis: calc(100% - 10rem); }
     .doc-work .check > .label, .word-button > span {
       position: absolute;
       inline-size: 1px;
@@ -810,6 +835,34 @@
   #editor-dialog input { display: block; inline-size: 100%; margin-block: var(--space-1) var(--space-2); }
   .reading-note { color: var(--muted); }
 
+  /* The controls of the header lie in the blue of the bar with white text.
+     Their states are told by icon and label; only an error breaks with the
+     bar, and the action that accepts takes the yellow of the wordmark. */
+  .app-header {
+    & button {
+      background: var(--bar-fill);
+      border-color: var(--bar-edge);
+      color: var(--on-bar);
+      &:hover:not(:disabled) { background: var(--bar-fill-hover); }
+    }
+    & :focus-visible { outline-color: var(--on-bar); }
+    & :is(.doc-switch, .quiet-button) { background: none; border-color: transparent; color: var(--on-bar); }
+    & :is(.doc-switch, .quiet-button):hover:not(:disabled) { background: var(--bar-fill-hover); color: var(--on-bar); }
+    & .check[data-state] { color: var(--on-bar); border-color: var(--bar-edge); }
+    & .check[data-state="error"] { background: var(--on-bar); border-color: var(--on-bar); color: var(--bar-alarm); }
+    & .check[data-state="error"]:hover:not(:disabled) { background: var(--on-bar); }
+    & .doc-state[data-state] { color: var(--on-bar); border-color: var(--bar-edge); }
+    & .doc-state-detail { color: var(--on-bar); }
+    & button.primary { background: var(--bar-mark); border-color: var(--bar-mark); color: var(--on-mark); }
+    & button.primary:hover:not(:disabled) { background: var(--bar-mark-hover); border-color: var(--bar-mark-hover); }
+    /* Unsaved work: the edge and a dot in yellow, the dot ringed in the blue of the bar so it stands out from the fill. */
+    & #tei-save[data-unsaved] { border-color: var(--bar-mark); &::before { background: var(--bar-mark); box-shadow: 0 0 0 2px var(--bar); } }
+    & .segmented { border-color: var(--bar-edge); }
+    & .segmented button { background: var(--bar-fill); }
+    & .segmented button + button { border-inline-start-color: var(--bar-edge); }
+    & .segmented button[aria-pressed="true"] { background: var(--on-bar); color: var(--bar); }
+  }
+
   /* The reading version on a small touch screen (app.js): the title, one
      switch between text and facsimile at the full height below it, and
      nothing that edits. The rules follow the narrow-screen rules they override. */
@@ -820,7 +873,7 @@
     & #source-toggle[aria-expanded="false"] { display: none; }
     & :is(.edit-only, .header-tools, #work-button, #accept, .pane-text > .toolbar, #xml-status, .splitter, #facs-hide, #facs-show, #img-out, #img-in, #tei-open, .mark-card .toolbar, #mark-card-note) { display: none; }
     & .app-header { flex-wrap: wrap; padding-block: var(--space-1) var(--space-2); }
-    & .doc-id { flex-basis: 100%; margin-inline-start: 0; font-size: 1.05rem; }
+    & .doc-id { flex-basis: 100%; font-size: 1.05rem; }
     & .doc-switch {
       inline-size: 100%;
       min-block-size: 2.75rem;
