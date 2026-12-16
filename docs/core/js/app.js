@@ -27,6 +27,7 @@ import { createReview } from "./review.js";
 import { applyChecked, createSavePath } from "./savepath.js";
 import { schemaReader } from "./schema.js";
 import { createSettings } from "./settings.js";
+import { createShortcuts } from "./shortcuts.js";
 import { createWorkerClient } from "./lib/worker-client.js";
 import { openWorkFor } from "./openwork.js";
 import { edition } from "./slots.js";
@@ -179,7 +180,7 @@ let editorReady = false;
 document.documentElement.dataset.started = "";
 
 // An edition without an action registry offers no actions, and no control to set them up.
-const settings = createSettings({ path: edition.actions ?? "", load: loadRegistry, onChange: applyActions });
+const settings = createSettings({ path: edition.actions ?? "", load: loadRegistry, onChange: applyActions, schema: schemaReady });
 if (!edition.actions) {
   applyActions([]);
   $("actions-button").hidden = true;
@@ -209,16 +210,17 @@ const textViewConfig = {
 };
 let scrollFrame = 0;
 
+/** The keys the application binds in the editor, each with the words the overview of shortcuts shows (js/shortcuts.js). */
+const commands = [
+  { key: "Mod-s", run: () => (files.save(), true), label: "Speichern" },
+  { key: "F8", run: () => nextSpot.nextOpenSpot(), label: "Nächste offene Stelle oder nächster Vorschlag" },
+  { key: "Mod-.", run: () => menu.open(true), label: "Aktionsmenü an der Markierung öffnen" },
+];
+
 const editor = createEditor($("editor"), {
   elements: elementSuggestions(registry.actions, edition.elements),
   // The reading version offers no command of the editor and no edit: no keyboard opens and no caret writes.
-  keys: reading
-    ? []
-    : [
-        { key: "Mod-.", run: () => menu.open(true) },
-        { key: "F8", run: () => nextSpot.nextOpenSpot() },
-        { key: "Mod-s", run: () => (files.save(), true) },
-      ],
+  keys: reading ? [] : commands,
   extensions: [proposalField, openSpotsField, reading ? [EditorView.editable.of(false), EditorState.readOnly.of(true)] : []],
   onChange() {
     checks.release();
@@ -603,6 +605,7 @@ function documentOpened(notice) {
 
 // Editor view
 
+createShortcuts({ commands, actions: () => registry.actions });
 $("zoom-in").addEventListener("click", () => editor.zoomBy(1));
 $("zoom-out").addEventListener("click", () => editor.zoomBy(-1));
 $("zoom-reset").addEventListener("click", () => editor.zoomBy(0));

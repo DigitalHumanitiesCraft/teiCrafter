@@ -195,6 +195,7 @@
   <footer class="app-footer">
     <p class="reading-only">Bearbeiten kannst du am Computer.</p>
     <nav id="footer-links" class="footer-links" aria-label="Über diese Seite" hidden></nav>
+    <button id="keys-button" class="footer-button edit-only" type="button" aria-haspopup="dialog">Tastenkürzel</button>
   </footer>
 
   <div id="actions" class="actions" role="menu" aria-label="Annotieren" tabindex="-1" hidden>
@@ -276,6 +277,7 @@
     <form method="dialog">
       <h2 id="actions-title">Annotationsaktionen</h2>
       <p class="dialog-hint">Diese Aktionen bietet das Menü an, wenn du Text markierst. Was du ausschaltest, fehlt im Menü, seine Stellen bleiben offen.</p>
+      <p id="actions-schema" class="dialog-hint" hidden></p>
       <div class="action-row action-head" aria-hidden="true"><span></span><span></span><span>Bezeichnung</span><span>Taste</span><span>Kodierung</span></div>
       <ul id="actions-list" class="action-list"></ul>
       <p id="actions-status" class="status" role="status"></p>
@@ -284,6 +286,16 @@
         <button type="button" id="actions-folder">Repository-Ordner wählen</button>
         <button type="button" id="actions-save" class="primary">Speichern</button>
         <button type="submit">Schließen</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="keys-dialog" class="keys-dialog" aria-labelledby="keys-title">
+    <form method="dialog">
+      <h2 id="keys-title">Tastenkürzel</h2>
+      <div id="keys-list" class="keys-groups"></div>
+      <div class="toolbar dialog-actions">
+        <button type="submit" class="primary">Schließen</button>
       </div>
     </form>
   </dialog>

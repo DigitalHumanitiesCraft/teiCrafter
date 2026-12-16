@@ -23,10 +23,12 @@ export function readable(pattern) {
  *   path: string,
  *   load: () => Promise<{ text: string, actions: import("./actions.js").LoadedAction[], comment?: string }>,
  *   onChange: (actions: import("./actions.js").LoadedAction[]) => void,
+ *   schema: Promise<{ label: string, fallback?: boolean, skipped: string[] }>,
  * }} options `path` is the registry's path in the repository, `load` reads
- * and checks it, `onChange` hands the edited list to the menu
+ * and checks it, `onChange` hands the edited list to the menu, `schema` is
+ * the schema the actions are checked against
  */
-export function createSettings({ path, load, onChange }) {
+export function createSettings({ path, load, onChange, schema }) {
   const dialog = /** @type {HTMLDialogElement} */ ($("actions-dialog"));
   const status = $("actions-status");
   /** @type {import("./actions.js").LoadedAction[]} */
@@ -38,6 +40,17 @@ export function createSettings({ path, load, onChange }) {
   /** The repository folder, once chosen; the registry is written into it. */
   let folder = /** @type {any} */ (null);
   const canPickFolder = "showDirectoryPicker" in globalThis;
+  const file = /** @type {string} */ (path.split("/").at(-1));
+
+  // A fallback schema such as TEI All refuses almost nothing, so the dialog says that the check of the actions is weak.
+  schema
+    .then((s) => {
+      if (!s.fallback) return;
+      const why = s.skipped.length ? `Das Schema des Projekts wurde nicht geladen (${s.skipped.join(", ")}).` : "Die Edition hat kein eigenes Schema.";
+      $("actions-schema").textContent = `${why} Geprüft wird nur gegen ${s.label}, das fast alles erlaubt, was TEI kennt.`;
+      $("actions-schema").hidden = false;
+    })
+    .catch(() => {});
 
   const current = () => serializeRegistry(comment, actions, lineBreak);
 
@@ -62,7 +75,11 @@ export function createSettings({ path, load, onChange }) {
     /** @type {HTMLButtonElement} */ ($("actions-save")).disabled = !!reason;
     $("actions-save-reason").textContent = reason || (dirty ? "Ungespeicherte Änderungen an den Aktionen." : "");
     $("actions-save-reason").dataset.state = reason ? "error" : "";
-    $("actions-save").textContent = folder ? `In ${path} speichern` : "Als Datei herunterladen";
+    // Without a chosen folder the button only downloads the file, and says so.
+    $("actions-save").textContent = folder ? `In ${path} speichern` : `${file} herunterladen`;
+    $("actions-save").dataset.tip = folder
+      ? `Schreibt ${path} im gewählten Ordner`
+      : `Lädt die Datei der Aktionen herunter\nSie ersetzt ${path} erst, wenn du sie dort ablegst${canPickFolder ? "; nach „Repository-Ordner wählen“ speichert der Editor direkt" : ""}`;
   }
 
   function render() {
@@ -138,7 +155,7 @@ export function createSettings({ path, load, onChange }) {
     if (!folder) {
       const a = document.createElement("a");
       a.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
-      a.download = /** @type {string} */ (path.split("/").at(-1));
+      a.download = file;
       a.click();
       // Revoked later, since some browsers still read the URL after the click.
       setTimeout(() => URL.revokeObjectURL(a.href), 10000);

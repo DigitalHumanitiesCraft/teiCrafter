@@ -364,8 +364,8 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
   let path = "";
   /** File handle when the document was opened through the File System Access API. */
   let handle = /** @type {any} */ (null);
-  /** diskState of the opened file at open or last save, null without a handle. */
-  let diskSeen = /** @type {string | null} */ (null);
+  /** diskState of the opened file at open or last save, null without a handle, UNSEEN when a confirmed save could not take it. */
+  let diskSeen = /** @type {string | symbol | null} */ (null);
   /** Whether the opened file began with a UTF-8 byte order mark. */
   let bom = false;
   let savedText = "";
@@ -509,7 +509,9 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
       ? `${target.name} ist auf der Festplatte nicht mehr lesbar, vielleicht verschoben oder gelöscht.`
       : unconfirmedWrite === target
         ? `Der letzte Speichervorgang in ${target.name} wurde nicht bestätigt: Die Datei wurde vielleicht geschrieben, zuletzt geändert am ${new Date(timeOf(current)).toLocaleString("de-AT")}, ihr Stand ist unbekannt.`
-        : `${target.name} wurde seit dem ${savedBy} auf der Festplatte geändert, zuletzt am ${new Date(timeOf(current)).toLocaleString("de-AT")}, etwa durch einen Git-Pull.`;
+        : diskSeen === UNSEEN && target === handle
+          ? `Den Stand von ${target.name} nach dem letzten Speichern konnte der Editor nicht festhalten, zuletzt geändert am ${new Date(timeOf(current)).toLocaleString("de-AT")}.`
+          : `${target.name} wurde seit dem ${savedBy} auf der Festplatte geändert, zuletzt am ${new Date(timeOf(current)).toLocaleString("de-AT")}, etwa durch einen Git-Pull.`;
     const choice = await ask({
       title: "Datei auf der Festplatte geändert",
       text: `${changed} Überschreiben ersetzt diese Fassung durch den Text im Editor. Der Text im Editor bleibt in jedem Fall erhalten.`,
@@ -609,8 +611,14 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
       reportSave("error", "Nicht gespeichert. Der Text im Editor ist erhalten und gilt als ungespeichert.");
       return;
     }
-    // The bytes read back equal the bytes written, so their digest is the one of the file.
-    const seen = await diskState(written.modified, bytes);
+    // The bytes read back equal the bytes written, so their digest is the one
+    // of the file. They are on disk, so a digest that fails does not undo the
+    // save; the next save of this file then asks before it overwrites.
+    /** @type {string | symbol} */
+    let seen = UNSEEN;
+    try {
+      seen = await diskState(written.modified, bytes);
+    } catch {}
     // Opening is refused while a save runs, so the document is still the one saved; should it not be, nothing is said about it.
     if (opened !== generation) return;
     const late = plan.commit();
@@ -628,7 +636,8 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
     onSaved(overwrote);
     // The confirmation says at once everything known now: the file and what the save wrote or left out.
     const level = levelOf(plan, late);
-    const confirmation = [`Gespeichert in ${name}.`, note, late].filter(Boolean).join(" ");
+    const unseen = seen === UNSEEN ? `Den Stand von ${name} auf der Festplatte konnte der Editor nicht festhalten, daher fragt er vor dem nächsten Speichern nach.` : "";
+    const confirmation = [`Gespeichert in ${name}.`, note, late, unseen].filter(Boolean).join(" ");
     lastSave = { generation, text, level, notes: [note, late].filter(Boolean).join(" ") };
     const shown = reportSave(level, confirmation, text);
     // The bytes are confirmed, so the next save may start while the state of this one is determined.

@@ -481,6 +481,36 @@ test("TC-SAV-05 a read-back that hangs reports a write that may have happened, a
   }
 });
 
+test("TC-SAV-05 a save whose bytes are confirmed stays saved when the digest of the disk state fails afterwards, and the next save asks first", async () => {
+  const app = await openLetter(browser, server.origin);
+  try {
+    const { page } = app;
+    // The digest fails once the file holds a write, that is after the read-back confirmed the bytes.
+    await page.evaluate(() => {
+      const digest = crypto.subtle.digest.bind(crypto.subtle);
+      crypto.subtle.digest = (/** @type {any} */ algorithm, /** @type {any} */ data) => (/** @type {any} */ (window).__disk.writes.length ? Promise.reject(new Error("digest failed")) : digest(algorithm, data));
+    });
+    await caretAfter(page, "Liebe Frau Meingast!");
+    await page.keyboard.type(" X");
+    await save(page, /Nicht gespeichert|Gespeichert in/);
+    const message = await status(page);
+    assert.match(message, /^Gespeichert in o_szd\.1222\.tei\.xml\./);
+    assert.match(message, /nicht festhalten, daher fragt er vor dem nächsten Speichern nach/);
+    assert.doesNotMatch(message, /Nicht gespeichert/);
+    assert.notEqual(await saveState(page), "Ungespeicherte Änderungen");
+    sameWrites(await app.writes(), [utf8(typed(ORIGINAL, " X"))]);
+    await caretAfter(page, "Liebe Frau Meingast! X");
+    await page.keyboard.type("Y");
+    await page.click("#tei-save");
+    await page.waitForSelector("#ask-dialog[open]", { timeout: 5000 }).catch(() => {});
+    assert.equal(await page.isVisible("#ask-dialog"), true, "the next save overwrote without asking");
+    assert.equal((await app.writes()).length, 1);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
 test("TC-SAV-06 the modification time comes from the read-back, so another program's write right after it is not adopted", async () => {
   const app = await openLetter(browser, server.origin);
   try {

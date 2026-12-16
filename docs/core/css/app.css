@@ -105,13 +105,22 @@
     font-size: 0.8rem;
     & a { display: inline-flex; align-items: center; gap: var(--space-1); color: inherit; }
     & .footer-brand img { inline-size: auto; block-size: 1.5rem; }
-    & .footer-links { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); inline-size: 100%; }
+    & .footer-links { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); flex: 1 1 auto; }
     /* A link with an image, as the mark of whoever runs the site, stands first; the others after it at the end. */
     & .footer-links > :not(.footer-brand):first-of-type, & .footer-brand + :not(.footer-brand) { margin-inline-start: auto; }
     & .icon { inline-size: 1rem; block-size: 1rem; }
   }
-  /* Without links of the edition, the editor shows no footer, except the note of the reading version. */
-  :root:not([data-reading]) .app-footer:not(:has(.footer-links:not([hidden]))) { display: none; }
+  /* The button of the shortcut overview stands quiet at the end of the footer. */
+  .footer-button {
+    min-block-size: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-decoration: underline;
+    &:hover { color: var(--text); }
+  }
   .pane {
     container-type: inline-size;
     display: flex;
@@ -414,6 +423,36 @@
     & form { max-block-size: calc(100dvb - 6rem); }
   }
   .diff-summary { color: var(--muted); }
+  /* The overview of the keyboard shortcuts (js/shortcuts.js): keys left, what they do right. */
+  .keys-dialog {
+    inline-size: min(34rem, calc(100vi - 2rem));
+    max-block-size: calc(100dvb - 4rem);
+    & form { max-block-size: calc(100dvb - 6rem); }
+  }
+  .keys-groups {
+    overflow-y: auto;
+    & h3 { font-size: 0.9rem; margin-block: var(--space-2) var(--space-1); color: var(--muted); }
+    & h3:first-child { margin-block-start: 0; }
+  }
+  .keys-list {
+    display: grid;
+    grid-template-columns: minmax(6rem, max-content) 1fr;
+    gap: var(--space-1) var(--space-3);
+    align-items: baseline;
+    & dd { margin: 0; }
+    & kbd { margin-block-end: 2px; }
+  }
+  kbd {
+    display: inline-block;
+    min-inline-size: 1.6em;
+    padding: 0 0.35em;
+    border: 1px solid var(--line);
+    border-block-end-width: 2px;
+    border-radius: 4px;
+    background: var(--bg);
+    font: 0.85rem var(--font-code);
+    text-align: center;
+  }
   .docs-dialog {
     inline-size: min(48rem, calc(100vi - 2rem));
     block-size: min(44rem, calc(100dvb - 4rem));

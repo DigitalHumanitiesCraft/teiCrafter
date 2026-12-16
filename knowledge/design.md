@@ -78,7 +78,7 @@ The operator opened a letter, marked a salutation and a date and accepted the lo
 - Place and date, salutation, closing formula and signature belong to the set of the SZD edition (paraphrase, the operator agreed to the proposal). Status: open.
 - „"Anderes Faksimile laden" könne auch ein icon mit toolt ip sein oder so?“ The other facsimile is an icon with a tooltip in the toolbar of the facsimile. Status: done.
 - „das nimtm eigentlich viel ein. oder? das ann mn optimieren?“ One button for the font size opens a small panel with the three old controls. Status: done.
-- „udn wie funktinieren dei tastatur short cuts?“ The editor explains its keyboard shortcuts in one place. Status: open.
+- „udn wie funktinieren dei tastatur short cuts?“ The editor explains its keyboard shortcuts in one place, an overview opened from the footer. Status: done.
 - „ich möchte auch leere neue tei xml anlegen können. also so eien grundstruktur.“ The documents dialog creates a new document from a template of the edition. Status: open.
 - „weil ich will ja auch ein .txt reinalden könenn udn darasu ein tei xml machen.“ Opening a text file makes a new document from the template by fixed rules for lines, paragraphs and pages. This decides the open question on the starter of TC-NFR-03. Status: open, tried in a practice copy.
 - „wenn ich ein <p> anlege soll es autoamtisch das schließende auch gleich angelegt werden?“ Decided: yes, where no text follows on the line ([TC-FID-04](specification.md)). Status: done.
@@ -114,6 +114,6 @@ The operator confirmed the mapping of Person to `persName`, Ort to `placeName`, 
 - The key column carries the heading „Taste“. Status: done.
 - An icon column for the actions. Status: done.
 - The explanatory paragraph is two short sentences. Status: done.
-- A validation against TEI All constrains almost nothing and is to say so plainly while it is the only schema. The dialog no longer names the schema. Status: open.
-- Saving writes to the configured location, and the dialog still downloads while no folder is chosen. Status: open.
+- A validation against TEI All constrains almost nothing and is to say so plainly while it is the only schema. The dialog says so under a fallback schema. Status: done.
+- Saving writes to the configured location once a folder is chosen; before that the button names the download of the registry file. Status: done.
 - The attributes that editions usually need, `add/@place`, `del/@rend`, `unclear/@reason` and the normalisation of dates, are editorial rules of an edition and undecided. Status: with the edition.

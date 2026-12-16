@@ -71,6 +71,27 @@ test("the font size is one button in the toolbar whose panel holds smaller, rese
   }
 });
 
+test("the font size panel works by keyboard: Enter opens it, Tab reaches its buttons, Escape closes it and gives the focus back with its tooltip", async () => {
+  const app = await openLetter(browser, server.origin);
+  try {
+    const { page } = app;
+    await page.focus("#diff-button");
+    await page.keyboard.press("Tab");
+    assert.equal(await page.evaluate(() => document.activeElement?.id), "size-button");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Tab");
+    assert.equal(await page.evaluate(() => document.activeElement?.id), "zoom-out");
+    await page.keyboard.press("Escape");
+    assert.equal(await page.isVisible("#size-panel"), false);
+    assert.equal(await page.evaluate(() => document.activeElement?.id), "size-button");
+    await page.waitForSelector("#tooltip:popover-open", { timeout: 2000 }).catch(() => {});
+    assert.equal(await page.locator("#tooltip").innerText().then((t) => t.startsWith("Schriftgröße")), true, "the tooltip of the focused button is missing");
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
 test("without anchor positioning the font size panel is placed below its button by the script", async () => {
   const app = await openLetter(browser, server.origin, {
     prepare: (context) =>
@@ -114,6 +135,70 @@ test("another facsimile is an icon button in the facsimile toolbar, left of the 
     assert.equal(await page.evaluate(() => document.activeElement?.id), "source-toggle");
     assert.equal(await page.locator("#source-toggle svg use").count(), 1);
     assert.equal(await page.getAttribute("#source-toggle", "aria-label"), "Anderes Faksimile laden");
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+/** The rows of the shortcut overview as „keys = what“. @param {import("playwright").Page} page */
+const shortcutRows = (page) =>
+  page.evaluate(() => {
+    const terms = [...document.querySelectorAll("#keys-list dt")];
+    return terms.map((dt) => `${[...dt.querySelectorAll("kbd")].map((k) => k.textContent).join(" ")} = ${dt.nextElementSibling?.textContent}`);
+  });
+
+test("the footer opens an overview of the keyboard shortcuts, with the letters of the actions switched on and the command key of macOS", async () => {
+  const app = await openLetter(browser, server.origin);
+  try {
+    const { page } = app;
+    await page.click("#keys-button");
+    assert.equal(await page.isVisible("#keys-dialog"), true);
+    let rows = await shortcutRows(page);
+    for (const row of ["Strg+S = Speichern", "F8 = Nächste offene Stelle oder nächster Vorschlag", "Strg+. = Aktionsmenü an der Markierung öffnen", "Esc = Schließt Menü, Karte oder Dialog", "Strg+F = Suchen und Ersetzen", "Strg+Z = Rückgängig", "Strg+Y = Wiederholen", "Strg+Mausrad = Schriftgröße"]) {
+      assert.ok(rows.includes(row), `missing: ${row}\n${rows.join("\n")}`);
+    }
+    const letters = await page.evaluate(() => [...document.querySelectorAll("#actions-items button[data-key]")].map((b) => /** @type {HTMLElement} */ (b).dataset.key?.toUpperCase()));
+    assert.ok(rows.includes("P = Person"), rows.join("\n"));
+    assert.deepEqual(await page.locator("#keys-list h3").allTextContents(), ["Im Editor", "Im Aktionsmenü, solange es den Fokus hat"]);
+    assert.ok(letters.length === 0 || letters.every((l) => rows.some((r) => r.startsWith(`${l} = `))), `a letter of the menu is missing: ${letters}`);
+    await page.keyboard.press("Escape");
+    // An action switched off leaves the overview.
+    await page.click("#actions-button");
+    const person = page.locator(".action-row", { has: page.locator("input[aria-label='Bezeichnung von person']") });
+    await person.locator("input[type='checkbox']").uncheck();
+    await page.click("#actions-dialog button[type='submit']");
+    await page.click("#keys-button");
+    rows = await shortcutRows(page);
+    assert.ok(!rows.some((r) => r.startsWith("P = ")), "a switched-off action is still listed");
+    await page.keyboard.press("Escape");
+    assert.equal(await page.isVisible("#keys-dialog"), false);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+  const mac = await openLetter(browser, server.origin, { prepare: (context) => context.addInitScript(() => Object.defineProperty(Navigator.prototype, "platform", { get: () => "MacIntel" })) });
+  try {
+    await mac.page.click("#keys-button");
+    const rows = await shortcutRows(mac.page);
+    for (const row of ["⌘S = Speichern", "⌘. = Aktionsmenü an der Markierung öffnen", "⌘F = Suchen und Ersetzen", "⌘Z = Rückgängig", "⌘⇧Z = Wiederholen", "⌃ Mausrad = Schriftgröße"]) {
+      assert.ok(rows.includes(row), `missing on macOS: ${row}\n${rows.join("\n")}`);
+    }
+  } finally {
+    await mac.close();
+  }
+});
+
+test("the actions dialog says that the fallback schema allows almost everything, and its button without a chosen folder names the download of the registry file", async () => {
+  const app = await openLetter(browser, server.origin);
+  try {
+    const { page } = app;
+    await page.click("#actions-button");
+    assert.equal(await page.isVisible("#actions-schema"), true, "the fallback schema is not named");
+    assert.match(await page.locator("#actions-schema").innerText(), /TEI All .*fast alles erlaubt/);
+    await page.locator(".action-row", { has: page.locator("input[aria-label='Bezeichnung von person']") }).locator("input[type='checkbox']").uncheck();
+    assert.equal((await page.locator("#actions-save").innerText()).trim(), "actions.json herunterladen");
+    assert.match((await page.getAttribute("#actions-save", "data-tip")) ?? "", /^Lädt die Datei der Aktionen herunter\nSie ersetzt edition\/actions\.json erst/);
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();

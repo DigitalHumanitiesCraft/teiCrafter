@@ -179,7 +179,7 @@ test("on a phone the document is read: nothing is editable, nothing saves, and o
     assert.equal(await page.evaluate(() => "reading" in document.documentElement.dataset), true, "a phone gets the editor");
     await page.waitForFunction(() => document.getElementById("workspace")?.dataset.view === "text", null, { timeout: 15000 });
     assert.equal(await page.getAttribute(".cm-content", "contenteditable"), "false");
-    for (const id of ["tei-save", "view-switch", "check-button", "proposals-button", "actions-button", "work-button", "diff-button", "editor-button", "xml-status"]) {
+    for (const id of ["tei-save", "view-switch", "check-button", "proposals-button", "actions-button", "work-button", "diff-button", "editor-button", "xml-status", "keys-button"]) {
       assert.equal(await page.isHidden(`#${id}`), true, `#${id} shows on the phone`);
     }
     assert.equal(await page.isVisible(".app-footer .reading-only"), true, "the sentence about editing on a computer is missing");

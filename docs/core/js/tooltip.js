@@ -64,8 +64,18 @@ export function attachTooltips() {
   function show(el) {
     hide();
     if (!el.dataset.tip || !el.checkVisibility()) return;
+    // Focus that returns to the button of a popover while the popover closes
+    // arrives inside that operation, where no popover may be shown; the
+    // tooltip then follows in the next task, if its control still has the focus.
+    try {
+      tip.showPopover();
+    } catch {
+      setTimeout(() => {
+        if (document.activeElement === el && !shownFor) show(el);
+      });
+      return;
+    }
     shownFor = el;
-    tip.showPopover();
     write();
     el.setAttribute("aria-describedby", [el.getAttribute("aria-describedby"), tip.id].filter(Boolean).join(" "));
     changes.observe(el, { attributes: true, attributeFilter: ["data-tip", "data-key"] });
