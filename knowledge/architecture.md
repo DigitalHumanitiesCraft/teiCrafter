@@ -170,11 +170,11 @@ test/editions/szd/          the SZD edition (edition/, data/), the larger test e
 tools/                      hash list, structure check, fidelity comparison, SZD tools
 ```
 
-An edition repository takes `docs/core/` unchanged and replaces `docs/edition/` and `docs/data/`. It takes the stub `docs/editor.html` as its own `docs/index.html` and leaves the start page behind. The paths in an edition are relative to the stub. Each module states its task in its head comment, so this document names a module only where a rule depends on it. <!-- verify after step 2: app.js is split by task (save path, acceptance, document list, dialogs, status) between steps 2 and 3 -->
+An edition repository takes `docs/core/` unchanged and replaces `docs/edition/` and `docs/data/`. It takes the stub `docs/editor.html` as its own `docs/index.html` and leaves the start page behind. The paths in an edition are relative to the stub. Each module states its task in its head comment, so this document names a module only where a rule depends on it.
 
 ## Edition contract
 
-`boot.js` imports `edition/edition.js` and checks its default export against `edition.schema.json` with `edition-check.js`. A problem names the slot, the reason and what is expected, and the editor does not start. Otherwise `withDefaults` fills the slots the edition leaves out with the values of the core, and `app.js` reads the result from `slots.js`. No other module and no worker imports the edition. The check worker receives the rules of open work as data in a message, and functions of the edition receive the helpers of the core they need as arguments.
+`boot.js` imports `edition/edition.js` and checks its default export against `edition.schema.json` with `edition-check.js`. A problem names the slot, the reason and what is expected, and the editor does not start. Otherwise `withDefaults` fills the slots the edition leaves out with the values of the core, and `app.js` reads the result from `slots.js`. No other module and no worker imports the edition or `slots.js`, which `tools/check-structure.mjs` checks; `app.js` hands each module the slots it needs. The check worker receives the rules of open work as data in a message, and functions of the edition receive the helpers of the core they need as arguments.
 
 A slot takes data where data suffice and a pure function where a transformation is needed, because the editions hold small transformations beside their data, such as the form of an authority reference. Expressing these as data would need a small programming language in the declaration. A function slot is marked `x-function` in the schema. The code of an edition runs with the rights of the page, so whoever sets up an edition answers for it (TC-EDN-05).
 
@@ -241,7 +241,7 @@ saved, with the state the file was saved in
 
 The whole path runs inside one error handler, and a global handler shows errors and unhandled rejections in the status area. There is one save path with one branch at step 4, because a second path that runs rarely stays untested. Until step 6 the save changes nothing in the editor, so a refused permission, a cancelled dialog, a time limit or a failed reading back leaves text, undo history and the remembered accepted text as they were. The check at step 3 compares no ranges, because the same code would declare and apply them. Whether an operation writes what it should is examined in its test against an expected file ([specification](specification.md#operations)).
 
-The save path lives in `app.js`, `files.js` and `state.js`, and operations are planned in `actions.js` and `state.js`.
+The save path lives in `savepath.js`, `files.js` and `state.js`, and operations are planned in `actions.js` and `state.js`.
 
 ## Workers
 

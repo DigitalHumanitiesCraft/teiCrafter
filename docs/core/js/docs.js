@@ -37,23 +37,27 @@ function stateOf(d) {
  *   index: string | null,
  *   collections: { key: string, label: string, description: string }[],
  *   current: () => { path: string, open: number | null | "checking", status: string | null, ready: boolean },
- *   answered: (path: string) => { open?: number | null, status?: string } | null,
  *   choose: (path: string) => void,
  *   titleParts: (title: string) => { title: string, shelfmark: string },
  * }} options `current` describes the open document, with `open` null when
  * its open spots were not checked and "checking" while their check runs, and
- * `status` null while no check has read it. `answered` gives what the checks
- * of this session answered for the text a file holds, as opened or last
- * saved, an answer for a text that was discarded never. `choose` opens
- * another document. `titleParts` takes a shelfmark out of a title.
+ * `status` null while no check has read it. `choose` opens another document.
+ * `titleParts` takes a shelfmark out of a title.
  */
-export function createDocumentList({ index, collections: configured, current, answered, choose, titleParts }) {
+export function createDocumentList({ index, collections: configured, current, choose, titleParts }) {
   const dialog = /** @type {HTMLDialogElement} */ ($("docs-dialog"));
   const query = /** @type {HTMLInputElement} */ ($("docs-query"));
   /** @type {{ key: string, label: string, description: string, documents: (DocEntry & { ready?: boolean })[] }[]} */
   let collections = [];
   let collectionFilter = "";
   let answeredIndex = false;
+  /**
+   * What the checks of this session answered for the text each file holds, as
+   * opened or last saved, by path, which the list shows once the document is
+   * left; an answer for a text that was discarded never.
+   * @type {Map<string, { text: string, open?: number | null, status?: string }>}
+   */
+  const answers = new Map();
 
   /**
    * What an entry shows. The open document shows the state of the editor. Any
@@ -64,7 +68,7 @@ export function createDocumentList({ index, collections: configured, current, an
    * @returns {DocEntry & { ready?: boolean }}
    */
   function display(d, now) {
-    const a = answered(d.path);
+    const a = answers.get(d.path);
     // A text without revisionDesc/@status is a draft, as the index records it.
     const status = a?.status === undefined ? d.status : a.status || "draft";
     if (d.path !== now.path) return { ...d, open: a?.open === undefined ? d.open : a.open, status };
@@ -212,4 +216,22 @@ export function createDocumentList({ index, collections: configured, current, an
         renderDocs();
       }
     });
+
+  return {
+    /**
+     * Records what the checks answered for the text the file of a document of
+     * the list holds; an answer for another text of that file takes the place
+     * of the earlier one.
+     * @param {string} path @param {string} text @param {{ open?: number | null, status?: string }} found
+     */
+    remember(path, text, found) {
+      let answer = answers.get(path);
+      if (answer?.text !== text) answers.set(path, (answer = { text }));
+      Object.assign(answer, found);
+    },
+    /** Drops the answer for a file, whose entry then shows the index. @param {string} path */
+    forget(path) {
+      answers.delete(path);
+    },
+  };
 }

@@ -20,6 +20,30 @@ export function icon(id, name) {
   return svg;
 }
 
+/**
+ * Per-browser conveniences under the storage key of the edition; blocked
+ * storage only loses the preference.
+ * @param {string} prefix
+ */
+export function preferences(prefix) {
+  return {
+    get: (/** @type {string} */ key) => {
+      try {
+        return localStorage.getItem(`${prefix}:${key}`);
+      } catch {
+        return null;
+      }
+    },
+    set: (/** @type {string} */ key, /** @type {string} */ value) => {
+      try {
+        localStorage.setItem(`${prefix}:${key}`, value);
+      } catch {
+        // Not persisted; the choice holds for this session.
+      }
+    },
+  };
+}
+
 /** @param {HTMLElement} el @param {"ok" | "error" | ""} state @param {string} message */
 export function setStatus(el, state, message) {
   el.dataset.state = state;

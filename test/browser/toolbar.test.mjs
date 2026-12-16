@@ -175,7 +175,7 @@ for (const wide of [false, true]) {
       const { page } = app;
       if (wide) await page.addStyleTag({ content: WIDE });
       await page.waitForFunction(() => document.getElementById("work-label")?.textContent === "7 offene Stellen", null, { timeout: 10000 });
-      // Every label the check buttons show (app.js, setCheck). A label's box does not follow its words, so only a
+      // Every label the check buttons show (js/checks.js, setCheck). A label's box does not follow its words, so only a
       // change to words whose first three characters are wider can leave a box too narrow: per button, the
       // narrowest of them is fitted by the window width, then the widest put in while the width stays.
       const words = {
