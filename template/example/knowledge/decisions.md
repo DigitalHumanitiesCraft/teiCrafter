@@ -28,9 +28,9 @@ The decisions in force for the example edition that go beyond the rule for a sin
 ## D2 The edition marks lines, stanzas and personal names
 
 - Decision: the edition uses `lg`, `l` and `persName`, and the editor shows nothing else.
-- Reason: teiCrafter maintainer: "A poem has no measures, so its editor shows none." The poem names one person and one place, and the purpose needs only the person.
+- Reason: An edition offers only what its texts need. The poem names one person and one place, and the purpose needs only the person.
 - Rejected: `placeName` for `Dove` in line 2, because the purpose does not need places.
-- Decided by: teiCrafter maintainer, 2026-12-16
+- Decided by: LLM agent, 2026-12-16, awaiting the maintainer's confirmation.
 
 ## D3 Typography is not encoded
 

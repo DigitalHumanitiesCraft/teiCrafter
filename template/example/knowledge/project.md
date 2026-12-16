@@ -30,7 +30,7 @@ The example edition of teiCrafter marks the verse structure and the one personal
 
 ## People and roles
 
-- teiCrafter maintainer: Digital Humanities Craft OG, commissions the example, decides the choice of elements and accepts the rules.
+- teiCrafter maintainer: Digital Humanities Craft OG, commissions the example and decides whether its rules are accepted.
 - LLM agent: Claude Code, transcribes the poem from the page image, encodes it, proposes the entries of [annotation](annotation.md) and sets up `docs/edition/`. Its work counts as a proposal until the maintainer has checked it.
 
 ## Purpose

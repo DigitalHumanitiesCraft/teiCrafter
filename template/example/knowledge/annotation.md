@@ -24,7 +24,7 @@ related: [sources, decisions]
 
 # Annotation
 
-This document states which TEI elements and attributes the edition marks, what each means in these texts and where its borders lie, and `docs/edition/` is set up from it. A check reads it without any library, so its form is fixed. The section `## Practice` holds the four headings `### Normalisation`, `### Hyphenation`, `### Correction` and `### Interpretation`, each followed by at least one sentence or by `Not applicable.`. The section `## Entries` holds one entry per kind of mark, headed `### ` and the key in backticks, the key being the element name as in the registry, followed by fixed attribute values as `[@type="stanza"]` where those values define the kind. An entry consists of list items of one line each, written `- Field: text`, with the fields `Guidelines` (link to the page of the element in the versioned Guidelines), `Meaning here` (one sentence starting with a verb), `Applies to`, `Does not apply to`, `Attribute`, `Example`, `Counter-example`, `Borderline` and `Decided by` (role, date). An attribute is written `- Attribute ` with its name in backticks, a colon and its meaning, and beneath it, indented by two spaces, `- Value ` with each allowed value in backticks, a colon and its meaning, or `- Register:` and the register a reference points into. Without value lines the attribute takes any value the schema allows. `Example`, `Counter-example`, `Borderline` and `Attribute` may repeat. Key, `Guidelines`, `Meaning here`, `Applies to` and one `Example` with its location in the sources are mandatory, and everything else is filled when the texts need it. HTML comments are ignored.
+This document states which TEI elements and attributes the edition marks, what each means in these texts and where its borders lie. `docs/edition/` is set up from it, and a check compares the two. The fixed form of an entry is described [at the end](#form-of-an-entry).
 
 ## Practice
 
@@ -54,7 +54,7 @@ Beyond verse lines and stanzas, only the name of a person is marked, and it is l
 - Does not apply to: the poem as a whole, which is the `body` and gets no `lg` of its own.
 - Example: `She dwelt among th’ untrodden ways` to `And very few to love.` (stanza 1, lines 1–4)
 - Counter-example: the indentation of lines 2 and 4 (stanza 1), which is typography of the print and forms no group.
-- Decided by: teiCrafter maintainer, 2026-12-16
+- Decided by: proposed by an LLM agent, 2026-12-16, not yet confirmed by a person
 
 ### `l`
 
@@ -66,7 +66,7 @@ Beyond verse lines and stanzas, only the name of a person is marked, and it is l
 - Example: `Beside the springs of Dove,` (line 2)
 - Counter-example: `SONG.` (heading on page 52), see D3.
 - Borderline: line 7 opens with a dash, `— Fair, as a star when only one`. Decision: the dash belongs to the line as the print sets it and stays inside `l`.
-- Decided by: teiCrafter maintainer for the element, 2026-12-16. The numbering and the dash were proposed by an LLM agent on 2026-12-16 and await the maintainer's confirmation.
+- Decided by: proposed by an LLM agent, 2026-12-16, not yet confirmed by a person
 
 ### `persName`
 
@@ -81,4 +81,16 @@ Beyond verse lines and stanzas, only the name of a person is marked, and it is l
 - Counter-example: `A Maid` (line 3) and `She` (lines 1 and 9), which refer to the same person without naming her.
 - Counter-example: `Violet` (line 5), a capitalised common noun used as an image.
 - Borderline: Lucy is a figure of the poem, and the source identifies her with no historical person. Decision: the name is marked and points to a `person` that records only the name and the line, without an authority identifier. The Guidelines mark a figure of myth in the same way, `Hercules` in an example of [14.3.4.1 Varieties of Location](https://tei-c.org/Vault/P5/4.11.0/doc/tei-p5-doc/en/html/ND.html#NDGEOGva).
-- Decided by: teiCrafter maintainer for the element, 2026-12-16. The borders and the pointer were proposed by an LLM agent on 2026-12-16 and await the maintainer's confirmation.
+- Decided by: proposed by an LLM agent, 2026-12-16, not yet confirmed by a person
+
+## Form of an entry
+
+A script reads this document, so headings and field names stay as they are.
+
+- An entry is headed `### ` and the key in backticks. The key is the element name, followed by attribute values in the form `[@type="stanza"]` where they define the kind of mark.
+- Each field is one line, `- Field: text`.
+- Mandatory are `Guidelines`, `Meaning here`, `Applies to` and one `Example` with its location in the sources.
+- The other fields are `Does not apply to`, `Attribute`, `Counter-example`, `Borderline` and `Decided by`. They are written when the texts need them.
+- `Attribute` carries the attribute name in backticks. Beneath it, indented by two spaces, stands one `- Value` line per allowed value, or `- Register:` with the list a reference points into. Without value lines every value the schema allows is accepted.
+- `Attribute`, `Example`, `Counter-example` and `Borderline` may repeat.
+- Under `## Practice` each of the four headings is followed by at least one sentence or by `Not applicable.`

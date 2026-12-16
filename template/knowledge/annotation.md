@@ -24,7 +24,7 @@ related: [sources, decisions]
 
 # Annotation
 
-This document states which TEI elements and attributes the edition marks, what each means in these texts and where its borders lie, and `docs/edition/` is set up from it. A check reads it without any library, so its form is fixed. The section `## Practice` holds the four headings `### Normalisation`, `### Hyphenation`, `### Correction` and `### Interpretation`, each followed by at least one sentence or by `Not applicable.`. The section `## Entries` holds one entry per kind of mark, headed `### ` and the key in backticks, the key being the element name as in the registry, followed by fixed attribute values as `[@type="stanza"]` where those values define the kind. An entry consists of list items of one line each, written `- Field: text`, with the fields `Guidelines` (link to the page of the element in the versioned Guidelines), `Meaning here` (one sentence starting with a verb), `Applies to`, `Does not apply to`, `Attribute`, `Example`, `Counter-example`, `Borderline` and `Decided by` (role, date). An attribute is written `- Attribute ` with its name in backticks, a colon and its meaning, and beneath it, indented by two spaces, `- Value ` with each allowed value in backticks, a colon and its meaning, or `- Register:` and the register a reference points into. Without value lines the attribute takes any value the schema allows. `Example`, `Counter-example`, `Borderline` and `Attribute` may repeat. Key, `Guidelines`, `Meaning here`, `Applies to` and one `Example` with its location in the sources are mandatory, and everything else is filled when the texts need it. HTML comments are ignored.
+This document states which TEI elements and attributes the edition marks, what each means in these texts and where its borders lie. `docs/edition/` is set up from it, and a check compares the two. The fixed form of an entry is described [at the end](#form-of-an-entry).
 
 <!-- The agent looks at the sources, proposes entries from real passages and looks up each chosen element in the Guidelines, and the people of the project decide. An element the texts do not need gets no entry. Each entry needs a real example with its location, and a counter-example shows the border. A borderline case is written with its decision. -->
 
@@ -72,3 +72,15 @@ This document states which TEI elements and attributes the edition marks, what e
 - Counter-example: `[text as in the source]` ([location]), [why not]
 - Borderline: [case and location]. Decision: [what is done and why]
 - Decided by: [role], [YYYY-MM-DD]
+
+## Form of an entry
+
+A script reads this document, so headings and field names stay as they are.
+
+- An entry is headed `### ` and the key in backticks. The key is the element name, followed by attribute values in the form `[@type="stanza"]` where they define the kind of mark.
+- Each field is one line, `- Field: text`.
+- Mandatory are `Guidelines`, `Meaning here`, `Applies to` and one `Example` with its location in the sources.
+- The other fields are `Does not apply to`, `Attribute`, `Counter-example`, `Borderline` and `Decided by`. They are written when the texts need them.
+- `Attribute` carries the attribute name in backticks. Beneath it, indented by two spaces, stands one `- Value` line per allowed value, or `- Register:` with the list a reference points into. Without value lines every value the schema allows is accepted.
+- `Attribute`, `Example`, `Counter-example` and `Borderline` may repeat.
+- Under `## Practice` each of the four headings is followed by at least one sentence or by `Not applicable.`
