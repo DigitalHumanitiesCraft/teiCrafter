@@ -54,6 +54,10 @@ test("proposals: F8 walks to them, Delete rejects, Enter accepts with producer a
       (await page.isVisible("#proposal-card")) && (await label(page, "#proposal-card-title")) === "Ort" && (await label(page, "#proposal-card-doubt")) === "Zweifel: Test" && (await page.evaluate(() => document.activeElement?.id === "proposal-accept")),
       await label(page, "#proposal-card-title"),
     );
+    check(
+      "the card explains where proposals come from beside its label",
+      (await page.locator("#proposal-card-head button[aria-label='So kommt das zustande: KI-Vorschläge']").count()) === 1,
+    );
     await page.keyboard.press("Delete");
     await page.waitForTimeout(400);
     check(

@@ -129,6 +129,7 @@ export default {
   registers: {
     persons: {
       label: "SZD-Personenindex",
+      explain: "Beim Tippen wird im SZD-Personenindex gesucht, einer Datei dieser Edition.",
       file: "edition/register/szd-persons.json",
       idExample: "SZDPER.2188",
       ignore: ["Frau", "Fräulein", "Herr", "Herrn", "Dr", "Doktor", "Professor", "Prof"],
@@ -144,6 +145,7 @@ export default {
     },
     organisations: {
       label: "SZD-Organisationsindex",
+      explain: "Beim Tippen wird im SZD-Organisationsindex gesucht, einer Datei dieser Edition.",
       file: "edition/register/szd-organisations.json",
       idExample: "SZDORG.42",
       ignore: ["der", "die", "das", "dem", "den", "des"],
@@ -170,6 +172,7 @@ export default {
   authorities: {
     gnd: {
       label: "GND",
+      explain: "Die Suche in der GND fragt erst auf deinen Klick oder Enter im Suchfeld die Gemeinsame Normdatei über den Dienst lobid.org und schickt dafür nur den Suchtext und die gesuchte Art dorthin. Verknüpft wird erst, was du auswählst.",
       where: "in der GND",
       idExample: "eine GND-ID",
       search: searchGnd,
@@ -185,6 +188,7 @@ export default {
     },
     geonames: {
       label: "GeoNames",
+      explain: "Eine GeoNames-Kennung kommt aus dem GND-Datensatz des Ortes; GeoNames selbst wird nicht gefragt.",
       idExample: "gn:2761367",
       /** @param {string} value */
       isId: (value) => /^gn:\d+$/i.test(value.trim()) || /geonames\.org\/\d+$/.test(value.trim()),

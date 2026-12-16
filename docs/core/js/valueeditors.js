@@ -7,19 +7,20 @@
 // place per editor, so that the interface texts can later move to labels.
 
 import { dateContext, isIsoDate, parseDate, unreadPart } from "./dates.js";
+import { explanation, WORDS } from "./explain.js";
 import { cleanQuery, documentEntries, registerEntry, searchEntries, searchRegister } from "./register.js";
 import { arrowNavigation, renderResults, setStatus } from "./ui.js";
 
 /**
  * @typedef {import("./actions.js").Field} Field
  * @typedef {{
- *   label: string, file?: string, element?: string, name?: string, ignore?: string[], idExample?: string,
+ *   label: string, file?: string, element?: string, name?: string, ignore?: string[], idExample?: string, explain?: string,
  *   ref?: (id: string) => string, idOf?: (ref: string) => string, isId?: (value: string) => boolean,
  *   choiceOf?: (entry: any) => string, metaOf?: (entry: any) => string[],
  * }} Register a register of the edition: a file of entries, or the elements
  *   with xml:id of the document that `element` selects, named by their child `name`
  * @typedef {{
- *   label: string, where?: string, idExample?: string, search?: (query: string, type: string, helpers: { fold: (s: string) => string }) => Promise<any[]>,
+ *   label: string, where?: string, idExample?: string, explain?: string, search?: (query: string, type: string, helpers: { fold: (s: string) => string }) => Promise<any[]>,
  *   isId: (value: string) => boolean, ref: (id: string) => string, idOf: (ref: string) => string,
  *   choiceOf?: (hit: any) => string, metaOf?: (hit: any) => string[],
  * }} Authority an authority lookup of the edition; `where` names it after
@@ -27,11 +28,11 @@ import { arrowNavigation, renderResults, setStatus } from "./ui.js";
  * @typedef {{
  *   registers: Record<string, Register>, authorities: Record<string, Authority>,
  *   fold: (s: string) => string, searchText: (text: string) => string,
- *   docText: () => string, documentDate: () => string | null, months?: Record<string, number>,
+ *   docText: () => string, documentDate: () => string | null, months?: Record<string, number>, completes?: boolean,
  * }} Sources what the editors read beyond the field: the registers and
  *   authorities of the edition, the folding of searches, the marked text as a
- *   query, the document and its date, and the month names the edition adds
- *   to the reading of dates
+ *   query, the document and its date, the month names the edition adds to
+ *   the reading of dates, and whether it completes dates from the document date
  * @typedef {{
  *   names: string[], element: HTMLElement,
  *   read: () => { attrs: Record<string, string>, error: string },
@@ -186,6 +187,10 @@ function dateEditor(fields, ctx) {
   const message = el("p", { className: "field-message", id: "mark-date-message" });
   // A note that the date was read only in part stays while the values change.
   const note = el("p", { className: "field-hint", id: "mark-date-note" });
+  // How the proposal comes about stands beside the date fields of every form.
+  const reading = WORDS.date.text({ months: !!Object.keys(ctx.sources.months ?? {}).length, documentDate: !!ctx.sources.completes, certainty: false });
+  const certain = WORDS.date.text({ months: !!Object.keys(ctx.sources.months ?? {}).length, documentDate: !!ctx.sources.completes, certainty: true });
+  for (const g of groups) g.group.append(explanation(WORDS.date.topic, () => (box.closest("form")?.querySelector("#mark-cert") ? certain : reading)));
   box.append(trimRow, fieldset, ...groups.map((g) => g.group), note, message);
 
   const chosen = () => groups.find((g) => g.radio.checked) ?? groups[0];
@@ -283,6 +288,9 @@ function referenceEditor(f, ctx) {
   const searchButton = el("button", { type: "button", id: fieldId(f.name, "search"), textContent: registers.length ? `Auch ${where} suchen` : `${where.charAt(0).toUpperCase()}${where.slice(1)} suchen` });
   searchButton.hidden = !searching.length;
   const queryRow = el("div", { className: "toolbar" }, [el("label", { className: "grow" }, [el("span", { className: "visually-hidden", textContent: "Name suchen" }), query]), searchButton]);
+  // Where the search looks and what it sends where is said by the edition, which alone knows its registers and services.
+  const explained = [...registers, ...authorities].map((s) => s.explain).filter(Boolean).join(" ");
+  if (explained) queryRow.append(explanation(WORDS.reference.topic, explained));
   queryRow.hidden = !registers.length && !searching.length;
   const status = el("p", { className: "status", id: fieldId(f.name, "status") });
   status.setAttribute("role", "status");

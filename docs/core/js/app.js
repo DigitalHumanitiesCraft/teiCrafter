@@ -13,8 +13,10 @@ import { showChanges } from "./changes.js";
 import { createChecks, fitCheckLabels, patternCheck, whyUnchecked } from "./checks.js";
 import { parseDate } from "./dates.js";
 import { createDocumentList } from "./docs.js";
+import { withoutDate } from "./edition-check.js";
 import { createEditor } from "./editor.js";
 import { createFacsimile } from "./facsimile.js";
+import { explanation, WORDS } from "./explain.js";
 import { createFiles } from "./files.js";
 import { createMarkCard, describeMark } from "./markcard.js";
 import { createMarkDialog } from "./markdialog.js";
@@ -380,6 +382,8 @@ const sources = {
   docText: () => editor.docText(),
   documentDate: () => edition.documentDate(editor.docText(), { parseDate: (/** @type {string} */ text, /** @type {any} */ ctx) => parseDate(text, ctx, edition.dateWords.months) }),
   months: edition.dateWords.months,
+  /** Whether incomplete dates are completed from the date of the document, as the edition says. */
+  completes: edition.documentDate !== withoutDate,
 };
 
 /** The reason the schema refuses a value of an action's attribute, or "". @param {import("./actions.js").LoadedAction} action @param {string} name @param {string} value */
@@ -615,6 +619,15 @@ const review = createReview({
     } else report("ok", "Alle Vorschläge sind entschieden. Das Prüfprotokoll lässt sich speichern.");
   },
 });
+
+// How the open spots, the check and the proposals come about, beside each.
+
+/** The schema the check validates against, once chosen, for its explanation. @type {{ label: string, fallback: boolean } | null} */
+let chosenSchema = null;
+schemaReady.then((schema) => (chosenSchema = { label: schema.label, fallback: !!schema.fallback })).catch(() => {});
+$("work-button").after(explanation(WORDS.openWork.topic, () => WORDS.openWork.text([...new Set(registry.openWork.map((d) => d.label))])));
+$("check-facts").after(explanation(WORDS.check.topic, () => WORDS.check.text(chosenSchema?.label ?? schemaNames, chosenSchema ? chosenSchema.fallback : edition.schemas.every((/** @type {{ fallback?: boolean }} */ s) => s.fallback))));
+$("proposal-card-head").append(explanation(WORDS.proposals.topic, WORDS.proposals.text));
 
 // Opening a document
 

@@ -8,6 +8,7 @@ import { asks, tags, wrapChanges } from "./actions.js";
 import { scan, textProblem } from "./lib/xmlscan.js";
 import { unreadable } from "./state.js";
 import { drawnQuote } from "./textview.js";
+import { explanation, WORDS } from "./explain.js";
 import { $, icon } from "./ui.js";
 
 /**
@@ -84,6 +85,15 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
   }
   /** Every entry in the order of the arrow keys. */
   const entries = () => (other ? [...items, other] : items);
+  /** How the suggestion comes about, shown while an entry is suggested; Tab reaches it, the arrow keys pass it. */
+  const why = explanation(WORDS.suggestion.topic, WORDS.suggestion.text);
+  const draw = () => {
+    box.replaceChildren(...entries(), why);
+    marked();
+  };
+  const marked = () => {
+    why.hidden = !items.some((b) => b.hasAttribute("data-suggested"));
+  };
 
   /**
    * Whether the letter of an action works now: a letter reaches the menu only
@@ -121,7 +131,7 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
       b.dataset.tip = `${a.label}\nTaste ${a.key.toUpperCase()}, wenn das Menü den Fokus hat (Strg+.)`;
       return b;
     });
-    box.replaceChildren(...entries());
+    draw();
     $("actions-empty").hidden = entries().length > 0;
     showLetters();
   }
@@ -138,8 +148,9 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
     for (const b of items) b.toggleAttribute("data-suggested", b === first);
     if (order.some((b, i) => b !== items[i])) {
       items = order;
-      box.replaceChildren(...entries());
+      draw();
     }
+    marked();
   }
 
   /** The refusal for the current selection in the words of the view, "empty" or "". */
@@ -241,7 +252,10 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
       if (known) return;
       const settled = !menu.matches(":hover") && !items.includes(/** @type {any} */ (document.activeElement));
       if (settled) suggest(answer.suggested);
-      else for (const b of items) b.toggleAttribute("data-suggested", b.dataset.action === answer.suggested);
+      else {
+        for (const b of items) b.toggleAttribute("data-suggested", b.dataset.action === answer.suggested);
+        marked();
+      }
       if (!withFocus || document.activeElement !== menu) return;
       // Without a suggestion the focus stays on the menu, so an Enter pressed before the answer applies nothing.
       const target = items.find((b) => b.dataset.action === answer.suggested);

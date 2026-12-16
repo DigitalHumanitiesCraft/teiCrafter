@@ -118,6 +118,9 @@ function describe(value) {
   return `${typeof value === "string" ? "die Zeichenkette" : "der Wert"} ${JSON.stringify(value)}`;
 }
 
+/** The date of a document where the edition reads none: no date, so no incomplete date is completed. */
+export const withoutDate = () => null;
+
 /** The TEI All schema of the core, for an edition that names none. Its path is relative to the page that starts the editor. */
 export const TEI_ALL = { url: "core/schemas/tei-p5-4.11.0/tei_all.rng", label: "TEI All (P5 4.11.0)", fallback: true };
 
@@ -169,7 +172,7 @@ export function withDefaults(edition) {
     collections: [],
     titleParts: (/** @type {string} */ title) => ({ title, shelfmark: "" }),
     manifestFor: () => null,
-    documentDate: () => null,
+    documentDate: withoutDate,
     elements: [],
     actions: null,
     schemas: [TEI_ALL],
