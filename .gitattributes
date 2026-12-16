@@ -7,16 +7,5 @@
 # Byte-exact material is exempt from any line-ending conversion: the tool's
 # core promise is byte fidelity, so committed data objects and fixtures keep
 # their bytes exactly as they are.
-docs/data/editor/** -text
-test/fixtures/** -text
-test/fixtures-synthetic/** -text
 core/docs/data/** -text
 core/evidence/** -text
-
-# The source-first tests use this sample as their CRLF document; normalising
-# it to LF would remove the line endings they exercise.
-public/samples/zbz-hersch-synthetic.xml -text
-
-# The vendored TEI Guidelines compilation is stored byte-verbatim; its SHA-256
-# is recorded in docs/data/tei/NOTICE.md. No line-ending conversion, ever.
-docs/data/tei/p5subset_en.json -text
