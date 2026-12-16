@@ -73,7 +73,7 @@ test("a self-nesting manifest label ends instead of overflowing the stack", () =
   assert.equal(labelText({ de: ["Seite 1"] }), "Seite 1");
 });
 
-test("the document index accepts only TEI files under data/", () => {
+test("the document index accepts only XML files under data/", () => {
   assert.equal(documentPath({ objectId: "o_szd.1", collection: "werke" }), "data/werke/o_szd.1.tei.xml");
   assert.throws(() => documentPath({ objectId: "o_szd.1", collection: "werke", target: "data/../x.tei.xml" }));
   assert.throws(() => documentPath({ objectId: "o_szd.1", collection: "werke", target: "js/app.js" }));

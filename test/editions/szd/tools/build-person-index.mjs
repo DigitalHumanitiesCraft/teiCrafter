@@ -2,17 +2,17 @@
 // Digital (GAMS object o:szd.personen, CC BY 4.0), so the editor searches a
 // small prebuilt list instead of parsing the TEI at runtime.
 //
-// Run: node tools/build-person-index.mjs   (needs network access to GAMS)
+// Run: node test/editions/szd/tools/build-person-index.mjs   (needs network access to GAMS)
 //
 // The index TEI has a flat, regular <person> structure; a regular expression
 // per entry is enough here. A schema change upstream shows up as entries
 // without a name, which the script reports instead of writing them.
 
 import { mkdirSync, writeFileSync } from "node:fs";
-import { fold } from "../docs/core/js/register.js";
+import { fold } from "../../../../docs/core/js/register.js";
 
 const SOURCE = "https://gams.uni-graz.at/o:szd.personen/TEI_SOURCE";
-const OUT = new URL("../test/editions/szd/edition/register/szd-persons.json", import.meta.url);
+const OUT = new URL("../edition/register/szd-persons.json", import.meta.url);
 
 const text = (s) => (s ?? "").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
 const decode = (s) => s.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'");

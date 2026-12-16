@@ -6,7 +6,7 @@ Literaturarchiv Salzburg with the Austrian Centre for Digital Humanities, Univer
 
 - Content per entry: index identifier (`SZDPER.n`), name, GND identifier where the index has
   one, life dates, and a folded search field built from name and name variants.
-- Built by `node tools/build-person-index.mjs`; the retrieval date is recorded in the file.
+- Built by `node test/editions/szd/tools/build-person-index.mjs`; the retrieval date is recorded in the file.
 - Licence: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0), as stated in the index TEI.
   Attribution: Stefan Zweig Digital, Literaturarchiv Salzburg.
 
@@ -18,6 +18,6 @@ by the same institutions.
 
 - Content per entry: index identifier (`SZDORG.n`), name, GND identifier where the index has
   one, seat (settlement and country), and a folded search field built from name and variants.
-- Built by `node tools/build-organisation-index.mjs`; the retrieval date is recorded in the file.
+- Built by `node test/editions/szd/tools/build-organisation-index.mjs`; the retrieval date is recorded in the file.
 - Licence: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0), as stated in the index TEI.
   Attribution: Stefan Zweig Digital, Literaturarchiv Salzburg.

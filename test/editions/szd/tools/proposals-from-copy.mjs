@@ -2,7 +2,7 @@
 // Proposal files), so annotations an agent wrote directly into TEI can be
 // reviewed one by one in the editor like proposals (ADR-016).
 //
-// Run: node tools/proposals-from-copy.mjs <annotated copy> [--producer "llm-agent, model"] [--out file]
+// Run: node test/editions/szd/tools/proposals-from-copy.mjs <annotated copy> [--producer "llm-agent, model"] [--out file]
 //
 // The original is found by file name under data/. The copy may differ from it
 // only by inserted persName, placeName, orgName and date tags; anything else
@@ -20,9 +20,9 @@ const option = (name) => {
 const producer = option("--producer") ?? "llm-agent";
 const out = option("--out");
 const [copyPath] = args;
-if (!copyPath) throw new Error("Usage: node tools/proposals-from-copy.mjs <annotated copy> [--producer text] [--out file]");
+if (!copyPath) throw new Error("Usage: node test/editions/szd/tools/proposals-from-copy.mjs <annotated copy> [--producer text] [--out file]");
 
-const data = new URL("../test/editions/szd/data/", import.meta.url);
+const data = new URL("../data/", import.meta.url);
 const name = basename(copyPath);
 const dir = ["", ...readdirSync(data, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => `${d.name}/`)].find((d) => existsSync(new URL(d + name, data)));
 if (dir === undefined) throw new Error(`No original for ${name} under data/`);

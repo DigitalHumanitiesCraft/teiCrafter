@@ -1,7 +1,7 @@
 // Imports the working set of TEI documents from szd-htr into data/ (ADR-010)
 // and records their provenance in data/IMPORT.md.
 //
-// Run: node tools/import-working-set.mjs [path to the szd-htr clone]
+// Run: node test/editions/szd/tools/import-working-set.mjs [path to the szd-htr clone]
 //      (default: the sibling directory ../szd-htr; needs git on the PATH)
 //
 // Files are copied byte-exact (ADR-004). From the import on, this repository
@@ -16,11 +16,12 @@ import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import source from "../test/editions/szd/edition/edition.js";
+import source from "../edition/edition.js";
 
-const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const HERE = dirname(fileURLToPath(import.meta.url));
+const REPO = resolve(HERE, "..", "..", "..", "..");
 const SOURCE = resolve(process.argv[2] ?? join(REPO, "..", "szd-htr"));
-const LIST = join(REPO, "tools", "working-set.json");
+const LIST = join(HERE, "working-set.json");
 // Target paths are relative to the edition folder, as the page sees them.
 const APP = join(REPO, "test", "editions", "szd");
 const RECORD = join(APP, "data", "IMPORT.md");
@@ -115,7 +116,7 @@ writeFileSync(
   `# Import record: working set from szd-htr
 
 The TEI documents listed here were copied byte-exact from the szd-htr pipeline by
-\`tools/import-working-set.mjs\`, following the selection in \`tools/working-set.json\`.
+\`test/editions/szd/tools/import-working-set.mjs\`, following the selection in \`test/editions/szd/tools/working-set.json\`.
 From their import on they are maintained in this repository (ADR-010); szd-htr receives
 no corrections back.
 
