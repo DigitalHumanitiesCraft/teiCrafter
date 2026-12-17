@@ -2,6 +2,16 @@
 
 Each version has a section with its number, its date and its review state. The review state is one of three words. Built means that agents built the state and the executable checks of the repository pass. Reviewed means in addition that an independent agent with a fresh context examined the state and reports no substantial finding. Validated means in addition that a person named by role and institution accepted the state for a named purpose. Changes of the edition contract, the slots of `docs/edition/edition.js`, the form of `docs/edition/actions.json` and `docs/core/edition.schema.json`, stand apart from internal changes, because an edition repository has to adapt to them.
 
+## Unreleased
+
+### Changes
+
+- Opening the editor shows a loading indicator while the edition, interface shell and an initial `?doc=` document load, and removes it once ready or on error.
+- The AI proposals button carries an ellipsis to indicate the file chooser, and cancelling file selection reports a status message.
+- Tooltips for toolbar controls below the header bar no longer overlap the header or the document title button.
+- Creating a new document or opening a local or dropped file clears a stale `?doc=` query parameter from the browser address.
+- Label wording in German and English is aligned (consistent informal address in German and English quotation marks in English).
+
 ## 0.4.0
 
 2026-12-17. Review state: built. Each package was examined by an independent agent with a fresh context, and its findings were corrected afterwards. These abilities are built for the Wenzelsbibel edition, which moves onto the core. No edition uses them yet.

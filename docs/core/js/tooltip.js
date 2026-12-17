@@ -40,8 +40,10 @@ export function attachTooltips() {
     state.hidden = !state.textContent;
     const at = shownFor.getBoundingClientRect();
     const size = tip.getBoundingClientRect();
+    const header = !shownFor.closest(".app-header, dialog") ? document.querySelector(".app-header") : null;
+    const ceiling = header ? Math.max(2, header.getBoundingClientRect().bottom + GAP) : 2;
     const above = at.top - size.height - GAP;
-    tip.style.top = `${above >= 2 ? above : at.bottom + GAP}px`;
+    tip.style.top = `${above >= ceiling ? above : at.bottom + GAP}px`;
     tip.style.left = `${Math.max(EDGE, Math.min(at.left, document.documentElement.clientWidth - size.width - EDGE))}px`;
   }
 

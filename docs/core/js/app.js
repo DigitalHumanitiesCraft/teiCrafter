@@ -1133,6 +1133,7 @@ $("proposal-card-head").append(explanation(WORDS.proposals.topic, WORDS.proposal
  * @param {"ok" | "error"} [level] "ok" for a notice that warns of nothing, such as the one of a new document
  */
 function documentOpened(notice, level) {
+  document.getElementById("boot-loading")?.remove();
   checks.opening(notice, level);
   registerPanel.refresh();
   delete document.body.dataset.empty;
@@ -1270,6 +1271,7 @@ $("diff-button").addEventListener("click", () =>
 // address, and one that does not load, is named on the start page.
 /** @param {string} note */
 const showStart = (note) => {
+  document.getElementById("boot-loading")?.remove();
   document.body.dataset.empty = "";
   $("start").hidden = false;
   if (note) report("error", note);
@@ -1278,6 +1280,7 @@ const requested = new URLSearchParams(location.search).get("doc");
 if (requested && /^data\/[^?#%\\\0-\x1f\x7f]+\.xml$/.test(requested) && !requested.includes("..")) {
   files.load(requested).then((why) => {
     if (why && !opened) showStart(t("start.addressNames", { path: requested, reason: why }));
+    else document.getElementById("boot-loading")?.remove();
   });
 } else showStart(requested ? t("start.addressRefused", { path: requested }) : "");
 // The start page says how saving goes in this browser.

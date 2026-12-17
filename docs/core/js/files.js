@@ -579,6 +579,15 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
     }
   }
 
+  /** Clears a stale ?doc= query parameter when opening a local file or creating a new document. */
+  function clearDocParam() {
+    if (typeof location === "undefined" || typeof history === "undefined" || typeof history.replaceState !== "function") return;
+    const url = new URL(location.href);
+    if (!url.searchParams.has("doc")) return;
+    url.searchParams.delete("doc");
+    history.replaceState(history.state, "", url);
+  }
+
   /**
    * @param {ArrayBuffer} bytes
    * @param {{ name: string, path?: string, handle?: any, seen?: string | null }} from
@@ -608,6 +617,7 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
     loading++;
     name = from.name;
     path = from.path ?? "";
+    if (!path) clearDocParam();
     handle = from.handle ?? null;
     diskSeen = from.seen ?? null;
     bom = decoded.bom;
@@ -660,6 +670,7 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
     loading++;
     name = fileName;
     path = "";
+    clearDocParam();
     handle = null;
     diskSeen = null;
     bom = false;

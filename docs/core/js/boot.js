@@ -78,6 +78,17 @@ function showProblems(problems) {
  */
 const translated = (markup) => markup.replace(/\{\{([\w.]+)\}\}/g, (_, key) => escapeAttribute(t(key)));
 
+/** Ensures an initial loading indicator is visible even when an edition page starts with an empty body. */
+function showLoading() {
+  if (document.getElementById("boot-loading")) return;
+  const note = Object.assign(document.createElement("p"), { id: "boot-loading", className: "boot-loading", textContent: t("boot.loading") });
+  note.setAttribute("role", "status");
+  note.setAttribute("aria-live", "polite");
+  document.body.append(note);
+}
+
+showLoading();
+
 /** @type {import("./edition-check.js").Problem[]} */
 let problems = [];
 /** @type {any} */
@@ -96,14 +107,19 @@ try {
 
 if (problems.length) showProblems(problems);
 else {
-  if (edition.labels) setLabels(language(), labelsData().labels, edition.labels);
-  const values = withDefaults(edition);
-  setEdition(values);
-  document.documentElement.lang = language();
-  document.title = values.product;
-  // No document is open yet, so nothing that acts on one is shown, also before the start page appears.
-  document.body.dataset.empty = "";
-  document.body.insertAdjacentHTML("afterbegin", translated(await text(new URL("shell.html", core))));
-  await script(new URL("vendor/openseadragon/openseadragon.min.js", core));
-  await import("./app.js");
+  try {
+    if (edition.labels) setLabels(language(), labelsData().labels, edition.labels);
+    const values = withDefaults(edition);
+    setEdition(values);
+    document.documentElement.lang = language();
+    document.title = values.product;
+    // No document is open yet, so nothing that acts on one is shown, also before the start page appears.
+    document.body.dataset.empty = "";
+    document.getElementById("boot-loading")?.remove();
+    document.body.insertAdjacentHTML("afterbegin", translated(await text(new URL("shell.html", core))));
+    await script(new URL("vendor/openseadragon/openseadragon.min.js", core));
+    await import("./app.js");
+  } catch (err) {
+    showProblems([{ slot: "core", reason: err instanceof Error ? err.message : String(err), hint: t("boot.notLoadedHint") }]);
+  }
 }

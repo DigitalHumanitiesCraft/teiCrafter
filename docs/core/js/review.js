@@ -189,6 +189,9 @@ export function createReview({ editor, documentId, actions, passage, describe, v
     input.value = "";
     if (file) load(file);
   });
+  $("proposals-file").addEventListener("cancel", () => {
+    report("", t("proposals.pickerCancelled"));
+  });
   $("proposals-log").addEventListener("click", () => {
     const text = `${JSON.stringify({ document: loaded.document, proposals: loaded.file, producer: loaded.producer, decisions: log }, null, 2)}\n`;
     const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));

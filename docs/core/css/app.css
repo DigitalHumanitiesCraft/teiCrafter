@@ -959,6 +959,28 @@
 
   /* Without a document only opening one is offered; everything that acts on a
      document stays out of reach until one is open. */
+  .boot-loading {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    padding: var(--space-3);
+    color: var(--muted);
+    text-align: center;
+    &::before {
+      content: "";
+      inline-size: 1rem;
+      block-size: 1rem;
+      border: 2px solid var(--line);
+      border-block-start-color: var(--accent);
+      border-radius: 50%;
+      animation: boot-spin 0.9s linear infinite;
+    }
+  }
+  @keyframes boot-spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .boot-loading::before { animation: none; } }
+
   .start-panel {
     flex: 1;
     display: flex;

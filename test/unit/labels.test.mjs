@@ -74,6 +74,20 @@ test("both languages hold the same keys, each with the same places and with an o
   }
 });
 
+test("labels use no middle dot, no em or en dash as punctuation, consistent du-form in German, and English quotation marks in English", () => {
+  const flat = (/** @type {Record<string, string | Record<string, string>>} */ map) =>
+    Object.entries(map).flatMap(([key, entry]) => (typeof entry === "string" ? [[key, entry]] : Object.entries(entry).map(([form, text]) => [`${key}.${form}`, text])));
+  const problems = [];
+  for (const [key, text] of flat(de)) {
+    if (/[·–—]/.test(text)) problems.push(`de:${key} holds forbidden punctuation`);
+    if (/\b(Ihr|Ihrem|Ihren|Ihres|Ihrer|Ihnen)\b/.test(text)) problems.push(`de:${key} uses formal address`);
+  }
+  for (const [key, text] of flat(en)) {
+    if (/[·–—„]/.test(text)) problems.push(`en:${key} holds forbidden punctuation`);
+  }
+  assert.deepEqual(problems, []);
+});
+
 test("every key the code and the shell look up exists, and every key is looked up", () => {
   const missing = [
     ...named.filter(({ key }) => !Object.hasOwn(en, key)).map(({ file, line, key }) => `${file}:${line} ${key}`),

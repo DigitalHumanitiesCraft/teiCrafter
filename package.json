@@ -1,6 +1,6 @@
 {
   "name": "teicrafter",
-  "version": "0.4.0",
+  "version": "0.4.1-dev",
   "private": true,
   "description": "Checks and tools of the editor core; the editor itself under docs/ needs no Node toolchain.",
   "license": "MIT",

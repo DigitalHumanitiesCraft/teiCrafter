@@ -115,7 +115,7 @@ export const WORDS = {
   },
   proposals: {
     get topic() {
-      return t("proposals.button");
+      return t("explain.proposalsTopic");
     },
     get text() {
       return t("explain.proposals");
