@@ -34,7 +34,7 @@ This folder describes the editor core under `docs/core/`: how it works, why it i
 | [Design](design.md) | How does the interface look and behave, and what did the operator ask of it? |
 | [Testing](testing.md) | Which checks run, how is a test added, and what is not checked? |
 | [Derivation](derivation.md) | How is an edition set up and given a newer core, how do its findings return, which trial editions test the breadth, and which derivations were observed? |
-| [Plan](plan.md) | Where does the work stand, how does a work package proceed, and what leads to version 1.0? |
+| [Plan](plan.md) | Where does the work stand, and what leads to version 1.0? |
 | [Decision: one editor core](variant-common-core.md) | Why did the product change to the core, against which alternatives, and what was given up? |
 | [Journal](journal.md) | What is open, and which decisions and reasons led to the present state? |
 
@@ -43,12 +43,12 @@ This folder describes the editor core under `docs/core/`: how it works, why it i
 - How the core works stands in the [conceptual model](architecture.md#conceptual-model), the [layout](architecture.md#layout-of-the-core) and the [edition contract](architecture.md#edition-contract).
 - The technologies and the reasons for them stand in the [architecture](architecture.md#technologies-and-why).
 - An edition adapts the core by the [guide](../guide.md), the [edition contract](architecture.md#edition-contract) and the files described in [data](data.md#edition-folder).
-- The core is changed and extended by the rules of [changing the core](architecture.md#changing-the-core) and the procedure of a [work package](plan.md#how-a-work-package-proceeds).
+- The core is changed and extended by the rules of [changing the core](architecture.md#changing-the-core) and the [work package procedure](../AGENTS.md#work-package-procedure).
 - The checks and how a test is added stand in [testing](testing.md).
 - What changed for an edition from one version to the next stands in the [changelog](../CHANGELOG.md), with the changes of the edition contract apart.
 - An edition takes over a newer core as [derivation](derivation.md#taking-over-a-newer-core) describes.
-- The limits of the core are what is [not part of version 1.0](specification.md#not-part-of-version-10), the [known deviations](specification.md#known-deviations-of-the-starting-state) and what is [not checked](testing.md#not-checked-today).
-- A session re-enters through [CLAUDE.md](../CLAUDE.md), this index, `## Open` and the newest entry of the [journal](journal.md), and the [state](plan.md#state). Git shows the actual branch, revision and uncommitted changes.
+- The limits of the core are what is [not part of version 1.0](specification.md#not-part-of-version-10), the [known deviations](specification.md#known-deviations) and what is [not checked](testing.md#not-checked-today).
+- A session re-enters through [AGENTS.md](../AGENTS.md), this index, `## Open` and the newest entry of the [journal](journal.md), and the [state](plan.md#state). Git shows the actual branch, revision and uncommitted changes.
 
 ## Frozen application and paused library
 

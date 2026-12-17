@@ -18,7 +18,7 @@ This repository holds the teiCrafter editor core under `docs/core/` and the know
 
 ## Commands
 
-Run from the root after `npm ci`. Python with lxml 5.4.0 is needed for the fidelity comparison, and `npx playwright install chromium` for the browser cases.
+Run from the root after `npm ci`. Python with `lxml` is needed for the fidelity comparison, and `npx playwright install chromium` for the browser cases.
 
 | Command | What it does |
 | --- | --- |
@@ -26,6 +26,7 @@ Run from the root after `npm ci`. Python with lxml 5.4.0 is needed for the fidel
 | `npm run browser` | Browser cases in Chromium, one file at a time. Never run it beside another full run |
 | `npm run fidelity` | Independent comparison of an unedited save with the bytes of the file, and its own tests |
 | `npm run check` | The three above in order |
+| `npm run size` | Measures editor behaviour on growing documents (`test/size-check.mjs`, source of TC-NFR-04) |
 | `node tools/core-manifest.mjs [DIR \| --write]` | Checks a core folder against its hash list, or writes the list |
 | `node test/serve.mjs [--edition DIR] [--port N]` | Serves `docs/core/` of this checkout with `edition/` and `data/` of `DIR` (default `docs/`) on `127.0.0.1:8000`. At `/` stands the `index.html` of `DIR` where it loads `core/js/boot.js`, otherwise `docs/editor.html`, which `/editor.html` always serves |
 | `node tools/check-edition.mjs [DIR] [--annotation FILE] [--require-annotation]` | Checks an edition repository or folder: core, slots, registry against schema and annotation document, document index. Exit code 1 on a problem |
@@ -38,6 +39,19 @@ Run from the root after `npm ci`. Python with lxml 5.4.0 is needed for the fidel
 - A correction closes with a regression test that failed before the correction ([testing](knowledge/testing.md)).
 - Before generating or changing the interface, read [knowledge/design.md](knowledge/design.md). The tokens live in `docs/core/css/app.css`. The core ships its interface texts in English and German.
 - No new dependency, no runtime CDN, no framework, no build step for `docs/`.
+
+## Work package procedure
+
+The operator lets the session carry out the work with subagents. Work on different files runs side by side, work on the same files follows in order, and the session stops only for a decision that lies with the operator.
+
+1. The brief names the requirements and the test that will fail.
+2. The test is written and shown to fail on the present state.
+3. The correction follows, the test passes, and the tests under `test/` run as a whole.
+4. The session runs the tests itself and reads the change. A reader with a fresh context, who receives the change and the requirements without the builder's report, examines every change of where or when the editor writes, because in milestone 1 the builder's tests passed while such a reader found regressions in the callers.
+5. Where something visible changes, the session exercises it in the browser at a local address.
+6. The session writes the knowledge documents, commits and reports what changed, the evidence and what was not checked.
+
+A finding that contradicts the specification or the architecture is written into that document before the code follows.
 
 ## Versions, issues and commits
 

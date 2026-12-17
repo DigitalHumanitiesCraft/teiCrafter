@@ -15,7 +15,7 @@ created: 2026-10-30
 updated: 2026-12-17
 language: en
 topics: ["[[TEI XML]]", "[[Software Architecture]]"]
-related: [project, specification, architecture, data, plan, journal]
+related: [project, specification, architecture, data, plan, journal, variant-common-core]
 ---
 
 # Derivation of editions
@@ -45,13 +45,13 @@ Separate editors, copied from the SZD editor
 
 ## Setting up an edition
 
-An edition repository holds a copy of `docs/core/` and the stub `docs/editor.html` as its `docs/index.html`, both unchanged, beside its own `docs/edition/` and `docs/data/`, and it changes only its own folders (TC-EDN-01). The [guide](../guide.md) leads a project through the setup, from its sources and annotation rules to a tested editor, and the knowledge a project writes about its texts follows the skeleton under `template/knowledge/`. The technical contract is the [edition contract](architecture.md#edition-contract), and the files are described in [data](data.md#edition-folder). A project schema is the RELAX NG generated from the project's ODD, named in the slot `schemas` with TEI All as fallback (TC-VAL-02). It is one self-contained file. The validation worker parses it from a string without a base address, so an `include` or `externalRef` is not resolved, and a schema that uses them is flattened into one file first.
+An edition repository holds an unchanged copy of `docs/core/` and `docs/editor.html` as its `docs/index.html`, beside its own `docs/edition/` and `docs/data/`, and changes only its own folders (TC-EDN-01). The [guide](../guide.md) leads a project from sources and annotation rules to a tested editor, and project knowledge follows `template/knowledge/`. The technical contract is the [edition contract](architecture.md#edition-contract), and the files are described in [data](data.md#edition-folder). A project schema is the RELAX NG generated from the project's ODD, named in the slot `schemas` with TEI All as fallback (TC-VAL-02). It must be one self-contained file because the validation worker parses it from a string without a base address and cannot resolve `include` or `externalRef`.
 
-The editor names the problems of an edition slot by slot before it starts. `node tools/check-edition.mjs DIR`, run from a clone of this repository, checks an edition repository with one command and exits with 1 on a problem. It checks the copy of the core against its hash list and boundary, the slots, the registry against the schema of the edition, the entries of `knowledge/annotation.md` against the registry in both directions by key, attribute, allowed value and register, and the document index against the documents. Without an annotation document it says so and fails only with `--require-annotation`. `npm run unit` runs it on the example and the SZD edition and on planted faults.
+The editor reports slot problems before starting. For offline verification, `tools/check-edition.mjs` ([AGENTS.md](../AGENTS.md#commands)) checks the core copy against its hash list and boundary, validates the slots, checks the registry against the edition schema and bidirectionally against `knowledge/annotation.md`, and checks the document index against the files. `npm run unit` runs it on the example edition, the SZD edition, and planted faults.
 
 ## Taking over a newer core
 
-An edition takes a new version by replacing its `docs/core/` as a whole and changing nothing in it (TC-EDN-06), as step 10 of the [guide](../guide.md#10-take-over-a-newer-core) describes. `node tools/update-core.mjs <edition repository>`, run from a clone of the newer version, compares the copy with every state its claimed version had in the Git history of the clone, because a changed copy can rewrite its own hash list. A changed, missing or added core file stops it before anything is written, and such a change is a correction that belongs in this repository first. Without a Git history the tool compares the copy with its own list and says that this comparison is weaker. A slot the new core no longer accepts is named when the editor starts and by the check of the edition. `VERSION.json` names the version without the commit it was built from.
+An edition takes a new version by replacing its `docs/core/` as a whole and changing nothing in it (TC-EDN-06), as step 10 of the [guide](../guide.md#10-take-over-a-newer-core) describes. `tools/update-core.mjs` ([AGENTS.md](../AGENTS.md#commands)), run from a clone of the newer version, compares the copy with every state its claimed version had in the Git history of the clone, because a changed copy can rewrite its own hash list. A changed, missing or added core file stops it before anything is written, and such a change is a correction that belongs in this repository first. Without a Git history the tool compares the copy with its own list and says that this comparison is weaker. A slot the new core no longer accepts is named when the editor starts and by the check of the edition. `VERSION.json` names the version without the commit it was built from.
 
 ## Feedback into the core
 
@@ -110,21 +110,18 @@ All three save in every state, run without a build step and use a German interfa
 
 ## Observed derivations
 
-The SZD editor is the starting state of the core, and two editors were derived from it before the core existed. The SZD editor now runs on a copy of the core, the Wenzelsbibel becomes an edition of it, and the Hersch editor stays separate until after version 1.0. What their own code did before a move onto the core is no statement about the core. The gallery of derivations on the start page of the frozen application left the current state with it.
-
-### Wenzelsbibel
-
-The operator decided on 2026-12-17 that wenzelsbibel-teiCrafter becomes an edition of this core and keeps no code of the SZD editor it was copied from ([journal](journal.md#2026-12-17--decided--the-wenzelsbibel-becomes-an-edition-of-the-core), [fixed decisions](project.md#fixed-decisions)). A comparison of its editor with the core found that the core covered the generic layer, from opening and byte-exact saving to validation and acceptance, and none of what defines the edition. The core therefore gained general slots, each with a second user among the trial and test editions of this repository, for passages of complete elements, the layout of a manuscript, other documents and their images, project rules, companion documents, a working state per division, going to a passage, opened folders, words, a stand-off apparatus and a register the person writes. The [changelog](../CHANGELOG.md) lists them under Unreleased, and the [specification](specification.md#requirements-of-the-core) states each with its acceptance.
-
-The move is made in the repository of the edition, which takes `docs/core/` as an unchanged copy and fills `docs/edition/edition.js` with the slot values the packages reported. It is accepted when a save of an unedited and of an edited book in the core gives the same bytes as the present editor of the edition, at a commit of that editor the repository of the edition names. Where the core departs from that editor, the [known deviations](specification.md#known-deviations-of-the-starting-state) say so. The team of the edition keeps its data model and its acceptance, and its own knowledge base is the source of truth for the edition.
-
-The present editor was a Git fork of this repository until 2026-11-06 and since then a copy of the szd-teiCrafter editor, made at a commit its own repository records and without shared Git history. It copies the scanner of the core at commit `cf5a6fc`.
+The provenance of the three editors that preceded the core is recorded in [variant-common-core](variant-common-core.md#why-the-product-changed). Below is their current status and acceptance state against the core.
 
 ### teiCrafter SZD
 
-- It is the editor of freely licensed Stefan Zweig Digital documents with its own published site. Its commit `2db102b` is the starting state of the core, and its edition is the SZD test edition of this repository. Since 2026-12-17 it runs on a copy of the core, whose version its `docs/core/VERSION.json` names, and the [takeover](plan.md#takeover-by-szd-teicrafter) is not yet complete.
-- Its repository is [DigitalHumanitiesCraft/szd-teiCrafter](https://github.com/DigitalHumanitiesCraft/szd-teiCrafter). The [core README](../docs/core/README.md#provenance) cannot name that repository, because the structure check refuses the name of an edition in every file of the core.
-- From the frozen application it took over libxml2-wasm 0.7.1 and TEI P5 4.11.0 `tei_all.rng`, CodeMirror 6 bundled once with esbuild, OpenSeadragon, the byte-fidelity rule and the lessons on `sliceDoc`, editor theming and the pending check before save.
-- It was built so that project partners run and host the editor without a toolchain, interrupted work stays in the repository where Git keeps it, and visibility instead of a gate keeps unfinished and finished files apart (operator, 2026-10-30).
-- The edition specifics stayed confined to one configuration file through the review rounds of 2026-10-30, and a useful editor was built from a small set of modules. `hersch-teiCrafter`, for the Jeanne Hersch writings of the Zentralbibliothek Zürich, derives from it, changed several of its modules beside the configuration, and keeps its data outside the repository for rights reasons.
-- Its `knowledge/specification.md`, ADR-001 to ADR-018 and its `knowledge/plan.md` are the source of truth.
+The editor for freely licensed Stefan Zweig Digital documents lives at [DigitalHumanitiesCraft/szd-teiCrafter](https://github.com/DigitalHumanitiesCraft/szd-teiCrafter) and also serves as the SZD test edition in this repository. Its commit `2db102b` is the starting state of the core. Since 2026-12-17 it runs on a copy of the core, whose version its `docs/core/VERSION.json` names, while its [takeover](plan.md#takeover-by-szd-teicrafter) is not yet complete. Its own `knowledge/specification.md`, ADR-001 to ADR-018, and `knowledge/plan.md` remain its source of truth. The [core README](../docs/core/README.md#provenance) cannot name that repository because the structure check refuses edition names in core files.
+
+### Wenzelsbibel
+
+The operator decided on 2026-12-17 that `wenzelsbibel-teiCrafter` moves onto the core and drops its copied editor code ([journal](journal.md#entries), [fixed decisions](project.md#fixed-decisions)). To cover what the edition needs without project-specific core code, the core gained general slots (each exercised by a second test or trial edition here) for passages of complete elements, manuscript layout, external documents and image services, project rules, companion documents, per-division working state, passage navigation, opened folders, words, stand-off apparatus, and a writable register ([changelog](../CHANGELOG.md), [specification](specification.md#requirements-of-the-core)).
+
+The move takes place in the edition repository using an unchanged copy of `docs/core/` and configured slots in `docs/edition/edition.js`. It is accepted when unedited and edited book saves in the core produce the same bytes as the present editor at its named baseline commit, subject to the [known deviations](specification.md#known-deviations). The edition team retains its data model, acceptance, and knowledge base as source of truth.
+
+### hersch-teiCrafter
+
+The editor for the Jeanne Hersch writings of the Zentralbibliothek Zürich remains a separate local editor until after version 1.0 and keeps its data outside the repository for rights reasons.
