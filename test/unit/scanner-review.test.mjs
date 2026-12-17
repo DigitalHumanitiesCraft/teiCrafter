@@ -134,13 +134,13 @@ test("7: open spots stay while a tag is half typed in the XML view", () => {
 
 test("8: a selection after an unreadable place is refused with its line, not as markup", () => {
   const text = "<TEI><text><body>\n<p>Anna <!-- c --> Berta</p>\n<p>a < b</p>\n<p>Clara</p></body></text></TEI>";
-  const problem = (/** @type {string} */ word, length = word.length) => menu.selectionProblem?.(text, text.indexOf(word), text.indexOf(word) + length, "lb");
+  const problem = (/** @type {string} */ word, length = word.length) => menu.selectionProblem?.(text, text.indexOf(word), text.indexOf(word) + length, { only: ["lb"] });
   assert.equal(problem("Anna"), "");
-  assert.equal(problem("Anna", 20), "markup");
+  assert.equal(problem("Anna", 20), "restricted");
   assert.equal(problem("Clara"), "Der Text lässt sich ab Zeile 3 nicht eindeutig lesen");
-  assert.equal(menu.selectionProblem?.(text, 5, 5, "lb"), "empty");
+  assert.equal(menu.selectionProblem?.(text, 5, 5, { only: ["lb"] }), "empty");
   const ref = "<p>a &amp; b</p>";
-  assert.equal(menu.selectionProblem?.(ref, ref.indexOf("amp"), ref.indexOf(" b"), "lb"), "markup", "a cut character reference");
+  assert.equal(menu.selectionProblem?.(ref, ref.indexOf("amp"), ref.indexOf(" b"), { only: ["lb"] }), "markup", "a cut character reference");
 });
 
 test("9: the callers run in linear time on a hostile string", () => {
@@ -149,7 +149,7 @@ test("9: the callers run in linear time on a hostile string", () => {
     () => proposals.declarationEdits(big, ROLES),
     () => state.workChangeEdits(big, WORK),
     () => state.withdrawalEdits(big),
-    () => menu.selectionProblem?.(big, big.length - 40, big.length - 35, "lb"),
+    () => menu.selectionProblem?.(big, big.length - 40, big.length - 35, { only: ["lb"] }),
     () => actions.withAttributes(`<p${' a="x"'.repeat(1)}${" ".repeat(400000)}>`, { a: "y" }),
   ]) {
     const started = performance.now();

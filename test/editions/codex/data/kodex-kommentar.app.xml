@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<standOff xmlns="http://www.tei-c.org/ns/1.0">
+    <listApp>
+      <app from="#start_1" to="#end_1" type="explanatory">
+        <note xml:lang="de">Der ganze Satz.</note>
+        <note xml:lang="en">The whole sentence.</note>
+      </app>
+      <app from="#start_2" to="#end_2" type="textual" xml:id="app_2">
+        <note xml:lang="de">Das Zeichen heißt &quot;Initiale&quot;.</note>
+        <note xml:lang="en">The sign is an initial.</note>
+      </app>
+      <app sameAs="#app_2" type="translation"></app>
+      <app from="#start_3" to="#end_3" type="unknown_type">
+        <note xml:lang="de">Im Wort.</note>
+        <note xml:lang="en"></note>
+      </app>
+      <app from="#start_9" to="#end_1" type="textual">
+        <note xml:lang="de">Ein Eintrag ohne seinen Anfang.</note>
+        <note xml:lang="en">An entry without its start.</note>
+      </app>
+    </listApp>
+</standOff>

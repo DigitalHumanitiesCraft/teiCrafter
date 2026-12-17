@@ -1,0 +1,29 @@
+{
+  "actions": [
+    {
+      "id": "link",
+      "label": "Registerverweis",
+      "key": "r",
+      "element": "rs",
+      "attributes": [
+        { "name": "type", "label": "Art", "values": [{ "value": "person", "label": "Person" }, { "value": "place", "label": "Ort" }], "required": true },
+        { "name": "ref", "label": "Eintrag", "registers": ["names"], "required": true, "ask": true }
+      ],
+      "views": ["xml", "text"],
+      "enabled": true
+    },
+    {
+      "id": "handbook",
+      "key": "v",
+      "label": "Verweis",
+      "element": "ref",
+      "wraps": false,
+      "attributes": [
+        { "name": "type", "label": "Art", "values": [{ "value": "person", "label": "Person" }, { "value": "place", "label": "Ort" }] },
+        { "name": "target", "label": "Eintrag", "registers": ["names"] }
+      ],
+      "views": ["xml", "text"],
+      "enabled": true
+    }
+  ]
+}

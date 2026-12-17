@@ -1,7 +1,8 @@
 // The checks of the open text off the main thread and what they show: the
 // well-formedness libxml2 reads in the check worker, the open spots the
 // patterns of the action registry find in a second instance of that worker,
-// the validation against the schema, the check and work buttons, and the
+// the validation against the schema with the automatic phase of the project
+// rules of the edition after it, the check and work buttons, and the
 // findings in the status area.
 
 import { conflictMarkers } from "./diff.js";
@@ -10,6 +11,20 @@ import { openSpotsIn, setOpenSpots } from "./spots.js";
 import { labelReferenceProblems, parseXml, referenceProblems } from "./tei.js";
 import { $ } from "./ui.js";
 import { t } from "./labels.js";
+import { locate } from "./includes.js";
+
+/**
+ * @typedef {{
+ *   key: () => unknown,
+ *   inPlace: (text: string) => { text: string, origin: (line: number) => { file: string, line: number } },
+ *   problems: () => { message: string, line: number, column: number }[],
+ * }} Companions the companion documents as the checks see them: `key` is the
+ *   same value for as long as their texts stay the same, `inPlace` gives the
+ *   document as it is validated and where each of its lines comes from, and
+ *   `problems` what their own checks found
+ */
+/** A document without companions. @type {Companions} */
+const ALONE = { key: () => null, inPlace: (text) => ({ text, origin: (line) => ({ file: "", line }) }), problems: () => [] };
 
 /** How long the button of a running check keeps the outcome of the earlier text before it says that a check runs. */
 const BUSY_AFTER = 400;
@@ -20,6 +35,7 @@ const BUSY_AFTER = 400;
  */
 export function whyUnchecked(what, r) {
   if (r.cause === "timeout") return t("check.timeout", { what, seconds: r.limit / 1000 });
+  if (r.cause === "superseded") return t("check.superseded", { what });
   if (r.cause === "crash") return r.detail ? t("check.crashedWith", { what, detail: r.detail }) : t("check.crashed", { what });
   return r.detail ? t("check.failedWith", { what, detail: r.detail }) : t("check.failed", { what });
 }
@@ -87,15 +103,28 @@ export function fitCheckLabels() {
  *   limits: { wellFormed: number, patterns: number, validation: number },
  *   registry: { data: any[], openWork: import("./state.js").Detector[] },
  *   rules: any,
+ *   references: () => import("./tei.js").ReferenceOptions,
+ *   companions?: Companions,
  *   opened: () => number,
- *   status: { showMessages: (items: { message: string, line: number, column: number }[], summary?: string) => void },
+ *   status: { showMessages: (items: { message: string, line: number, column: number, severity?: string }[], summary?: string) => void },
  *   after: { updateDocState: () => unknown, updateViewSwitch: () => void, showMeta: () => void, showFacts: (facts: HeaderFacts) => void },
+ *   projectRules?: { slot: { url: string, label: string, automatic?: { phase: string, label: string }, blocksAcceptance?: boolean }, checker: ReturnType<typeof import("./validate.js").createRulesChecker> } | null,
+ *   storedStatus?: (text: string, facts: HeaderFacts) => string,
  * }} options `registry` is the action registry as the composition root keeps
  *   it, `rules` the open work of the edition as the pattern worker receives
- *   it, `opened` counts the opened documents, and `after` shows what follows
- *   from an answer elsewhere in the interface
+ *   it, `references` what the reference check knows of pointers into other
+ *   documents, `companions` the companion documents of the open one, `opened`
+ *   counts the opened documents, `after` shows what follows from an answer
+ *   elsewhere in the interface, `projectRules` the slot of the edition
+ *   with the worker that evaluates it, null without one, and `storedStatus`
+ *   the stored working state of a well-formed text in the scope of the
+ *   edition, by default revisionDesc/@status as the worker read it
  */
-export function createChecks({ editor, parser, patterns, validator, schemaReady, limits, registry, rules, opened, status, after }) {
+export function createChecks({ editor, parser, patterns, validator, schemaReady, limits, registry, rules, references: referenceOptions = () => ({}), companions = ALONE, opened, status, after, projectRules = null, storedStatus = (_text, facts) => facts.status }) {
+  /** The phase that runs after a result without schema findings, with its label, or null. */
+  const automatic = projectRules?.slot.automatic ?? null;
+  /** Whether the automatic phase decides the acceptance. */
+  const blocking = projectRules?.slot.blocksAcceptance !== false;
   const checkButton = $("check-button");
   const workButton = $("work-button");
 
@@ -141,7 +170,7 @@ export function createChecks({ editor, parser, patterns, validator, schemaReady,
   const wellFormedNow = () => (checked.text === editor.text ? checked.wellFormed : null);
   /** The error of the last check that found one, for the jump to it and the refusal of the text view. @type {import("./tei.js").XmlError | null} */
   let xmlError = null;
-  /** @type {{ text: string | null, problems: ReturnType<typeof referenceProblems> }} */
+  /** @type {{ text: string | null, key?: unknown, problems: ReturnType<typeof referenceProblems> }} */
   let referenceCheck = { text: null, problems: [] };
   /** @type {ReturnType<typeof referenceProblems>} */
   let openingReferenceProblems = [];
@@ -157,8 +186,12 @@ export function createChecks({ editor, parser, patterns, validator, schemaReady,
   let heldFor = null;
 
   /**
-   * The last schema validation with the exact text it ran on.
-   * @type {{ text: string, problems: { message: string, line: number, column: number }[] } | null}
+   * The last schema validation with the exact text it ran on, and the answer
+   * of the automatic phase of the project rules for that text: null where the
+   * phase did not run, because the edition has none or the schema found
+   * something, else its findings or why it has none.
+   * @typedef {{ ok: true, findings: import("./schematron.js").Finding[] } | { ok: false, why: string } | null} RulesAnswer
+   * @type {{ text: string, key?: unknown, problems: { message: string, line: number, column: number }[], rules: RulesAnswer } | null}
    */
   let validation = null;
   /** How many validations run; while one does, the other checks leave its button alone. An acceptance validates on its own, also beside one the person started. */
@@ -340,7 +373,38 @@ export function createChecks({ editor, parser, patterns, validator, schemaReady,
   }
 
   /** Whether the last validation ran on exactly the text in the editor. */
-  const validated = () => validation !== null && validation.text === editor.text;
+  const validated = () => validation !== null && validation.text === editor.text && validation.key === companions.key();
+  /**
+   * What the automatic phase of the project rules says about the text in the
+   * editor, once the schema found nothing: "failed" with an error among its
+   * findings, "unchecked" where it gave no answer, else "".
+   * @returns {"" | "failed" | "unchecked"}
+   */
+  function rulesState() {
+    if (!automatic || !validated() || validation?.problems.length) return "";
+    const answer = validation?.rules;
+    if (!answer || !answer.ok) return "unchecked";
+    return answer.findings.some((f) => f.severity === "error") ? "failed" : "";
+  }
+  /** The findings of the automatic phase that are errors, counting the places a finding stands for. */
+  function ruleErrors() {
+    const answer = validated() ? validation?.rules : null;
+    return answer?.ok ? answer.findings.filter((f) => f.severity === "error").reduce((sum, f) => sum + (f.more ?? 1), 0) : 0;
+  }
+  /**
+   * The findings of the automatic phase as messages of the status area, each
+   * with its severity, and why it has none: an error where the edition makes
+   * the phase decide the acceptance, else a warning.
+   * @returns {{ message: string, line: number, column: number, severity: "error" | "warning" }[]}
+   */
+  function ruleMessages() {
+    const answer = validated() ? validation?.rules : null;
+    if (!projectRules || !answer) return [];
+    if (!answer.ok) return [{ message: t(blocking ? "rules.notChecked" : "rules.notCheckedOpen", { rules: projectRules.slot.label, reason: answer.why }), line: 0, column: 0, severity: blocking ? "error" : "warning" }];
+    return answer.findings.map((f) => ({ message: t(f.severity === "error" ? "rules.error" : "rules.warning", { rule: f.rule, message: f.message }), line: f.line, column: 1, severity: f.severity }));
+  }
+  /** Whether the text in the editor passed every check an acceptance requires: the schema and, where the edition lets it decide, the automatic phase. */
+  const passed = () => validated() && !validation?.problems.length && (!blocking || rulesState() === "");
 
   /**
    * Asks the check worker about the well-formedness of a text, unless exactly
@@ -446,12 +510,16 @@ export function createChecks({ editor, parser, patterns, validator, schemaReady,
       if (heldFor !== text) status.showMessages(items, [calm, summary].filter(Boolean).join(" "));
     };
     const known = parsed;
-    if (referenceCheck.text !== text) referenceCheck = { text, problems: known.state === "ok" ? referenceProblems(text) : [] };
+    if (referenceCheck.text !== text || referenceCheck.key !== companions.key()) referenceCheck = { text, key: companions.key(), problems: known.state === "ok" ? referenceProblems(text, referenceOptions()) : [] };
     // A running validation keeps its button.
     if (!validating) {
       if (validation && validated()) {
         const count = validation.problems.length;
-        setCheck("valid", count ? "error" : "ok", count ? t("check.schemaErrors", { count }) : t("check.conformant"));
+        const ruled = rulesState();
+        if (count) setCheck("valid", "error", t("check.schemaErrors", { count }));
+        else if (ruled === "failed") setCheck("valid", "error", t("check.ruleErrors", { count: ruleErrors() }));
+        else if (ruled === "unchecked") setCheck("valid", "unchecked", t("check.notChecked"));
+        else setCheck("valid", "ok", t("check.conformant"));
       } else {
         setCheck("valid", "stale", validation ? t("check.validateAgain") : t("check.validate"));
       }
@@ -488,7 +556,7 @@ export function createChecks({ editor, parser, patterns, validator, schemaReady,
       xmlError = error;
       setCheck("wf", "error", error.line ? t("check.errorLine", { line: error.line }) : t("check.notWellFormed"));
       const problem = { message: t("check.notWellFormedWhy", { reason: error.message }), line: error.line, column: error.column };
-      showStatus([...noticeMessages(text), problem, ...spotMessages()]);
+      showStatus([...noticeMessages(text), problem, ...companions.problems(), ...spotMessages()]);
       editor.setProblems([problem]);
       after.updateDocState();
       after.updateViewSwitch();
@@ -497,14 +565,21 @@ export function createChecks({ editor, parser, patterns, validator, schemaReady,
     checked = { text, wellFormed: true };
     xmlError = null;
     setCheck("wf", "ok", t("check.wellFormed"));
-    const schemaProblems = validated() ? validation?.problems ?? [] : [];
-    const references = labelReferenceProblems(referenceCheck.problems, openingReferenceProblems);
-    const problems = [...references.filter((problem) => !problem.inherited), ...schemaProblems, ...references.filter((problem) => problem.inherited)];
-    showStatus([...noticeMessages(text), ...problems, ...spotMessages()], validated() && !schemaProblems.length ? validSummary : "");
+    const ruleItems = ruleMessages();
+    const schemaProblems = validated() ? [...(validation?.problems ?? []), ...ruleItems] : [];
+    // Pointers that were not checked are no fault of the text, so their sentence stands in the summary.
+    const unchecked = referenceCheck.problems.filter((problem) => problem.severity === "info").map((problem) => problem.message);
+    const references = labelReferenceProblems(referenceCheck.problems.filter((problem) => problem.severity !== "info"), openingReferenceProblems);
+    const problems = [...references.filter((problem) => !problem.inherited), ...schemaProblems, ...references.filter((problem) => problem.inherited), ...companions.problems()];
+    // A text the schema finds nothing in keeps its sentence beside warnings of the rules and beside findings the edition does not require for acceptance.
+    const schemaValid = validated() && !validation?.problems.length && (!blocking || !ruleItems.some((m) => m.severity === "error"));
+    const rulesNote = !automatic || !schemaValid ? "" : !ruleItems.length ? t("rules.passed", { rules: projectRules?.slot.label ?? "" }) : rulesState() === "failed" ? t("rules.foundOpen", { rules: projectRules?.slot.label ?? "" }) : "";
+    const passed = schemaValid ? [validSummary, rulesNote].filter(Boolean).join(" ") : "";
+    showStatus([...noticeMessages(text), ...problems, ...spotMessages()], [passed, ...unchecked].filter(Boolean).join(" "));
     editor.setProblems(problems);
-    docStatus = known.facts.status;
+    docStatus = storedStatus(text, known.facts);
     statusRead = true;
-    statusOf = { text, status: known.facts.status };
+    statusOf = { text, status: docStatus };
     after.showFacts(known.facts);
     after.updateDocState();
     after.updateViewSwitch();
@@ -565,10 +640,13 @@ export function createChecks({ editor, parser, patterns, validator, schemaReady,
         return false;
       }
       const text = editor.text;
+      const key = companions.key();
       const openedAt = opened();
       const started = performance.now();
       const schema = await schemaReady;
-      const r = await validator.validate(text, schema.url);
+      // The document is validated with its companions in place, and a finding in a companion names its file.
+      const placed = companions.inPlace(text);
+      const r = await validator.validate(placed.text, schema.url);
       if (!r.ok) {
         // Not validated is not invalid: the document keeps counting as not validated.
         setCheck("valid", "unchecked", t("check.notChecked"));
@@ -579,8 +657,16 @@ export function createChecks({ editor, parser, patterns, validator, schemaReady,
         status.showMessages([{ message: t("check.notValidated", { reason: why }), line: 0, column: 0 }]);
         return false;
       }
+      // The automatic phase of the project rules belongs to the same text and runs only where the schema found nothing.
+      /** @type {RulesAnswer} */
+      let rules = null;
+      if (projectRules && automatic && !r.value.length) {
+        // The rules read the document with its companions in place, as the schema does, so a rule can relate the files.
+        const answer = await projectRules.checker.run(placed.text, new URL(projectRules.slot.url, document.baseURI).href, automatic.phase);
+        rules = answer.ok ? { ok: true, findings: answer.value.map((f) => locate(f, placed.origin)) } : { ok: false, why: whyUnchecked(t("rules.phase", { rules: projectRules.slot.label, phase: automatic.label }), answer) };
+      }
       // A result for a document opened meanwhile would only coincide by text.
-      if (openedAt === opened()) validation = { text, problems: r.value };
+      if (openedAt === opened()) validation = { text, key, problems: r.value.map((/** @type {{ message: string, line: number, column: number }} */ p) => locate(p, placed.origin)), rules };
     } catch (err) {
       setCheck("valid", "error", t("check.checkFailed"));
       status.showMessages([{ message: err instanceof Error ? err.message : String(err), line: 0, column: 0 }]);
@@ -591,7 +677,7 @@ export function createChecks({ editor, parser, patterns, validator, schemaReady,
     }
     // Shows the result where the text is still the one validated; another text is checked first.
     check();
-    return validated() && !validation?.problems.length;
+    return passed();
   }
 
   return {
@@ -607,8 +693,10 @@ export function createChecks({ editor, parser, patterns, validator, schemaReady,
     spotState,
     currentSpots,
     spotsInText,
-    /** Whether the last validation ran on exactly the text in the editor and found nothing. */
-    valid: () => validated() && !validation?.problems.length,
+    /** Whether the last validation ran on exactly the text in the editor and found nothing that blocks an acceptance. */
+    valid: passed,
+    /** What the automatic phase of the project rules says about the text in the editor, for the working state. */
+    rulesState,
     /** Whether the text in the editor is well-formed for the working state: as checked, null where its check ended without a result, else "checking". */
     wellFormedFact: () => {
       const text = editor.text;
@@ -676,7 +764,7 @@ export function createChecks({ editor, parser, patterns, validator, schemaReady,
     },
     /** Reads the references of the opened text, which later findings are compared with. @param {string} text */
     openedReferences(text) {
-      referenceCheck = { text, problems: referenceProblems(text) };
+      referenceCheck = { text, key: companions.key(), problems: referenceProblems(text, referenceOptions()) };
       openingReferenceProblems = referenceCheck.problems;
     },
   };

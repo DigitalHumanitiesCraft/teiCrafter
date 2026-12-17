@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TEI xmlns="http://www.tei-c.org/ns/1.0">
+  <teiHeader>
+    <fileDesc>
+      <titleStmt>
+        <title>Das Buch der Wege aus dem erfundenen Kodex</title>
+      </titleStmt>
+      <publicationStmt>
+        <p>Testdaten von teiCrafter, CC BY 4.0.</p>
+      </publicationStmt>
+      <sourceDesc>
+        <p>Erfunden.</p>
+      </sourceDesc>
+    </fileDesc>
+  </teiHeader>
+  <text>
+    <body>
+      <div type="book" xml:id="b_wege">
+        <head>Das Buch der Wege</head>
+        <l xml:id="Weg.1.1">Das zweite Buch beginnt mit einer Zeile über einen Weg.</l>
+        <l xml:id="Weg.1.2">Es endet mit dieser Zeile.</l>
+      </div>
+    </body>
+  </text>
+</TEI>

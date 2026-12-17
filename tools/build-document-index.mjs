@@ -23,7 +23,8 @@ import { parseArgs } from "node:util";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadActions } from "../docs/core/js/actions.js";
 import { openWorkFor } from "../docs/core/js/openwork.js";
-import { openSpots, storedStatus } from "../docs/core/js/state.js";
+import { acceptanceScope } from "../docs/core/js/scope.js";
+import { openSpots } from "../docs/core/js/state.js";
 
 /** The default edition folder. */
 export const DOCS = fileURLToPath(new URL("../docs/", import.meta.url));
@@ -105,6 +106,7 @@ export async function buildIndex(dir = DOCS, { list, entries: given } = {}) {
   // Open work as the editor counts it, from the same action registry.
   const actions = source.actions ? loadActions(JSON.parse(await readFile(join(dir, source.actions), "utf8"))) : [];
   const openWork = openWorkFor(actions, source.openWork);
+  const scope = acceptanceScope(source.acceptance);
   // The editor tells documents apart by their object id and opens them by path, so each stands once.
   /** @type {Map<string, string>} */
   const seen = new Map();
@@ -121,7 +123,7 @@ export async function buildIndex(dir = DOCS, { list, entries: given } = {}) {
     const raw = /<title\b[^>]*>([\s\S]*?)<\/title>/.exec(xml)?.[1];
     const title = raw ? titleText(raw) : d.objectId;
     // Read as the editor reads it, so the list and the editor agree.
-    const status = storedStatus(xml) || "draft";
+    const status = scope.status(xml) || "draft";
     const shelfmark = /<idno\b[^>]*\btype="shelfmark"[^>]*>([^<]*)<\/idno>/.exec(xml)?.[1]?.trim() ?? "";
     const open = openSpots(xml, openWork).length;
     const pages = xml.match(/<pb\b/g)?.length ?? 0;

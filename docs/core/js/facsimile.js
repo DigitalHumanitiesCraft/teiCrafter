@@ -7,6 +7,7 @@ import { resolveIiif } from "./iiif.js";
 import { createTeiFacsimile } from "./pageimages.js";
 import { $, setStatus } from "./ui.js";
 import { createViewer } from "./viewer.js";
+import { selectionZones, surfaceZones, zoneTargets } from "./zones.js";
 import { t } from "./labels.js";
 
 /** How long a facsimile that did not load waits before its one further attempt, in milliseconds. */
@@ -18,14 +19,23 @@ const TEXT = {
 };
 
 /**
- * @param {{ opened: () => number, manifestFor: (idnos: Record<string, string>) => string, source: () => { text: string, base: string | null }, onTurn: (index: number) => void }} options
+ * @param {{
+ *   opened: () => number, manifestFor: (idnos: Record<string, string>) => string, imageService: import("./pageimages.js").ImageService,
+ *   source: () => { text: string, base: string | null }, onTurn: (index: number) => void,
+ *   zones: import("./zones.js").ZoneOptions | null, selected: () => { text: string, from: number }, pageText: (index: number) => { from: number, text: string } | null, select: (pos: number) => void,
+ * }} options
  *   `opened` counts the opened documents, `manifestFor` gives the manifest
- *   the edition names for the identifiers of a header, `source` gives the
+ *   the edition names for the identifiers of a header, `imageService` the
+ *   image service it names for a graphic of the facsimile, `source` gives the
  *   text of the open document with its absolute address, null for a file of
  *   the computer, and `onTurn` turns to a page with the buttons above the
- *   image, so that the text goes along
+ *   image, so that the text goes along. `zones` switches the zones over the
+ *   image on, `selected` gives the document up to the end of the selection
+ *   with the start of the selection in it, `pageText` the
+ *   text of a page from its page break with its offset, and `select` puts
+ *   the caret at an offset of the document
  */
-export function createFacsimile({ opened, manifestFor, source, onTurn }) {
+export function createFacsimile({ opened, manifestFor, imageService, source, onTurn, zones, selected, pageText, select }) {
   const iiifStatus = $("iiif-status");
   const iiifInput = /** @type {HTMLInputElement} */ ($("iiif-url"));
   /** @type {string[]} */
@@ -54,6 +64,7 @@ export function createFacsimile({ opened, manifestFor, source, onTurn }) {
     if (focused === $("page-next") && $("page-next").disabled && count > 1) $("page-prev").focus();
     if (focused === $("page-prev") && $("page-prev").disabled && count > 1) $("page-next").focus();
     teiFacsimile.onPage(index, count);
+    showZones();
   });
   const teiFacsimile = createTeiFacsimile({
     viewer,
@@ -61,6 +72,7 @@ export function createFacsimile({ opened, manifestFor, source, onTurn }) {
     status: (state, message) => setStatus(iiifStatus, state, message),
     folderButton: /** @type {HTMLButtonElement} */ ($("image-folder-open")),
     folderInput: /** @type {HTMLInputElement} */ ($("image-folder")),
+    imageService,
     onLoaded: (labels) => {
       pageLabels = labels;
       loads++;
@@ -69,6 +81,58 @@ export function createFacsimile({ opened, manifestFor, source, onTurn }) {
       toggleSource(false);
     },
   });
+  /** The zones read last, for one surface of one text, so that a caret move reads nothing again. */
+  let read = { text: "", id: "", zones: /** @type {import("./zones.js").SurfaceZones | null} */ (null) };
+  /** The zones of the page shown, null where none are drawn. @type {import("./zones.js").SurfaceZones | null} */
+  let shownZones = null;
+
+  /** Draws the zones of the surface of the page shown, where the edition asks for them and the document names that surface. */
+  function showZones() {
+    if (!zones) return;
+    const index = viewer.index;
+    const surface = teiFacsimile.surfaceAt(index);
+    const text = teiFacsimile.text;
+    if (surface?.id && (read.text !== text || read.id !== surface.id)) read = { text, id: surface.id, zones: surfaceZones(text, surface.id, zones.type ?? null) };
+    shownZones = surface?.id ? read.zones : null;
+    if (!shownZones) {
+      viewer.zones(null);
+      return;
+    }
+    viewer.zones({
+      ...shownZones,
+      choose: (id) => chooseZone(index, id),
+      mismatch: () => setStatus(iiifStatus, "", t("zones.mismatch")),
+    });
+    markCaret();
+  }
+
+  /** Marks the zones of the lines the selection covers, where its start is on the page shown. */
+  function markCaret() {
+    const page = shownZones;
+    if (!zones || !page) return;
+    const { text, from } = selected();
+    // The page of the start of the selection is counted as tei.js pageAtOffset counts it.
+    let start = 0;
+    let count = 0;
+    for (const m of text.slice(0, from).matchAll(/<pb[\s/>]/g)) {
+      start = m.index ?? 0;
+      count++;
+    }
+    const onPage = Math.max(0, count - 1) === viewer.index;
+    viewer.markZones(onPage ? selectionZones(text.slice(start), from - start, zones, (id) => page.zones.has(id)) : new Set());
+  }
+
+  /** Puts the caret on the line of the page that names a zone chosen in the image. @param {number} index @param {string} id */
+  function chooseZone(index, id) {
+    if (!zones || index !== viewer.index) return;
+    const page = pageText(index);
+    const targets = page ? zoneTargets(page.text, id, zones) : [];
+    // A zone that several lines name is no line, so the person chooses the place in the text.
+    if (!page || !targets.length) setStatus(iiifStatus, "", t("zones.noLine", { id }));
+    else if (targets.length > 1) setStatus(iiifStatus, "", t("zones.severalLines", { id, count: targets.length }));
+    else select(page.from + targets[0]);
+  }
+
   viewer.onError(() => {
     // The first image of a facsimile that does not open is tried once more after a short wait, as a server may answer late.
     if (imageRetry) {
@@ -110,6 +174,8 @@ export function createFacsimile({ opened, manifestFor, source, onTurn }) {
   function showFacsimile(facts) {
     if (facsimileOf === opened() || iiifInput.value) {
       teiFacsimile.refresh(source().text);
+      // An edit may have changed the zones of the page shown.
+      showZones();
       return;
     }
     facsimileOf = opened();
@@ -224,6 +290,8 @@ export function createFacsimile({ opened, manifestFor, source, onTurn }) {
   return {
     viewer,
     showFacsimile,
+    /** Marks the zones of the line the caret moved to. */
+    caretMoved: markCaret,
     /**
      * Opens the field for a manifest where the opened document gave no facts
      * to look one up by and nobody entered one, and says when the facsimile

@@ -4,12 +4,12 @@
 // confirmation names. js/files.js writes the planned text.
 
 import { declarationEdits } from "./proposals.js";
-import { scannedFacts, withdrawalEdits, workChangeEdits, writeProblem } from "./state.js";
+import { mayClaim, WHOLE } from "./scope.js";
+import { scannedFacts, workChangeEdits, writeProblem } from "./state.js";
 import { parseXml } from "./tei.js";
 import { t } from "./labels.js";
 
 const XML_NS = "http://www.w3.org/XML/1998/namespace";
-const TEI_NS = "http://www.tei-c.org/ns/1.0";
 
 /** @typedef {ReturnType<typeof import("./editor.js").createEditor>} Editor */
 
@@ -17,22 +17,21 @@ const TEI_NS = "http://www.tei-c.org/ns/1.0";
  * What a reader that did not plan the programmatic edits finds in a text: the
  * parser of the browser where it accepts the text, else the scanner with
  * decoded values, so a check does not depend on the person's text being
- * well-formed.
- * @param {string} text
+ * well-formed. The stored state is read in the scope of the edition.
+ * @param {string} text @param {import("./scope.js").Scope} scope
  * @returns {import("./state.js").Facts}
  */
-function factsOf(text) {
+function factsOf(text, scope) {
   const { doc } = parseXml(text);
-  if (!doc) return scannedFacts(text);
+  const divisions = scope.divided(text);
+  if (!doc) return { ...scannedFacts(text), status: scope.status(text), divisions };
   /** @type {Map<string, number>} */
   const ids = new Map();
   for (const el of doc.getElementsByTagName("*")) {
     const id = el.getAttributeNS(XML_NS, "id");
     if (id !== null) ids.set(id, (ids.get(id) ?? 0) + 1);
   }
-  const header = doc.getElementsByTagNameNS(TEI_NS, "teiHeader")[0];
-  const desc = header ? [...header.children].find((el) => el.localName === "revisionDesc" && el.namespaceURI === TEI_NS) : null;
-  return { wellFormed: true, ids, status: desc?.getAttribute("status") ?? "" };
+  return { wellFormed: true, ids, status: scope.domStatus(doc), divisions };
 }
 
 /**
@@ -40,13 +39,14 @@ function factsOf(text) {
  * checks the planned text.
  * @param {Editor} editor
  * @param {{ from: number, to: number, insert: string }[]} edits
- * @param {{ wasWellFormed: boolean, pointers?: string[], status?: string }} expected
+ * @param {{ wasWellFormed: boolean, pointers?: string[], status?: string, scope?: import("./scope.js").Scope }} expected
+ *   `scope` is that of the working state, which `status` is read in
  * @param {any[]} [effects] state effects the transaction carries
  * @returns {{ plan: ReturnType<Editor["plan"]>, problem: string }} the plan and why it must not be applied, or ""
  */
 export function checkedPlan(editor, edits, expected, effects = []) {
   const plan = editor.plan([...edits].sort((a, b) => a.from - b.from), effects);
-  return { plan, problem: writeProblem(factsOf(plan.text), expected) };
+  return { plan, problem: writeProblem(factsOf(plan.text, expected.scope ?? WHOLE), expected) };
 }
 
 /**
@@ -54,7 +54,7 @@ export function checkedPlan(editor, edits, expected, effects = []) {
  * passes the check; otherwise nothing is applied.
  * @param {Editor} editor
  * @param {{ from: number, to: number, insert: string }[]} edits
- * @param {{ wasWellFormed: boolean, pointers?: string[], status?: string }} expected
+ * @param {{ wasWellFormed: boolean, pointers?: string[], status?: string, scope?: import("./scope.js").Scope }} expected
  * @param {any[]} [effects] state effects the transaction carries, such as the proposal it decides
  * @returns {string} why nothing was applied, or ""
  */
@@ -77,9 +77,11 @@ export function localDate() {
  *   acceptance: ReturnType<typeof import("./acceptance.js").createAcceptance>,
  *   pseudonym: ReturnType<typeof import("./pseudonym.js").createPseudonym>,
  *   editorRecord: any,
- * }} options `editorRecord` declares the pseudonymous editor and the work it records
+ *   scope?: import("./scope.js").Scope,
+ * }} options `editorRecord` declares the pseudonymous editor and the work it records,
+ *   `scope` the scope of the working state
  */
-export function createSavePath({ editor, checks, acceptance, pseudonym, editorRecord }) {
+export function createSavePath({ editor, checks, acceptance, pseudonym, editorRecord, scope = WHOLE }) {
   /**
    * Edits that declare the pseudonymous editor and record today's work, none
    * without a code. Both or neither: a record pointing to an undeclared editor
@@ -115,22 +117,52 @@ export function createSavePath({ editor, checks, acceptance, pseudonym, editorRe
       /** The edits that passed their check so far, and the plan of the text with them. */
       let edits = /** @type {{ from: number, to: number, insert: string }[]} */ ([]);
       let plan = editor.plan([]);
-      if (edited && editor.text !== acceptance.acceptedText) {
-        const withdrawal = withdrawalEdits(text);
+      /** The withdrawal written without the editor, where the one naming them waits for a record this save did not write. @type {(() => void) | null} */
+      let withoutEditor = null;
+      if (edited && !acceptance.covers()) {
+        const divided = scope.divided(text);
+        const change = { date: localDate(), note: scope.withdrawalNote ?? t("scope.withdrawalNote") };
+        // Where the edition says so the withdrawal names the editor, who the text declares already or the record of this save declares.
+        const who = scope.withdrawalWho && editorRecord && pseudonym.code ? editorRecord.id(pseudonym.code) : "";
+        // Declared as the record declares the editor, so another element that carries the identifier does not count.
+        const declaration = who ? declarationEdits(text, [{ id: who, xml: editorRecord.xml(pseudonym.code) }]) : null;
+        const declared = !!declaration && !declaration.edits.length && !declaration.reason;
+        const named = !!who && (declared || wasWellFormed);
+        const withdrawal = scope.withdrawal(text, named ? { ...change, who } : change);
         // Checked on its own first, so a failure of the record cannot keep a false acceptance, nor the reverse drop the record.
-        const checked = withdrawal.edits.length ? checkedPlan(editor, withdrawal.edits, { wasWellFormed, status: "draft" }) : null;
-        const reason = checked ? checked.problem : checks.docStatus === "approved" ? withdrawal.reason : "";
-        // An acceptance this editor neither gave nor read on opening was typed or pasted, which the person is told.
-        const why = acceptance.acceptedText === null ? t("save.whyForeignAcceptance") : t("save.whyChanged");
+        const checked = withdrawal.edits.length ? checkedPlan(editor, withdrawal.edits, { wasWellFormed, status: "draft", scope, pointers: declared && wasWellFormed ? [who] : [] }) : null;
+        // Kept per division, a document in progress may record accepted divisions, which a withdrawal that cannot be written leaves standing; its reason is told then too.
+        const reason = checked ? checked.problem : (divided ? mayClaim(text) : checks.docStatus === "approved") ? withdrawal.reason : "";
+        // An acceptance this editor neither gave nor read on opening was typed or pasted, which the person is told; of divisions, the record may come from another file.
+        const why = acceptance.acceptedText !== null ? t("save.whyChanged") : t(divided ? "save.whyForeignDivisions" : "save.whyForeignAcceptance");
         if (checked && !checked.problem) {
           edits = withdrawal.edits;
           plan = checked.plan;
           acceptance.withdrawalRefused = false;
-          notes.push(t("save.withdrawn", { why }));
+          const told = t("save.withdrawn", { why });
+          notes.push(told);
+          if (named && !declared) {
+            withoutEditor = () => {
+              const plain = scope.withdrawal(text, change);
+              const again = plain.edits.length ? checkedPlan(editor, plain.edits, { wasWellFormed, status: "draft", scope }) : null;
+              if (again && !again.problem) {
+                edits = plain.edits;
+                plan = again.plan;
+              } else {
+                // Without the record the withdrawal would point to nobody, so it is not written and the person is told.
+                edits = [];
+                plan = editor.plan([]);
+                complete = false;
+                acceptance.withdrawalRefused = true;
+                notes.splice(notes.indexOf(told), 1);
+                notes.push(t(divided ? "save.notWithdrawnDivisions" : "save.notWithdrawn", { why, reason: again ? again.problem : plain.reason }));
+              }
+            };
+          }
         } else if (reason) {
           complete = false;
           acceptance.withdrawalRefused = true;
-          notes.push(t("save.notWithdrawn", { why, reason }));
+          notes.push(t(divided ? "save.notWithdrawnDivisions" : "save.notWithdrawn", { why, reason }));
         }
       }
       // The editor's pseudonym and today's work go into the file it is saved to.
@@ -144,7 +176,7 @@ export function createSavePath({ editor, checks, acceptance, pseudonym, editorRe
         notes.push(t("save.recordWaits", { code: pseudonym.code, why }));
       } else if (record.edits.length) {
         const id = editorRecord.id(pseudonym.code);
-        const checked = checkedPlan(editor, [...edits, ...record.edits], { wasWellFormed, pointers: [id], status: edits.length ? "draft" : undefined });
+        const checked = checkedPlan(editor, [...edits, ...record.edits], { wasWellFormed, pointers: [id], status: edits.length ? "draft" : undefined, scope });
         if (checked.problem) {
           complete = false;
           notes.push(t("save.recordRefused", { code: pseudonym.code, id, problem: checked.problem }));
@@ -157,7 +189,9 @@ export function createSavePath({ editor, checks, acceptance, pseudonym, editorRe
         complete = false;
         notes.push(t("save.recordFailed", { code: pseudonym.code, reason: record.reason }));
       }
-      const references = checks.referenceProblems.length;
+      // A withdrawal naming an editor whom no record of this save declared would point nowhere.
+      if (withoutEditor && !edits.some((e) => record.edits.includes(e))) withoutEditor();
+      const references = checks.referenceProblems.filter((problem) => problem.severity !== "info").length;
       if (references) notes.push(t("save.referencesOpen", { count: references }));
       return {
         text: plan.text,

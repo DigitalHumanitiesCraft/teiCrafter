@@ -379,3 +379,16 @@ test("TC-PRO-01 typing with two hundred pending proposals behind line breaks sca
   assert.deepEqual(perKey(() => state.field(proposalField)[0].to, "x"), each(1), "a letter judged at an edge");
   assert.equal(state.field(proposalField).length, 180);
 });
+test("TC-EDT-03 a proposal is placed by the rule of passages of the edition: over whole words it takes their elements, and where the edition admits no markup it is not placed", () => {
+  const words = readFileSync(new URL("../editions/words/data/words.tei.xml", import.meta.url), "utf8");
+  const two = 'karl</w> <w xml:id="w4" lemma="der">der';
+  const proposals = [{ id: "a", text: two, element: "persName" }];
+  const open = readProposals({ proposals }, words, { documentId: "", actions, passage: { only: null, blocks: ["p"] } });
+  const from = words.indexOf('<w xml:id="w3"');
+  assert.deepEqual(open.placed.map((p) => [p.from, p.to]), [[from, words.indexOf("der</w>") + 7]]);
+  // An edition that admits only its line-break element in a passage, as the actions refuse the same selection.
+  assert.deepEqual(readProposals({ proposals }, words, { documentId: "", actions, passage: { only: ["lb"], blocks: ["p"] } }).placed, []);
+  const broken = 'gro<lb n="2" facs="#z2" break="no"/>ße';
+  assert.equal(readProposals({ proposals: [{ id: "b", text: broken, element: "persName" }] }, words, { documentId: "", actions, passage: { only: [], blocks: ["p"] } }).placed.length, 0);
+  assert.equal(readProposals({ proposals: [{ id: "b", text: broken, element: "persName" }] }, words, { documentId: "", actions, passage: { only: ["lb"], blocks: ["p"] } }).placed.length, 1);
+});

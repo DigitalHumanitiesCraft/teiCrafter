@@ -14,7 +14,7 @@ import { t } from "./labels.js";
  *   editor: ReturnType<typeof import("./editor.js").createEditor>,
  *   documentId: () => string,
  *   actions: () => import("./actions.js").LoadedAction[],
- *   lineBreak: string,
+ *   passage: import("./menu.js").PassageRules,
  *   describe: (p: Proposal) => Promise<{ title: string, detail: string, unlinked: boolean }>,
  *   values: import("./proposals.js").ValuesCheck,
  *   accept: (p: Proposal) => string,
@@ -26,7 +26,7 @@ import { t } from "./labels.js";
  * opens the action's dialog on the passage, `onDecided` refreshes counters and
  * state, `next` moves on to the next proposal
  */
-export function createReview({ editor, documentId, actions, lineBreak, describe, values, accept, change, report, onDecided, next }) {
+export function createReview({ editor, documentId, actions, passage, describe, values, accept, change, report, onDecided, next }) {
   const card = $("proposal-card");
   /** @type {Proposal | null} */
   let shown = null;
@@ -57,7 +57,7 @@ export function createReview({ editor, documentId, actions, lineBreak, describe,
       return;
     }
     try {
-      const read = readProposals(json, editor.docText(), { documentId: documentId(), actions: actions(), values, lineBreak });
+      const read = readProposals(json, editor.docText(), { documentId: documentId(), actions: actions(), values, passage });
       editor.dispatch({ effects: setProposals.of(read.placed) });
       loaded = { file: file.name, producer: read.producer, document: documentId() };
       log = [];

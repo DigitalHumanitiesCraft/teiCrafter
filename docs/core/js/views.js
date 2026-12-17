@@ -72,6 +72,8 @@ export function createViews({ editor, checks, viewer, reading, prefs, config, ho
     $("layout-lines").setAttribute("aria-pressed", String(layout === "lines"));
     $("layout-flow").setAttribute("aria-pressed", String(layout === "flow"));
     $("wrap-toggle").hidden = next === "text";
+    // The folded identifiers belong to the XML view.
+    if (editor.folds) $("ids-toggle").hidden = next === "text";
     onMode();
     return true;
   }

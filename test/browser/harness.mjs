@@ -56,7 +56,7 @@ afterEach(() => {
  * save picker takes the focus from the editor and gives it back, as the
  * dialog of a real browser does.
  * @param {import("playwright").Browser} browser @param {string} origin
- * @param {{ bytes?: Uint8Array, name?: string, expected?: string[], code?: string, askCode?: boolean, device?: object, limit?: number, picker?: boolean, path?: string, limits?: { wellFormed?: number, patterns?: number, validation?: number }, prepare?: (context: import("playwright").BrowserContext) => Promise<void> }} [options]
+ * @param {{ bytes?: Uint8Array, name?: string, expected?: string[], code?: string, askCode?: boolean, device?: object, limit?: number, picker?: boolean, path?: string, limits?: { wellFormed?: number, patterns?: number, validation?: number, rules?: number }, prepare?: (context: import("playwright").BrowserContext) => Promise<void> }} [options]
  *   `expected` lists the outside addresses the case expects, `code` an initials
  *   code the browser remembers, without which the person has declined one for
  *   this session, so the first save does not ask, unless `askCode` says that

@@ -109,8 +109,8 @@ test("the text view: annotating, undo across the switch, refused edits, the mark
     await page.keyboard.press("Control+.");
     await page.waitForTimeout(200);
     check(
-      "asking for the menu there explains it calmly in the words of the text view",
-      (await label(page, "#xml-status")).startsWith("Die Auswahl reicht über einen Absatz oder eine Auszeichnung hinaus.") && (await page.getAttribute("#xml-status", "data-state")) === "",
+      "asking for the menu there explains it calmly by the restriction of the edition",
+      (await label(page, "#xml-status")).startsWith("Diese Edition lässt in einer Auszeichnung nur Text und die Elemente <lb> zu") && (await page.getAttribute("#xml-status", "data-state")) === "",
       await label(page, "#xml-status"),
     );
     check("the refused menu takes the next letter with its actions disabled", (await page.isVisible("#actions")) && (await page.locator("#actions [data-action='person']").isDisabled()));

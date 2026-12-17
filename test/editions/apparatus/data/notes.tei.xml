@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TEI xmlns="http://www.tei-c.org/ns/1.0">
+  <teiHeader>
+    <fileDesc>
+      <titleStmt>
+        <title>A short text with critical notes, made for the tests</title>
+      </titleStmt>
+      <publicationStmt>
+        <p>Test data of teiCrafter, CC BY 4.0.</p>
+      </publicationStmt>
+      <sourceDesc>
+        <p>Made up.</p>
+      </sourceDesc>
+    </fileDesc>
+  </teiHeader>
+  <text>
+    <body>
+      <p>The copyist wrote the <anchor xml:id="n1-s"/>first reading<anchor xml:id="n1-e"/> of the line
+        <lb/>and added a <anchor xml:id="n2-s"/>second<anchor xml:id="n2-e"/> one above it.</p>
+    </body>
+    <back>
+      <div type="notes">
+        <noteGrp>
+          <note type="textual" target="#n1-s" targetEnd="#n1-e">Witness B reads &#8220;first lesson&#8221;.</note>
+          <note type="explanatory" target="#n2-s" targetEnd="#n2-e">An addition above the line.</note>
+        </noteGrp>
+      </div>
+    </back>
+  </text>
+</TEI>

@@ -40,6 +40,54 @@ export function checkEdition(edition, schema) {
     return problems;
   }
   visit(edition, schema, "", schema, problems);
+  if (!problems.length) problems.push(...newEntryProblems(edition.registers ?? {}));
+  if (!problems.some((p) => p.slot.startsWith("apparatus"))) problems.push(...apparatusProblems(/** @type {Record<string, any>} */ (edition)));
+  return problems;
+}
+
+/**
+ * What the form of a new register entry needs beyond its schema: a register
+ * file of the computer to write into, the fields of identifier, name and
+ * kind, and patterns a browser can read, so a form never fails at every entry.
+ * @param {Record<string, any>} registers
+ * @returns {Problem[]}
+ */
+function newEntryProblems(registers) {
+  /** @type {Problem[]} */
+  const problems = [];
+  for (const [key, r] of Object.entries(registers)) {
+    if (!r.newEntry) continue;
+    const slot = `registers.${key}.newEntry`;
+    if (!r.local) problems.push({ slot, reason: t("edition.newEntryLocal"), hint: "" });
+    const named = new Set(r.newEntry.map((/** @type {{ field: string }} */ x) => x.field));
+    for (const field of [r.fields?.id ?? "id", r.fields?.name ?? "name", ...(r.kinds ? [r.kinds.field] : [])]) {
+      if (!named.has(field)) problems.push({ slot, reason: t("edition.newEntryField", { field }), hint: "" });
+    }
+    for (const x of r.newEntry) {
+      if (!x.pattern) continue;
+      try {
+        new RegExp(x.pattern, "u");
+      } catch (err) {
+        problems.push({ slot: `${slot}.${x.field}`, reason: t("edition.newEntryPattern", { reason: err instanceof Error ? err.message : String(err) }), hint: "" });
+      }
+    }
+  }
+  return problems;
+}
+
+/**
+ * What the slot apparatus needs beyond its own form: a companion role for
+ * the file it names, and a text that is the content of the entry standing
+ * alone, since a second text would have no element to stand in.
+ * @param {Record<string, any>} edition @returns {Problem[]}
+ */
+function apparatusProblems({ apparatus, companions }) {
+  if (!apparatus) return [];
+  /** @type {Problem[]} */
+  const problems = [];
+  if (apparatus.in && !Object.hasOwn(companions?.roles ?? {}, apparatus.in)) problems.push({ slot: join("apparatus", "in"), reason: t("edition.apparatusRole", { root: apparatus.in }), hint: t("edition.apparatusRoleHint") });
+  if (apparatus.ids.start === apparatus.ids.end) problems.push({ slot: join("apparatus", "ids"), reason: t("edition.apparatusSameIds"), hint: t("edition.apparatusSameIdsHint") });
+  if (apparatus.texts.length > 1 && apparatus.texts.some((/** @type {{ element?: string }} */ f) => !f.element)) problems.push({ slot: join("apparatus", "texts"), reason: t("edition.apparatusContent"), hint: t("edition.apparatusContentHint") });
   return problems;
 }
 
@@ -111,6 +159,25 @@ function visit(value, node, path, root, problems, parent) {
       else if (TYPES.object(resolved.additionalProperties)) visit(child, resolved.additionalProperties, join(path, name), root, problems);
     }
   }
+}
+
+/**
+ * The problems of the slot projectRules against its file as the start of the
+ * editor and the edition check read it: a file that cannot be read in the
+ * subset the editor evaluates, and a phase the slot names that it lacks.
+ * Without this check a typo in a phase would make every document unacceptable.
+ * @param {{ automatic?: { phase: string }, onRequest?: { phase: string }[] }} slot
+ * @param {{ phases: string[] } | { error: string }} read what js/schematron.js inspectRules gave, or why it failed
+ * @returns {Problem[]}
+ */
+export function rulesProblems(slot, read) {
+  if ("error" in read) return [{ slot: "projectRules.url", reason: t("edition.rulesUnreadable", { error: read.error }), hint: t("edition.rulesHint") }];
+  /** @type {[string, string][]} */
+  const named = [...(slot.automatic ? [/** @type {[string, string]} */ (["projectRules.automatic.phase", slot.automatic.phase])] : []), ...(slot.onRequest ?? []).map((p, i) => /** @type {[string, string]} */ ([`projectRules.onRequest[${i}].phase`, p.phase]))];
+  // #ALL and #DEFAULT name every pattern and the default phase, which every Schematron has.
+  return named
+    .filter(([, phase]) => !["#ALL", "#DEFAULT"].includes(phase) && !read.phases.includes(phase))
+    .map(([path, phase]) => ({ slot: path, reason: t("edition.noSuchPhase", { phase }), hint: read.phases.length ? t("edition.knownPhases", { phases: list(read.phases) }) : t("edition.rulesHint") }));
 }
 
 /** The places {name} of a text or of its plural forms. @param {unknown} entry @returns {string[]} */
@@ -190,21 +257,34 @@ export function withDefaults(edition) {
     collections: [],
     titleParts: (/** @type {string} */ title) => ({ title, shelfmark: "" }),
     manifestFor: () => null,
+    imageService: () => null,
+    externalTargets: null,
+    companions: null,
+    apparatus: null,
     documentDate: withoutDate,
     elements: [],
     actions: null,
     schemas: [TEI_ALL],
+    projectRules: null,
     registers: {},
     authorities: {},
     searchText: (/** @type {string} */ text) => text.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim(),
     footer: [],
     editorRecord: null,
+    acceptance: null,
+    goTo: null,
+    folder: null,
     review: null,
     openWork: {},
     otherElements: true,
     dateWords: { months: {} },
+    passages: null,
+    words: null,
     ...edition,
     newDocument: newDocumentOf(edition.newDocument),
     textView: { ...TEXT_VIEW, ...edition.textView },
+    facsimileZones: edition.facsimileZones ? { lineBreak: edition.textView?.lineBreak ?? TEXT_VIEW.lineBreak, attribute: "facs", type: null, ...edition.facsimileZones } : null,
+    // The completion of end tags (TC-FID-04) stays on unless the edition switches it off.
+    xmlView: { completeEndTags: true, ...edition.xmlView },
   };
 }

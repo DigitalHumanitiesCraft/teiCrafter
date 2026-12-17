@@ -31,7 +31,7 @@ function dateLine(v) {
  * What the card says about a marked passage, from the registry entry it belongs to.
  * @param {import("./textview.js").Mark} mark
  * @param {import("./actions.js").LoadedAction | undefined} entry
- * @param {{ fallbackTitle: string, identify: (field: import("./actions.js").Field, value: string) => Promise<string>, other?: boolean, pointedAt?: (id: string) => boolean }} options
+ * @param {{ fallbackTitle: string, identify: (field: import("./actions.js").Field, value: string, attrs: Record<string, string>) => Promise<string>, other?: boolean, pointedAt?: (id: string) => boolean }} options
  *   `other` when the card changes and removes a mark of an element the
  *   registry does not describe, with the attributes the schema gives it;
  *   `pointedAt` whether the document points to an xml:id
@@ -65,7 +65,7 @@ export async function describeMark(mark, entry, { fallbackTitle, identify, other
       continue;
     }
     const v = values[f.name]?.trim() ?? "";
-    if (v) lines.push({ label: f.label, value: f.kind === "reference" ? await identify(f, v) : (f.values.find((x) => x.value === v)?.label ?? v), missing: false });
+    if (v) lines.push({ label: f.label, value: f.kind === "reference" ? await identify(f, v, values) : (f.values.find((x) => x.value === v)?.label ?? v), missing: false });
     else if (gaps.includes(f.name)) lines.push({ label: f.label, value: f.kind === "reference" ? t("card.notLinked") : t("card.fieldMissing", { field: f.label }), missing: true });
   }
   const known = new Set([...entry.fields.map((f) => f.name), ...Object.keys(entry.fixed ?? {})]);

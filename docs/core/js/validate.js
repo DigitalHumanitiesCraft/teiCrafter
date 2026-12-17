@@ -56,3 +56,28 @@ export function createValidator(limit) {
     },
   };
 }
+
+/**
+ * The project rules of the edition behind a worker of their own, so that rules
+ * caught in a long evaluation, when the time limit ends that worker, never
+ * cost the compiled schema of the validator. Every request ends within
+ * `limit` milliseconds, with the findings or as not checked with the cause.
+ * Each caller takes a checker of its own, so the automatic phase never waits
+ * behind a run of the dialog, and a newer request takes the place of one that
+ * still waits.
+ * @param {number} limit
+ */
+export function createRulesChecker(limit) {
+  const client = createWorkerClient(() => new Worker(new URL("./validate-worker.js", import.meta.url), { type: "module" }));
+  return {
+    /**
+     * @param {string} xml a well-formed document @param {string} rulesUrl absolute @param {string} phase
+     * @returns {Promise<import("./lib/worker-client.js").Answer>} the value is a list of Finding of js/schematron.js
+     */
+    run(xml, rulesUrl, phase) {
+      return client.request({ kind: "rules", xml, rulesUrl, phase }, { limit, key: "rules" });
+    },
+    /** Ends a run whose answer is no longer wanted. */
+    cancel: () => client.cancel(),
+  };
+}

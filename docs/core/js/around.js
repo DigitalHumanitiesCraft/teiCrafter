@@ -16,15 +16,18 @@ import { scan } from "./lib/xmlscan.js";
 
 /**
  * The elements that hold a whole selection and have an entry with attributes
- * to edit, the innermost first and at most one for each entry. A text the
+ * to edit, the innermost first and at most one for each entry. An empty
+ * element counts where the selection is exactly that element, as the text
+ * view selects a part of a contraction. A text the
  * scanner cannot read to its end, or whose tags do not match, gives none,
  * since an end tag could then belong to another element.
  * @param {string} text @param {number} from @param {number} to
  * @param {LoadedAction[]} actions all entries: the most specific one describes an element, also where it is switched off
  * @param {(element: string) => boolean} isMark whether the text view draws an element as a mark
+ * @param {string | null} [empty] the element counted where the selection is exactly one empty element of it, as the word element of the word model
  * @returns {Around[]}
  */
-export function elementsAround(text, from, to, actions, isMark) {
+export function elementsAround(text, from, to, actions, isMark, empty = null) {
   const usable = (/** @type {LoadedAction} */ a) => a.enabled && !a.refused && a.fields.length > 0 && !a.replaces && !isMark(a.element);
   if (!actions.some(usable)) return [];
   const s = scan(text);
@@ -34,10 +37,22 @@ export function elementsAround(text, from, to, actions, isMark) {
   /** @type {Around[]} */
   const found = [];
   for (const token of s.tokens) {
+    if (token.kind === "empty" && token.name === empty && token.from === from && token.to === to) {
+      const attrs = attributesOf(text.slice(token.from, token.to));
+      const entry = entryFor(actions, token.name, attrs, stack.at(-1)?.name ?? "");
+      if (entry && usable(entry)) found.push({ entry, attrs, openFrom: token.from, openTo: token.to, closeFrom: token.to, closeTo: token.to });
+      continue;
+    }
     if (token.kind === "start") stack.push(token);
     if (token.kind !== "end") continue;
     const open = stack.pop();
     if (open?.name !== token.name) return [];
+    if (open.name === empty && open.from === from && token.to === to && open.to === token.from) {
+      const attrs = attributesOf(text.slice(open.from, open.to));
+      const entry = entryFor(actions, open.name, attrs, stack.at(-1)?.name ?? "");
+      if (entry && usable(entry)) found.push({ entry, attrs, openFrom: open.from, openTo: open.to, closeFrom: token.from, closeTo: token.to });
+      continue;
+    }
     if (open.to > from || token.from < to) continue;
     const attrs = attributesOf(text.slice(open.from, open.to));
     const entry = entryFor(actions, open.name, attrs, stack.at(-1)?.name ?? "");

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TEI xmlns="http://www.tei-c.org/ns/1.0" xml:lang="es">
+  <teiHeader>
+    <fileDesc>
+      <titleStmt><title>Discurso</title></titleStmt>
+      <publicationStmt><p>Testdatei</p></publicationStmt>
+      <sourceDesc><p>Für die Prüfung des Wortmodells nach der Art eines Parlamentskorpus geschrieben</p></sourceDesc>
+    </fileDesc>
+  </teiHeader>
+  <text>
+    <body>
+      <p>
+        <name type="PER">
+          <w xml:id="s1" lemma="Ana" pos="PROPN">Ana</w>
+          <w xml:id="s2" lemma="García" pos="PROPN">García</w>
+        </name>
+        <w xml:id="s3" lemma="venir" pos="VERB" msd="Mood=Ind|Tense=Past">vino</w>
+        <w xml:id="s4">del<w lemma="de" pos="ADP"/><w lemma="el" pos="DET"/></w>
+        <w xml:id="s5" lemma="pleno" pos="NOUN" join="right">pleno</w>
+        <pc xml:id="s6" pos="PUNCT">,</pc>
+        <w xml:id="s7" lemma="señoría" pos="NOUN" join="right">señorías</w>
+        <pc xml:id="s8" pos="PUNCT">.</pc>
+      </p>
+    </body>
+  </text>
+</TEI>

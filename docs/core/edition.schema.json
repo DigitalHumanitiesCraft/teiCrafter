@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "edition.schema.json",
   "title": "Slots of a teiCrafter edition",
-  "description": "The default export of edition/edition.js. Each property is a slot. A slot that is absent switches its feature off, except otherElements and newDocument, which are on unless set to false. Paths are relative to the page that starts the editor. A slot marked x-function takes a pure function, which JSON Schema cannot describe; core/js/edition-check.js reads the mark. A string marked x-regex must compile as a regular expression, with the flags of its sibling `flags` where it has one.",
+  "description": "The default export of edition/edition.js. Each property is a slot. A slot that is absent switches its feature off, except otherElements and newDocument, which are on unless set to false, and xmlView.completeEndTags, which keeps the completion of end tags on. Paths are relative to the page that starts the editor. A slot marked x-function takes a pure function, which JSON Schema cannot describe; core/js/edition-check.js reads the mark. A string marked x-regex must compile as a regular expression, with the flags of its sibling `flags` where it has one.",
   "type": "object",
   "additionalProperties": false,
   "required": ["name"],
@@ -52,6 +52,202 @@
       "x-function": "(idnos: Record<string, string>) => string | null",
       "description": "The address of the IIIF manifest of a document from the idno elements of its header, by @type. Absent, no page images are loaded by themselves."
     },
+    "imageService": {
+      "x-function": "(url: string, surface: { id: string, n: string } | null) => string | null",
+      "description": "The absolute address of the IIIF Image API description (info.json) that shows the image of a page, from the image address the document writes for it (the @url of the graphic of its surface, or a pb/@facs that names an image) and the surface that holds it, null where there is none, or null. Each page break shows the surface its @facs names, whatever its position among the surfaces. Only http and https are loaded, and for a file of the computer a folder the person opened that holds the image comes first. Absent, or where it gives no string, the image is loaded from the address the document writes."
+    },
+    "facsimileZones": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Draws the zones of the surface of the page shown over its image, from @points or from @ulx, @uly, @lrx and @lry in the coordinates of the surface's own @ulx, @uly, @lrx and @lry, or of the pixels of the image where the surface states none, and only for page images the document names in its facsimile. The zones of the lines the selection covers are marked: for the line of its start the zone the innermost element around it points to, otherwise the zone the last line break before it points to, and the zones every element inside the selection points to. A zone chosen in the image puts the caret after the element of the page that points to it, and where several do, the status line says so and the caret stays. Only the surface of the page shown is read. Absent, no zone is drawn.",
+      "properties": {
+        "lineBreak": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The element whose pointer names the zone of the line after it, such as the TEI element lb. Absent, the line break of the text view."
+        },
+        "attribute": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The attribute that points to a zone by a fragment such as #line_1. Absent, facs."
+        },
+        "type": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "description": "The values of zone/@type whose zones are drawn and marked, such as Line. Absent, every zone."
+        }
+      }
+    },
+    "externalTargets": {
+      "x-function": "(pointer: string, where: { element: string, attribute: string }) => boolean",
+      "description": "Whether a pointer in @facs or @resp that names nothing in the open document leads to a target in another document of the edition, such as a surface or a zone of a facsimile kept in a file of its own. Such a pointer is neither reported as missing nor taken as resolved: it counts as no open work, and the status area says how many pointers were not checked. A target in the open document is always checked there. Absent, every pointer must resolve in the open document."
+    },
+    "companions": {
+      "type": "object",
+      "description": "Companion files a document names through xi:include with a bare file name beside it, such as the facsimile and the apparatus of a book cut from a codex. They open with the document from its folder, chosen together with it or loaded from the site, and stand in one editor state with one undo history; a switch above the XML view shows each of them. Each file is checked for well-formedness, the document is validated with its companions in place, its pointers placed by externalTargets are checked against their identifiers, and its facsimile is read with them. A save writes every changed file and nothing before each is settled. Absent, an include is text like any other and one file is opened and saved.",
+      "additionalProperties": false,
+      "required": ["roles"],
+      "properties": {
+        "roles": {
+          "type": "object",
+          "description": "The role of a companion file by the local name of its first element, such as { \"facsimile\": \"Faksimile\", \"standOff\": \"Apparat\" }; the switch names it. A file beginning with another element is not opened as a companion.",
+          "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9._-]*$" },
+          "additionalProperties": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "apparatus": {
+      "type": "object",
+      "description": "A stand-off apparatus of entries, such as comments or notes, each of which points with two attributes to a pair of anchors in the text: standOff/listApp/app with @from and @to, or a noteGrp of note with @target and @targetEnd. The editor shows for the caret or a selection every entry whose range covers it, creates an entry over a selection with two new anchors in one undo step, also when the entries stand in a companion, edits a text of an entry by its difference and deletes an entry with the anchors no other pointer names. Ranges may nest and cross. With word, anchorForm and indent an edition writes a new entry as an editor of its own did. A pointer that names no anchor, a type outside the list and a @sameAs that names no entry are findings, and the editor changes none of them. Element names are written as in the files, without a namespace. Absent, the editor offers no apparatus.",
+      "additionalProperties": false,
+      "required": ["label", "container", "entry", "from", "to", "anchor", "ids", "texts"],
+      "properties": {
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The name of the apparatus on its button, in its dialog and in its findings, such as \"Kommentare\"."
+        },
+        "in": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9._:-]*$",
+          "description": "The root element of the companion file that holds the entries, a role of the slot companions, such as \"standOff\". Absent, the entries stand in the open document."
+        },
+        "container": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9._:-]*$",
+          "description": "The one element that holds the entries, such as \"listApp\" or \"noteGrp\". A new entry follows its last entry."
+        },
+        "entry": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9._:-]*$",
+          "description": "The element of an entry, a child of the container, such as \"app\" or \"note\"."
+        },
+        "from": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9._:-]*$",
+          "description": "The attribute of an entry that points to the anchor where its range begins, such as \"from\" or \"target\"."
+        },
+        "to": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9._:-]*$",
+          "description": "The attribute of an entry that points to the anchor where its range ends, such as \"to\" or \"targetEnd\"."
+        },
+        "sameAs": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9._:-]*$",
+          "description": "The attribute by which an entry names another entry whose texts it shares, such as \"sameAs\". Such an entry shows the texts of the other, neither is edited from the dialog, and the named entry is not deleted."
+        },
+        "anchor": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9._:-]*$",
+          "description": "The element of an anchor in the text, such as \"anchor\". A new anchor takes the form anchorForm names, or else the form the first anchor of the document has, empty where there is none."
+        },
+        "anchorForm": {
+          "enum": ["pair", "empty"],
+          "description": "The form of a new anchor, with an end tag (pair) or empty. Absent, the form of the first anchor of the document."
+        },
+        "word": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9._:-]*$",
+          "description": "The element of a word, such as \"w\". Named, a new entry covers every word the selection touches, or the word of the caret, whole, with its anchors outside the word elements, and a selection that touches no word is refused. Absent, the anchors stand at the ends of the selection."
+        },
+        "indent": {
+          "type": "string",
+          "pattern": "^[ \\t]*$",
+          "description": "The white space before a new entry on its line, its texts one step deeper. Absent, the indentation of the last entry, or one step deeper than the container."
+        },
+        "ids": {
+          "type": "object",
+          "description": "The identifiers of the two anchors of a new entry, each a template whose place {key} the editor fills with a random key, such as { \"start\": \"start_{key}\", \"end\": \"end_{key}\" }.",
+          "additionalProperties": false,
+          "required": ["start", "end"],
+          "properties": {
+            "start": {
+              "type": "string",
+              "pattern": "^[A-Za-z_][A-Za-z0-9._-]*\\{key\\}[A-Za-z0-9._-]*$",
+              "description": "The identifier of the anchor where a new range begins."
+            },
+            "end": {
+              "type": "string",
+              "pattern": "^[A-Za-z_][A-Za-z0-9._-]*\\{key\\}[A-Za-z0-9._-]*$",
+              "description": "The identifier of the anchor where a new range ends."
+            }
+          }
+        },
+        "type": {
+          "type": "object",
+          "description": "The type of an entry, with the binding list of its values. A new entry takes one of the values marked offered, and an entry whose value the list does not hold is a finding.",
+          "additionalProperties": false,
+          "required": ["attribute", "values"],
+          "properties": {
+            "attribute": {
+              "type": "string",
+              "pattern": "^[A-Za-z_][A-Za-z0-9._:-]*$",
+              "description": "The attribute of the type, such as \"type\"."
+            },
+            "values": {
+              "type": "array",
+              "minItems": 1,
+              "description": "The types of the edition, each with the label the dialog shows.",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["value", "label"],
+                "properties": {
+                  "value": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "offered": {
+                    "type": "boolean",
+                    "description": "Whether a new entry may take this type. Absent, the type is read and kept, and offered for none."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "texts": {
+          "type": "array",
+          "minItems": 1,
+          "description": "The texts of an entry the dialog shows and edits, each a child element told apart by an attribute value, such as { \"label\": \"Deutsch\", \"element\": \"note\", \"attribute\": \"xml:lang\", \"value\": \"de\", \"required\": true }, or the content of the entry itself where element is absent, which then is the only text.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["label"],
+            "properties": {
+              "label": {
+                "type": "string",
+                "minLength": 1
+              },
+              "element": {
+                "type": "string",
+                "pattern": "^[A-Za-z_][A-Za-z0-9._:-]*$"
+              },
+              "attribute": {
+                "type": "string",
+                "pattern": "^[A-Za-z_][A-Za-z0-9._:-]*$"
+              },
+              "value": {
+                "type": "string"
+              },
+              "required": {
+                "type": "boolean",
+                "description": "Whether a new entry needs this text and an edit may not empty it."
+              },
+              "always": {
+                "type": "boolean",
+                "description": "Whether a new entry writes the element of this text also when it stays empty. Absent, an empty text that is not required is left out."
+              }
+            }
+          }
+        }
+      }
+    },
     "documentDate": {
       "x-function": "(xml: string, helpers: { parseDate }) => string | null",
       "description": "The date of a document as an ISO value, from which the date editor completes incomplete dates. Absent, nothing is completed."
@@ -76,6 +272,33 @@
         "additionalProperties": false,
         "required": ["url", "label"],
         "properties": { "url": { "type": "string", "minLength": 1 }, "label": { "type": "string", "minLength": 1 }, "fallback": { "type": "boolean" } }
+      }
+    },
+    "projectRules": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["url", "label"],
+      "description": "The project rules of the edition: a Schematron file with named phases in the subset the editor evaluates with XPath 1.0, checked when the editor starts. automatic names the phase that runs after every result without schema findings, with the label its findings show, and its errors and warnings are findings of the check. blocksAcceptance, true unless set to false, refuses acceptance while that phase finds an error or has not answered. onRequest lists the phases a person runs in the dialog of the project rules, each with the label the dialog shows. Absent, the editor runs no project rules.",
+      "properties": {
+        "url": { "type": "string", "minLength": 1 },
+        "label": { "type": "string", "minLength": 1 },
+        "automatic": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["phase", "label"],
+          "properties": { "phase": { "type": "string", "minLength": 1 }, "label": { "type": "string", "minLength": 1 } }
+        },
+        "blocksAcceptance": { "type": "boolean" },
+        "onRequest": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["phase", "label"],
+            "properties": { "phase": { "type": "string", "minLength": 1 }, "label": { "type": "string", "minLength": 1 } }
+          }
+        }
       }
     },
     "registers": {
@@ -103,6 +326,41 @@
         "note": { "type": "string", "minLength": 1 }
       }
     },
+    "acceptance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["divisions"],
+      "description": "Keeps the working state per division instead of for the whole document, as a codex keeps it per book, so that files holding different divisions are accepted apart and their records do not contradict each other when they are brought together. An acceptance adds one change with status=\"approved\" whose @target names the xml:id of every division of the document, and a save after an edit adds one with status=\"draft\" naming the accepted divisions of the document; revisionDesc/@status stays as it is. A document counts as accepted when the last change in document order naming each of its divisions accepts it. A division without xml:id refuses an acceptance. Absent, the working state of the whole document stands in revisionDesc/@status.",
+      "properties": {
+        "divisions": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9._-]*$", "description": "The local name of the element of a division, such as div. Its outermost occurrences outside the teiHeader are the divisions." },
+        "inside": { "enum": ["text", "body"], "description": "Where the divisions stand: text, the default, takes the outermost ones outside the teiHeader, with front and back; body only those inside the body." },
+        "read": { "enum": ["all", "first"], "description": "Which divisions decide the state: all, the default, accepts a document when each of its divisions is accepted; first reads the status of the last change naming its first division with an xml:id, as a book file whose first division names the book." },
+        "withdraw": { "enum": ["own", "recorded"], "description": "What a withdrawal names: own, the default, the accepted divisions of the document; recorded the @target of the last change naming its first division, where that change accepts it, as the acceptance wrote it." },
+        "withdrawalNote": { "type": "string", "minLength": 1, "description": "The note of a withdrawal. Absent, the note of the core says that the text was changed after the acceptance." },
+        "withdrawalWho": { "type": "boolean", "description": "Whether a withdrawal names the pseudonymous editor in @who, where the text declares them or the record of the same save does. Absent or false, it names nobody." },
+        "onlyIncluded": { "type": "boolean", "description": "Whether the state is kept per division only in a document assembled through xi:include, as a book file with its companions; any other document keeps it in revisionDesc/@status. Absent or false, every document keeps it per division." }
+      }
+    },
+    "folder": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Offers in the document list to open a folder, such as a clone of a repository whose documents the site does not serve. Its documents stand in the list before those of the index, each with the working state and the open spots read from its file, and a document opens from there with its companions beside it and, where the browser offers File System Access, saves in place. Absent, the list offers no folder.",
+      "properties": {
+        "index": { "type": "string", "minLength": 1, "pattern": "^(?!/)(?!.*(^|/)\\.\\.?(/|$)).+\\.json$", "description": "The path of a document index in the folder, such as data/index.json, in the form of the served one, which gives collections, order and titles; its paths are read from the folder as those of the served index are read from the site, so the folder to open is the one the site serves. Absent, or where the folder lacks it, every XML file at the top of the folder that is no companion is a document." }
+      }
+    },
+    "goTo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["element", "attribute", "label"],
+      "description": "A field in the toolbar of the text pane that goes to a passage by its identifier, such as a verse by its xml:id: it offers the values the document holds and puts the caret at the start of the text of the element that carries the value typed or chosen. Absent, there is no field.",
+      "properties": {
+        "element": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9._:-]*$", "description": "The element of a passage as written in the document, such as l." },
+        "attribute": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9._:-]*$", "description": "The attribute whose value identifies the passage, such as xml:id or n." },
+        "label": { "type": "string", "minLength": 1, "description": "What a passage is called, the placeholder of the field and the word of its messages, such as Vers." },
+        "identifier": { "x-function": "(typed: string) => string | null", "description": "Turns a typed reference into the value of the attribute, such as a citation of a verse into its xml:id; null or an empty string looks up the typed text as it is. Absent, the typed text is looked up." }
+      }
+    },
     "review": {
       "type": "object",
       "additionalProperties": false,
@@ -122,6 +380,42 @@
         "root": { "type": "string", "minLength": 1 },
         "lineBreak": { "type": "string", "minLength": 1 },
         "pageBreak": { "type": "string", "minLength": 1 },
+        "columnBreak": { "type": "string", "minLength": 1, "description": "The element of a column break, such as the TEI element cb. It is drawn as a divider on a line of its own, as a page break is, and its tag counts like a page break when an edit is checked. Absent, no element is a column break." },
+        "lineNumbers": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Numbers the lines of the lines layout in the margin, one per line break element. The numbers are no text of the document: they are not copied, quoted or compared when an edit is checked. The flowing layout draws none. Absent, no line carries a number.",
+          "properties": {
+            "restartAt": {
+              "type": "array",
+              "items": { "type": "string", "enum": ["page", "column"] },
+              "description": "The breaks at which the count starts again from 1: page for the page break, column for the column break. Absent or empty, the count runs through the shown text."
+            }
+          }
+        },
+        "headerLine": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["element", "attribute", "value"],
+          "description": "A line whose line break stands inside this element, where its attribute holds the value among its white-space separated values, is a header line: it carries the label in place of a number and is not counted. Read only with lineNumbers.",
+          "properties": {
+            "element": { "type": "string", "minLength": 1 },
+            "attribute": { "type": "string", "minLength": 1 },
+            "value": { "type": "string", "minLength": 1 },
+            "label": { "type": "string", "minLength": 1, "description": "Absent, the core's word for a header line." }
+          }
+        },
+        "enterWrites": { "enum": ["line", "element"], "description": "What Enter writes in the text view: line (the default) the line-break element on a new source line with the indentation of the line, element the line-break element alone, without a source line break or indentation." },
+        "writeEmpty": { "enum": ["self-closing", "as-file"], "description": "How the text view writes an empty element it adds, such as the line break of Enter: self-closing (the default), or as-file in the form the shown text writes that element, with an end tag where its first occurrence has one." },
+        "placeLabels": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "The labels of page and column dividers, as templates: {n} is the n attribute of the break, {page} the n attribute of the last page break, {column} the letter of the column within its page (a, b, …). Runs of white space close up, so an empty place leaves no gap. Absent, a page shows the core's label with {n} and a column the core's label with {column}.",
+          "properties": {
+            "page": { "type": "string", "minLength": 1, "pattern": "^(?:[^{}]|\\{(?:n|page|column)\\})*$" },
+            "column": { "type": "string", "minLength": 1, "pattern": "^(?:[^{}]|\\{(?:n|page|column)\\})*$" }
+          }
+        },
         "blocks": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "The elements that stand on lines of their own. The list replaces the one of the core: div, p, head, ab, lg, l, list, item, opener, closer, dateline, salute, signed, postscript, note, table, row and fw." },
         "cells": {
           "type": "array",
@@ -159,6 +453,41 @@
         "header": { "type": "string", "minLength": 1 },
         "corpus": { "type": "string", "minLength": 1 },
         "member": { "type": "string", "minLength": 1 }
+      }
+    },
+    "passages": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["elements"],
+      "description": "Restricts the passages an action may wrap; it never loosens the rules of the core. Absent, a passage may hold every complete element apart from the blocks, cells, page and column breaks of the text view, lies within the part the text view shows where it holds markup, and is written only once the schema allows the new element around markup other than the line-break element. Set, a passage may in addition hold no other elements than these.",
+      "properties": {
+        "elements": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "The only elements a passage may hold, each complete, such as the line-break element. A selection that holds any other markup is refused with a reason that names these elements." }
+      }
+    },
+    "words": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["element"],
+      "description": "The word model of an edition whose every word is an element. The text view writes only into words and punctuation marks, keeps the reading attributes in step where they equalled the text of the word, divides a word at a typed space, joins it with its neighbour by Backspace at its start or Delete at its end, deletes selected whole words, places the line break of Enter at the edge of a word, and snaps a selection to whole words. Absent, the text view writes into character data as it reads it.",
+      "properties": {
+        "element": { "type": "string", "minLength": 1, "description": "The word element, such as w. A word element inside another is a part of the word around it." },
+        "punctuation": { "type": "string", "minLength": 1, "description": "The punctuation element outside words, such as pc." },
+        "readings": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "The attributes of a word that hold its reading and are kept in step with its text where they equalled it before an edit, such as orig in a project schema or lemma." },
+        "firstChild": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Elements of which only the first child counts for the reading, such as choice, whose abbreviation counts and whose expansion does not." },
+        "keep": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Elements a deleted word may not take with it, such as the line break, a comment anchor or a milestone. Absent, the line-break element of the text view." },
+        "join": { "type": "boolean", "description": "Whether the text view draws no space between two elements where the first has join right, both or overlap, or the second join left, both or overlap." },
+        "newId": { "x-function": "(context: { id: string, lineBreak: Record<string, string> | null, ids: string[], text: string, reserved: Record<string, number | number[]> | null }) => string | null | false", "description": "The xml:id of the second part of a divided word that has one, from the identifier of the word, the attributes of the line break before the new part, every xml:id of the document as the scanner reads it, the whole text and the indices other files reserve (reserved), null where none were read. Absent, or returning null, the second part receives no identifier; returning false refuses the split, for an identifier the function cannot prove free." },
+        "breakInside": { "type": "object", "additionalProperties": false, "required": ["attribute", "value"], "description": "The attribute and value of a line break that Enter writes inside a word, such as break=\"no\". Absent, Enter inside a word is refused.", "properties": { "attribute": { "type": "string", "minLength": 1 }, "value": { "type": "string" } } },
+        "reserved": { "type": "object", "additionalProperties": false, "required": ["file", "path"], "description": "A JSON file beside the document that reserves indices other files of the project use, and the path of keys to an object of names to whole numbers or lists of them, which newId receives as reserved; what a number or a list means, such as the next free index or the indices in use, is the function's to decide. A document of the site fetches it from its folder, a document of an opened folder reads it beside it there, and a document opened or dropped from the computer reads it when it is chosen with it. A file that is missing, larger than 4 MiB, not JSON or of another shape gives null, with the reason a refused split names. Absent, newId always receives null.", "properties": { "file": { "type": "string", "pattern": "^[^/\\\\?#%:]+\\.json$", "description": "The bare file name, such as books.json." }, "path": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "The keys from the top of the file to the object, such as [\"tokens\"]." } } }
+      }
+    },
+    "xmlView": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "How the XML view treats typing. Each absent property keeps the value of the core.",
+      "properties": {
+        "completeEndTags": { "type": "boolean", "description": "Whether a typed start tag, and a typed </, is completed by the end tag of the element where no text follows on the line. On when absent; false makes the XML view write exactly the typed characters." },
+        "fold": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Attributes the XML view folds into a marker # on their element, such as xml:id and facs, with their values as its tooltip. A switch shows them all, and those of the element at the caret and of the elements its pointers name always show. Folding changes the display only. Absent, nothing is folded." }
       }
     },
     "openWork": {
@@ -298,11 +627,51 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["label"],
-      "description": "A register: `file`, a prebuilt JSON register, or `element` and `name`, the elements of the open document with an xml:id, named by their child `name`, referenced as #id.",
+      "description": "A register: `file`, a JSON register served with the edition, `local`, a register file of the data the person opens on the computer, or `element` and `name`, the elements of the open document with an xml:id, named by their child `name`, referenced as #id.",
       "properties": {
         "label": { "type": "string", "minLength": 1 },
         "explain": { "type": "string", "minLength": 1, "description": "How a search here comes about, at most three short sentences: where it looks and what it sends where. Shown behind the (i) beside the search of a reference." },
         "file": { "type": "string", "minLength": 1 },
+        "local": { "type": "string", "pattern": "^[^/\\\\]+\\.json$", "description": "The file name of a register file of the data the person works on, such as register.json in a clone of a data repository. It is read from the top of a folder the person opens for its documents (slot folder), or opened from the computer in the register panel or while adding an entry; it is then read instead of `file`, and new entries are written into it with the next save of the document, after the same comparison with the disk and reading back. Absent, the register is read only." },
+        "prefix": { "type": "string", "description": "What a reference writes before the identifier, such as # for #id. Absent, a register file writes the bare identifier and a register of the document #id. A function `ref` or `idOf` takes precedence." },
+        "fields": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "The fields of an entry of the register file that hold its identifier and its name. Absent, id and name.",
+          "properties": { "id": { "type": "string", "minLength": 1 }, "name": { "type": "string", "minLength": 1 } }
+        },
+        "kinds": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["field", "attribute", "values"],
+          "description": "The kinds of entry a register holds in one list, such as persons and places: the field of an entry that names its kind, the attribute of a reference that names it, such as rs/@type, and the kinds with their labels. An identifier is then unique within its kind, a search goes over every kind, and a chosen entry sets the attribute of its kind. Absent, the register has one kind.",
+          "properties": {
+            "field": { "type": "string", "minLength": 1 },
+            "attribute": { "type": "string", "minLength": 1 },
+            "values": {
+              "type": "array",
+              "minItems": 1,
+              "items": { "type": "object", "additionalProperties": false, "required": ["value", "label"], "properties": { "value": { "type": "string", "minLength": 1 }, "label": { "type": "string", "minLength": 1 } } }
+            }
+          }
+        },
+        "newEntry": {
+          "type": "array",
+          "minItems": 1,
+          "description": "The form of a new entry, which a person fills in while linking a passage when the register lacks the entry, field by field in the order of the file: the field of the entry, its label, a pattern its value must match and whether it may stay empty, as for an identifier of an authority. The fields of the identifier, the name and the kind belong to it. Needs `local`. Absent, no entry is added from the editor.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["field", "label"],
+            "properties": {
+              "field": { "type": "string", "minLength": 1 },
+              "label": { "type": "string", "minLength": 1 },
+              "pattern": { "type": "string", "minLength": 1 },
+              "required": { "type": "boolean" }
+            }
+          }
+        },
+        "panel": { "type": "boolean", "description": "Shows the register in the right column, which a switch in its bar changes between facsimile and register: its entries with search and kind filter, each with its identifier and the number of references in the open document, and the references that name no entry. Absent, the right column shows the facsimile only." },
         "element": { "type": "string", "minLength": 1 },
         "name": { "type": "string", "minLength": 1 },
         "idExample": { "type": "string", "minLength": 1 },

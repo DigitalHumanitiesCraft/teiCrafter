@@ -1,0 +1,23 @@
+{
+  "format": "example-register-1",
+  "entries": [
+    {
+      "type": "person",
+      "target": "Anna_Muster",
+      "label": "Anna Muster",
+      "gnd": ""
+    },
+    {
+      "type": "place",
+      "target": "Musterstadt",
+      "label": "Musterstadt an der Probe",
+      "gnd": ""
+    },
+    {
+      "type": "person",
+      "target": "Musterstadt",
+      "label": "Hans von Musterstadt",
+      "gnd": ""
+    }
+  ]
+}

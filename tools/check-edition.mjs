@@ -1,6 +1,7 @@
 // One command that checks an edition and reports in plain sentences, with exit
 // code 1 on any problem: the copy of the core against its hash list and its
-// boundary, the slots of edition.js, the action registry against the schema
+// boundary, the slots of edition.js, the project rules against the subset of
+// Schematron the editor evaluates and the phases the slots name, the action registry against the schema
 // of the edition, the registry against the annotation document of the
 // project in both directions, and the document index against the documents.
 //
@@ -208,6 +209,22 @@ export async function checkEditionFolder(dir, { annotation, requireAnnotation = 
   const slots = withDefaults(edition);
   /** A path of the edition is relative to the page, so core/ is the core and the rest lies in the folder. @param {string} url */
   const fileOf = (url) => (url.startsWith("core/") ? join(core, url.slice(5)) : join(site, url));
+
+  // The project rules as the start of the editor reads them: the file, the subset of Schematron and the phases the slot names.
+  if (slots.projectRules) {
+    const { rulesProblems } = await import(pathToFileURL(join(core, "js", "edition-check.js")).href);
+    const { inspectRules } = await import(pathToFileURL(join(core, "js", "schematron.js")).href);
+    const lib = await import(pathToFileURL(join(core, "vendor", "libxml2-wasm", "lib", "index.mjs")).href);
+    /** @type {{ phases: string[] } | { error: string }} */
+    let read;
+    try {
+      read = inspectRules(lib, readFileSync(fileOf(slots.projectRules.url), "utf8"));
+    } catch (err) {
+      read = { error: err instanceof Error ? err.message : String(err) };
+    }
+    const problems = rulesProblems(slots.projectRules, read).map((/** @type {{ slot: string, reason: string, hint: string }} */ p) => `${p.slot}: ${p.reason}. ${p.hint}`);
+    results.push({ check: "rules", problems, notes: problems.length || "error" in read ? [] : [`${slots.projectRules.url} reads in the subset the editor evaluates, with the phases ${read.phases.join(", ")}`] });
+  } else results.push({ check: "rules", problems: [], notes: ["the edition names no project rules"] });
 
   // The registry against the schema: what the editor refuses at load.
   /** @type {any[]} */

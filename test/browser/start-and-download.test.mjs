@@ -180,7 +180,7 @@ test("download path without the File System Access API: annotating persons, vali
     await page.waitForTimeout(300);
     check(
       "an action on a selection that gained markup is refused",
-      !(await page.isVisible("#mark-dialog")) && (await editorText(page)) === beforeMenu && (await label(page, "#xml-status")).startsWith("Die Markierung enthält Markup"),
+      !(await page.isVisible("#mark-dialog")) && (await editorText(page)) === beforeMenu && (await label(page, "#xml-status")).startsWith("Diese Edition lässt in einer Auszeichnung nur Text und die Elemente <lb> zu"),
       await label(page, "#xml-status"),
     );
 

@@ -163,3 +163,18 @@ test("TC-VAL-04 an answer that belongs to no running request changes nothing", a
   /** @type {any} */ (first).answer({ id: 2, value: "late" });
   assert.deepEqual(await next, { ok: true, value: "second" });
 });
+
+test("TC-VAL-04 cancel ends the worker and answers the running and the waiting requests as superseded, and the next request gets a new worker", async () => {
+  const { client, workers } = clientOver((w, m) => {
+    if (m.text === "hang") return;
+    w.answer({ id: m.id, value: "checked" });
+  });
+  const running = client.request({ text: "hang" }, { limit: 60000 });
+  const waiting = client.request({ text: "fine" }, { limit: 60000 });
+  client.cancel();
+  assert.equal((await running).cause, "superseded");
+  assert.equal((await waiting).cause, "superseded");
+  assert.equal(workers[0].terminated, true);
+  assert.deepEqual(await client.request({ text: "fine" }, { limit: 500 }), { ok: true, value: "checked" });
+  assert.equal(workers.length, 2);
+});

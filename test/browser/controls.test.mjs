@@ -121,8 +121,9 @@ test("another facsimile is an icon button in the facsimile toolbar, left of the 
     const { page } = app;
     const order = await page.evaluate(() => [...document.querySelectorAll(".facs-bar > button")].map((b) => b.id));
     assert.deepEqual(order.slice(-2), ["source-toggle", "facs-hide"]);
-    // The manifest of the letter is not served here, so the field may have opened on its own.
-    if ((await page.getAttribute("#source-toggle", "aria-expanded")) === "true") await page.click("#source-toggle");
+    // The manifest of the letter is not served here, so the field opens on its own at the first failure.
+    await page.waitForSelector('#source-toggle[aria-expanded="true"]');
+    await page.click("#source-toggle");
     assert.equal(await page.isVisible("#iiif-url"), false);
     assert.equal(await page.getAttribute("#source-toggle", "aria-label"), "Anderes Faksimile laden");
     await page.click("#source-toggle");
@@ -145,7 +146,8 @@ test("an address of the facsimile that is not http or https is named as such, ne
   const app = await openLetter(browser, server.origin);
   try {
     const { page } = app;
-    if ((await page.getAttribute("#source-toggle", "aria-expanded")) !== "true") await page.click("#source-toggle");
+    // The field opens on its own when the manifest fails. A click at that moment would close it again.
+    await page.waitForSelector('#source-toggle[aria-expanded="true"]');
     for (const [address, scheme] of [["javascript:window.__pwned=4", "javascript"], ["file:///C:/Windows/win.ini", "file"]]) {
       await page.fill("#iiif-url", address);
       await page.press("#iiif-url", "Enter");

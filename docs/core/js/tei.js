@@ -69,15 +69,15 @@ function attributeValue(value) {
 }
 
 /**
- * Local TEI pointers with positions from the vendored XML parser.
- * The caller first checks well-formedness. Responsibility and page changes
- * use local targets. Other facsimile URIs and authority references are not dereferenced.
+ * The elements with xml:id of a text and the pointers of its TEI elements in
+ * @facs, @resp and @ref, read with the vendored XML parser. An identifier is
+ * of the kind "surface" or "zone" inside facsimile, "resp" for a respStmt of
+ * the titleStmt, and "" for any other element or one declared twice.
  * @param {string} text
- * @returns {{ key: string, message: string, line: number, column: number, severity: "error" | "warning" }[]}
  */
-export function referenceProblems(text) {
-  if (!/\b(?:facs|resp|ref)\s*=/.test(text)) return [];
+function readPointers(text) {
   const contexts = [];
+  /** @type {Map<string, string>} */
   const ids = new Map();
   const pointers = [];
   referenceParser.parse(text).iterate({
@@ -124,7 +124,42 @@ export function referenceProblems(text) {
       if (node.name === "Element") contexts.pop();
     },
   });
+  return { ids, pointers };
+}
 
+/**
+ * The identifiers another document offers as targets of pointers, with their
+ * kind as referenceProblems reads them, such as the surfaces and zones of a
+ * facsimile kept in a file of its own.
+ * @param {string} text a well-formed document
+ * @returns {Map<string, string>}
+ */
+export const pointerTargets = (text) => readPointers(text).ids;
+
+/**
+ * @typedef {(pointer: string, where: { element: string, attribute: string }) => boolean} ExternalRule
+ *   whether a pointer that names nothing in the open document leads into another document of the edition
+ * @typedef {{ external?: ExternalRule | null, targets?: Map<string, string> | null }} ReferenceOptions
+ *   `targets` are the identifiers of the other documents that are known (pointerTargets);
+ *   where they are given, a pointer the rule places outside must resolve among them by the
+ *   identifier after its #, and they resolve no other pointer
+ */
+
+/**
+ * Local TEI pointers with positions from the vendored XML parser.
+ * The caller first checks well-formedness. Responsibility and page changes
+ * use local targets. Other facsimile URIs and authority references are not dereferenced.
+ * A pointer the edition places in another document, while that document is
+ * not known, is not checked: all of them together are one finding of the
+ * severity "info" at the first, which counts as no open work.
+ * @param {string} text @param {ReferenceOptions} [options]
+ * @returns {{ key: string, message: string, line: number, column: number, severity: "error" | "warning" | "info" }[]}
+ */
+export function referenceProblems(text, { external = null, targets = null } = {}) {
+  if (!/\b(?:facs|resp|ref)\s*=/.test(text)) return [];
+  const { ids, pointers } = readPointers(text);
+  // Only a plain true counts, so a rule that answers with a promise hides no error.
+  const outside = (/** @type {string} */ pointer, /** @type {{ element: string, attribute: string }} */ where) => external?.(pointer, where) === true;
   const problems = [];
   let line = 1;
   let lineStart = 0;
@@ -136,29 +171,49 @@ export function referenceProblems(text) {
       lineStart = next.index + next[0].length;
       next = breaks.exec(text);
     }
-    problems.push({ key: JSON.stringify([local, attr, token]), message, severity, line, column: offset - lineStart + 1 });
+    // One finding stands for every pointer that was not checked, so its key holds while their number changes.
+    const key = JSON.stringify(local === "external" ? ["external"] : [local, attr, token]);
+    return problems.push({ key, message, severity, line, column: offset - lineStart + 1 }) - 1;
   }
+  /** The finding for the pointers that were not checked, made at the first of them. @type {{ message: string } | null} */
+  let unchecked = null;
+  const notChecked = [];
   for (const { local, attr, value, offset } of pointers.sort((a, b) => a.offset - b.offset)) {
     const tokens = value.split(XML_WS).filter(Boolean);
     if (attr === "ref") {
       if (!tokens.length) add(local, attr, "", offset, t("references.emptyRef"), "warning");
       continue;
     }
-    if (attr === "facs" && local === "pb" && (tokens.length !== 1 || !tokens[0].startsWith("#"))) {
+    const where = { element: local, attribute: attr };
+    if (attr === "facs" && local === "pb" && (tokens.length !== 1 || (!tokens[0].startsWith("#") && !outside(tokens[0], where)))) {
       add(local, attr, value, offset, t("references.pbFacs"), "error");
       continue;
     }
     const allowed = attr === "resp" ? ["resp"] : local === "pb" ? ["surface"] : ["surface", "zone"];
-    const invalid = [...new Set(tokens)].filter((token) => {
-      if (!token.startsWith("#")) return attr === "resp";
-      return !allowed.includes(ids.get(token.slice(1)));
-    });
+    const invalid = [];
+    for (const token of new Set(tokens)) {
+      const id = token.startsWith("#") ? token.slice(1) : null;
+      const kind = id !== null && ids.has(id) ? ids.get(id) : undefined;
+      if (kind !== undefined) {
+        if (!allowed.includes(kind)) invalid.push(token);
+      } else if (outside(token, where)) {
+        // Where the other documents are known, the pointer is checked among them by the identifier after its #.
+        if (targets) {
+          const other = token.includes("#") ? targets.get(token.slice(token.indexOf("#") + 1)) : undefined;
+          if (other === undefined || !allowed.includes(other)) invalid.push(token);
+        } else {
+          if (!unchecked) unchecked = problems[add("external", "", "", offset, "", "info")];
+          notChecked.push(token);
+        }
+      } else if (id !== null || attr === "resp") invalid.push(token);
+    }
     if (invalid.length) {
       const names = invalid.join(", ");
       const target = attr === "resp" ? "references.noRole" : local === "pb" ? "references.noSurface" : "references.noZone";
       add(local, attr, names, offset, t(target, { attribute: attr, names }), "error");
     }
   }
+  if (unchecked) unchecked.message = t("references.external", { count: notChecked.length, first: notChecked[0] });
   return problems;
 }
 

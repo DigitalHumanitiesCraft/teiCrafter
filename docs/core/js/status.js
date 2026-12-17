@@ -27,18 +27,20 @@ export function createStatus(area, jump, instead = () => null) {
   const report = (state, message) => writeStatus(() => setStatus(instead() ?? area, state, message));
 
   /**
-   * Lists messages below the editor; each one with a position jumps there.
-   * @param {{ message: string, line: number, column: number }[]} items
+   * Lists messages below the editor; each one with a position jumps there. A
+   * message of severity warning leaves the area in the state its summary or
+   * its other messages give.
+   * @param {{ message: string, line: number, column: number, severity?: string }[]} items
    * @param {string} [summary]
    */
   function showMessages(items, summary = "") {
     writeStatus(() => listMessages(items, summary));
   }
 
-  /** @param {{ message: string, line: number, column: number }[]} items @param {string} summary */
+  /** @param {{ message: string, line: number, column: number, severity?: string }[]} items @param {string} summary */
   function listMessages(items, summary) {
     area.replaceChildren();
-    area.dataset.state = items.length ? "error" : summary ? "ok" : "";
+    area.dataset.state = items.some((item) => item.severity !== "warning") ? "error" : summary ? "ok" : "";
     if (summary) area.append(Object.assign(document.createElement("p"), { textContent: summary }));
     if (!items.length) return;
     const list = document.createElement("ul");

@@ -109,10 +109,12 @@ export function ask({ title, text, choices }) {
 
 /**
  * Fills a result list with one button per item; choosing one marks it as
- * pressed, unmarks earlier choices within `scope`, and hands its id on.
+ * pressed, unmarks earlier choices within `scope`, and hands its id on with
+ * the item, which may carry more than the list shows.
+ * @template {{ id: string, title: string, meta: string }} Item
  * @param {HTMLElement} list @param {HTMLElement} scope
- * @param {{ id: string, title: string, meta: string }[]} items
- * @param {(id: string) => void} onPick
+ * @param {Item[]} items
+ * @param {(id: string, item: Item) => void} onPick
  */
 export function renderResults(list, scope, items, onPick) {
   list.replaceChildren();
@@ -123,7 +125,7 @@ export function renderResults(list, scope, items, onPick) {
     b.addEventListener("click", () => {
       for (const other of scope.querySelectorAll(".result")) other.removeAttribute("aria-pressed");
       b.setAttribute("aria-pressed", "true");
-      onPick(item.id);
+      onPick(item.id, item);
     });
     const li = document.createElement("li");
     li.append(b);

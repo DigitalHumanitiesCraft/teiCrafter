@@ -7,7 +7,8 @@
 
 import { Decoration, EditorView, StateEffect, StateField } from "../vendor/codemirror/codemirror.js";
 import { entryFor, wrapping } from "./actions.js";
-import { findElement, readAttribute, referenceEnd, scan, textProblem } from "./lib/xmlscan.js";
+import { findElement, readAttribute, referenceEnd, scan } from "./lib/xmlscan.js";
+import { passageAt } from "./menu.js";
 import { unreadable } from "./state.js";
 import { t } from "./labels.js";
 
@@ -358,18 +359,20 @@ function refusal(raw, actions, values) {
  * Where a proposal stands in the text: at its offsets when the text there is
  * still the proposed one, else at the occurrence whose context matches best,
  * else at its numbered occurrence. A passage counts from the start tag of the
- * first body on, so a later text of a group and the back count as well. One
- * that is not character data, or that crosses markup other than empty
- * line-break elements, cannot be marked and is not placed; one the scanner
- * cannot read up to gets the reason instead.
+ * first body on, so a later text of a group and the back count as well. It
+ * is placed where an action could wrap it as a selection, by the rule of
+ * passages (passageAt), so its boundaries move over the tags of the elements
+ * it would cut and the markup it holds is what the edition admits; one that
+ * is no passage is not placed, and one the scanner cannot read up to gets the
+ * reason instead.
  * @param {any} raw @param {string} text with line breaks as \n
- * @param {{ scanned: import("./lib/xmlscan.js").Scan, bodyFrom: number, unreadFrom: number, crossable: string }} place
+ * @param {{ scanned: import("./lib/xmlscan.js").Scan, bodyFrom: number, unreadFrom: number, passage: import("./menu.js").PassageRules }} place
  *   the scan of `text`, where the first body's content starts (-1 without
- *   one), where reading stopped before it (-1 if it did not) and the name of
- *   the line-break element a passage may span
+ *   one), where reading stopped before it (-1 if it did not) and the rules of
+ *   passages of the edition
  * @returns {{ from: number, to: number } | { why: string } | null}
  */
-function anchor(raw, text, { scanned, bodyFrom, unreadFrom, crossable }) {
+function anchor(raw, text, { scanned, bodyFrom, unreadFrom, passage }) {
   const lf = (/** @type {unknown} */ s) => (typeof s === "string" ? s.replace(/\r\n?/g, "\n") : "");
   const wanted = lf(raw.text);
   const offsets = raw.offset ?? raw.range;
@@ -392,23 +395,24 @@ function anchor(raw, text, { scanned, bodyFrom, unreadFrom, crossable }) {
   if (unreadFrom >= 0) return { why: unreadable(text, unreadFrom) };
   if (bodyFrom < 0 || from < bodyFrom) return null;
   if (scanned.error && to > scanned.error.at) return { why: unreadable(text, scanned.error.at) };
-  if (textProblem(scanned, from, to, crossable)) return null;
-  return { from, to };
+  const p = passageAt(scanned, from, to, passage);
+  return p.problem ? null : { from: p.from, to: p.to };
 }
 
 /**
  * Reads a proposal file for the open document.
  * @param {any} json the parsed file
  * @param {string} text the document with line breaks as \n, whose positions are the editor's
- * @param {{ documentId: string, actions: import("./actions.js").LoadedAction[], values?: ValuesCheck, lineBreak?: string }} options
+ * @param {{ documentId: string, actions: import("./actions.js").LoadedAction[], values?: ValuesCheck, passage?: import("./menu.js").PassageRules }} options
+ *   `passage` the rules of passages as the action menu applies them, by default only the line-break element lb
  * @returns {{ placed: Proposal[], stale: { id: string, text: string }[], refused: { id: string, why: string }[], producer: string }}
  */
-export function readProposals(json, text, { documentId, actions, values, lineBreak = "lb" }) {
+export function readProposals(json, text, { documentId, actions, values, passage = { only: ["lb"], blocks: [] } }) {
   if (!json || typeof json !== "object" || !Array.isArray(json.proposals)) throw new Error(t("proposals.notAFile"));
   if (json.document && documentId && json.document !== documentId) throw new Error(t("proposals.otherDocument", { document: json.document, opened: documentId }));
   const scanned = scan(text);
   const body = findElement(scanned, ["body"]);
-  const place = { scanned, bodyFrom: body.element?.start.to ?? -1, unreadFrom: body.element ? -1 : body.at, crossable: lineBreak };
+  const place = { scanned, bodyFrom: body.element?.start.to ?? -1, unreadFrom: body.element ? -1 : body.at, passage };
   /** @type {Proposal[]} */
   const placed = [];
   const stale = [];

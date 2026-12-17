@@ -12,8 +12,11 @@ import { readAttribute, readTag, scan } from "./lib/xmlscan.js";
 import { t } from "./labels.js";
 
 /**
- * @typedef {{ label: string, address: string, problem: string }} TeiPage the
+ * @typedef {{ id: string, n: string }} SurfaceRef the surface that holds the image of a page
+ * @typedef {{ label: string, address: string, problem: string, surface: SurfaceRef | null }} TeiPage the
  *   address as the document writes it, "" with the reason where it names none
+ * @typedef {(url: string, surface: SurfaceRef | null) => string | null} ImageService
+ *   the address of the IIIF Image API description that shows the image of a graphic, or null
  * @typedef {{ file: File | Blob, path: string }} FolderFile path is relative
  *   to the parent of the opened folder, with "/" between its parts
  * @typedef {{ label: string, tileSource: string | object | null, problem: string, name: string, address: string, local?: string, note?: string }} Page
@@ -74,7 +77,7 @@ export function teiPages(text) {
   const { tokens } = scan(text);
   /** @type {{ id: string, start: string, url: string, n: string }[]} */
   const surfaces = [];
-  /** @type {Map<string, string>} graphic xml:id to its url */
+  /** @type {Map<string, { url: string, surface: SurfaceRef | null }>} graphic xml:id to its url and surface */
   const graphics = new Map();
   /** @type {string[]} */
   const open = [];
@@ -97,7 +100,7 @@ export function teiPages(text) {
       } else if (name === "graphic") {
         const url = valueAt(text, t.from, "url");
         const id = valueAt(text, t.from, "xml:id");
-        if (id && url) graphics.set(id, url);
+        if (id && url) graphics.set(id, { url, surface: surface ? { id: surface.id, n: surface.n } : null });
         if (surface && !surface.url) surface.url = url;
       }
     }
@@ -107,12 +110,13 @@ export function teiPages(text) {
   const byId = new Map(surfaces.filter((s) => s.id).map((s) => [s.id, s]));
   /** @type {TeiPage[]} */
   const pages = [];
+  const ref = (/** @type {{ id: string, n: string }} */ s) => ({ id: s.id, n: s.n });
   let tied = 0;
   for (const m of text.matchAll(/<pb[\s/>]/g)) {
     const at = m.index ?? 0;
     const label = String(pages.length + 1);
     if (!readTag(text, at).tag) {
-      pages.push({ label, address: "", problem: TEXT.unreadable(label) });
+      pages.push({ label, address: "", problem: TEXT.unreadable(label), surface: null });
       continue;
     }
     const n = valueAt(text, at, "n") || label;
@@ -122,23 +126,24 @@ export function teiPages(text) {
       tied++;
       const target = facs.slice(1);
       const s = byId.get(target);
-      if (s) pages.push({ label: n, address: s.url, problem: s.url ? "" : TEXT.noGraphic(n, target) });
-      else if (graphics.has(target)) pages.push({ label: n, address: /** @type {string} */ (graphics.get(target)), problem: "" });
-      else pages.push({ label: n, address: "", problem: TEXT.noTarget(n, target) });
+      const g = graphics.get(target);
+      if (s) pages.push({ label: n, address: s.url, problem: s.url ? "" : TEXT.noGraphic(n, target), surface: ref(s) });
+      else if (g) pages.push({ label: n, address: g.url, problem: "", surface: g.surface });
+      else pages.push({ label: n, address: "", problem: TEXT.noTarget(n, target), surface: null });
     } else if (facs) {
       tied++;
-      pages.push({ label: n, address: facs, problem: "" });
+      pages.push({ label: n, address: facs, problem: "", surface: null });
     } else {
       const s = id ? surfaces.find((x) => x.start === `#${id}`) : undefined;
       if (s) tied++;
-      pages.push(s ? { label: n, address: s.url, problem: s.url ? "" : TEXT.noGraphic(n, s.id) } : { label: n, address: "", problem: TEXT.none(n) });
+      pages.push(s ? { label: n, address: s.url, problem: s.url ? "" : TEXT.noGraphic(n, s.id), surface: ref(s) } : { label: n, address: "", problem: TEXT.none(n), surface: null });
     }
   }
   if (tied) return pages;
   if (!surfaces.length) return null;
   return surfaces.map((s, i) => {
     const label = s.n || String(i + 1);
-    return { label, address: s.url, problem: s.url ? "" : TEXT.noGraphic(label, s.id || label) };
+    return { label, address: s.url, problem: s.url ? "" : TEXT.noGraphic(label, s.id || label), surface: ref(s) };
   });
 }
 
@@ -214,25 +219,44 @@ const fileName = (address) => pathParts(address).at(-1) ?? address;
 /**
  * The pages of a document for the viewer, each with its image or the
  * sentence that says why it has none, and the object addresses made for
- * files of the folder, which the caller revokes.
+ * files of the folder, which the caller revokes. An image the image service
+ * of the edition shows is loaded from there, unless the image of a file of
+ * the computer lies in the opened folder.
  * @param {TeiPage[]} pages @param {string | null} base @param {{ name: string, files: FolderFile[] } | null} folder
- * @returns {{ pages: Page[], made: string[], needsFolder: boolean }}
+ * @param {ImageService} [imageService]
+ * @returns {{ pages: Page[], made: string[], needsFolder: boolean, folderHelps: boolean }}
+ *   `folderHelps` where an image the service shows could come from a folder as well
  */
-export function viewerPages(pages, base, folder) {
+export function viewerPages(pages, base, folder, imageService = () => null) {
   /** @type {string[]} */
   const made = [];
   let needsFolder = false;
-  const out = pages.map(({ label, address, problem }) => {
+  let folderHelps = false;
+  const out = pages.map(({ label, address, problem, surface }) => {
     const page = { label, tileSource: /** @type {string | object | null} */ (null), problem, name: address ? fileName(address) : "", address };
     if (problem) return page;
     const place = placeOf(address, base);
+    const answer = imageService(address, surface ?? null);
+    const service = typeof answer === "string" ? answer : "";
+    const inFolder = "path" in place && folder ? matchInFolder(place.path, folder.files) : null;
+    if (service && !(inFolder && "file" in inFolder)) {
+      // A folder could show this image instead, without a network connection.
+      if ("path" in place) folderHelps = true;
+      // The address comes from code of the edition but is built from text of the document.
+      const served = placeOf(service, base);
+      // The page names the address it asks, so that an image that does not load is named by it.
+      if ("url" in served) return { ...page, tileSource: served.url, address: served.url };
+      if ("scheme" in served) return { ...page, problem: TEXT.scheme(label, served.scheme) };
+      needsFolder = true;
+      return { ...page, problem: TEXT.folder(label, address) };
+    }
     if ("scheme" in place) return { ...page, problem: TEXT.scheme(label, place.scheme) };
     if ("url" in place) return { ...page, tileSource: { type: "image", url: place.url } };
     if (!folder) {
       needsFolder = true;
       return { ...page, problem: TEXT.folder(label, address) };
     }
-    const match = matchInFolder(place.path, folder.files);
+    const match = /** @type {ReturnType<typeof matchInFolder>} */ (inFolder);
     if (!("file" in match)) {
       if (match.candidates.length) return { ...page, problem: TEXT.ambiguous(label, address, match.candidates.map((c) => c.path).sort()) };
       // Letter case counts as it does on the web server of an edition, though a disk of Windows or macOS ignores it.
@@ -243,7 +267,7 @@ export function viewerPages(pages, base, folder) {
     made.push(url);
     return { ...page, tileSource: { type: "image", url }, local: match.file.path, note: leavesFolder(place.path) ? TEXT.outside(label, address) : "" };
   });
-  return { pages: out, made, needsFolder };
+  return { pages: out, made, needsFolder, folderHelps };
 }
 
 /**
@@ -256,17 +280,19 @@ export function viewerPages(pages, base, folder) {
  *   viewer: ReturnType<typeof import("./viewer.js").createViewer>,
  *   element: HTMLElement, status: (state: "" | "error", message: string) => void,
  *   folderButton: HTMLButtonElement, folderInput: HTMLInputElement,
- *   onLoaded: (labels: string[]) => void,
+ *   onLoaded: (labels: string[]) => void, imageService?: ImageService,
  * }} options `element` is the viewer, whose name says the page and its image,
  *   `onLoaded` gets the page labels once pages stand in the viewer
  */
-export function createTeiFacsimile({ viewer, element, status, folderButton, folderInput, onLoaded }) {
+export function createTeiFacsimile({ viewer, element, status, folderButton, folderInput, onLoaded, imageService }) {
   /** @type {{ name: string, files: FolderFile[] } | null} */
   let folder = null;
   /** @type {string[]} */
   let made = [];
   /** @type {Page[]} */
   let pages = [];
+  /** The surface of each page, for its zones. @type {(SurfaceRef | null)[]} */
+  let surfaces = [];
   /** The document the pages are built for, null while another source or none shows. @type {{ base: string | null, key: string } | null} */
   let shown = null;
   /** The text the pages were last built from, for a folder chosen afterwards. */
@@ -281,15 +307,16 @@ export function createTeiFacsimile({ viewer, element, status, folderButton, fold
   function build(text, base) {
     const found = teiPages(text);
     if (!found) return false;
+    surfaces = found.map((p) => p.surface);
     const key = JSON.stringify([found, base, folder?.files.length ?? -1]);
     if (shown?.key === key) return true;
     const index = viewer.index;
     revoke();
-    const built = viewerPages(found, base, folder);
+    const built = viewerPages(found, base, folder, imageService);
     made = built.made;
     pages = built.pages;
     shown = { base, key };
-    folderButton.hidden = base !== null || !(built.needsFolder || folder);
+    folderButton.hidden = base !== null || !(built.needsFolder || built.folderHelps || folder);
     onLoaded(pages.map((p) => p.label));
     viewer.load(pages);
     if (index > 0) viewer.show(index);
@@ -328,12 +355,21 @@ export function createTeiFacsimile({ viewer, element, status, folderButton, fold
     clear() {
       revoke();
       pages = [];
+      surfaces = [];
       shown = null;
       folderButton.hidden = true;
       element.setAttribute("aria-label", t("view.facsimile"));
     },
     get active() {
       return shown !== null;
+    },
+    /** The text the pages were last built from, with the companions in place. */
+    get text() {
+      return lastText;
+    },
+    /** The surface that holds the image of the page at `index`, null where none does or this source does not show. @param {number} index */
+    surfaceAt(index) {
+      return (shown && pages[index]?.tileSource && surfaces[index]) || null;
     },
     /** The sentence for an image of the current page that did not load, or "" where this source does not show. */
     failed() {

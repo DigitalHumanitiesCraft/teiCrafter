@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TEI xmlns="http://www.tei-c.org/ns/1.0" xmlns:xi="http://www.w3.org/2001/XInclude">
+  <teiHeader>
+    <fileDesc>
+      <titleStmt>
+        <title>Ein Buch mit Begleitdateien, erfunden für die Tests</title>
+      </titleStmt>
+      <publicationStmt>
+        <p>Testdaten von teiCrafter, CC BY 4.0.</p>
+      </publicationStmt>
+      <sourceDesc>
+        <p>Erfunden.</p>
+      </sourceDesc>
+    </fileDesc>
+  </teiHeader>
+  <xi:include href="kodex-buch.facs.xml"/>
+  <text>
+    <body>
+      <pb n="1v" facs="#page_10"/>
+      <p><lb facs="#line_10_1"/>Hier beginnt das Buch
+        <lb facs="#line_10_2"/>mitten im Kodex.</p>
+      <pb n="2r" facs="#page_11"/>
+      <p><lb facs="#line_11_1"/>Die zweite Seite des <anchor xml:id="stelle_1"/>Buches.</p>
+    </body>
+  </text>
+  <xi:include href="kodex-buch.app.xml"/>
+</TEI>

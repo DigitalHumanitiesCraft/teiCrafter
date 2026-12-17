@@ -11,7 +11,7 @@ This repository holds the teiCrafter editor core under `docs/core/` and the know
 
 ## Slot contract
 
-- An edition is the default export of `docs/edition/edition.js`. Each property is a slot, described in `docs/core/edition.schema.json`. A slot that is absent switches its feature off, except `otherElements` and `newDocument`, which are on unless set to `false`.
+- An edition is the default export of `docs/edition/edition.js`. Each property is a slot, described in `docs/core/edition.schema.json`. A slot that is absent switches its feature off, except `otherElements` and `newDocument`, which are on unless set to `false`, and `xmlView.completeEndTags`, which keeps end tags completed unless set to `false`.
 - A slot takes data where data suffice and a pure function where a transformation is needed. A slot marked `x-function` takes such a function.
 - The registry `docs/edition/actions.json` describes a kind of mark by `element` and optional `fixed` attribute values, with one rule per attribute (`name`, `label`, `kind`, `values`, `registers`, `authorities`, `required`, `ask`) and `requireOne` groups. `wraps: false` makes it describe only elements the text already holds. `docs/core/js/actions.js` refuses an unknown key. What a rule leaves out, the kind of value, one value or several, the allowed values and the description, `docs/core/js/schema.js` takes from the RELAX NG schema of the edition ([architecture](knowledge/architecture.md#attribute-rule-and-value-editor)).
 - A change of `edition.schema.json`, of the registry form or of the meaning of a slot is a change of the edition contract and stands apart in [CHANGELOG.md](CHANGELOG.md).
@@ -38,7 +38,14 @@ Run from the root after `npm ci`. Python with lxml 5.4.0 is needed for the fidel
 - A correction closes with a regression test that failed before the correction ([testing](knowledge/testing.md)).
 - Before generating or changing the interface, read [knowledge/design.md](knowledge/design.md). The tokens live in `docs/core/css/app.css`. The core ships its interface texts in English and German.
 - No new dependency, no runtime CDN, no framework, no build step for `docs/`.
-- Versions below 1.0 are working states numbered by Semantic Versioning with one of the words built, reviewed or validated, and no feature is planned for a 0.x version ([project](knowledge/project.md#completion-of-version-10)). Every version has a section in CHANGELOG.md. Tags and releases are set by the operator.
+
+## Versions, issues and commits
+
+- Versions follow Semantic Versioning, and each has a section in [CHANGELOG.md](CHANGELOG.md) with its review state, built, reviewed or validated. Below 1.0 a new ability or a change of the edition contract raises the second number, and a correction alone raises the third ([project](knowledge/project.md#completion-of-version-10)).
+- A released number names one state of the core. The first commit that changes `docs/core/` after a release sets the next number with the ending `-dev`, as `0.5.0-dev`, in `docs/core/VERSION.json` and `package.json`, and opens the section Unreleased in the changelog. A later change that needs a higher number raises it before the release. README and CITATION.cff keep naming the released version until the next release. `test/unit/version.test.mjs` compares these places, and once the tag of a version exists, it compares the hash list of the core with the one of the tag.
+- A commit of its own with the message `Release X.Y.Z` sets the number in all places and dates the section of the changelog. It is pushed when `npm run check` passes. Once the workflow is green on that commit, the operator sets the tag `vX.Y.Z` and the release, below 1.0 as a pre-release with the review state.
+- A planned change of the core is an issue, and the milestone of the issue is the version it is meant for. The commit that completes it names it, as `Fixes #12`. A commit without an issue is fine for corrections of texts and for maintenance. The journal records decisions with their reasons and does not repeat the issue list.
+- Issues, commit messages and every commit that is pushed are public. Details of a private edition are stated generally before they are committed, because a later correction leaves them in the history.
 
 ## Before a push
 
@@ -55,7 +62,7 @@ Run from the root after `npm ci`. Python with lxml 5.4.0 is needed for the fidel
 
 ## Knowledge base
 
-- Documents in `knowledge/` follow the convention for Promptotyping Documents, standard Markdown with YAML frontmatter (title, project, method, template, status, created, updated, and topics, language, related). [INDEX.md](knowledge/INDEX.md#documentation-maintenance) owns the version policy.
+- Documents in `knowledge/` follow the convention for Promptotyping Documents, standard Markdown with YAML frontmatter (title, project, method, template, status, created, updated, and topics, language, related). [INDEX.md](knowledge/INDEX.md#documentation-maintenance) owns the version of the shared documentation schema.
 - They describe patterns, decisions, constraints and mechanisms, and leave out surface details the artefact shows on sight. Test and proof counts appear in no knowledge document, since the test run is their only record. A figure that matters lives in exactly one owning document, and every other mention links to it.
 - They describe the current state only. History belongs in `journal.md` and in Git, and dated provenance of decisions only where it is the document's function, in the journal, the fixed decisions of `project.md` and the decision record `variant-common-core.md`.
 - After a session with code changes, update the affected documents.

@@ -32,14 +32,15 @@ teiCrafter
   template/knowledge/        the knowledge skeleton of an edition project
 
 Editions on the core, each in a repository of its own
-  szd-teiCrafter        runs on the core of version 0.2.0
-  account book          trial edition, set up from the guide and not kept
-  language corpus       trial edition
-  hersch-teiCrafter     after version 1.0
+  szd-teiCrafter            runs on a copy of the core since 2026-12-17
+  wenzelsbibel-teiCrafter   moves onto the core (operator, 2026-12-17)
+  account book              trial edition, set up from the guide and not kept
+  language corpus           trial edition
+  hersch-teiCrafter         after version 1.0
 
-Separate editors, copied from the SZD editor at a named commit
-  wenzelsbibel-teiCrafter    own configuration and modules
-  hersch-teiCrafter          local, until it takes over the core
+Separate editors, copied from the SZD editor
+  wenzelsbibel-teiCrafter   its present editor, until the move is accepted
+  hersch-teiCrafter         local, until it takes over the core
 ```
 
 ## Setting up an edition
@@ -109,20 +110,19 @@ All three save in every state, run without a build step and use a German interfa
 
 ## Observed derivations
 
-Two editors were derived from the SZD editor before the core existed. They are separate products and describe no part of the core. The gallery of derivations on the start page of the frozen application left the current state with it.
+The SZD editor is the starting state of the core, and two editors were derived from it before the core existed. The SZD editor now runs on a copy of the core, the Wenzelsbibel becomes an edition of it, and the Hersch editor stays separate until after version 1.0. What their own code did before a move onto the core is no statement about the core. The gallery of derivations on the start page of the frozen application left the current state with it.
 
-### Wenzelsbibel, standalone editor
+### Wenzelsbibel
 
-- It was a Git fork of this repository until 2026-11-06 and is since then a copy of the szd-teiCrafter editor at a named commit without shared Git history.
-- It took over the static application without a build step, the source and text views, byte-exact saving into the clone, background validation, the working state in `revisionDesc` and the facsimile viewer. It copies the scanner of the core at commit `cf5a6fc`.
-- Its own parts are its knowledge base, configuration and action register, the word model of the codex, book files with companion documents, a project Schematron with an editing and a review phase, and private edition data.
-- It has no model proposals and sets register links inline on the words.
-- It stays separate because its team decides the data model and acceptance and changes a static application itself, and its project decided not to maintain a core shared with the SZD editor. It can take over the [library layer](architecture.md#library-layer).
-- Its `knowledge/specification.md` and `knowledge/integration.md` are the source of truth.
+The operator decided on 2026-12-17 that wenzelsbibel-teiCrafter becomes an edition of this core and keeps no code of the SZD editor it was copied from ([journal](journal.md#2026-12-17--decided--the-wenzelsbibel-becomes-an-edition-of-the-core), [fixed decisions](project.md#fixed-decisions)). A comparison of its editor with the core found that the core covered the generic layer, from opening and byte-exact saving to validation and acceptance, and none of what defines the edition. The core therefore gained general slots, each with a second user among the trial and test editions of this repository, for passages of complete elements, the layout of a manuscript, other documents and their images, project rules, companion documents, a working state per division, going to a passage, opened folders, words, a stand-off apparatus and a register the person writes. The [changelog](../CHANGELOG.md) lists them under Unreleased, and the [specification](specification.md#requirements-of-the-core) states each with its acceptance.
 
-### teiCrafter SZD, standalone editor
+The move is made in the repository of the edition, which takes `docs/core/` as an unchanged copy and fills `docs/edition/edition.js` with the slot values the packages reported. It is accepted when a save of an unedited and of an edited book in the core gives the same bytes as the present editor of the edition, at a commit of that editor the repository of the edition names. Where the core departs from that editor, the [known deviations](specification.md#known-deviations-of-the-starting-state) say so. The team of the edition keeps its data model and its acceptance, and its own knowledge base is the source of truth for the edition.
 
-- It is a standalone editor for freely licensed Stefan Zweig Digital documents with its own published site. Its commit `2db102b` is the starting state of the core, and its edition is the SZD test edition of this repository.
+The present editor was a Git fork of this repository until 2026-11-06 and since then a copy of the szd-teiCrafter editor, made at a commit its own repository records and without shared Git history. It copies the scanner of the core at commit `cf5a6fc`.
+
+### teiCrafter SZD
+
+- It is the editor of freely licensed Stefan Zweig Digital documents with its own published site. Its commit `2db102b` is the starting state of the core, and its edition is the SZD test edition of this repository. Since 2026-12-17 it runs on a copy of the core, whose version its `docs/core/VERSION.json` names, and the [takeover](plan.md#takeover-by-szd-teicrafter) is not yet complete.
 - Its repository is [DigitalHumanitiesCraft/szd-teiCrafter](https://github.com/DigitalHumanitiesCraft/szd-teiCrafter). The [core README](../docs/core/README.md#provenance) cannot name that repository, because the structure check refuses the name of an edition in every file of the core.
 - From the frozen application it took over libxml2-wasm 0.7.1 and TEI P5 4.11.0 `tei_all.rng`, CodeMirror 6 bundled once with esbuild, OpenSeadragon, the byte-fidelity rule and the lessons on `sliceDoc`, editor theming and the pending check before save.
 - It was built so that project partners run and host the editor without a toolchain, interrupted work stays in the repository where Git keeps it, and visibility instead of a gate keeps unfinished and finished files apart (operator, 2026-10-30).

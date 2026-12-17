@@ -6,7 +6,7 @@ import { loadActions } from "../../docs/core/js/actions.js";
 import { openWorkFor } from "../../docs/core/js/openwork.js";
 import source from "../editions/szd/edition/edition.js";
 import { openSpots } from "../../docs/core/js/state.js";
-import { labelReferenceProblems, referenceProblems } from "../../docs/core/js/tei.js";
+import { labelReferenceProblems, pointerTargets, referenceProblems } from "../../docs/core/js/tei.js";
 
 const reviewed = readFileSync(new URL("../evidence/review/o_szd.1222/o_szd.1222.geprueft.tei.xml", import.meta.url), "utf8");
 const actions = loadActions(JSON.parse(readFileSync(new URL("../editions/szd/edition/actions.json", import.meta.url), "utf8")));
@@ -71,4 +71,54 @@ test("opening counts distinguish repeated instances of the same broken pointer",
   const problems = labelReferenceProblems(referenceProblems(prefix + tag + tag + close), initial);
   assert.ok(problems[0].message.endsWith("Seit dem Öffnen hinzugekommen."));
   assert.ok(problems[1].message.endsWith("Beim Öffnen vorhanden."));
+});
+
+// TC-VAL-07: pointers whose targets lie in another document of the edition.
+const OUTSIDE = [
+  '<TEI xmlns="http://www.tei-c.org/ns/1.0"><text><body>',
+  '<pb n="10r" facs="#page_10"/>',
+  '<p><lb facs="#line_1"/>a<lb facs="#line_2"/>b</p>',
+  '<p xml:id="page_x" facs="#nowhere">c</p>',
+  '<pb facs="#page_x"/>',
+  '</body></text></TEI>',
+].join("\n");
+const codexPointers = (/** @type {string} */ pointer) => /^#(page|line)_/.test(pointer);
+
+test("TC-VAL-07 without a rule of the edition every pointer must resolve in the open document", () => {
+  assert.deepEqual(referenceProblems(OUTSIDE).map(({ line, severity }) => [line, severity]), [[2, "error"], [3, "error"], [3, "error"], [4, "error"], [5, "error"]]);
+});
+
+test("TC-VAL-07 a pointer the edition places in another document is neither missing nor trusted: it is counted as not checked, and a local target of the wrong kind stays an error", () => {
+  const problems = referenceProblems(OUTSIDE, { external: codexPointers });
+  assert.deepEqual(problems.map(({ line, severity }) => [line, severity]), [[2, "info"], [4, "error"], [5, "error"]]);
+  assert.match(problems[0].message, /3 Verweise/);
+  assert.match(problems[0].message, /#page_10/);
+  assert.equal(problems[0].key, JSON.stringify(["external"]), "one finding for all of them, present on opening as long as any is");
+  // The rule receives each pointer with its element and attribute.
+  /** @type {unknown[]} */
+  const asked = [];
+  referenceProblems(OUTSIDE, { external: (pointer, where) => (asked.push([pointer, where]), false) });
+  assert.deepEqual(asked[0], ["#page_10", { element: "pb", attribute: "facs" }]);
+  // A pb may name one target in another document by its address as well.
+  assert.deepEqual(referenceProblems(OUTSIDE.replace("#page_10", "faksimile.xml#page_10"), { external: (p) => p.includes("#page_") || codexPointers(p) }).map(({ line, severity }) => [line, severity]), [[2, "info"], [4, "error"], [5, "error"]]);
+});
+
+test("TC-VAL-07 the identifiers of another document resolve its pointers with their kind, and one missing there is an error", () => {
+  const companion = '<facsimile xmlns="http://www.tei-c.org/ns/1.0"><surface xml:id="page_10"><zone xml:id="line_1"/></surface><zone xml:id="line_2"/></facsimile>';
+  const targets = pointerTargets(companion);
+  assert.equal(targets.get("page_10"), "surface");
+  assert.equal(targets.get("line_1"), "zone");
+  assert.deepEqual(referenceProblems(OUTSIDE, { external: codexPointers, targets }).map(({ line, severity }) => [line, severity]), [[4, "error"], [5, "error"]]);
+  const without = pointerTargets(companion.replace('<zone xml:id="line_2"/>', ""));
+  const problems = referenceProblems(OUTSIDE, { external: codexPointers, targets: without });
+  assert.deepEqual(problems.map(({ line, severity }) => [line, severity]), [[3, "error"], [4, "error"], [5, "error"]]);
+  assert.match(problems[0].message, /#line_2/);
+  // The identifiers of the other document resolve only what the rule places there, and a pointer with an address by the identifier after its #.
+  assert.equal(referenceProblems(OUTSIDE, { targets }).filter(({ severity }) => severity === "error").length, 5);
+  assert.deepEqual(referenceProblems(OUTSIDE.replace("#line_1", "faksimile.xml#line_1"), { external: (p) => p.includes("#line_") || codexPointers(p), targets }).map(({ line }) => line), [4, 5]);
+  assert.deepEqual(referenceProblems(OUTSIDE.replace("#line_1", "faksimile.xml#line_9"), { external: (p) => p.includes("#line_") || codexPointers(p), targets }).map(({ line }) => line), [3, 4, 5]);
+  // A rule that answers with anything but true, such as a promise, places nothing outside.
+  assert.equal(referenceProblems(OUTSIDE, { external: async () => true }).filter(({ severity }) => severity === "error").length, 5);
+  // A page break that names a zone of the other document names no page.
+  assert.deepEqual(referenceProblems(OUTSIDE.replace("#page_10", "#line_1"), { external: codexPointers, targets }).map(({ line }) => line), [2, 4, 5]);
 });

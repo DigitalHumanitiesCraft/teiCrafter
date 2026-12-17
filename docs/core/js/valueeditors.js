@@ -8,19 +8,24 @@
 
 import { dateContext, isBareDay, isIsoDate, parseDate, unreadPart } from "./dates.js";
 import { explanation, WORDS } from "./explain.js";
-import { cleanQuery, documentEntries, registerEntry, searchEntries, searchRegister } from "./register.js";
-import { elementEnd, readAttribute, scan } from "./lib/xmlscan.js";
+import { cleanQuery, documentEntries, idOfRef, isFileRegister, isIdOf, refOf, registerEntry, searchEntries, searchRegister, withEntry } from "./register.js";
+import { elementEnd, passageRange, readAttribute, scan } from "./lib/xmlscan.js";
 import { arrowNavigation, renderResults, setStatus } from "./ui.js";
 import { list, t } from "./labels.js";
 
 /**
  * @typedef {import("./actions.js").Field} Field
- * @typedef {{
- *   label: string, file?: string, element?: string, name?: string, ignore?: string[], idExample?: string, explain?: string,
- *   ref?: (id: string) => string, idOf?: (ref: string) => string, isId?: (value: string) => boolean,
+ * @typedef {import("./register.js").RegisterSource & {
+ *   label: string, ignore?: string[], idExample?: string, explain?: string, panel?: boolean,
  *   choiceOf?: (entry: any) => string, metaOf?: (entry: any) => string[],
- * }} Register a register of the edition: a file of entries, or the elements
- *   with xml:id of the document that `element` selects, named by their child `name`
+ * }} Register a register of the edition: a file of entries, served or of the
+ *   computer, or the elements with xml:id of the document that `element`
+ *   selects, named by their child `name`
+ * @typedef {{
+ *   text: (name: string) => string | null, open: (r: Register) => Promise<string | null>, write: (name: string, text: string) => void,
+ * }} RegisterFiles the register files of the computer: the text of one by its
+ *   file name, null while it is not open, opening it from a click, and
+ *   handing a changed text to the next save
  * @typedef {{
  *   label: string, where?: string, idExample?: string, explain?: string, search?: (query: string, type: string, helpers: { fold: (s: string) => string }) => Promise<any[]>,
  *   isId: (value: string) => boolean, ref: (id: string) => string, idOf: (ref: string) => string,
@@ -31,6 +36,7 @@ import { list, t } from "./labels.js";
  *   registers: Record<string, Register>, authorities: Record<string, Authority>,
  *   fold: (s: string) => string, searchText: (text: string) => string,
  *   docText: () => string, documentDate: () => string | null, months?: Record<string, number>, completes?: boolean,
+ *   registerFiles?: RegisterFiles,
  * }} Sources what the editors read beyond the field: the registers and
  *   authorities of the edition, the folding of searches, the marked text as a
  *   query, the document and its date, the month names the edition adds to
@@ -49,8 +55,12 @@ import { list, t } from "./labels.js";
  * @typedef {{
  *   sel: { from: number, to: number, text: string }, current: Record<string, string> | null,
  *   sources: Sources, changed: () => void, chosen: () => void,
+ *   quote?: (from: number, to: number) => string,
+ *   setValue?: (name: string, value: string) => void,
  * }} Context the selection the dialog writes around, the values of the mark
- *   when it is changed, and the calls back to the dialog
+ *   when it is changed, the calls back to the dialog, how a part of the
+ *   document is named as the view draws it, and how one editor sets the
+ *   value of another attribute, as a chosen register entry sets its kind
  */
 
 /** Creates an element with properties and children. @param {string} tag @param {Record<string, any>} [props] @param {(Node | string)[]} [children] */
@@ -283,6 +293,15 @@ function dateEditor(fields, ctx) {
     const before = !own && isBareDay(ctx.sel.text) ? precedingDate(ctx.sources.docText(), ctx.sel.from) : null;
     const parsed = parseDate(ctx.sel.text, own ?? dateContext(before?.when), ctx.sources.months);
     part = parsed ? parsed.at : part;
+    // The date part is wrapped on its own only where it is a passage: its
+    // boundaries move over the tags of elements it would cut, as those of a
+    // word, and a part that still cuts one, or a reference, is not offered.
+    if (parsed) {
+      const p = passageRange(ctx.sel.text, part.from, part.to);
+      part = p.reason || p.cut || !p.text ? { from: 0, to: ctx.sel.text.length } : { from: p.from, to: p.to };
+    }
+    /** The date part as the view draws it. */
+    const shown = () => ctx.quote?.(ctx.sel.from + part.from, ctx.sel.from + part.to) ?? ctx.sel.text.slice(part.from, part.to);
     if (parsed?.form === "range" && inputs.from) {
       inputs.from.value = parsed.from;
       if (inputs.to) inputs.to.value = parsed.to;
@@ -300,11 +319,11 @@ function dateEditor(fields, ctx) {
     const rest = ctx.sel.text.slice(0, part.from) + ctx.sel.text.slice(part.to);
     const partial = around && /\d|(?<![\p{L}])[IVX]{1,4}(?![\p{L}])/u.test(rest.replace(/<[^>]*>/g, ""));
     trimRow.hidden = !around;
-    partText.textContent = parsed ? ctx.sel.text.slice(part.from, part.to) : "";
+    partText.textContent = parsed ? shown() : "";
     trim.checked = around && !partial;
     // Words or digits the rules did not read may change the date, as „um 1934“
     // or „Pfingsten 1934“ read as 1934: the proposal stays and says what it was read from.
-    note.textContent = parsed && unreadPart(ctx.sel.text, part) ? t("date.onlyRead", { part: ctx.sel.text.slice(part.from, part.to) }) : "";
+    note.textContent = parsed && unreadPart(ctx.sel.text, part) ? t("date.onlyRead", { part: shown() }) : "";
     // A day named alone rests on the date before it, which the person sees and confirms.
     if (parsed && before) note.textContent = before.words ? t("date.fromBeforeWords", { words: before.words, when: before.when }) : t("date.fromBefore", { when: before.when });
   }
@@ -386,14 +405,9 @@ function referenceEditor(f, ctx) {
   /** Counts the searches, so a late answer for an earlier query is dropped. */
   let asked = 0;
 
-  /** Each source the dialog resolves an identifier through, registers first. */
+  /** Each source the dialog resolves an identifier through, registers first: each takes an identifier it holds, in the form of its references. */
   const resolvers = [
-    ...registers.map((r) =>
-      r.file
-        ? { isId: r.isId ?? (() => false), ref: r.ref ?? ((/** @type {string} */ id) => id) }
-        : // A register of the document takes an identifier it holds, as "#id".
-          { isId: (/** @type {string} */ v) => documentEntries(ctx.sources.docText(), /** @type {any} */ (r)).some((e) => e.id === v), ref: r.ref ?? ((/** @type {string} */ id) => `#${id}`) },
-    ),
+    ...registers.map((r) => ({ isId: (/** @type {string} */ v) => isIdOf(r, v, ctx.sources.docText), ref: (/** @type {string} */ id) => refOf(r, id) })),
     ...authorities.map((a) => ({ isId: a.isId, ref: a.ref })),
   ];
   /** The references the typed identifiers stand for; null when one stands for none. */
@@ -414,7 +428,7 @@ function referenceEditor(f, ctx) {
       .filter(Boolean)
       .map((ref) => {
         for (const r of registers) {
-          const id = r.idOf?.(ref) ?? (!r.file && ref.startsWith("#") ? ref.slice(1) : "");
+          const id = idOfRef(r, ref);
           if (id) return id;
         }
         for (const a of authorities) {
@@ -426,8 +440,10 @@ function referenceEditor(f, ctx) {
       .join(" ");
   manual.value = ctx.current?.[f.name] ? idsOf(ctx.current[f.name]) : "";
 
-  const pick = (/** @type {string} */ id) => {
+  /** Takes a hit: its identifier, and the kind of a register entry into the attribute of its kind. @param {string} id @param {{ kind?: string, attribute?: string }} [of] */
+  const pick = (id, of = {}) => {
     manual.value = id;
+    if (of.kind && of.attribute) ctx.setValue?.(of.attribute, of.kind);
     ctx.changed();
     ctx.chosen();
   };
@@ -436,7 +452,7 @@ function referenceEditor(f, ctx) {
     try {
       const sections = await Promise.all(
         registers.map(async (r) => {
-          const hits = r.file ? await searchRegister(r.file, query.value, r.ignore) : searchEntries(documentEntries(ctx.sources.docText(), /** @type {any} */ (r)), query.value, r.ignore);
+          const hits = isFileRegister(r) ? await searchRegister(r, query.value, r.ignore) : searchEntries(documentEntries(ctx.sources.docText(), /** @type {any} */ (r)), query.value, r.ignore);
           return { r, hits };
         }),
       );
@@ -448,10 +464,12 @@ function referenceEditor(f, ctx) {
         ...sections.filter(() => !none).flatMap(({ r, hits }) => {
           const results = el("ul", { className: "results", id: fieldId(f.name, `register-${r.key}`) });
           const heading = el("h3", { className: "results-heading", textContent: hits.length ? r.label : t("reference.registerNoHits", { label: r.label }) });
+          // An entry of a register of several kinds names its kind, which choosing it sets.
+          const kindLabel = (/** @type {string | undefined} */ kind) => r.kinds?.values.find((v) => v.value === kind)?.label ?? kind;
           renderResults(
             results,
             box,
-            hits.map((h) => ({ id: r.choiceOf?.(h) ?? h.id, title: h.name, meta: (r.metaOf?.(h) ?? [h.dates, h.id]).filter(Boolean).join(", ") })),
+            hits.map((h) => ({ id: r.choiceOf?.(h) ?? h.id, title: h.name, meta: (r.metaOf?.(h) ?? [r.kinds ? kindLabel(h.kind) : "", h.dates, h.id]).filter(Boolean).join(", "), kind: h.kind, attribute: r.kinds?.attribute })),
             pick,
           );
           return [heading, results];
@@ -498,6 +516,8 @@ function referenceEditor(f, ctx) {
   arrowNavigation(box, ".result", query);
   manual.addEventListener("input", ctx.changed);
   if (registers.length) searchRegisters();
+  // A register the person writes offers a new entry where the search finds none that fits.
+  for (const r of registers) if (r.local && r.newEntry && ctx.sources.registerFiles) box.insertBefore(newEntryForm(r, f, ctx, { query, pick, done: searchRegisters, status }), manualLabel);
 
   return {
     names: [f.name],
@@ -515,11 +535,97 @@ function referenceEditor(f, ctx) {
 }
 
 /**
+ * The form of a new entry of a register the person writes, behind a button
+ * below the search: one field per field of the form the edition names, the
+ * kind as a choice of the kinds of the register, the name taken from the
+ * search. Adding opens the register file of the computer where it is not
+ * open yet, adds the entry to the text the next save writes, and chooses it.
+ * The entry is no edit of the document, so the undo of the document leaves it.
+ * @param {Register} r @param {Field} f @param {Context} ctx
+ * @param {{ query: HTMLInputElement, pick: (id: string, of?: { kind?: string, attribute?: string }) => void, done: () => Promise<void>, status: HTMLElement }} search
+ */
+function newEntryForm(r, f, ctx, { query, pick, done, status }) {
+  const files = /** @type {RegisterFiles} */ (ctx.sources.registerFiles);
+  const fields = r.newEntry ?? [];
+  const nameField = r.fields?.name ?? "name";
+  const open = el("button", { type: "button", className: "link", id: fieldId(f.name, "new"), textContent: t("register.newEntry", { label: r.label }) });
+  /** @type {Record<string, HTMLInputElement | HTMLSelectElement>} */
+  const inputs = {};
+  const rows = fields.map((x) => {
+    /** @type {HTMLInputElement | HTMLSelectElement} */
+    let input;
+    if (r.kinds && x.field === r.kinds.field) {
+      input = el("select", { id: fieldId(f.name, `new-${x.field}`) }, [el("option", { value: "", textContent: t("value.choose") }), ...r.kinds.values.map((v) => el("option", { value: v.value, textContent: v.label }))]);
+    } else input = el("input", { type: "text", id: fieldId(f.name, `new-${x.field}`), autocomplete: "off" });
+    if (x.required === false) /** @type {HTMLInputElement} */ (input).placeholder = t("register.optional");
+    inputs[x.field] = input;
+    return el("label", { className: "field" }, [el("span", { className: "field-label", textContent: x.label }), input]);
+  });
+  const message = el("p", { className: "field-message", id: fieldId(f.name, "new-message") });
+  message.setAttribute("role", "status");
+  const add = el("button", { type: "button", id: fieldId(f.name, "new-add"), textContent: t("register.add", { file: r.local }) });
+  const cancel = el("button", { type: "button", textContent: t("common.cancel") });
+  const form = el("div", { className: "new-entry", id: fieldId(f.name, "new-form") }, [...rows, message, el("div", { className: "toolbar" }, [add, cancel])]);
+  form.setAttribute("role", "group");
+  form.setAttribute("aria-label", t("register.newEntry", { label: r.label }));
+  form.hidden = true;
+  open.addEventListener("click", () => {
+    form.hidden = false;
+    open.hidden = true;
+    message.textContent = "";
+    // The name as searched, and the kind the mark has where it has one.
+    if (inputs[nameField] && !inputs[nameField].value) inputs[nameField].value = query.value.trim();
+    if (r.kinds && inputs[r.kinds.field] && !inputs[r.kinds.field].value) inputs[r.kinds.field].value = ctx.current?.[r.kinds.attribute] ?? "";
+    (fields.map((x) => inputs[x.field]).find((i) => !i.value) ?? inputs[fields[0].field])?.focus();
+  });
+  const close = () => {
+    form.hidden = true;
+    open.hidden = false;
+    open.focus();
+  };
+  cancel.addEventListener("click", close);
+  async function submit() {
+    message.textContent = "";
+    try {
+      // Opened from this click where it is not open yet, since a file dialog needs one.
+      const text = files.text(/** @type {string} */ (r.local)) ?? (await files.open(r));
+      if (text === null) return;
+      const values = Object.fromEntries(fields.map((x) => [x.field, inputs[x.field].value]));
+      const { text: next, entry } = withEntry(r, text, values);
+      files.write(/** @type {string} */ (r.local), next);
+      for (const input of Object.values(inputs)) input.value = "";
+      form.hidden = true;
+      open.hidden = false;
+      // The search runs again first, so it shows the new entry and its answer does not replace the confirmation.
+      await done();
+      setStatus(status, "", t("register.added", { id: entry.id, file: r.local }));
+      pick(r.choiceOf?.(entry) ?? entry.id, { kind: entry.kind, attribute: r.kinds?.attribute });
+    } catch (err) {
+      message.textContent = err instanceof Error ? err.message : String(err);
+    }
+  }
+  add.addEventListener("click", submit);
+  // Enter adds the entry, where it would otherwise write the mark of the dialog.
+  form.addEventListener("keydown", (/** @type {KeyboardEvent} */ e) => {
+    if (e.key === "Enter" && e.target instanceof HTMLInputElement) {
+      e.preventDefault();
+      submit();
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+    }
+  });
+  return el("div", { className: "new-entry-box" }, [open, form]);
+}
+
+/**
  * What a reference stands for, for the card: the register entry with its
  * dates, or the authority and its identifier, for each reference of the value.
- * @param {Field} f @param {string} value @param {Sources} sources
+ * In a register of several kinds the entry is the one of the kind the mark names.
+ * @param {Field} f @param {string} value @param {Sources} sources @param {Record<string, string>} [attrs] the attributes of the mark
  */
-export async function identify(f, value, sources) {
+export async function identify(f, value, sources, attrs = {}) {
   const parts = [];
   for (const ref of value.split(/\s+/).filter(Boolean)) {
     let said = "";
@@ -527,9 +633,9 @@ export async function identify(f, value, sources) {
     for (const key of f.registers) {
       const r = sources.registers[key];
       if (!r) continue;
-      const id = r.idOf?.(ref) ?? (!r.file && ref.startsWith("#") ? ref.slice(1) : "");
+      const id = idOfRef(r, ref);
       if (!id) continue;
-      const entry = r.file ? await registerEntry(r.file, id).catch(() => null) : (documentEntries(sources.docText(), /** @type {any} */ (r)).find((e) => e.id === id) ?? null);
+      const entry = isFileRegister(r) ? await registerEntry(r, id, r.kinds ? attrs[r.kinds.attribute] ?? "" : undefined).catch(() => null) : (documentEntries(sources.docText(), /** @type {any} */ (r)).find((e) => e.id === id) ?? null);
       // Several registers of the document read the same form "#id", so the one that holds the entry answers.
       if (!entry) {
         lone ||= id;
@@ -568,12 +674,8 @@ export function referenceProblem(f, value, sources) {
       f.registers.some((key) => {
         const r = sources.registers[key];
         if (!r) return false;
-        if (!r.file) {
-          const id = r.idOf?.(ref) ?? (ref.startsWith("#") ? ref.slice(1) : "");
-          return !!id && documentEntries(sources.docText(), /** @type {any} */ (r)).some((e) => e.id === id);
-        }
-        const id = r.idOf?.(ref) ?? "";
-        return !!id && (r.isId?.(id) ?? false) && (r.ref ?? ((/** @type {string} */ x) => x))(id) === ref;
+        const id = idOfRef(r, ref);
+        return !!id && isIdOf(r, id, sources.docText) && refOf(r, id) === ref;
       }) ||
       Object.keys(f.authorities).some((key) => {
         const a = sources.authorities[key];

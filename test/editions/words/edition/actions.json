@@ -1,0 +1,9 @@
+{
+  "actions": [
+    { "id": "person", "label": "Person", "key": "p", "element": "persName", "views": ["xml", "text"], "enabled": true },
+    { "id": "word", "label": "Wort", "key": "w", "element": "w", "wraps": false, "attributes": [{ "name": "lemma", "label": "Lemma", "kind": "text" }], "views": ["xml", "text"], "enabled": true },
+    { "id": "date", "label": "Datum", "key": "d", "element": "date", "attributes": [{ "name": "when", "label": "Datum", "kind": "date", "ask": true }], "views": ["xml", "text"], "enabled": true },
+    { "id": "unclear", "label": "Unsicher", "key": "u", "element": "unclear", "resolves": { "kind": "unclear", "label": "Unsichere Lesung", "marker": "^\\{(.+)\\}$" }, "views": ["xml", "text"], "enabled": true },
+    { "id": "punctuation", "label": "Satzzeichen", "key": "z", "element": "pc", "views": ["xml", "text"], "enabled": true }
+  ]
+}

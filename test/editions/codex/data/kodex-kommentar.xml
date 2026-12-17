@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TEI xmlns="http://www.tei-c.org/ns/1.0" xmlns:xi="http://www.w3.org/2001/XInclude">
+  <teiHeader>
+    <fileDesc>
+      <titleStmt>
+        <title>Ein Buch mit Kommentaren, erfunden für die Tests</title>
+      </titleStmt>
+      <publicationStmt>
+        <p>Testdaten von teiCrafter, CC BY 4.0.</p>
+      </publicationStmt>
+      <sourceDesc>
+        <p>Erfunden.</p>
+      </sourceDesc>
+    </fileDesc>
+  </teiHeader>
+  <text>
+    <body>
+      <p><anchor xml:id="start_1"></anchor>Der Schreiber begann die Zeile mit einem <anchor xml:id="start_2"></anchor>großen Zeichen<anchor xml:id="end_2"></anchor> und
+        <lb/>setzte das Wort <w><anchor xml:id="start_3"></anchor>zweimal<anchor xml:id="end_3"></anchor></w> nach <placeName>Prag</placeName>.<anchor xml:id="end_1"></anchor></p>
+      <p>Danach folgt eine Zeile ohne Kommentar.</p>
+    </body>
+  </text>
+  <xi:include href="kodex-kommentar.app.xml"/>
+</TEI>

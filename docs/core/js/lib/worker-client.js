@@ -119,6 +119,17 @@ export function createWorkerClient(spawn) {
 
   return {
     /**
+     * Ends the worker and answers the running and every waiting request as
+     * superseded, for a caller whose question no longer stands, such as a
+     * dialog that was closed; the next request starts a new worker.
+     */
+    cancel() {
+      for (const job of waiting.splice(0)) job.resolve(unchecked(job, "superseded"));
+      if (!running) return;
+      end();
+      finish(unchecked(running, "superseded"));
+    },
+    /**
      * @param {object} message what the worker is asked, without the identifier
      * @param {{ limit: number, key?: string }} options `limit` in milliseconds
      *   from the moment the request is sent to the worker; a request waiting

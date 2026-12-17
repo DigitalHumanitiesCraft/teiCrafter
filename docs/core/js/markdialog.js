@@ -15,6 +15,9 @@ import { $, arrowNavigation, renderResults, setStatus } from "./ui.js";
 import { editorFor, fieldId, inferredDate } from "./valueeditors.js";
 import { t } from "./labels.js";
 
+/** Why a wrap around markup is not written where the schema cannot be asked. */
+const noPlaceCheck = () => t("menu.notMarked", { reason: t("menu.noPlaceCheck") });
+
 /** The texts of the dialog for an element outside the registry, read when shown. */
 const OTHER = {
   get title() {
@@ -108,6 +111,9 @@ export function createMarkDialog({ editor, sources, check, tagsOf, onStale, read
   /** The values as changes of a tag: an empty one takes its attribute away. @param {Record<string, string>} attrs @returns {Record<string, string | null>} */
   const asChanges = (attrs) => Object.fromEntries(Object.entries(attrs).map(([n, v]) => [n, v === "" ? null : v]));
 
+  /** A part of the document named as the view draws it, without its markup. @param {number} from @param {number} to */
+  const quote = (from, to) => drawnQuote(editor.state, from, to) || sources.searchText(editor.slice(from, to));
+
   /** Where the mark goes: the date part of the selection where the date editor trims it, else the selection. */
   function target() {
     const part = editors.map((e) => e.range?.()).find(Boolean);
@@ -174,9 +180,15 @@ export function createMarkDialog({ editor, sources, check, tagsOf, onStale, read
     const t = tagsOf(action, written(r.attrs));
     if (!t) return true;
     const { from, to } = target();
-    // Two point changes, so the text of the selection keeps every byte.
-    const changes = wrapChanges(from, to, t);
-    if ("other" in action && guard) {
+    // Two point changes, so the text of the selection keeps every byte; a marker the menu read keeps only its text.
+    const whole = from === pending.from && to === pending.to;
+    const changes = wrapChanges(from, to, t, whole ? pending.kept : undefined);
+    // An element outside the registry, and one around a passage that holds markup, is written only where the schema allows it; the latter not at all without the check.
+    if (pending.markup && !guard) {
+      setStatus(status, "error", noPlaceCheck());
+      return false;
+    }
+    if (("other" in action || pending.markup) && guard) {
       guarded(changes);
       return false;
     }
@@ -229,8 +241,21 @@ export function createMarkDialog({ editor, sources, check, tagsOf, onStale, read
   });
 
   /**
+   * Sets the value of another attribute of the dialog as typed there, so its
+   * editor reads and checks it: the kind of a chosen register entry.
+   * @param {string} name @param {string} value
+   */
+  function setValue(name, value) {
+    const input = /** @type {HTMLInputElement | HTMLSelectElement | null} */ (dialog.querySelector(`#${fieldId(name)}`));
+    if (!input) return;
+    input.value = value;
+    input.dispatchEvent(new Event("input"));
+    input.dispatchEvent(new Event("change"));
+  }
+
+  /**
    * Fills the dialog for an action and opens it, unless it is open already.
-   * @param {{ from: number, to: number, text: string, effects?: any[] }} sel @param {LoadedAction} chosen
+   * @param {{ from: number, to: number, text: string, effects?: any[], markup?: boolean, kept?: [number, number], unchecked?: string }} sel @param {LoadedAction} chosen
    * @param {{ current: Record<string, string>, tag: string, apply: ((changes: Record<string, string | null>) => void) | null }} [changing]
    */
   function show(sel, chosen, changing) {
@@ -255,6 +280,8 @@ export function createMarkDialog({ editor, sources, check, tagsOf, onStale, read
       changed: update,
       // A chosen hit is applied by the next Enter.
       chosen: () => $("mark-apply").focus(),
+      quote,
+      setValue,
     };
     // The date attributes of the entry form one editor, which stands where the first of them stands.
     const dates = chosen.fields.filter((f) => f.kind === "date" && DATE_NAMES.includes(f.name));
@@ -271,6 +298,12 @@ export function createMarkDialog({ editor, sources, check, tagsOf, onStale, read
     const cert = /** @type {HTMLInputElement | HTMLSelectElement | null} */ (dialog.querySelector(`#${fieldId("cert")}`));
     if (!current && cert && editors.some((e) => e.names.includes("when") && inferredDate(e))) cert.value = "low";
     update();
+    // After a check of the schema without an answer in time, the dialog says why and offers writing without it at once.
+    if (sel.unchecked) {
+      unchecked = true;
+      setStatus(status, "error", sel.unchecked);
+      $("mark-apply").textContent = PLACEMENT.writeUnchecked;
+    }
     if (!dialog.open) dialog.showModal();
     const asking = editors.find((e) => chosen.fields.some((f) => f.ask && e.names.includes(f.name))) ?? editors[0];
     asking?.focus();
@@ -304,7 +337,7 @@ export function createMarkDialog({ editor, sources, check, tagsOf, onStale, read
     const field = otherEntry(schema, action.element, [name]).fields[0];
     action.fields.push(field);
     action.attributes = [...(action.attributes ?? []), { name }];
-    const e = editorFor([field], { sel: pending, current: null, sources, changed: update, chosen: () => $("mark-apply").focus() });
+    const e = editorFor([field], { sel: pending, current: null, sources, changed: update, chosen: () => $("mark-apply").focus(), quote, setValue });
     editors.push(e);
     $("mark-fields").append(e.element);
     select.selectedOptions[0].remove();

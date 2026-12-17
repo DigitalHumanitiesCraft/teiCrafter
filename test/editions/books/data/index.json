@@ -1,0 +1,13 @@
+{
+  "collections": [
+    {
+      "key": "books",
+      "label": "Bücher",
+      "documents": [
+        { "path": "data/kodex.xml", "objectId": "kodex", "title": "Der ganze Kodex", "pages": 0, "open": 0, "status": "draft" },
+        { "path": "data/anfaenge.xml", "objectId": "anfaenge", "title": "Das Buch der Anfänge aus dem erfundenen Kodex", "pages": 0, "open": 0, "status": "draft" },
+        { "path": "data/fehlt.xml", "objectId": "fehlt", "title": "Eine Datei, die fehlt", "pages": 0, "open": 0, "status": "draft" }
+      ]
+    }
+  ]
+}

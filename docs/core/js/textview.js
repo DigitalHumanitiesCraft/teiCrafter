@@ -22,10 +22,11 @@
 // caret rests on one of them, an arrow key always moves it on screen, and
 // Backspace and Delete work on what is drawn beside it.
 
-import { Decoration, defaultKeymap, EditorSelection, EditorState, EditorView, keymap, Prec, RangeSet, StateField, WidgetType } from "../vendor/codemirror/codemirror.js";
-import { decodeValue, escapeText, forbiddenAt, forbiddenCharacter } from "./lib/escape.js";
+import { Decoration, defaultKeymap, EditorSelection, EditorState, EditorView, keymap, Prec, RangeSet, StateEffect, StateField, WidgetType } from "../vendor/codemirror/codemirror.js";
+import { decodeValue, escapeAttribute, escapeText, forbiddenAt, forbiddenCharacter } from "./lib/escape.js";
 import { readAttribute, readTag, referenceEnd, scan } from "./lib/xmlscan.js";
 import { list, t } from "./labels.js";
+import { join as joinWords, joins, lineBreakPlace, remove as removeWords, settle, split as splitWord, unitAt, wordModel } from "./words.js";
 
 /**
  * Whether an element is drawn as a mark. With `otherMarks` an element the
@@ -34,7 +35,11 @@ import { list, t } from "./labels.js";
  * @param {TextViewConfig} config @param {string} name
  */
 export const isMark = (config, name) =>
-  config.marks && !config.otherMarks ? Object.hasOwn(config.marks, name) : name !== config.lineBreak && name !== config.pageBreak && !config.blocks.includes(name) && !isCell(config, name) && name !== config.root;
+  config.marks && !config.otherMarks ? Object.hasOwn(config.marks, name) : name !== config.lineBreak && !isDivider(config, name) && !config.blocks.includes(name) && !isCell(config, name) && name !== config.root && !isWordElement(config, name);
+/** Whether an element is the word or punctuation element of the word model, which the view draws as text and never as a mark. @param {TextViewConfig} config @param {string} name */
+const isWordElement = (config, name) => !!config.words && (name === config.words.element || name === config.words.punctuation);
+/** Whether an element is a page or column break, drawn as a divider on a line of its own. @param {TextViewConfig} config @param {string} name */
+const isDivider = (config, name) => name === config.pageBreak || (!!config.columnBreak && name === config.columnBreak);
 /** Whether an element is a cell of a table row. @param {TextViewConfig} config @param {string} name */
 const isCell = (config, name) => !!config.cells?.includes(name);
 /** Whether a token is a tag of a cell. @param {TextViewConfig} config @param {Token} t */
@@ -65,6 +70,11 @@ export const markName = (config, name) => config.marks?.[name] ?? name;
  *   badges: { pattern: string, text: string, tip: string }[],
  *   delimiters?: { key: string, open: string, close: string }[],
  *   container?: string, header?: string, corpus?: string, member?: string,
+ *   columnBreak?: string, lineNumbers?: { restartAt?: ("page" | "column")[] },
+ *   headerLine?: { element: string, attribute: string, value: string, label?: string },
+ *   placeLabels?: { page?: string, column?: string },
+ *   words?: import("./words.js").WordsConfig | null, writeEmpty?: "self-closing" | "as-file", enterWrites?: "line" | "element",
+ *   reserved?: () => import("./words.js").ReservedRead,
  * }} TextViewConfig the slot textView of the edition, which this module reads;
  * the shown root is a child of `container` in the root element or in a
  * `member` of a `corpus`, outside `header`; by default the TEI elements
@@ -76,6 +86,14 @@ export const markName = (config, name) => config.marks?.[name] ?? name;
  * so that the stylesheet of an edition can draw kinds of one element apart.
  * `cells` names the cells of a table row: the cells of a row stay on its
  * line, apart by a drawn border that typing and deleting do not cross.
+ * `columnBreak` is drawn as a divider like `pageBreak`; `lineNumbers` numbers
+ * the lines of the lines layout in the margin, a line inside `headerLine`
+ * carrying its label uncounted; `placeLabels` are the templates of the
+ * dividers (layoutLabels). `words` is the word model of the edition
+ * (js/words.js): typing writes only into words, keeps their readings in step,
+ * and a space, Backspace, Delete and Enter work on words. `reserved` gives
+ * the indices other files reserve, as read beside the open document, which a
+ * divided word's new identifier must not take.
  * @typedef {{
  *   openWork: (text: string, state: EditorState) => { from: number, to: number, key: string }[],
  *   refresh?: (tr: import("../vendor/codemirror/codemirror.js").Transaction) => boolean,
@@ -331,7 +349,7 @@ function listed(items) {
  * @param {import("./lib/xmlscan.js").Scan} s @param {TextViewConfig} config
  * @returns {{ from: number, to: number, first: number, last: number } | { why: string }}
  */
-function shownPart(s, config) {
+export function shownPart(s, config) {
   const { root } = config;
   const container = config.container ?? "text";
   const header = config.header ?? "teiHeader";
@@ -423,6 +441,62 @@ export function hasLineBreaks(text, config) {
   return s.tokens.slice(part.first, part.last).some((t) => t.name === config.lineBreak && (t.kind === "start" || t.kind === "empty"));
 }
 
+/** The core's label of a page break with its n attribute. @param {string} n */
+const pageLabel = (n) => (n ? t("facsimile.page", { label: n }) : t("textview.page"));
+
+/** A template of placeLabels filled with its places; runs of white space close up, so an empty place leaves no gap. @param {string} template @param {Record<string, string>} places */
+const fillPlaces = (template, places) => template.replace(/\{(\w+)\}/g, (_, name) => places[name] ?? "").replace(/\s+/g, " ").trim();
+
+/**
+ * The labels of the dividers and of the lines of the shown part, by the start
+ * of the tag they stand for: a page or column break gets its place label, and
+ * with `numbered` a line break gets its number or, inside a header line, the
+ * header label. One pass over the tokens, read in document order.
+ * @param {string} text @param {Token[]} tokens @param {TextViewConfig} config @param {boolean} numbered
+ * @returns {{ places: Map<number, string>, lines: Map<number, { text: string, header: boolean }> }}
+ */
+function layoutLabels(text, tokens, config, numbered) {
+  /** @type {Map<number, string>} */
+  const places = new Map();
+  /** @type {Map<number, { text: string, header: boolean }>} */
+  const lines = new Map();
+  const restart = config.lineNumbers?.restartAt ?? [];
+  const header = numbered ? config.headerLine : undefined;
+  const headerLabel = header?.label ?? t("textview.headerLine");
+  /** Open elements of the header test, each true where it marks a header line. @type {boolean[]} */
+  const open = [];
+  let cells = 0;
+  let count = 0;
+  let page = "";
+  let column = -1;
+  for (const tok of tokens) {
+    if (tok.kind !== "start" && tok.kind !== "end" && tok.kind !== "empty") continue;
+    if (tok.kind !== "end" && tok.name === config.pageBreak) {
+      page = valueAt(text, tok.from, "n");
+      column = -1;
+      if (restart.includes("page")) count = 0;
+      const template = config.placeLabels?.page;
+      places.set(tok.from, (template && fillPlaces(template, { n: page, page, column: "" })) || pageLabel(page));
+    } else if (tok.kind !== "end" && config.columnBreak && tok.name === config.columnBreak) {
+      // Past the alphabet a column is counted, so its label stays a word.
+      const letter = ++column < 26 ? String.fromCharCode(97 + column) : String(column + 1);
+      if (restart.includes("column")) count = 0;
+      const template = config.placeLabels?.column;
+      places.set(tok.from, (template && fillPlaces(template, { n: valueAt(text, tok.from, "n"), page, column: letter })) || t("textview.column", { column: letter }));
+    }
+    if (header && tok.name === header.element && tok.kind !== "empty") {
+      if (tok.kind === "start") open.push(valueAt(text, tok.from, header.attribute).split(/\s+/).includes(header.value));
+      else open.pop();
+    }
+    if (isCell(config, tok.name) && tok.kind !== "empty") cells += tok.kind === "start" ? 1 : -1;
+    // A line break inside a cell is drawn as in the flowing text, so that the row stays one line, and is no numbered line.
+    if (numbered && tok.kind !== "end" && tok.name === config.lineBreak && cells <= 0) {
+      lines.set(tok.from, open.includes(true) ? { text: headerLabel, header: true } : { text: String(++count), header: false });
+    }
+  }
+  return { places, lines };
+}
+
 /**
  * Decorations, hidden ranges and marks of a document in a layout.
  * @param {EditorState} state @param {TextViewConfig} config @param {TextViewHooks} hooks @param {"lines" | "flow"} layout
@@ -446,6 +520,8 @@ function build(state, config, hooks, layout) {
   const emptyLines = [];
   /** @type {{ from: number, to: number }[]} */
   const cells = [];
+  /** The places of the line numbers, ascending. @type {number[]} */
+  const numberAt = [];
   /** The open cells, by the end of their start tags. @type {number[]} */
   const openCells = [];
   const hide = (/** @type {number} */ from, /** @type {number} */ to, /** @type {Label | null} */ widget = null, /** @type {Hidden["kind"]} */ kind = "markup", /** @type {Hidden["element"]} */ element = undefined) => {
@@ -464,6 +540,16 @@ function build(state, config, hooks, layout) {
   }
   const { from: start, to: end } = part;
   const tokens = s.tokens.slice(part.first, part.last);
+  const numbered = layout === "lines" && !!config.lineNumbers;
+  // The word model of the shown part, built once per state and kept with the build for the edits (modelOf);
+  // with its join, the matching tags let an end tag find the @join of its element.
+  const model = config.words?.join ? wordModel(text, tokens, config.words, { lineBreak: config.lineBreak, blocks: [...config.blocks, ...(config.cells ?? [])] }) : null;
+  const match = config.words?.join && model ? model.match : null;
+  // Whether a gap lies between elements that @join joins: an element closed in it joins what follows, or one opened in it what precedes.
+  const indexOf = match ? new Map(tokens.map((tok, i) => [tok, i])) : null;
+  const joinedGap = (/** @type {Token[]} */ tags) => !!match && tags.some((tag) => (tag.kind === "end" || tag.kind === "start") && joins(text, tokens, match, /** @type {number} */ (indexOf?.get(tag)), tag.kind === "end"));
+  // Without the keys of a manuscript layout no extra pass is made, and a page label is read where it is drawn.
+  const labels = config.columnBreak || config.lineNumbers || config.placeLabels ? layoutLabels(text, tokens, config, numbered) : null;
 
   // The run of hidden things between two visible pieces of text. Only line
   // breaks of its character data count; one inside a tag, a comment or a
@@ -488,7 +574,8 @@ function build(state, config, hooks, layout) {
     // Inside a cell and at its edges a line break is drawn as in the flowing text, so that the row stays one line.
     const border = g.tags.some((t) => cellTag(config, t));
     const lay = openCells.length || border ? "flow" : layout;
-    const pages = g.tags.filter((t) => t.name === config.pageBreak && t.kind !== "end");
+    // Page and column breaks, each a divider on a line of its own.
+    const pages = g.tags.filter((t) => isDivider(config, t.name) && t.kind !== "end");
     const block = !atEnd && (atStart || g.tags.some((t) => config.blocks.includes(t.name)));
     // A gap that closes two blocks, as the last verse line and its stanza, also starts a new group and
     // draws more space above it; only the class of the line changes, never what the view shows.
@@ -515,14 +602,15 @@ function build(state, config, hooks, layout) {
     const lastBlock = g.tags.findLast((t) => config.blocks.includes(t.name));
     const beforeBlock = lastBlock && !pages.length ? breaks.filter((t) => t.from < lastBlock.from) : [];
     if (pages.length) {
-      // A line break before the first page break is a line of its own.
-      lines(breaks.filter((t) => t.from < pages[0].from).map((t) => ({ t, line: "" })));
       for (const pb of pages) {
+        // A line break before a divider, also between two of them, is a line of its own.
+        lines(breaks.filter((t) => t.from >= cursor && t.from < pb.from).map((t) => ({ t, line: "" })));
         const at = pb.from;
         const before = newlines.filter((n) => n >= cursor && n < at).at(-1);
-        if (before !== undefined) keep.push({ at: before, line: "tv-page-line" });
-        const n = valueAt(text, at, "n");
-        widgets.push({ from: at, to: pb.to, widget: new Label(n ? t("facsimile.page", { label: n }) : t("textview.page"), "tv-page", t("textview.pageTip"), () => hooks.onPage(at)) });
+        const page = pb.name === config.pageBreak;
+        if (before !== undefined) keep.push({ at: before, line: page ? "tv-page-line" : "tv-column-line" });
+        const label = labels?.places.get(at) ?? pageLabel(valueAt(text, at, "n"));
+        widgets.push({ from: at, to: pb.to, widget: new Label(label, page ? "tv-page" : "tv-column", t(page ? "textview.pageTip" : "textview.columnTip"), () => hooks.onPage(at)) });
         cursor = pb.to;
       }
       const following = breaks.filter((t) => t.from >= cursor);
@@ -553,8 +641,8 @@ function build(state, config, hooks, layout) {
         if (block) starts.push(g.to);
       }
     } else if (lb || g.layout) {
-      // A word divided at the line end keeps its hyphen and joins the next line.
-      widgets.push({ from: g.from, to: g.to, widget: new Label(lb && /[-¬]$/.test(lastVisible) ? "" : " ", "tv-space") });
+      // A word divided at the line end keeps its hyphen and joins the next line, and elements joined by @join draw no space.
+      widgets.push({ from: g.from, to: g.to, widget: new Label((lb && /[-¬]$/.test(lastVisible)) || joinedGap(g.tags) ? "" : " ", "tv-space") });
     }
     // Nothing is drawn before the main text, so the line its first kept break
     // would end stays empty: the break is hidden with the header, and the
@@ -580,7 +668,7 @@ function build(state, config, hooks, layout) {
       }
       // The last line break before visible text without a block or page tag after it starts that text's line, not an empty one.
       const last = editable.at(-1);
-      if (!atEnd && last && !g.tags.some((t) => (t.name === config.pageBreak || config.blocks.includes(t.name)) && t.from > last.from)) editable.pop();
+      if (!atEnd && last && !g.tags.some((t) => (isDivider(config, t.name) || config.blocks.includes(t.name)) && t.from > last.from)) editable.pop();
       for (const t of editable) {
         const prevCut = cuts.findLast((c) => (!c.widget || c.widget.cls === "tv-break") && c.to <= t.to) ?? (atStart ? { to: g.from } : null);
         const nextCut = cuts.find((c) => c.from >= t.to);
@@ -590,7 +678,7 @@ function build(state, config, hooks, layout) {
       // The flowing text draws no line break that ends a block, a page or the
       // text, but the place behind it stays, so that text typed after Enter
       // stands behind the break it wrote.
-      const closing = g.tags.find((t) => t.name === config.pageBreak || config.blocks.includes(t.name));
+      const closing = g.tags.find((t) => isDivider(config, t.name) || config.blocks.includes(t.name));
       const last = g.tags.findLast((t) => t.name === config.lineBreak && t.kind === "empty" && (!closing || t.from < closing.from));
       if (last) {
         editable.push(last);
@@ -598,13 +686,37 @@ function build(state, config, hooks, layout) {
       }
     }
     const splits = [...cuts, ...editable.map((t) => ({ from: t.to, to: t.to, widget: null }))].sort((a, b) => a.from - b.from || a.to - b.to);
+    // The number of a line stands before the text after the gap where the line
+    // holds it, else right behind its line break, as a widget at a point: it
+    // is no hidden range, so the caret, the guard and the drawn text pass it.
+    // Beside a cell the gap is drawn as flowing text, but its line breaks outside the cell are numbered lines still.
+    const numberedBreaks = labels && numbered ? g.tags.filter((t) => t.name === config.lineBreak && t.kind !== "end" && labels.lines.has(t.from)) : [];
+    const lastBreak = numberedBreaks.at(-1);
+    const textLine = !atEnd && lastBreak && !g.tags.some((t) => (isDivider(config, t.name) || config.blocks.includes(t.name)) && t.from > lastBreak.from) ? lastBreak : null;
+    const points = numberedBreaks.map((t) => (t === textLine ? g.to : t.to));
+    /** Hidden source as one range for the caret and the guard, drawn in pieces where a number stands inside it. @param {number} from @param {number} to */
+    const hideAround = (from, to) => {
+      const inside = points.filter((p) => p > from && p < to);
+      if (!inside.length) return hide(from, to);
+      hidden.push({ from, to, kind: "markup", shows: "" });
+      let a = from;
+      for (const p of [...inside, to]) {
+        decos.push(Decoration.replace({}).range(a, p));
+        a = p;
+      }
+    };
     let at = g.from;
     for (const c of splits) {
-      if (c.from > at) hide(at, c.from);
+      if (c.from > at) hideAround(at, c.from);
       if (c.widget) hide(c.from, c.to, c.widget);
       at = Math.max(at, c.to);
     }
-    if (g.to > at) hide(at, g.to);
+    if (g.to > at) hideAround(at, g.to);
+    numberAt.push(...points);
+    numberedBreaks.forEach((t, i) => {
+      const line = /** @type {{ text: string, header: boolean }} */ (labels?.lines.get(t.from));
+      decos.push(Decoration.widget({ widget: new Label(line.text, line.header ? "tv-line tv-line-header" : "tv-line", "", null, { "aria-hidden": "true" }), side: -1 }).range(points[i]));
+    });
     if (!atStart) gaps.push({ from: g.from, to: g.to, tags: g.tags, wall: atEnd || wall, ...(atEnd ? { end: true } : {}) });
     for (const k of keep) {
       if (!k.line) continue;
@@ -690,6 +802,19 @@ function build(state, config, hooks, layout) {
       cells.push({ from: t.to, to: next.from });
       lastVisible = "";
       at = next.to;
+      continue;
+    }
+    if (config.words && t.name === config.words.element && (t.kind === "empty" || (t.kind === "start" && next?.kind === "end" && next.name === t.name && next.from === t.to))) {
+      // An empty word, such as a part of a contraction, is a small box with its
+      // attributes as its tooltip; Shift and an arrow key select it alone, so
+      // that the menu of the elements around a place reaches its attributes.
+      const to = t.kind === "empty" ? t.to : next.to;
+      flush(first);
+      first = false;
+      const tag = readTag(text, t.from).tag;
+      const values = (tag?.attributes ?? []).filter((a) => a.name !== "xml:id").map((a) => `${a.name}=${decodeValue(text.slice(a.valueFrom, a.valueTo))}`).join(", ");
+      hide(t.from, to, new Label("", "tv-wordpart", say("words.partTip", { values }), null, { "data-el": t.name }));
+      at = to;
       continue;
     }
     if (t.kind === "empty" && isCell(config, t.name)) {
@@ -779,7 +904,21 @@ function build(state, config, hooks, layout) {
   for (const m of marks) {
     if (m.closeFrom <= m.openTo) continue;
     const unlinked = !!config.missing?.(m.name, m.attrs);
-    decos.push(Decoration.mark({ class: `tv-mark tv-el-${m.name}${unlinked ? " tv-unlinked" : ""}`, attributes: markData(config, m.name, m.attrs) }).range(m.openTo, m.closeFrom));
+    const deco = Decoration.mark({ class: `tv-mark tv-el-${m.name}${unlinked ? " tv-unlinked" : ""}`, attributes: markData(config, m.name, m.attrs) });
+    // A mark over a line break is drawn in pieces at the line number, so the number does not take the look of the mark.
+    let a = m.openTo;
+    let lo = 0;
+    let hi = numberAt.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (numberAt[mid] <= a) lo = mid + 1;
+      else hi = mid;
+    }
+    for (let i = lo; i < numberAt.length && numberAt[i] < m.closeFrom; i++) {
+      decos.push(deco.range(a, numberAt[i]));
+      a = numberAt[i];
+    }
+    decos.push(deco.range(a, m.closeFrom));
   }
   // Open spots: orange, with their delimiters hidden and badges in place of
   // their marker where configured. The patterns and delimiters come from the
@@ -807,7 +946,9 @@ function build(state, config, hooks, layout) {
     }
     for (const { b, from, to } of marked) if (!isHidden(from, to)) hide(from, to, new Label(b.text, "tv-badge", b.tip), "badge");
   }
-  return finish(decos, hidden, marks, { from: start, to: end }, tokens, blocked, starts, gaps, emptyLines, cells);
+  const built = finish(decos, hidden, marks, { from: start, to: end }, tokens, blocked, starts, gaps, emptyLines, cells);
+  if (model) models.set(built, model);
+  return built;
 }
 
 /** @param {any[]} decos @param {Hidden[]} hidden @param {Mark[]} marks @param {{ from: number, to: number } | null} root @param {Token[]} tokens @param {Blocked[]} blocked @param {number[]} starts @param {Gap[]} gaps @param {EmptyLine[]} emptyLines @param {{ from: number, to: number }[]} cells */
@@ -1044,6 +1185,50 @@ function restPlace(built, doc, p, dir = 1) {
   return at;
 }
 
+/** @type {WeakMap<Built, import("./words.js").Model>} */
+const models = new WeakMap();
+/** The word model of the shown part, read from the tokens of the build. @param {Built} built @param {TextViewConfig} config @param {EditorState["doc"]} doc */
+function modelOf(built, config, doc) {
+  let model = models.get(built);
+  if (!model) {
+    model = wordModel(doc.toString(), built.tokens, /** @type {import("./words.js").WordsConfig} */ (config.words), { lineBreak: config.lineBreak, blocks: [...config.blocks, ...(config.cells ?? [])] });
+    models.set(built, model);
+  }
+  return model;
+}
+/** The tokens of a source string, as the word model reads the state after an edit. @param {string} text */
+const tokensOf = (text) => scan(text).tokens;
+
+/**
+ * Where text typed at `p` goes under the word model: into the word or
+ * punctuation mark whose content holds `p`, else into the one whose text
+ * begins behind the hidden markup at `p`, as the caret before a word on
+ * screen stands in front of its start tag.
+ * @param {Built} built @param {TextViewConfig} config @param {EditorState["doc"]} doc @param {number} p
+ */
+function wordPlace(built, config, doc, p) {
+  const model = modelOf(built, config, doc);
+  if (unitAt(model, p)) return p;
+  const q = behindMarkup(built, p);
+  const u = unitAt(model, q);
+  return u && q <= u.textFrom ? q : p;
+}
+
+/**
+ * An empty element as the view writes it: self-closing, or with `writeEmpty`
+ * "as-file" in the form the shown part writes that element in, with an end
+ * tag where its first occurrence has one.
+ * @param {TextViewConfig} config @param {Built | null} built @param {string} name
+ */
+function emptyElement(config, built, name) {
+  if (config.writeEmpty === "as-file" && built) {
+    const i = built.tokens.findIndex((tok) => tok.name === name && (tok.kind === "start" || tok.kind === "empty"));
+    const next = built.tokens[i + 1];
+    if (i >= 0 && built.tokens[i].kind === "start" && next?.kind === "end" && next.name === name && next.from === built.tokens[i].to) return `<${name}></${name}>`;
+  }
+  return `<${name}/>`;
+}
+
 /** Whether the units at `i - 1` and `i` are the two halves of one character. @param {EditorState["doc"]} doc @param {number} i */
 const pairAt = (doc, i) => /^[\uD800-\uDBFF][\uDC00-\uDFFF]$/.test(doc.sliceString(i - 1, i + 1));
 
@@ -1135,7 +1320,7 @@ function breakSource(built, config, doc, x, head, back, layout) {
     if (!t) return null;
     const lo = back ? t.to : head;
     const hi = back ? head : t.from;
-    if (g.tags.some((tag) => (tag.name === config.pageBreak || config.blocks.includes(tag.name)) && tag.from >= lo && tag.to <= hi)) return null;
+    if (g.tags.some((tag) => (isDivider(config, tag.name) || config.blocks.includes(tag.name)) && tag.from >= lo && tag.to <= hi)) return null;
     const before = /(?:\r?\n[ \t]*)+$/.exec(doc.sliceString(Math.max(g.from, t.from - 200), t.from))?.[0] ?? "";
     return [{ from: t.from - before.length, to: t.to }];
   }
@@ -1199,6 +1384,7 @@ function heldIn(built, config, doc, from, to) {
       t.kind === "comment" || t.kind === "cdata" || t.kind === "pi" ? quietName(t.kind)
       : t.name === config.lineBreak ? say("textview.heldLineBreak", { tag: tagName(t) })
       : t.name === config.pageBreak ? say("textview.heldPageBreak", { tag: tagName(t) })
+      : isDivider(config, t.name) ? say("textview.heldColumnBreak", { tag: tagName(t) })
       : say("textview.heldMarkup", { tag: tagName(t) });
     found.push({ at: t.from, item });
   }
@@ -1365,7 +1551,7 @@ function rangeProblem(built, config, doc, from, to, verb, back, own = false) {
   }
   const drawn = (/** @type {{ start: Token, end: Token }} */ e) =>
     e.start.name === config.lineBreak ||
-    e.start.name === config.pageBreak ||
+    isDivider(config, e.start.name) ||
     (e.start !== e.end && (visibleIn(built, e.start.to, e.end.from) || (e.start.to === e.end.from && isMark(config, e.start.name))));
   const unseen = elements.find((e) => !drawn(e));
   if (unseen) return elementLost(verb, unseen.start.name);
@@ -1433,6 +1619,8 @@ export function textView(config, hooks, layout) {
   fields.add(field);
 
   const info = (/** @type {EditorState} */ state) => state.field(field, false) ?? null;
+  /** Marks the line break Enter places beside a word, which the word model placed already. */
+  const wordEnter = StateEffect.define();
 
   /** The innermost marked passage around a position. @param {EditorState} state @param {number} pos */
   const markAt = (state, pos) => {
@@ -1464,11 +1652,48 @@ export function textView(config, hooks, layout) {
   const DIRECTION = /** @type {Record<string, number>} */ ({ ArrowLeft: -1, ArrowRight: 1, "Mod-ArrowLeft": -1, "Mod-ArrowRight": 1 });
   const arrows = defaultKeymap.filter((b) => b.key && Object.hasOwn(DIRECTION, b.key)).map((b) => ({ ...b, run: stepping(b.run, DIRECTION[/** @type {string} */ (b.key)]), shift: stepping(b.shift, DIRECTION[/** @type {string} */ (b.key)]) }));
 
+  /**
+   * A selection by pointer or Shift and an arrow key covers whole words: each
+   * end that lies in a word moves to the edge of its element, outward where
+   * the selection holds part of the word's text and past it where it holds
+   * none, the head in the direction it moved, so the word under the pointer is
+   * covered however often a drag moves within it, and an action wraps a single
+   * selected word around its element as it wraps several.
+   * @param {import("../vendor/codemirror/codemirror.js").Transaction} tr @param {Built} built
+   * @param {import("../vendor/codemirror/codemirror.js").SelectionRange} sel @param {import("../vendor/codemirror/codemirror.js").SelectionRange} start
+   */
+  const snapped = (tr, built, sel, start) => {
+    const model = modelOf(built, config, tr.startState.doc);
+    // A selection of the empty parts of a contraction beside the text of their word stays, so that their attributes can be reached.
+    const within = model.units.find((x) => x.from < sel.from && sel.to < x.to && x.textFrom >= 0);
+    if (within && ((sel.from >= within.textTo && sel.to <= within.endFrom) || (sel.from >= within.startTo && sel.to <= within.textFrom))) return tr;
+    const { anchor, head } = sel;
+    const forward = head > anchor;
+    const onward = tr.isUserEvent("select.pointer") || head === start.head ? forward : head > start.head;
+    /** The edge for an end of the selection that opens it (`opens`) or closes it. @param {number} pos @param {boolean} opens */
+    const edge = (pos, opens) => {
+      const u = unitAt(model, pos);
+      if (!u || u.textFrom < 0) return pos;
+      return opens ? (pos < u.textTo ? u.from : u.to) : pos > u.textFrom ? u.to : u.from;
+    };
+    // A key moves the head over the hidden tags into the next word, which it then covers whole.
+    const byKey = (/** @type {number} */ pos) => {
+      const u = model.units.find((x) => x.from < pos && pos < x.to);
+      return !u || u.textFrom < 0 ? pos : onward ? u.to : u.from;
+    };
+    const next = { anchor: edge(anchor, forward), head: tr.isUserEvent("select.pointer") ? edge(head, !onward) : byKey(head) };
+    if (next.anchor === anchor && next.head === head) return tr;
+    return [tr, { selection: EditorSelection.range(next.anchor, next.head), sequential: true }];
+  };
+
   /** A selection that moves without changing the text: its head goes to the place of its spot, and on past the spot an arrow key started from. @param {import("../vendor/codemirror/codemirror.js").Transaction} tr @param {Built} built */
   const placed = (tr, built) => {
     if (!tr.selection || tr.selection.ranges.length !== 1) return tr;
     const sel = tr.selection.main;
     const start = tr.startState.selection.main;
+    // A match of the search may lie inside a word, so only the pointer and the keys select whole words.
+    // The line of a manuscript, chosen by its number, may begin or end inside a word.
+    if (config.words && !sel.empty && tr.isUserEvent("select") && !tr.isUserEvent("select.search") && !tr.isUserEvent("select.line")) return snapped(tr, built, sel, start);
     if (!sel.empty && !arrow) return tr;
     const { doc } = tr.startState;
     const dir = arrow < 0 ? -1 : 1;
@@ -1485,7 +1710,7 @@ export function textView(config, hooks, layout) {
    * `back` is the side of the caret a keystroke removes on, null otherwise;
    * `caret` is set where the list is the view's own reading of a keystroke.
    * @param {import("../vendor/codemirror/codemirror.js").Transaction} tr @param {Built} built
-   * @param {{ from: number, to: number, raw: string }[]} list @param {boolean | null} back @param {number | null} caret
+   * @param {{ from: number, to: number, raw: string, moved?: boolean }[]} list @param {boolean | null} back @param {number | null} caret
    * @returns {{ refusal: string } | { out: any }}
    */
   const examine = (tr, built, list, back, caret) => {
@@ -1500,7 +1725,7 @@ export function textView(config, hooks, layout) {
     const changes = [];
     let rewritten = caret !== null;
     let nth = 0;
-    for (const { from: fromA, to: toA, raw } of list) {
+    for (const { from: fromA, to: toA, raw, moved } of list) {
       if (raw) nth++;
       // A character XML forbids would leave a document no parser reads; the whole edit is refused.
       const bad = forbiddenBesideHalves(raw);
@@ -1515,7 +1740,7 @@ export function textView(config, hooks, layout) {
           refusal = place;
           break;
         }
-        at = place;
+        at = config.words ? wordPlace(built, config, doc, place) : place;
       } else {
         if (raw && built.root && fromA >= built.root.from && toA <= built.root.to && !canWriteAt(built, doc, fromA)) {
           refusal = TEXT.BETWEEN;
@@ -1534,9 +1759,25 @@ export function textView(config, hooks, layout) {
       // writes; in the flowing text it stays a line end of the source, a space.
       if (layout === "lines" && (tr.isUserEvent("input.paste") || tr.isUserEvent("input.drop")) && safe.includes("\n") && !inCell(built, at)) {
         const indent = /^[ \t]*/.exec(doc.lineAt(at).text)?.[0] ?? "";
-        safe = safe.replace(/\r?\n/g, `${tr.startState.lineBreak}${indent}<${config.lineBreak}/>`);
+        let lb = emptyElement(config, built, config.lineBreak);
+        // Inside a word a pasted line break is what Enter writes there, the break the edition marks, or none.
+        const model = config.words && config.enterWrites === "element" ? modelOf(built, config, doc) : null;
+        const place = model ? lineBreakPlace(model, at) : null;
+        if (place?.edge === "break") {
+          refusal = t("words.enterBreak");
+          break;
+        }
+        if (place?.edge === "inside") {
+          const inside = config.words?.breakInside;
+          if (!inside) {
+            refusal = t("words.enterInside");
+            break;
+          }
+          lb = lb.replace(/\/?>/, (end) => ` ${inside.attribute}="${escapeAttribute(inside.value, '"')}"${end}`);
+        }
+        safe = safe.replace(/\r?\n/g, config.enterWrites === "element" ? lb : `${tr.startState.lineBreak}${indent}${lb}`);
       }
-      if (safe !== raw || at !== fromA) rewritten = true;
+      if (safe !== raw || at !== fromA || moved) rewritten = true;
       changes.push({ from: at, to: at === fromA ? toA : at, insert: safe, raw, nth });
     }
     if (!refusal) {
@@ -1588,6 +1829,99 @@ export function textView(config, hooks, layout) {
     return { out: { changes: set, selection: EditorSelection.cursor(set.mapPos(last.to, 1)), userEvent: "input.type", scrollIntoView: true } };
   };
 
+  /**
+   * A word command as one transaction of its own, so that it is one undo
+   * step: its changes in offsets of the state before, and the caret placed
+   * by `caret` in those offsets, or the refusal.
+   * @param {EditorState} state @param {import("./words.js").Outcome} outcome @param {string} userEvent
+   */
+  const wordSpec = (state, outcome, userEvent) => {
+    if ("refused" in outcome) return outcome.refused;
+    const set = state.changes(outcome.changes);
+    const caret = outcome.caret ?? outcome.changes[0]?.from ?? state.selection.main.head;
+    return { changes: set, selection: EditorSelection.cursor(set.mapPos(caret, 1)), userEvent, scrollIntoView: true };
+  };
+
+  /**
+   * The commands of the word model, before the rules of the view: a space typed
+   * inside a word splits it, Backspace at the start of a word and Delete at its
+   * end join it with its neighbour, a deletion that empties a punctuation mark
+   * removes it, and a deletion of selected whole words removes them. Null where
+   * the edit is no word command and the rules of the view decide.
+   * @param {import("../vendor/codemirror/codemirror.js").Transaction} tr @param {Built} built
+   * @param {{ from: number, to: number, raw: string }[]} asked @param {boolean} atCaret @param {boolean} back
+   */
+  const wordCommand = (tr, built, asked, atCaret, back) => {
+    const state = tr.startState;
+    const { doc } = state;
+    const model = modelOf(built, config, doc);
+    const sel = state.selection.main;
+    if (tr.isUserEvent("input.type") && asked.length === 1 && asked[0].raw === " " && asked[0].from === asked[0].to) {
+      const place = placeFor(built, doc, asked[0].from);
+      if (typeof place === "string") return null;
+      const at = wordPlace(built, config, doc, place);
+      const u = unitAt(model, at);
+      if (!u?.word) return null;
+      const problem = placeProblem(built, config, at);
+      if (problem) return problem;
+      // The new word stands as the file lays out its words: on a line of its own where the word stands alone on its line.
+      const line = doc.lineAt(u.from);
+      const indent = doc.sliceString(line.from, u.from);
+      const separator = /^[ \t]*$/.test(indent) && line.from > 0 ? `${state.lineBreak}${indent}` : " ";
+      return wordSpec(state, splitWord(model, at, separator, tokensOf, config.reserved?.()), "edit.split");
+    }
+    if (asked.length !== 1 || asked[0].raw) return null;
+    const { from, to } = asked[0];
+    if (atCaret) {
+      const head = sel.head;
+      // Inside the text of a word the keys take a character; at its start Backspace and at its end Delete join.
+      const here = unitAt(model, head);
+      // The empty parts of a contraction stand between the text of their word and its end tag; a key beside them leaves them.
+      if (here && here.textTo >= 0 && (back ? head > here.textTo : head >= here.textTo) && head <= here.endFrom) {
+        const part = built.tokens.find((tok) => tok.name === config.words?.element && tok.kind !== "end" && tok.from >= here.textTo && tok.to <= here.endFrom && (back ? tok.from < head : tok.from >= head));
+        if (part) return t("words.partStays", { word: t("words.quoted", { word: doc.sliceString(here.textFrom, here.textTo) }) });
+      }
+      const within = here && (back ? head > here.textFrom : head < here.textTo);
+      const u = within ? null : back ? (here ?? unitAt(model, behindMarkup(built, head))) : here;
+      if (u?.word) {
+        const joined = joinWords(model, u, back, tokensOf);
+        return joined ? wordSpec(state, joined, "edit.join") : null;
+      }
+      // A deletion that would leave a punctuation mark without a character removes the mark.
+      const pc = unitAt(model, from);
+      if (pc && !pc.word && to <= pc.endFrom && from <= pc.textFrom && to >= pc.textTo) {
+        return wordSpec(state, /** @type {import("./words.js").Outcome} */ (removeWords(model, pc.from, pc.to)), "edit.delete");
+      }
+      return null;
+    }
+    if (sel.empty || !(tr.isUserEvent("delete.selection") || tr.isUserEvent("delete.cut") || tr.isUserEvent("delete.backward") || tr.isUserEvent("delete.forward"))) return null;
+    // A deletion within the text of one word is typing in it; one of its whole text deletes the word.
+    const inside = unitAt(model, from);
+    if (inside && to <= inside.endFrom && (from > inside.textFrom || to < inside.textTo)) return null;
+    const removed = removeWords(model, from, to);
+    return removed ? wordSpec(state, removed, "edit.delete") : null;
+  };
+
+  /**
+   * The result of the rules of the view checked against the word model, with
+   * the changes that keep the readings in step added in the same transaction.
+   * @param {import("../vendor/codemirror/codemirror.js").Transaction} tr @param {Built} built @param {any} out
+   * @returns {string | any}
+   */
+  const settleWords = (tr, built, out) => {
+    const state = tr.startState;
+    const set = out === tr ? tr.changes : out.changes;
+    /** @type {{ from: number, to: number, insert: string }[]} */
+    const edits = [];
+    set.iterChanges((/** @type {number} */ fromA, /** @type {number} */ toA, /** @type {number} */ _fromB, /** @type {number} */ _toB, /** @type {any} */ inserted) => edits.push({ from: fromA, to: toA, insert: inserted.toString() }));
+    if (tr.isUserEvent("input.linebreak")) return out;
+    const result = settle(modelOf(built, config, state.doc), edits, tokensOf);
+    if ("refused" in result) return result.refused;
+    if (!result.changes.length) return out;
+    // The attribute values stand in start tags, never where the edit writes, so they map through it unchanged.
+    return [out, { changes: result.changes.map((c) => ({ from: set.mapPos(c.from, -1), to: set.mapPos(c.to, 1), insert: c.insert })), sequential: true }];
+  };
+
   // Only edits on an allow-list reach the document: the application's own
   // edits (user event "app") pass unchanged, and undo and redo never come
   // here, since the editor applies them without filters; typing, pasting,
@@ -1599,14 +1933,14 @@ export function textView(config, hooks, layout) {
     const built = info(tr.startState);
     if (!built) return tr;
     if (!tr.docChanged) return placed(tr, built);
-    if (tr.isUserEvent("app")) return tr;
+    if (tr.isUserEvent("app") || tr.effects.some((e) => e.is(wordEnter))) return tr;
     const { doc } = tr.startState;
     const refuse = (/** @type {string} */ message) => {
       queueMicrotask(() => hooks.onRefuse(message));
       return [];
     };
     if (!CHECKED_EDITS.some((e) => tr.isUserEvent(e))) return refuse(TEXT.REFUSED_COMMAND);
-    /** @type {{ from: number, to: number, raw: string }[]} */
+    /** @type {{ from: number, to: number, raw: string, moved?: boolean }[]} */
     const asked = [];
     tr.changes.iterChanges((fromA, toA, _fromB, _toB, inserted) => asked.push({ from: fromA, to: toA, raw: inserted.toString() }));
     const root = built.root;
@@ -1631,6 +1965,17 @@ export function textView(config, hooks, layout) {
       // At the two ends of the main text the keys do nothing, as in any editor.
       const first = startPos(built, doc);
       if (first >= 0 && (back ? head <= first : head >= endPos(built, doc))) return [];
+    }
+    if (config.words && root) {
+      const command = wordCommand(tr, built, asked, atCaret, back);
+      if (typeof command === "string") return refuse(command);
+      if (command) return command;
+      // Text typed over a selected word, which covers its element, replaces the text of the word.
+      const model = modelOf(built, config, doc);
+      for (const [k, c] of asked.entries()) {
+        const u = c.raw ? model.units.find((x) => x.from === c.from && x.to === c.to && x.textFrom >= 0 && x.end === x.start + 1) : null;
+        if (u) asked[k] = { from: u.textFrom, to: u.textTo, raw: c.raw, moved: true };
+      }
     }
     // A key works on what is drawn beside the caret. Beside a drawn line break
     // or space it removes the source that stands for it, line break elements and
@@ -1657,6 +2002,11 @@ export function textView(config, hooks, layout) {
       }
     }
     if ("refusal" in result) return atCaret && back && opensBlock(built, head) ? [] : refuse(result.refusal);
+    if (config.words) {
+      const settled = settleWords(tr, built, result.out);
+      if (typeof settled === "string") return refuse(settled);
+      result = { out: settled };
+    }
     // In the flowing text a line break is drawn as a space, so an Enter that
     // changes nothing on screen says what it wrote and where it is seen.
     if (layout === "flow" && tr.isUserEvent("input.linebreak")) {
@@ -1693,17 +2043,101 @@ export function textView(config, hooks, layout) {
       hooks.onRefuse(TEXT.CELL_LINE);
       return true;
     }
+    const element = emptyElement(config, built, config.lineBreak);
+    if (config.words && built?.root) {
+      if (!sel.empty) {
+        hooks.onRefuse(t("words.enterSelection"));
+        return true;
+      }
+      const model = modelOf(built, config, state.doc);
+      const p = wordPlace(built, config, state.doc, sel.head);
+      const place = lineBreakPlace(model, p);
+      if (place?.edge === "break") {
+        hooks.onRefuse(t("words.enterBreak"));
+        return true;
+      }
+      if (place?.edge === "inside") {
+        // Inside a word the line break carries the mark the edition names, and no source line break, which the word would read as a space.
+        const inside = config.words.breakInside;
+        if (!inside) {
+          hooks.onRefuse(t("words.enterInside"));
+          return true;
+        }
+        const problem = placeProblem(built, config, place.at);
+        if (problem) {
+          hooks.onRefuse(problem);
+          return true;
+        }
+        const marked = element.replace(/\/?>/, (end) => ` ${inside.attribute}="${escapeAttribute(inside.value, '"')}"${end}`);
+        view.dispatch({ changes: { from: place.at, insert: marked }, selection: EditorSelection.cursor(place.at + marked.length), userEvent: "input.linebreak", effects: wordEnter.of(null), scrollIntoView: true });
+        if (layout === "flow") (hooks.onNote ?? hooks.onRefuse)(TEXT.FLOW_BREAK);
+        return true;
+      }
+      if (place) {
+        // Beside a word the line break goes between the elements, as the file places its line breaks.
+        const u = /** @type {import("./words.js").Unit} */ (unitAt(model, p));
+        const line = state.doc.lineAt(u.from);
+        const indent = /^[ \t]*/.exec(line.text)?.[0] ?? "";
+        const alone = place.edge === "before" && line.from + indent.length === u.from;
+        const insert = config.enterWrites === "element" ? element : alone ? `${element}${state.lineBreak}${indent}` : `${state.lineBreak}${indent}${element}`;
+        // The space between two words on one source line goes, so neither line starts or ends with it.
+        const text = state.doc.toString();
+        let from = place.at;
+        let to = place.at;
+        if (place.edge === "before" && !alone) while (from > line.from && /[ \t]/.test(text[from - 1])) from--;
+        if (place.edge === "after") while (to < line.to && /[ \t]/.test(text[to])) to++;
+        if (to === line.to) to = place.at;
+        // Written as the element alone, the line break changes no other byte, and the space beside it stays.
+        if (config.enterWrites === "element") from = to = place.at;
+        const set = state.changes({ from, to, insert: state.toText(insert) });
+        view.dispatch({ changes: set, selection: EditorSelection.cursor(set.mapPos(place.edge === "before" ? p : place.at, 1)), userEvent: "input.linebreak", effects: wordEnter.of(null), scrollIntoView: true });
+        const after = info(view.state);
+        if (layout === "flow" && built && after && drawnText(after, view.state.doc) === drawnText(built, state.doc)) (hooks.onNote ?? hooks.onRefuse)(TEXT.FLOW_BREAK);
+        return true;
+      }
+    }
     const line = state.doc.lineAt(sel.from);
     const indent = /^[ \t]*/.exec(line.text)?.[0] ?? "";
-    const one = `${state.lineBreak}${indent}<${config.lineBreak}/>`;
+    const one = config.enterWrites === "element" ? element : `${state.lineBreak}${indent}${element}`;
     let double = false;
     if (layout === "lines" && sel.empty && built && opensBlock(built, sel.from)) {
-      const prevWall = built.tokens.findLast((t) => (t.name === config.pageBreak || config.blocks.includes(t.name)) && t.to <= sel.from);
+      const prevWall = built.tokens.findLast((t) => (isDivider(config, t.name) || config.blocks.includes(t.name)) && t.to <= sel.from);
       if (prevWall && !built.tokens.some((t) => t.name === config.lineBreak && t.kind !== "end" && t.from >= prevWall.to && t.to <= sel.from)) double = true;
     }
     const insert = double ? `${one}${one}` : one;
     const inserted = state.toText(insert);
     view.dispatch({ changes: { from: sel.from, to: sel.to, insert: inserted }, selection: { anchor: sel.from + inserted.length }, userEvent: "input.linebreak", scrollIntoView: true });
+    return true;
+  };
+
+  /**
+   * The line of the manuscript from `from` on, as a click on its number and
+   * Shift+Home or Shift+End select it: up to the next line break, divider or
+   * end of a block, without the source line end and indentation before it.
+   * @param {Built} built @param {EditorState} state @param {number} from
+   */
+  const lineFrom = (built, state, from) => {
+    const stop = built.tokens.find((tok) => tok.from >= from && ((tok.name === config.lineBreak && tok.kind !== "end") || isDivider(config, tok.name) || (config.blocks.includes(tok.name) && tok.kind === "end")));
+    let to = stop ? stop.from : (built.root?.to ?? from);
+    while (to > from && /\s/.test(state.doc.sliceString(to - 1, to))) to--;
+    return to;
+  };
+  /**
+   * Shift+Home and Shift+End select the line of the manuscript the caret
+   * stands in, from the line break, divider or block start before it, where
+   * the view numbers its lines (TC-EDT-18).
+   * @param {boolean} toEnd @returns {(view: EditorView) => boolean}
+   */
+  const selectLine = (toEnd) => (view) => {
+    const built = layout === "lines" && config.lineNumbers ? info(view.state) : null;
+    const head = view.state.selection.main.head;
+    if (!built?.root || head < built.root.from || head > built.root.to) return false;
+    const before = built.tokens.findLast((tok) => tok.to <= head && ((tok.name === config.lineBreak && tok.kind !== "end") || isDivider(config, tok.name) || (config.blocks.includes(tok.name) && tok.kind === "start")));
+    let from = before ? before.to : built.root.from;
+    while (from < head && /\s/.test(view.state.doc.sliceString(from, from + 1))) from++;
+    const to = lineFrom(built, view.state, from);
+    if (to <= from) return false;
+    view.dispatch({ selection: toEnd ? EditorSelection.range(from, to) : EditorSelection.range(to, from), userEvent: "select.line", scrollIntoView: true });
     return true;
   };
 
@@ -1713,6 +2147,8 @@ export function textView(config, hooks, layout) {
       guard,
       unseen,
       Prec.high(keymap.of([
+        { key: "Shift-Home", run: selectLine(false) },
+        { key: "Shift-End", run: selectLine(true) },
         // Tab would indent source lines the view hides, so it does nothing here; Escape and then Tab leave the editor.
         { key: "Tab", run: () => true },
         { key: "Enter", run: enter },
@@ -1720,9 +2156,23 @@ export function textView(config, hooks, layout) {
         ...arrows,
       ])),
       EditorView.lineWrapping,
+      // A click on a line number selects the line of the manuscript, from its line break to the next one or the end of its block.
+      EditorView.domEventHandlers({
+        mousedown(event, view) {
+          const number = /** @type {HTMLElement | null} */ (event.target instanceof Element ? event.target.closest(".tv-line") : null);
+          const built = number && info(view.state);
+          if (!number || !built) return false;
+          event.preventDefault();
+          const from = view.posAtDOM(number);
+          const to = lineFrom(built, view.state, from);
+          if (to > from) view.dispatch({ selection: EditorSelection.range(from, to), userEvent: "select.line", scrollIntoView: true });
+          view.focus();
+          return true;
+        },
+      }),
       // Copying gives the text as read, without tags and source indentation.
       EditorView.clipboardOutputFilter.of((text) => plainText(text)),
-      EditorView.editorAttributes.of({ class: `cm-textview cm-textview-${layout}` }),
+      EditorView.editorAttributes.of({ class: `cm-textview cm-textview-${layout}${layout === "lines" && config.lineNumbers ? " cm-textview-numbered" : ""}` }),
       EditorView.contentAttributes.of({ "aria-label": t("textview.label") }),
     ],
     info,

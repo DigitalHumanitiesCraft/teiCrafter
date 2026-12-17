@@ -114,12 +114,34 @@ export default {
    */
   otherElements: true,
   /**
+   * A passage an action wraps holds no markup apart from the line-break
+   * element, so a name broken across lines becomes one mark and no mark
+   * encloses another.
+   */
+  passages: { elements: ["lb"] },
+  /**
    * The schemas, strictest first (ADR-014). The editor validates against the
    * first one that loads. The project schema is the RELAX NG generated from
    * the ODD of SZD-split, pinned here once it exists (ADR-010); TEI All of
    * the core is the fallback, which constrains little and compiles slowly.
    */
   schemas: [{ url: "core/schemas/tei-p5-4.11.0/tei_all.rng", label: "TEI All (P5 4.11.0)", fallback: true }],
+
+  /**
+   * Project rules written for the tests of the core (rules.sch): the phase
+   * editing checks after every valid result that the page breaks are numbered
+   * from 1 in their order and blocks the acceptance, and the phase review
+   * adds the readings marked as uncertain, on request.
+   */
+  projectRules: {
+    url: "edition/rules.sch",
+    label: "Projektregeln",
+    automatic: { phase: "editing", label: "Bearbeitung" },
+    onRequest: [
+      { phase: "review", label: "Durchsicht" },
+      { phase: "editing", label: "Bearbeitung" },
+    ],
+  },
 
   /**
    * The registers a reference of an action points into (edition/actions.json).

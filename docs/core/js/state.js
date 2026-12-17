@@ -102,11 +102,12 @@ export const matchesOf = (pattern) => (text) => [...text.matchAll(pattern)].map(
  * never accepted. While the first check of an opened, unedited file runs,
  * `recorded` is the status the file records, and an accepted file is shown
  * as accepted with the running check named; only an edited text is in
- * progress.
- * @param {{ wellFormed: boolean | null | "checking", valid: boolean, open: number | null | "checking", status: string, recorded?: string, changedSinceAcceptance: boolean, withdrawalBlocked?: boolean }} facts
+ * progress. `rules` names why a text without schema findings is still not
+ * valid: the automatic phase of the project rules failed or did not answer.
+ * @param {{ wellFormed: boolean | null | "checking", valid: boolean, rules?: "" | "failed" | "unchecked", open: number | null | "checking", status: string, recorded?: string, changedSinceAcceptance: boolean, withdrawalBlocked?: boolean }} facts
  * @returns {{ state: "approved" | "changed" | "error" | "draft" | "checking" | "ready", label: string, detail: string }}
  */
-export function workingState({ wellFormed, valid, open, status, recorded = "", changedSinceAcceptance, withdrawalBlocked = false }) {
+export function workingState({ wellFormed, valid, rules = "", open, status, recorded = "", changedSinceAcceptance, withdrawalBlocked = false }) {
   // A file whose withdrawal cannot be written is saved as accepted, so it is shown so.
   if (status === "approved" && (wellFormed === true || withdrawalBlocked)) {
     if (!changedSinceAcceptance) return { state: "approved", label: t("state.approved"), detail: "" };
@@ -118,7 +119,7 @@ export function workingState({ wellFormed, valid, open, status, recorded = "", c
   if (open === "checking") return { state: "checking", label: t("state.draft"), detail: t("state.checkingSpots") };
   if (open === null) return { state: "draft", label: t("state.draft"), detail: t("state.spotsUnchecked") };
   if (open) return { state: "draft", label: t("state.draft"), detail: t("state.open", { count: open }) };
-  if (!valid) return { state: "draft", label: t("state.draft"), detail: t("state.notValidated") };
+  if (!valid) return { state: "draft", label: t("state.draft"), detail: rules === "failed" ? t("state.rulesFailed") : rules === "unchecked" ? t("state.rulesUnchecked") : t("state.notValidated") };
   return { state: "ready", label: t("state.ready"), detail: "" };
 }
 
@@ -197,6 +198,42 @@ export function workChangeEdits(text, { date, who, note }) {
   }
   const pfx = place.prefix;
   return changeEdits(s, place, `<${pfx}change when="${escapeAttribute(date, '"')}" who="#${escapeAttribute(who, '"')}">${escapeText(note)}</${pfx}change>`, null);
+}
+
+/**
+ * Text edits that add one change element to the revisionDesc, placed as an
+ * acceptance is; revisionDesc/@status stays as it is. `change` writes the
+ * element with its values escaped, given the prefix the TEI namespace has
+ * there. For a working state kept per division (js/scope.js).
+ * @param {string} text with LF line breaks @param {(prefix: string) => string} change
+ * @returns {Edits}
+ */
+export function recordEdits(text, change) {
+  const s = scan(text);
+  const place = changePlace(s);
+  if ("reason" in place) return { edits: [], reason: place.reason };
+  return changeEdits(s, place, change(place.prefix), null);
+}
+
+/**
+ * The status and target of every change in the revisionDesc of the first TEI
+ * teiHeader that carries both, in document order and decoded as a parser
+ * reads them, and a reason where the header cannot be read that far.
+ * @param {string} text
+ * @returns {{ changes: { status: string, target: string }[], reason: string }}
+ */
+export function revisionChanges(text) {
+  const { desc, inside, reason } = findHeaderRevision(text);
+  const changes = [];
+  if (desc) {
+    for (const entry of inside) {
+      if (entry.local !== "change" || entry.ns !== TEI_NS || entry.token.kind === "end") continue;
+      const status = readAttribute(text, entry.token.from, "status").attribute;
+      const target = readAttribute(text, entry.token.from, "target").attribute;
+      if (status && target) changes.push({ status: decodeValue(text.slice(status.valueFrom, status.valueTo)), target: decodeValue(text.slice(target.valueFrom, target.valueTo)) });
+    }
+  }
+  return { changes, reason };
 }
 
 /**
@@ -354,9 +391,10 @@ function indentBefore(text, at) {
 }
 
 /**
- * @typedef {{ wellFormed: boolean, ids: Map<string, number>, status: string }} Facts
+ * @typedef {{ wellFormed: boolean, ids: Map<string, number>, status: string, divisions?: boolean }} Facts
  * What a reader finds in a text for the check before writing: each xml:id
- * with its count and revisionDesc/@status, both as a parser reads them.
+ * with its count and the stored working state, both as a parser reads them.
+ * `divisions` says that the state is kept per division (js/scope.js).
  */
 
 /**
@@ -402,7 +440,7 @@ export function writeProblem(facts, { wasWellFormed, pointers = [], status }) {
     const n = facts.ids.get(id) ?? 0;
     if (n !== 1) return n ? t("state.idTimes", { id, n }) : t("state.idMissing", { id });
   }
-  if (status !== undefined && facts.status !== status) return t("state.statusAfter", { found: facts.status, expected: status });
+  if (status !== undefined && facts.status !== status) return t(facts.divisions ? "state.divisionStatusAfter" : "state.statusAfter", { found: facts.status, expected: status });
   return "";
 }
 

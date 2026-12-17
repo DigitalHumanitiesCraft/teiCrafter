@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TEI xmlns="http://www.tei-c.org/ns/1.0">
+  <teiHeader>
+    <fileDesc>
+      <titleStmt><title>Wörter</title></titleStmt>
+      <publicationStmt><p>Testdatei</p></publicationStmt>
+      <sourceDesc><p>Für die Prüfung von Passagen über Wortelemente geschrieben</p></sourceDesc>
+    </fileDesc>
+  </teiHeader>
+  <text>
+    <body>
+      <p><lb n="1" facs="#z1"/><w xml:id="w1" lemma="da">Da</w> <w xml:id="w2" lemma="sprechen">ſprach</w> <w xml:id="w3" lemma="Karl">karl</w> <w xml:id="w4" lemma="der">der</w><anchor xml:id="c1"/> <w xml:id="w5" lemma="groß">gro<lb n="2" facs="#z2" break="no"/>ße</w><pc>,</pc> <w xml:id="w6" lemma="zu">zu</w> <w xml:id="w7" lemma="sein">ſeinem</w> <hi rend="red"><w xml:id="w8" lemma="Volk">volk</w></hi><pc>.</pc></p>
+      <p><lb n="3" facs="#z3"/><w xml:id="w9" lemma="und">Und</w> <w xml:id="w10" lemma="es">es</w> <w xml:id="w11" lemma="hören">hoͤrte</w> <w xml:id="w12" lemma="ihn">in</w><pc>.</pc></p>
+      <p><lb n="4" facs="#z4"/><w xml:id="w13" lemma="Nizza">Nizza</w><pc>,</pc> <w xml:id="w14" lemma="der">den</w> <w xml:id="w15" lemma="4.">4.</w> <w xml:id="w16" lemma="Januar">Januar</w> <w xml:id="w17" lemma="1935">1935</w><pc>.</pc></p>
+    </body>
+  </text>
+</TEI>

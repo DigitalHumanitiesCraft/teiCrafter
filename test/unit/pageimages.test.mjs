@@ -24,10 +24,10 @@ test("TC-FAC-02 pb/@facs ties a page to a surface, to a graphic or to an address
   const text = TEI(SURFACES.replace("</facsimile>", '<surface xml:id="s4"><graphic xml:id="g4" url="bilder/seite-4.jpg"/></surface></facsimile>'),
     '<pb n="1r" facs="#s1"/><p>a</p><pb xml:id="p2"/><p>b</p><pb facs="https://bilder.example.org/3.jpg"/><p>c</p><pb facs="#g4"/><p>d</p>');
   assert.deepEqual(teiPages(text), [
-    { label: "1r", address: "bilder/seite-1.jpg", problem: "" },
-    { label: "2", address: "bilder/seite-2.jpg", problem: "" },
-    { label: "3", address: "https://bilder.example.org/3.jpg", problem: "" },
-    { label: "4", address: "bilder/seite-4.jpg", problem: "" },
+    { label: "1r", address: "bilder/seite-1.jpg", problem: "", surface: { id: "s1", n: "" } },
+    { label: "2", address: "bilder/seite-2.jpg", problem: "", surface: { id: "s2", n: "" } },
+    { label: "3", address: "https://bilder.example.org/3.jpg", problem: "", surface: null },
+    { label: "4", address: "bilder/seite-4.jpg", problem: "", surface: { id: "s4", n: "" } },
   ]);
 });
 
@@ -101,4 +101,45 @@ test("TC-FAC-02 an image whose path leaves the folder of the document with „..
   assert.ok(local.pages[0].tileSource);
   assert.equal(local.pages[0].note, "Seite 1: Der Pfad ../bilder/seite-1.jpg führt mit „..“ aus dem Ordner des Dokuments hinaus. Am Computer lädt das Bild aus dem geöffneten Ordner, auf einer veröffentlichten Website nur, wenn der Ordner darüber mit veröffentlicht ist.");
   assert.equal(local.pages[1].note, "");
+});
+
+// TC-FAC-03: an image service the edition names for the graphics of the facsimile.
+const CODEX = `<facsimile>
+    <surface xml:id="page_9" n="1r"><graphic url="00000009.jpg"/></surface>
+    <surface xml:id="page_10" n="1v"><graphic url="00000010.jpg"/></surface>
+    <surface xml:id="page_11" n="2r"><graphic url="00000011.jpg"/></surface>
+  </facsimile>`;
+const service = (/** @type {string} */ url) => {
+  const stem = /^(\d{8})\.jpg$/.exec(url)?.[1];
+  return stem ? `https://iiif.example.org/images/${stem}.jp2/info.json` : null;
+};
+
+test("TC-FAC-03 a page break shows the image of the surface its @facs names, through the image service of the edition, never by its position", () => {
+  // A book cut from the middle of a codex begins with the second surface.
+  const pages = /** @type {any[]} */ (teiPages(TEI(CODEX, '<pb n="1v" facs="#page_10"/><p>a</p><pb n="2r" facs="#page_11"/><p>b</p>')));
+  assert.deepEqual(pages.map((p) => [p.label, p.address, p.surface]), [["1v", "00000010.jpg", { id: "page_10", n: "1v" }], ["2r", "00000011.jpg", { id: "page_11", n: "2r" }]]);
+  /** @type {unknown[]} */
+  const asked = [];
+  const built = viewerPages(pages, null, null, (url, surface) => (asked.push([url, surface]), service(url)));
+  assert.deepEqual(built.pages.map((p) => p.tileSource), ["https://iiif.example.org/images/00000010.jp2/info.json", "https://iiif.example.org/images/00000011.jp2/info.json"]);
+  assert.deepEqual(asked[0], ["00000010.jpg", { id: "page_10", n: "1v" }]);
+  assert.equal(built.needsFolder, false, "a file of the computer needs no folder where the service shows its images");
+  assert.equal(built.folderHelps, true, "but a folder may show them without a network connection");
+  assert.ok(built.pages.every((p) => !p.problem));
+  assert.equal(built.pages[0].name, "00000010.jpg", "the page names the image the document names");
+});
+
+test("TC-FAC-03 an address the service does not give is loaded as the document writes it, a chosen folder that holds the image comes first, and the service address is loaded only over http or https", () => {
+  const pages = /** @type {any[]} */ (teiPages(TEI(CODEX.replace("00000011.jpg", "bilder/rest.png"), '<pb facs="#page_10"/><p>a</p><pb facs="#page_11"/><p>b</p>')));
+  const listed = viewerPages(pages, "http://127.0.0.1:8000/data/buch.tei.xml", null, service);
+  assert.deepEqual(listed.pages.map((p) => p.tileSource), ["https://iiif.example.org/images/00000010.jp2/info.json", { type: "image", url: "http://127.0.0.1:8000/data/bilder/rest.png" }]);
+  const folder = { name: "scans", files: [{ path: "scans/00000010.jpg", file: new Blob(["x"], { type: "image/jpeg" }) }] };
+  const local = viewerPages(pages, null, folder, service);
+  assert.equal(local.pages[0].local, "scans/00000010.jpg");
+  for (const url of local.made) URL.revokeObjectURL(url);
+  assert.equal(listed.pages[0].address, "https://iiif.example.org/images/00000010.jp2/info.json", "an image that does not load is named by the address asked");
+  assert.deepEqual(viewerPages(pages, "http://127.0.0.1:8000/data/buch.tei.xml", null, () => /** @type {any} */ (5)).pages[1].tileSource, { type: "image", url: "http://127.0.0.1:8000/data/bilder/rest.png" }, "an answer that is no string is none");
+  const hostile = viewerPages(pages, null, null, () => "javascript:alert(1)");
+  assert.match(hostile.pages[0].problem, /javascript/);
+  assert.equal(hostile.pages[0].tileSource, null);
 });

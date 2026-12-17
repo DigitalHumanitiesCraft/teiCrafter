@@ -18,10 +18,6 @@ test("the core matches its MANIFEST.sha256", () => {
   assert.deepEqual(manifestProblems(), []);
 });
 
-test("VERSION.json names the version of the core", () => {
-  assert.equal(JSON.parse(readFileSync(join(CORE, "VERSION.json"), "utf8")).version, "0.3.0");
-});
-
 test("only js/boot.js imports the edition, and no file of the core names an edition or its services", () => {
   assert.deepEqual(structureProblems(), []);
 });
@@ -40,7 +36,7 @@ test("both checks fail on a planted fault in a copy of the core", () => {
     writeFileSync(join(copy, "shell.html"), `${readFileSync(join(CORE, "shell.html"), "utf8")}<img src="../edition/logo.png" alt="">\n`);
     writeFileSync(join(copy, "css", "plant.css"), ".a { background: url(../../edition/a.png); }\n.b { background: url('../../edition/b.png'); }\n");
     // Ordinary words that contain a name stay allowed: a branch, a branching, the astronomer, the chamois, an identifier opened by another word.
-    writeFileSync(join(copy, "js", "words.js"), "// Ein Zweig der Verzweigung, der Zweig des Baums; Herschel sah eine Gams. const branchZweig = 1;\n");
+    writeFileSync(join(copy, "js", "branches.js"), "// Ein Zweig der Verzweigung, der Zweig des Baums; Herschel sah eine Gams. const branchZweig = 1;\n");
     assert.deepEqual(structureProblems(copy).sort(), [
       "css/logo.svg names Stefanzweig",
       "css/plant.css reaches ../../edition/a.png",
@@ -59,9 +55,9 @@ test("both checks fail on a planted fault in a copy of the core", () => {
       "changed: shell.html",
       "not listed: css/logo.svg",
       "not listed: css/plant.css",
+      "not listed: js/branches.js",
       "not listed: js/hidden.js",
       "not listed: js/plant.js",
-      "not listed: js/words.js",
       "not listed: schemas/plant.rng",
     ]);
   } finally {

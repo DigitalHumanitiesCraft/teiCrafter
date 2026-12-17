@@ -4,7 +4,7 @@
 // without reading every file. Collections, their labels and descriptions come
 // from the edition. A document loaded from the list is saved by
 // download or to a chosen file; opening it from the local clone with the open
-// button saves it in place.
+// button, or from a folder the edition lets the list open, saves it in place.
 
 import { fold } from "./register.js";
 import { $, arrowNavigation, icon } from "./ui.js";
@@ -41,16 +41,24 @@ function stateOf(d) {
  *   choose: (path: string) => void,
  *   titleParts: (title: string) => { title: string, shelfmark: string },
  *   canCreate?: boolean,
+ *   folder?: boolean,
  * }} options `current` describes the open document, with `open` null when
  * its open spots were not checked and "checking" while their check runs, and
- * `status` null while no check has read it. `choose` opens another document.
+ * `status` null while no check has read it. `choose` opens another document,
+ * by the path of the index or, for a document of an opened folder, by a path
+ * that begins with "folder:".
  * `titleParts` takes a shelfmark out of a title. `canCreate` says that the
- * dialog offers a new document, so it opens also without collections.
+ * dialog offers a new document, and `folder` that it offers to open a folder,
+ * so it opens also without collections.
  */
-export function createDocumentList({ index, collections: configured, current, choose, titleParts, canCreate = false }) {
+export function createDocumentList({ index, collections: configured, current, choose, titleParts, canCreate = false, folder = false }) {
   const dialog = /** @type {HTMLDialogElement} */ ($("docs-dialog"));
   const query = /** @type {HTMLInputElement} */ ($("docs-query"));
-  /** @type {{ key: string, label: string, description: string, documents: (DocEntry & { ready?: boolean })[] }[]} */
+  /** The collections of the served index. @type {{ key: string, label: string, description: string, documents: (DocEntry & { ready?: boolean })[] }[]} */
+  let served = [];
+  /** The collections of a folder the person opened, which stand before them. @type {typeof served} */
+  let opened = [];
+  /** @type {typeof served} */
   let collections = [];
   let collectionFilter = "";
   let answeredIndex = false;
@@ -179,7 +187,7 @@ export function createDocumentList({ index, collections: configured, current, ch
   // The title of the document is the way to another one, from the collections
   // or from the disk. Without collections only the disk is left.
   $("docs-button").addEventListener("click", () => {
-    if (answeredIndex && !collections.length && !canCreate) {
+    if (answeredIndex && !collections.length && !canCreate && !folder) {
       $("tei-open").click();
       return;
     }
@@ -210,7 +218,7 @@ export function createDocumentList({ index, collections: configured, current, ch
   (index ? fetch(index, { cache: "no-cache" }).then((r) => (r.ok ? r.json() : { collections: [] })) : Promise.resolve({ collections: [] }))
     .then((data) => {
       // The configuration names and explains the collections; the index fills them.
-      collections = (data.collections ?? []).map((/** @type {any} */ c) => {
+      served = (data.collections ?? []).map((/** @type {any} */ c) => {
         const known = configured.find((k) => k.key === c.key);
         return { key: c.key, label: known?.label ?? c.label, description: known?.description ?? "", documents: c.documents ?? [] };
       });
@@ -218,18 +226,45 @@ export function createDocumentList({ index, collections: configured, current, ch
     .catch(() => {})
     .finally(() => {
       answeredIndex = true;
-      $("start-docs").hidden = !collections.length;
-      $("docs-arrow").toggleAttribute("hidden", !collections.length);
-      if (!collections.length) $("docs-button").dataset.tip = canCreate ? t("docs.openOrCreate") : t("start.open");
-      // Without collections the dialog holds only the ways to a file, without search and filters.
-      dialog.toggleAttribute("data-files-only", !collections.length);
-      if (dialog.open) {
-        renderCollectionChips();
-        renderDocs();
-      }
+      showCollections();
     });
 
+  /** A path of the index or of an opened folder, below the site or the folder, as one file is named in both. @param {string} path */
+  const fileOf = (path) => path.replace(/^folder:\d+\//, "").replace(/^(\.\/)+/, "");
+
+  /**
+   * Shows the collections of the folder and of the index, and without any
+   * only the ways to a file. A document of the index that the folder holds
+   * stands once, as the entry of the folder, which saves in place.
+   */
+  function showCollections() {
+    const inFolder = new Set(opened.flatMap((c) => c.documents.map((d) => fileOf(d.path))));
+    const rest = served.map((c) => ({ ...c, documents: c.documents.filter((d) => !inFolder.has(fileOf(d.path))) })).filter((c) => c.documents.length);
+    collections = [...opened, ...rest];
+    if (collectionFilter && !collections.some((c) => c.key === collectionFilter)) collectionFilter = "";
+    $("start-docs").hidden = !collections.length && !folder;
+    $("docs-arrow").toggleAttribute("hidden", !collections.length && !folder);
+    if (!collections.length) $("docs-button").dataset.tip = canCreate ? t("docs.openOrCreate") : t("start.open");
+    // Without collections the dialog holds only the ways to a file, without search and filters.
+    dialog.toggleAttribute("data-files-only", !collections.length);
+    if (dialog.open) {
+      renderCollectionChips();
+      renderDocs();
+    }
+  }
+
   return {
+    /**
+     * Shows the documents of an opened folder before those of the index, in
+     * place of an earlier folder, with the sentence on what could not be read.
+     * @param {{ key: string, label: string, description: string, documents: DocEntry[] }[]} found @param {string} note
+     */
+    showFolder(found, note) {
+      // The keys of the folder are kept apart from those of the index, so a filter chooses one of them.
+      opened = found.map((c) => ({ ...c, key: `folder:${c.key}` }));
+      $("docs-folder-status").textContent = note;
+      showCollections();
+    },
     /**
      * Records what the checks answered for the text the file of a document of
      * the list holds; an answer for another text of that file takes the place

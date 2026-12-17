@@ -34,6 +34,7 @@ import {
   ViewPlugin,
   xml,
 } from "../vendor/codemirror/codemirror.js";
+import { foldedIds } from "./folds.js";
 import { t } from "./labels.js";
 
 /** Ctrl+Shift+Z repeats as Ctrl+Y does, as many programs have it; on macOS the history binds it already. */
@@ -104,6 +105,27 @@ const chrome = EditorView.theme({
     backgroundColor: "var(--surface)",
     cursor: "pointer",
   },
+  // A column break opens its column with a quiet label on a line of its own.
+  ".tv-column-line": { paddingTop: "0.6em" },
+  ".tv-column": { fontFamily: "var(--font-ui)", fontSize: "0.78rem", fontStyle: "italic", color: "var(--muted)", cursor: "pointer" },
+  // Line numbers and the header label stand in a margin of the numbered lines layout, outside the text.
+  "&.cm-textview-numbered .cm-content": { paddingLeft: "5.5rem" },
+  ".tv-line": {
+    display: "inline-block",
+    boxSizing: "border-box",
+    width: "5rem",
+    marginLeft: "-5.5rem",
+    marginRight: "0.5rem",
+    paddingRight: "0.25rem",
+    textAlign: "right",
+    fontFamily: "var(--font-ui)",
+    fontSize: "0.72rem",
+    fontVariantNumeric: "tabular-nums",
+    color: "var(--muted)",
+    userSelect: "none",
+    cursor: "pointer",
+  },
+  ".tv-line-header": { fontStyle: "italic" },
   ".tv-head": { fontFamily: "var(--font-ui)", fontSize: "0.8rem", fontStyle: "italic", color: "var(--muted)" },
   ".tv-break": { display: "block" },
   // A mark of an element without a look of its own, such as measure, rs or
@@ -154,6 +176,8 @@ const chrome = EditorView.theme({
     position: "static",
   },
   ".tv-empty.tv-el-date": { borderColor: "var(--muted)" },
+  // An empty word, a part of a contraction: a small grey box beside the word it belongs to.
+  ".tv-wordpart": { display: "inline-block", width: "0.4em", height: "0.7em", marginInline: "1px", border: "1px solid var(--muted)", borderRadius: "2px", verticalAlign: "0" },
   ".tv-empty.tv-el-del, .tv-empty.tv-el-add, .tv-empty.tv-el-unclear": { borderColor: "var(--text)" },
   ".tv-empty.tv-unlinked": { borderColor: "var(--muted)", borderStyle: "dashed" },
   ".tv-empty.tv-open": { borderColor: "var(--orange)", backgroundColor: "color-mix(in oklch, var(--orange) 10%, transparent)" },
@@ -447,15 +471,21 @@ const endTags = [
   packageEndTags,
 ];
 
-/** What the XML view shows and does besides the text: end tags, gutters, the active line and the hanging indent. */
-const xmlChrome = [endTags, lineNumbers(), foldGutter(), lintGutter(), highlightActiveLineGutter(), highlightActiveLine(), hangingIndent];
+/** What the XML view shows besides the text: gutters, the active line and the hanging indent. */
+const xmlGutters = [lineNumbers(), foldGutter(), lintGutter(), highlightActiveLineGutter(), highlightActiveLine(), hangingIndent];
 
 /**
  * @typedef {{ message: string, line: number, column: number, severity?: "error" | "warning" }} Problem
  * @param {HTMLElement} parent
- * @param {{ elements: any[], keys: { key: string, run: () => boolean }[], onChange: (text: string) => void, onCaret: (offset: number) => void, onZoom: (percent: number) => void, onScroll: () => void, onPointerSelect: () => void }} options
+ * @param {{ elements: any[], keys: { key: string, run: () => boolean }[], onChange: (text: string) => void, onCaret: (offset: number) => void, onZoom: (percent: number) => void, onScroll: () => void, onPointerSelect: () => void, completeEndTags?: boolean, fold?: string[] | null, onFoldRefuse?: (message: string) => void, extensions?: any[] }} options
+ *   `completeEndTags` false makes the XML view write exactly the typed characters, without the end tags of endTags;
+ *   `fold` names the attributes the XML view folds into a marker on their element;
+ *   `onFoldRefuse` hears why an edit that would remove a folded attribute was refused
  */
-export function createEditor(parent, { elements, keys, onChange, onCaret, onZoom, onScroll, onPointerSelect, extensions = [] }) {
+export function createEditor(parent, { elements, keys, onChange, onCaret, onZoom, onScroll, onPointerSelect, completeEndTags = true, fold = null, onFoldRefuse = () => {}, extensions = [] }) {
+  // What the XML view shows and does besides the text, set once by the edition.
+  const folds = fold?.length ? foldedIds(fold, onFoldRefuse, t("view.idsRefused")) : null;
+  const xmlChrome = [...(completeEndTags ? [endTags] : []), xmlGutters, ...(folds ? [folds.extension] : [])];
   const wrapping = new Compartment();
   const fontSize = new Compartment();
   // XML chrome or the text view; both work on the same state and history.
@@ -482,7 +512,8 @@ export function createEditor(parent, { elements, keys, onChange, onCaret, onZoom
         drawSelection(),
         bracketMatching(),
         // Typing writes the typed characters, and in the XML view the end tag of a
-        // new element where no text follows (endTags); no extension closes a bracket
+        // new element where no text follows (endTags) unless the edition switches
+        // that off; no extension closes a bracket
         // or reindents a line. The list of suggestions opens with no entry chosen,
         // so Enter stays a line break until the person picks one.
         autocompletion({ selectOnOpen: false }),
@@ -726,6 +757,16 @@ export function createEditor(parent, { elements, keys, onChange, onCaret, onZoom
     coordsAt(pos) {
       return view.coordsAtPos(pos);
     },
+    /** Whether the XML view folds attributes at all. */
+    get folds() {
+      return !!folds;
+    },
+    /** Shows or folds the folded attributes, and says whether they show now. */
+    toggleIds() {
+      if (!folds) return false;
+      folds.show(view, !folds.shown);
+      return folds.shown;
+    },
     toggleWrap() {
       wrapped = !wrapped;
       view.dispatch({ effects: wrapping.reconfigure(wrapped ? EditorView.lineWrapping : []) });
@@ -737,3 +778,6 @@ export function createEditor(parent, { elements, keys, onChange, onCaret, onZoom
   };
   return api;
 }
+
+/** How the XML source looks, for a view of another file beside the editor, such as a companion document. */
+export const sourceLook = () => [syntaxHighlighting(highlight), chrome, invisibleCharacters, phrases()];

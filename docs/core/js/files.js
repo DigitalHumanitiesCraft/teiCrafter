@@ -5,10 +5,13 @@
 // Files are read as UTF-8 only and a byte order mark is kept, so saving
 // changes no byte the user did not edit.
 
+import { derivedNames, includesOf, isBareName, renamedIncludes, rootOf } from "./includes.js";
 import { $, ask } from "./ui.js";
 import { list, t } from "./labels.js";
 
 const XML_TYPES = [{ description: "TEI/XML", accept: { "application/xml": [".xml"] } }];
+/** What the dialogs offer for a data file beside the documents, such as a register file. */
+const DATA_TYPES = [{ description: "JSON", accept: { "application/json": [".json"] } }];
 /** What the open picker offers: a TEI file, or a plain text from which a new document is made. */
 const OPEN_TYPES = () => [{ description: t("files.xmlOrText"), accept: { "application/xml": [".xml"], "text/plain": [".txt"] } }];
 /** Whether a file is a plain text, which never opens itself but becomes a new document. @param {string} name */
@@ -202,6 +205,28 @@ function sameBytes(a, b) {
 }
 
 /**
+ * Settles where bytes go before anything is written: compares the state of
+ * the file on disk with `expected` and asks `confirm` where it differs, which
+ * resolves to the handle to write to or null to keep the file. Returns the
+ * handle, the state expected of it from now on (null for a newly chosen
+ * file) and the state just seen, which the write compares once more right
+ * before it writes; null when the person keeps the file.
+ * @template T
+ * @param {any} target
+ * @param {{ expected: T | null, stamp: (target: any) => Promise<T>, confirm: (target: any, current: T) => Promise<any>, limit?: number }} guard
+ * @returns {Promise<{ target: any, expected: T | null, seen: T | null } | null>}
+ */
+export async function settleTarget(target, { expected, stamp, confirm, limit = 30000 }) {
+  if (expected === null) return { target, expected, seen: null };
+  const current = await within(stamp(target), limit, t("files.stepRead"));
+  if (Object.is(current, expected)) return { target, expected, seen: expected };
+  const next = await confirm(target, current);
+  if (!next) return null;
+  if (next !== target) return { target: next, expected: null, seen: null };
+  return { target, expected, seen: current };
+}
+
+/**
  * Writes bytes into a file handle without overwriting a version the user has
  * not seen, and reads them back. `stamp` reads what identifies the file's
  * state on disk (a modification time, the content), `expected` is that state
@@ -216,29 +241,24 @@ function sameBytes(a, b) {
  * the questions to the person have none. The modification time is the one of
  * the file read back, so a write by another program after it is not taken as
  * the editor's own.
+ * `settled` says that the caller compared the state on disk just before
+ * (settleTarget), so the first comparison is not repeated.
  * @template T
  * @param {any} target
  * @param {Uint8Array} bytes from encodeXml
- * @param {{ expected: T | null, stamp: (target: any) => Promise<T>, confirm: (target: any, current: T) => Promise<any>, limit?: number }} guard
+ * @param {{ expected: T | null, stamp: (target: any) => Promise<T>, confirm: (target: any, current: T) => Promise<any>, limit?: number, settled?: boolean }} guard
  * @returns {Promise<{ handle: any, modified: number } | null>} the handle written to
  *   with the modification time of what was read back, or null when nothing was written
  * @throws {Error} with a German reason when a step fails or the bytes read back
  *   differ, marked `unconfirmed` when the bytes may be on disk
  */
-export async function guardedWrite(target, bytes, { expected, stamp, confirm, limit = 30000 }) {
-  for (;;) {
+export async function guardedWrite(target, bytes, { expected, stamp, confirm, limit = 30000, settled = false }) {
+  for (let first = true; ; first = false) {
     let seen = expected;
-    if (expected !== null) {
-      const current = await within(stamp(target), limit, t("files.stepRead"));
-      if (!Object.is(current, expected)) {
-        const next = await confirm(target, current);
-        if (!next) return null;
-        if (next !== target) {
-          target = next;
-          expected = null;
-        }
-        seen = expected === null ? null : current;
-      }
+    if (!(first && settled)) {
+      const place = await settleTarget(target, { expected, stamp, confirm, limit });
+      if (!place) return null;
+      ({ target, expected, seen } = place);
     }
     const opening = target.createWritable();
     let writable;
@@ -320,6 +340,60 @@ export function encodeXml(text, bom) {
 }
 
 /**
+ * Which of several files chosen together is the document: the one whose
+ * includes name another of them and that none of them names. -1 where no
+ * file or more than one is such a document.
+ * @param {{ name: string, text: string }[]} files
+ */
+export function mainOf(files) {
+  if (files.length === 1) return 0;
+  const names = new Set(files.map((f) => f.name));
+  const hrefs = files.map((f) => includesOf(f.text).includes.map((i) => i.href));
+  const named = new Set(hrefs.flat());
+  const found = files.flatMap((f, i) => (hrefs[i].some((h) => h !== f.name && names.has(h)) && !named.has(f.name) ? [i] : []));
+  return found.length === 1 ? found[0] : -1;
+}
+
+/**
+ * @typedef {{ name: string, text?: string, bom?: boolean, error?: string }} ReadFile
+ *   a file read beside the document: its decoded text, or why it was not read
+ */
+
+/** A text with edits applied, each counted in the text before all of them. @param {string} text @param {{ from: number, to: number, insert: string }[]} edits */
+const applied = (text, edits) => [...edits].sort((a, b) => b.from - a.from).reduce((out, e) => out.slice(0, e.from) + e.insert + out.slice(e.to), text);
+
+/**
+ * The companions of a document among the files read beside it, one for each
+ * file its includes name, in the order of the includes, and a sentence for
+ * every include or file that does not become one: an include that names no
+ * file beside the document, a file that was not read, one whose first element
+ * is no companion the edition knows, and a file the document does not name.
+ * @param {string} text the document
+ * @param {ReadFile[]} others
+ * @param {Record<string, string>} roles the role of a companion by the local name of its first element
+ * @returns {{ found: { file: ReadFile, role: string }[], notes: string[] }}
+ */
+export function matchCompanions(text, others, roles) {
+  const { includes, refused } = includesOf(text);
+  /** @type {{ file: ReadFile, role: string }[]} */
+  const found = [];
+  const notes = refused.map((href) => t("companions.refusedInclude", { href }));
+  const hrefs = [...new Set(includes.map((i) => i.href))];
+  for (const href of hrefs) {
+    const file = others.find((f) => f.name === href);
+    if (!file) notes.push(t("companions.missing", { name: href }));
+    else if (file.error !== undefined || file.text === undefined) notes.push(t("companions.notRead", { name: href, reason: file.error ?? "" }));
+    else {
+      const root = rootOf(file.text);
+      if (Object.hasOwn(roles, root)) found.push({ file, role: roles[root] });
+      else notes.push(t("companions.unknownRoot", { name: href, root, roots: list(Object.keys(roles).map((r) => `<${r}>`), "disjunction") }));
+    }
+  }
+  for (const f of others) if (!hrefs.includes(f.name)) notes.push(t("companions.notNamed", { name: f.name }));
+  return { found, notes };
+}
+
+/**
  * @param {{
  *   editor: ReturnType<typeof import("./editor.js").createEditor>,
  *   fallbackName: string,
@@ -334,6 +408,8 @@ export function encodeXml(text, bom) {
  *   statusMark: () => number,
  *   onText?: (text: string, name: string) => void,
  *   madeNote?: string,
+ *   companions?: { roles: Record<string, string>, load: (files: { name: string, role: string, text: string }[]) => void, texts: () => Map<string, string>, rename: (names: Map<string, string>) => void } | null,
+ *   sideFile?: { name: string, limit: number, take: (found: { text: string } | { why: string } | null) => void } | null,
  * }} options `readOnly` leaves out saving, opening from the disk and
  *   dropping a file, for the reading version. `confirmSave` may ask a question
  *   before a save starts and resolves to whether it goes on; it learns whether
@@ -359,9 +435,45 @@ export function encodeXml(text, bom) {
  *   Without it a plain text is not offered and opens as any other file.
  *   `madeNote` is added to the confirmation of the first save of a new
  *   document, such as where it will be listed.
+ *   `companions` opens the companion files a document names through its
+ *   includes with it, by the roles of the edition, `load` puts them into the
+ *   editor state and `texts` gives their current texts by file name; null
+ *   opens and saves one file.
+ *   `sideFile` names a file beside the document that is read with it and
+ *   never written, such as the indices other files reserve: a document of the
+ *   site fetches it from its folder, a document chosen or dropped reads it
+ *   when it is chosen with it. A file above `limit` bytes is not read. `take`
+ *   receives its text, why it was not read, or null where it was not chosen,
+ *   each time a document opens or is made.
  */
-export function createFiles({ editor, fallbackName, report, readOnly = false, confirmSave = async () => true, onOpened, planSave, stateNote, onSaved, holdStatus, statusMark, onText, madeNote = "" }) {
+export function createFiles({ editor, fallbackName, report, readOnly = false, confirmSave = async () => true, onOpened, planSave, stateNote, onSaved, holdStatus, statusMark, onText, madeNote = "", companions = null, sideFile = null }) {
   let name = fallbackName;
+  /**
+   * A companion file of the open document, as the save path treats each file
+   * besides the document: its handle or the address it was loaded from, its
+   * byte order mark, its text as opened or last saved, its state on disk and
+   * the file of a write that was not confirmed.
+   * @typedef {{ name: string, handle: any, path: string, bom: boolean, savedText: string, diskSeen: string | symbol | null, unconfirmed: any, handedOver: string | null }} CompanionFile
+   * @type {CompanionFile[]}
+   */
+  let companionFiles = [];
+  /**
+   * The files of the data beside the documents that a module of the editor
+   * changes, as a register file the person opened on the computer: each a
+   * record as a companion has, with its text now. They stay open when another
+   * document opens, and a save writes the changed ones with the document.
+   * @typedef {CompanionFile & { text: string }} DataFile
+   * @type {DataFile[]}
+   */
+  let dataFiles = [];
+  /** The current text of a companion or a data file. @param {CompanionFile | DataFile} f */
+  const textOf = (f) => ("text" in f ? f.text : companions?.texts().get(f.name) ?? f.savedText);
+  /** Whether a file of the save is a data file, which keeps its place in every save. @param {CompanionFile | DataFile | null} f */
+  const isData = (f) => !!f && "text" in f;
+  /** The files written beside the document, companions and data files. */
+  const besides = () => [...companionFiles, ...dataFiles];
+  /** Whether a companion differs from its file as opened or last saved. @param {CompanionFile} f */
+  const companionEdited = (f) => textOf(f) !== f.savedText;
   /**
    * What the save path reports, held against the outcome of a check that
    * answers later, while the editor holds the text it is about. Returns the
@@ -414,14 +526,20 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
 
   /** Whether the text was edited since opening, the last save or, for a new document, since it was made. */
   const edited = () => editor.text !== savedText;
-  const unsaved = () => made !== null || edited();
+  /** Whether a companion was edited since opening or the last save. */
+  const companionsEdited = () => companionFiles.some(companionEdited);
+  /** Whether the document or a companion holds work that opening another document would discard; a data file stays open. */
+  const documentUnsaved = () => made !== null || edited() || companionsEdited();
+  const unsaved = () => documentUnsaved() || dataFiles.some(companionEdited);
+  /** Whether a write of the document, a companion or a data file may have reached the disk without being confirmed. */
+  const unconfirmedAny = () => unconfirmedWrite !== null || besides().some((f) => f.unconfirmed !== null);
   /** A document from the list or a new one has no file until it is saved; one opened from disk has one, even where it is saved as a download. */
   const hasFile = () => handle !== null || (!path && made === null);
 
   /** Shows whether the text differs from what was last opened or saved. */
   function updateMark() {
-    const dirty = unsaved() || unconfirmedWrite !== null;
-    const downloaded = unsaved() && editor.text === handedOver;
+    const dirty = unsaved() || unconfirmedAny();
+    const downloaded = unsaved() && (editor.text === handedOver || !documentUnsaved()) && besides().every((f) => !companionEdited(f) || textOf(f) === f.handedOver);
     $("save-state").textContent = downloaded
       ? t("save.handedOver")
       : made !== null
@@ -435,7 +553,7 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
     // The file is named where its bytes go.
     $("tei-save").dataset.tip = downloaded
       ? t("save.downloadAgainTip")
-      : `${t("save.button")}\n${t(dirty ? "save.fileChanged" : "save.fileUnchanged", { name })}`;
+      : `${t("save.button")}\n${t(dirty ? "save.fileChanged" : "save.fileUnchanged", { name: dirty && !documentUnsaved() && unconfirmedWrite === null ? list(besides().filter((f) => companionEdited(f) || f.unconfirmed !== null).map((f) => f.name)) : name })}`;
   }
 
   /** While a save runs, another document must not replace the one being saved. */
@@ -446,11 +564,30 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
   }
 
   /**
+   * Decodes a file read beside the document, or says why it is not read.
+   * @param {{ name: string, bytes: ArrayBuffer | null, why?: string }} file
+   * @returns {ReadFile & { decoded?: { text: string, bom: boolean } }}
+   */
+  function readBeside(file) {
+    if (!file.bytes) return { name: file.name, error: file.why ?? "" };
+    try {
+      const decoded = decodeXml(file.bytes, file.name);
+      if (isWebPage(decoded.text)) throw new Error(t("files.webPage", { name: file.name }));
+      return { name: file.name, text: decoded.text, bom: decoded.bom };
+    } catch (err) {
+      return { name: file.name, error: messageOf(err) };
+    }
+  }
+
+  /**
    * @param {ArrayBuffer} bytes
    * @param {{ name: string, path?: string, handle?: any, seen?: string | null }} from
+   * @param {{ name: string, bytes: ArrayBuffer | null, why?: string, path?: string, handle?: any, seen?: string | null }[]} [beside]
+   *   the files read beside the document, of which those its includes name open with it as its companions
+   * @param {{ text: string } | { why: string } | null} [side] the side file as read with the document
    * @returns {string} why nothing was opened, "" otherwise
    */
-  function open(bytes, from) {
+  function open(bytes, from, beside = [], side = null) {
     if (refuseWhileSaving()) return "";
     let decoded;
     try {
@@ -480,15 +617,27 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
     const endings = editor.setText(decoded.text);
     savedText = editor.text;
     savedBy = "opening";
+    // The companions enter the fresh state of the document, outside its undo history.
+    const read = beside.map(readBeside);
+    const matched = companions ? matchCompanions(editor.docText(), read, companions.roles) : { found: [], notes: [] };
+    companionFiles = matched.found.map(({ file }) => {
+      const source = /** @type {(typeof beside)[number]} */ (beside.find((b) => b.name === file.name));
+      return { name: file.name, handle: source.handle ?? null, path: source.path ?? "", bom: !!file.bom, savedText: /** @type {string} */ (file.text), diskSeen: source.seen ?? null, unconfirmed: null, handedOver: null };
+    });
+    companions?.load(matched.found.map(({ file, role }) => ({ name: file.name, role, text: /** @type {string} */ (file.text) })));
+    // The text of a companion is the one the state holds, so a later comparison sees no change where there is none.
+    for (const f of companionFiles) f.savedText = textOf(f);
+    sideFile?.take(side);
     updateMark();
     const kinds = [
       endings.crlf && t("files.endingsWith", { count: endings.crlf, kind: "CRLF" }),
       endings.lf && t("files.endingsWith", { count: endings.lf, kind: "LF" }),
       endings.cr && t("files.endingsWith", { count: endings.cr, kind: "CR" }),
     ].filter(Boolean);
-    const notice = endings.mixed
-      ? t("files.mixedEndings", { name, kinds: kinds.join(", "), kind: { "\r\n": "CRLF", "\r": "CR", "\n": "LF" }[endings.separator] ?? "" })
-      : "";
+    const notice = [
+      endings.mixed ? t("files.mixedEndings", { name, kinds: kinds.join(", "), kind: { "\r\n": "CRLF", "\r": "CR", "\n": "LF" }[endings.separator] ?? "" }) : "",
+      ...matched.notes,
+    ].filter(Boolean).join(" ");
     // The checks of the opened text answer later and list their findings in
     // the same place, so the notice is handed over to stay above them.
     onOpened(notice);
@@ -517,6 +666,9 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
     handedOver = null;
     unconfirmedWrite = null;
     editor.setText(text);
+    companionFiles = [];
+    companions?.load([]);
+    sideFile?.take(null);
     made = editor.text;
     savedText = editor.text;
     savedBy = "creating";
@@ -529,7 +681,7 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
   /** Asks before replacing unsaved work with another document. */
   async function mayDiscard() {
     if (refuseWhileSaving()) return false;
-    if (!unsaved()) return true;
+    if (!documentUnsaved()) return true;
     const downloaded = editor.text === handedOver;
     const fresh = made !== null && !downloaded;
     const choice = await ask({
@@ -545,6 +697,108 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
   }
 
   /**
+   * The files the includes of a document of the site name, loaded from its
+   * folder; one that does not load carries the reason. Bytes that are no
+   * UTF-8 name no include, which opening the document then says.
+   * @param {string} url @param {ArrayBuffer} bytes
+   */
+  async function besideAt(url, bytes) {
+    let text;
+    try {
+      text = decodeXml(bytes, url).text;
+    } catch {
+      return [];
+    }
+    const hrefs = [...new Set(includesOf(text).includes.map((i) => i.href))];
+    return Promise.all(
+      hrefs.map(async (href) => {
+        const path = new URL(href, new URL(url, location.href)).href;
+        try {
+          const r = await fetch(path);
+          if (!r.ok) throw new Error(t("common.status", { status: String(r.status) }));
+          return { name: href, bytes: await r.arrayBuffer(), path };
+        } catch (err) {
+          return { name: href, bytes: null, why: messageOf(err), path };
+        }
+      }),
+    );
+  }
+
+  /**
+   * The side file in the folder of a document of the site, or why it did not load.
+   * @param {string} url @returns {Promise<{ text: string } | { why: string }>}
+   */
+  async function sideAt(url) {
+    if (!sideFile) return { why: "" };
+    try {
+      const r = await fetch(new URL(sideFile.name, new URL(url, location.href)).href, { cache: "no-cache" });
+      if (!r.ok) throw new Error(t("common.status", { status: String(r.status) }));
+      // A file the server announces above the limit is not downloaded.
+      if (Number(r.headers.get("content-length") ?? 0) > sideFile.limit) {
+        await r.body?.cancel();
+        return sideText(null);
+      }
+      return sideText(await r.arrayBuffer());
+    } catch (err) {
+      return { why: messageOf(err) };
+    }
+  }
+
+  /** The text of a side file, which must be UTF-8 and within its limit; null stands for a file above it. @param {ArrayBuffer | null} bytes @returns {{ text: string } | { why: string }} */
+  function sideText(bytes) {
+    const limit = sideFile?.limit ?? 0;
+    if (!bytes || bytes.byteLength > limit) return { why: t("files.sideLarge", { limit: String(Math.round(limit / 1024 / 1024)) }) };
+    try {
+      return { text: new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(bytes) };
+    } catch (err) {
+      return { why: messageOf(err) };
+    }
+  }
+
+  /**
+   * Opens several files chosen or dropped together: the one whose includes
+   * name the others is the document, and the others are read beside it. The
+   * side file chosen with them is read with the document and is none of them.
+   * @param {{ name: string, bytes: ArrayBuffer, handle?: any, seen?: string | null }[]} all
+   * @returns {string} why nothing was opened, "" otherwise
+   */
+  function openChosen(all) {
+    const sidePick = sideFile ? all.find((c) => c.name === sideFile.name) : undefined;
+    const side = sidePick ? sideText(sidePick.bytes) : null;
+    const chosen = all.filter((c) => c !== sidePick);
+    if (sidePick && !chosen.length) {
+      const why = t("files.notOpened", { reason: t("files.sideAlone", { name: sidePick.name }) });
+      report("error", why);
+      return why;
+    }
+    // Several documents open together only as a document with its companions.
+    if (!companions && chosen.length > 1) {
+      const why = t("files.droppedMany", { count: chosen.length });
+      report("error", why);
+      return why;
+    }
+    if (sidePick && chosen.length === 1) return open(chosen[0].bytes, chosen[0], [], side);
+    if (chosen.length === 1) {
+      const [only] = chosen;
+      return open(only.bytes, only);
+    }
+    const texts = chosen.map((c) => {
+      try {
+        return { name: c.name, text: decodeXml(c.bytes, c.name).text };
+      } catch {
+        return { name: c.name, text: "" };
+      }
+    });
+    const main = mainOf(texts);
+    if (main < 0) {
+      const why = t("files.notOpened", { reason: t("companions.noMain", { names: list(chosen.map((c) => c.name)) }) });
+      report("error", why);
+      return why;
+    }
+    return open(chosen[main].bytes, chosen[main], chosen.filter((_, i) => i !== main), side);
+  }
+
+  /**
    * @param {string} url a document of the repository
    * @returns {Promise<string>} why the document did not load, "" otherwise
    */
@@ -553,14 +807,18 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
     // replaced without asking again.
     const request = ++loading;
     const before = editor.text;
+    const companionsBefore = companionFiles.map(textOf).join("\0");
     try {
       const r = await fetch(url);
       if (!r.ok) throw new Error(t("common.status", { status: String(r.status) }));
       const bytes = await r.arrayBuffer();
+      // The companions are loaded from the folder of the document, by the bare file names its includes give.
+      const beside = companions ? await besideAt(url, bytes) : [];
+      const side = sideFile ? await sideAt(url) : null;
       if (request !== loading) return "";
-      if (editor.text !== before && !(await mayDiscard())) return "";
+      if ((editor.text !== before || companionFiles.map(textOf).join("\0") !== companionsBefore) && !(await mayDiscard())) return "";
       if (request !== loading) return "";
-      return open(bytes, { name: url.split("/").pop() ?? name, path: url });
+      return open(bytes, { name: url.split("/").pop() ?? name, path: url }, beside, side);
     } catch (err) {
       const why = t("files.notLoaded", { reason: String(err instanceof Error ? err.message : err) });
       report("error", why);
@@ -568,32 +826,109 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
     }
   }
 
+  /** Files that a folder chosen for a save already holds under the name to be written; the question about them says so. */
+  const inFolder = new WeakSet();
+
   /**
    * Asks what to do with a file changed on disk since opening or last saving,
-   * as after a pull. Resolves to the handle to write to, or null when the user
-   * keeps the file.
+   * as after a pull, or with a file of a chosen folder that holds the name to
+   * be written. Resolves to the handle to write to, or null when the user
+   * keeps the file. A document with companions is saved under a new name
+   * together with them (chooseNew), since its includes name the files beside it.
    * @param {any} target @param {string | number} current its disk state, NaN when unreadable
    */
   async function confirmChanged(target, current) {
+    const unconfirmed = unconfirmedWrite === target || besides().some((f) => f.unconfirmed === target);
+    const notKept = (diskSeen === UNSEEN && target === handle) || besides().some((f) => f.diskSeen === UNSEEN && f.handle === target);
+    // A file of a chosen folder is named as such until the editor has written it and knows it.
+    const known = target === handle || besides().some((f) => f.handle === target);
     const changed = typeof current !== "string"
       ? t("files.unreadable", { name: target.name })
-      : unconfirmedWrite === target
+      : unconfirmed
         ? t("files.lastSaveUnconfirmed", { name: target.name, date: new Date(timeOf(current)) })
-        : diskSeen === UNSEEN && target === handle
-          ? t("files.stateNotKept", { name: target.name, date: new Date(timeOf(current)) })
-          : t("files.changedOnDisk", { name: target.name, since: t(`since.${savedBy}`), date: new Date(timeOf(current)) });
+        : inFolder.has(target) && !known
+          ? t("files.existsInFolder", { name: target.name, date: new Date(timeOf(current)) })
+          : notKept
+            ? t("files.stateNotKept", { name: target.name, date: new Date(timeOf(current)) })
+            : t("files.changedOnDisk", { name: target.name, since: t(`since.${savedBy}`), date: new Date(timeOf(current)) });
+    // A data file has one place, which every document saved writes to, so it is never saved as a new file.
+    const data = dataFiles.some((f) => f.handle === target || f.unconfirmed === target);
     const choice = await ask({
       title: t("files.changedTitle"),
       text: `${changed} ${t("files.overwriteNote")}`,
       choices: [
         { value: "", label: t("common.cancel") },
-        { value: "copy", label: t("files.saveAsNew") },
+        // With companions only before the first write: a save as new files starts the save again (saveNow).
+        ...(data || inFolder.has(target) || (companionFiles.length && !offerNew) ? [] : [{ value: "copy", label: t("files.saveAsNew") }]),
         { value: "overwrite", label: t("files.overwrite"), primary: true },
       ],
     });
     if (choice === "overwrite") return target;
+    // A document with companions is saved as new with them, which the save starts again for (saveNow).
+    if (choice === "copy" && companionFiles.length) {
+      asNewWanted = true;
+      return null;
+    }
     if (choice === "copy") return /** @type {any} */ (window).showSaveFilePicker({ suggestedName: target.name, types: XML_TYPES });
     return null;
+  }
+
+  /** Whether the question of a save asked for a new file for a document with companions. */
+  let asNewWanted = false;
+  /** Whether the question about a file may offer new files to a document with companions: while a save settles its targets, before it writes. */
+  let offerNew = false;
+
+  /** Why a name does not do for the document saved as new files, "" when it does. @param {string} to */
+  function newNameProblem(to) {
+    const names = [to, ...derivedNames(name, to, companionFiles.map((f) => f.name)).values()];
+    const unfit = names.find((n) => !isBareName(n));
+    if (unfit !== undefined) return t("asNew.notBare", { name: unfit || "\"\"" });
+    const twice = names.find((n, i) => names.findIndex((m) => m.toLowerCase() === n.toLowerCase()) !== i);
+    return twice ? t("asNew.clash", { name: twice }) : "";
+  }
+
+  // The dialog stays open on a name that cannot be written; Enter takes the name, as the first button, Cancel, would.
+  $("asnew-name").addEventListener("keydown", (/** @type {KeyboardEvent} */ e) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    /** @type {HTMLFormElement} */ ($("asnew-form")).requestSubmit($("asnew-choose"));
+  });
+  $("asnew-form").addEventListener("submit", (/** @type {SubmitEvent} */ e) => {
+    if (/** @type {HTMLButtonElement | null} */ (e.submitter)?.value !== "choose") return;
+    const problem = newNameProblem($("asnew-name").value.trim());
+    if (!problem) return;
+    e.preventDefault();
+    $("asnew-error").textContent = problem;
+  });
+
+  /**
+   * Where a document with companions is saved as new files: the person names
+   * the new document in a dialog of the editor and then chooses its folder,
+   * whose dialog the click on the name opens, and the companions take names
+   * derived from it (derivedNames). No file is made before the save writes,
+   * and none of the opened document is written (saveNow).
+   * @returns {Promise<{ name: string, folder: any, names: Map<string, string> } | null>} null when cancelled
+   */
+  async function chooseNew() {
+    const dialog = /** @type {HTMLDialogElement} */ ($("asnew-dialog"));
+    if (dialog.open) return null;
+    $("asnew-name").value = name;
+    $("asnew-error").textContent = "";
+    dialog.returnValue = "";
+    dialog.showModal();
+    await new Promise((resolve) => dialog.addEventListener("close", resolve, { once: true }));
+    if (dialog.returnValue !== "choose") return null;
+    const to = $("asnew-name").value.trim();
+    const folder = await /** @type {any} */ (window).showDirectoryPicker({ mode: "readwrite", ...(handle ? { startIn: handle } : {}) });
+    return { name: to, folder, names: derivedNames(name, to, companionFiles.map((f) => f.name)) };
+  }
+
+  /** Whether a handle is one of the files of the opened document, which a save as new never writes. @param {any} target */
+  async function isOpenedFile(target) {
+    for (const open of [handle, ...companionFiles.map((f) => f.handle)]) {
+      if (open && (open === target || (typeof target.isSameEntry === "function" && (await target.isSameEntry(open))))) return true;
+    }
+    return false;
   }
 
   /** @param {string} text */
@@ -609,89 +944,208 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
    * Hands bytes to the browser as a download, which may ask where to put them
    * or be cancelled; the editor learns neither. The text therefore stays
    * unsaved, and leaving the page still asks.
-   * @param {Uint8Array} bytes
+   * @param {Uint8Array} bytes @param {string} [fileName]
    */
-  function download(bytes) {
+  function download(bytes, fileName = name) {
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([bytes], { type: "application/xml" }));
-    a.download = name;
+    a.href = URL.createObjectURL(new Blob([bytes], { type: /\.json$/i.test(fileName) ? "application/json" : "application/xml" }));
+    a.download = fileName;
     a.click();
     // Revoked later, since some browsers still read the URL after the click.
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
   }
 
+  /** The state on disk a file of the open document is expected to have, by the handle it is written to. @param {any} target @param {CompanionFile | null} f */
+  function expectedOf(target, f) {
+    const [own, seen, open] = f ? [f.unconfirmed, f.diskSeen, f.handle] : [unconfirmedWrite, diskSeen, handle];
+    // An unconfirmed write is a state on disk nobody has seen, so it is never taken as the one expected.
+    if (target === own) return UNSEEN;
+    // Only the opened file is compared; a newly chosen one has no earlier state.
+    return seen !== null && target === open ? seen : null;
+  }
+
   /**
    * @param {() => void} release ends the save for the editor, once its bytes are confirmed
+   * @param {{ name: string, folder: any, names: Map<string, string> } | null} [asNew] a save of the document and its companions as new files (chooseNew)
    */
-  async function saveNow(release) {
+  async function saveNow(release, asNew = null) {
     const changed = edited();
+    // A document without a place on disk, new, from the list or dropped,
+    // takes its companions along wherever it is written, so its includes go
+    // on naming files beside it.
+    const edits = companionFiles.filter((f) => companionEdited(f) || f.unconfirmed !== null);
+    const together = companionFiles.length > 0 && (!hasFile() || (canWriteInPlace() && handle === null && (changed || edits.length > 0)));
+    const writing = together || asNew ? companionFiles : edits;
+    // A changed data file is written with every save, in its own place, and is no change of the document.
+    const dataEdits = dataFiles.filter((f) => companionEdited(f) || f.unconfirmed !== null);
     // The editor record is written only together with a change of the text,
     // so an unchanged text never reaches the step before saving. A document
     // from the list has no file yet, so saving it unchanged writes one.
-    if (!changed && hasFile() && !unconfirmedWrite) {
+    if (!asNew && !changed && hasFile() && !unconfirmedWrite && !writing.length && !dataEdits.length) {
       // What the last save of this text left out still holds, so it is said again rather than replaced.
       const earlier = lastSave.generation === generation && lastSave.text === editor.text && lastSave.notes ? lastSave : null;
-      reportSave(earlier ? earlier.level : "ok", [t("save.nothing", { name, since: t(`since.${savedBy}`) }), earlier?.notes].filter(Boolean).join(" "));
+      const nothing = companionFiles.length
+        ? t("save.nothingSet", { names: list([name, ...companionFiles.map((f) => f.name)]), since: t(`since.${savedBy}`) })
+        : t("save.nothing", { name, since: t(`since.${savedBy}`) });
+      reportSave(earlier ? earlier.level : "ok", [nothing, earlier?.notes].filter(Boolean).join(" "));
       return;
     }
     // Refused before the programmatic edits are planned on a text that cannot be written.
-    const problem = encodingProblem(editor.text);
+    const problem = encodingProblem(editor.text) || [...dataEdits, ...writing].map((f) => encodingProblem(textOf(f)) && t("companions.inFile", { name: f.name, problem: encodingProblem(textOf(f)) })).find(Boolean);
     if (problem) throw new Error(problem);
     // The edits a save adds are planned on a copy and enter the editor only
     // once the file holds them, so a save that writes nothing leaves the
     // editor, its undo history and its memory of the acceptance as they were.
-    const plan = planSave(changed);
-    // Text and document are fixed before the first wait: what is written is
+    // An edited companion is a change of the document, whose record it receives.
+    const plan = planSave(changed || writing.some(companionEdited));
+    // Texts and document are fixed before the first wait: what is written is
     // what the user saved, and the state below is only updated for that document.
-    const { text, note } = plan;
+    const { note } = plan;
+    // Saved as new, the includes of the document name the companions by their new names.
+    const text = asNew ? applied(plan.text, renamedIncludes(plan.text, asNew.names)) : plan.text;
     const bytes = encodeXml(text, bom);
     const opened = generation;
+    // A save writes only the files whose text changed, and the document
+    // last, since it names the others: a save that stops between files leaves
+    // the document as it was on disk.
+    const writeMain = changed || together || !!asNew || !hasFile() || unconfirmedWrite !== null || text !== savedText;
+    const jobs = [
+      ...dataEdits.map((f) => ({ file: /** @type {CompanionFile | DataFile | null} */ (f), name: f.name, text: textOf(f), bytes: encodeXml(textOf(f), f.bom) })),
+      ...writing.map((f) => ({ file: /** @type {CompanionFile | DataFile | null} */ (f), name: asNew?.names.get(f.name) ?? f.name, text: textOf(f), bytes: encodeXml(textOf(f), f.bom) })),
+      ...(writeMain ? [{ file: null, name: asNew ? asNew.name : name, text, bytes }] : []),
+    ];
+    const names = list(jobs.map((j) => j.name));
     if (!canWriteInPlace()) {
-      download(bytes);
+      for (const job of jobs) download(job.bytes, job.name);
       // Handing the download over is all the writing there is in this browser.
-      const late = plan.commit();
+      const late = writeMain ? plan.commit() : "";
       handedOver = text;
+      for (const job of jobs) if (job.file) job.file.handedOver = job.text;
       updateMark();
       reportSave(
         levelOf(plan, late),
-        [note, late, t("save.downloaded", { name })].filter(Boolean).join(" "),
+        [note, late, t(jobs.length > 1 ? "save.downloadedSet" : "save.downloaded", { name: names })].filter(Boolean).join(" "),
       );
       return;
     }
-    // After an unconfirmed write the file it went to is written again, so the question names it.
-    const target = unconfirmedWrite ?? handle ?? (await /** @type {any} */ (window).showSaveFilePicker({ suggestedName: name, types: XML_TYPES }));
-    if (!(await mayWrite(target))) {
-      reportSave("error", t("save.notAllowed", { name: target.name }));
-      return;
+    // Every file is settled before the first byte is written: its place, the
+    // permission to write it and a comparison with the disk. A file without
+    // a place goes, for a document alone, where the save dialog says, and for
+    // a document with companions into one folder the person chooses, under
+    // the names the includes give.
+    const placeOf = (/** @type {CompanionFile | DataFile | null} */ f) => (isData(f) ? /** @type {DataFile} */ (f).unconfirmed ?? /** @type {DataFile} */ (f).handle : asNew ? null : f ? f.unconfirmed ?? f.handle : unconfirmedWrite ?? handle);
+    const folder = asNew ? asNew.folder : companionFiles.length && jobs.some((j) => !isData(j.file) && !placeOf(j.file)) ? await /** @type {any} */ (window).showDirectoryPicker({ mode: "readwrite" }) : null;
+    /** @type {{ job: (typeof jobs)[number], target: any, expected: any }[]} */
+    const settled = [];
+    for (const job of jobs) {
+      // After an unconfirmed write the file it went to is written again, so the question names it.
+      let target = placeOf(job.file);
+      let expected = target ? expectedOf(target, job.file) : null;
+      if (!target && folder && !isData(job.file)) {
+        try {
+          target = await folder.getFileHandle(job.name);
+          inFolder.add(target);
+          expected = UNSEEN;
+          if (asNew && (await isOpenedFile(target))) {
+            reportSave("error", t("save.asNewSame", { name: job.name }));
+            return;
+          }
+        } catch (err) {
+          if (/** @type {any} */ (err)?.name !== "NotFoundError") throw err;
+          // Made only once every file is settled, so a save that stops before leaves the folder as it was.
+          settled.push({ job, target: null, expected: null });
+          continue;
+        }
+      } else if (!target) target = await /** @type {any} */ (window).showSaveFilePicker({ suggestedName: job.name, types: isData(job.file) ? DATA_TYPES : XML_TYPES });
+      if (!(await mayWrite(target))) {
+        reportSave("error", t("save.notAllowed", { name: target.name }));
+        return;
+      }
+      asNewWanted = false;
+      offerNew = !asNew;
+      let place;
+      try {
+        place = await settleTarget(target, { expected, stamp: stateOnDisk, confirm: confirmChanged, limit: SAVE_LIMIT });
+      } finally {
+        offerNew = false;
+      }
+      // The person asked for new files: nothing is written here, and the save starts again for them.
+      if (!place && asNewWanted) {
+        asNewWanted = false;
+        const chosen = await chooseNew();
+        if (!chosen) {
+          reportSave("error", t("save.notSavedSet", { name: job.name }));
+          return;
+        }
+        return saveNow(release, chosen);
+      }
+      if (!place) {
+        reportSave("error", t(jobs.length > 1 ? "save.notSavedSet" : "save.notSaved", { name: job.name }));
+        return;
+      }
+      settled.push({ job, target: place.target, expected: place.seen });
     }
-    let written;
-    try {
-      // Only the opened file is compared; a newly chosen one has no earlier state.
-      written = await guardedWrite(target, bytes, {
-        // An unconfirmed write is a state on disk nobody has seen, so it is never taken as the one expected.
-        expected: target === unconfirmedWrite ? UNSEEN : diskSeen !== null && target === handle ? diskSeen : null,
-        stamp: stateOnDisk,
-        confirm: confirmChanged,
-        limit: SAVE_LIMIT,
-      });
-    } catch (err) {
-      if (/** @type {any} */ (err)?.unconfirmed && opened === generation) unconfirmedWrite = target;
-      throw err;
-    }
-    if (!written) {
-      reportSave("error", t("save.notSaved"));
-      return;
-    }
-    // The bytes read back equal the bytes written, so their digest is the one
-    // of the file. They are on disk, so a digest that fails does not undo the
-    // save; the next save of this file then asks before it overwrites.
+    /** The names written so far, for a save that stops between files. @type {string[]} */
+    const done = [];
+    /** @type {{ handle: any, modified: number } | null} */
+    let mainWritten = null;
     /** @type {string | symbol} */
-    let seen = UNSEEN;
-    try {
-      seen = await diskState(written.modified, bytes);
-    } catch {}
+    let mainSeen = UNSEEN;
+    /** The companions written as new files, with what they become once the document is written too. @type {[CompanionFile, Partial<CompanionFile>][]} */
+    const renamed = [];
+    for (const { job, target: place, expected } of settled) {
+      let target = place;
+      let written;
+      try {
+        target ??= await folder.getFileHandle(job.name, { create: true });
+        written = await guardedWrite(target, job.bytes, { expected, stamp: stateOnDisk, confirm: confirmChanged, limit: SAVE_LIMIT, settled: true });
+      } catch (err) {
+        const unsure = !!(/** @type {any} */ (err)?.unconfirmed);
+        // A new file of a save as new is not yet a file of the document, so only an opened file is marked.
+        if (unsure && opened === generation && target && (!asNew || isData(job.file))) {
+          if (job.file) job.file.unconfirmed = target;
+          else unconfirmedWrite = target;
+        }
+        // A save of a document with companions names the file it stopped at, also the first.
+        if (!done.length) throw companionFiles.length || isData(job.file) ? Object.assign(new Error(t("companions.inFile", { name: job.name, problem: messageOf(err) })), { unconfirmed: unsure }) : err;
+        updateMark();
+        reportSave("error", t(unsure ? "save.partlyUnconfirmed" : "save.partly", { written: list(done), name: job.name, reason: messageOf(err) }));
+        return;
+      }
+      if (!written) {
+        updateMark();
+        reportSave("error", done.length ? t("save.partlyKept", { written: list(done), name: job.name }) : t(jobs.length > 1 ? "save.notSavedSet" : "save.notSaved", { name: job.name }));
+        return;
+      }
+      // The bytes read back equal the bytes written, so their digest is the one
+      // of the file. They are on disk, so a digest that fails does not undo the
+      // save; the next save of this file then asks before it overwrites.
+      /** @type {string | symbol} */
+      let seen = UNSEEN;
+      try {
+        seen = await diskState(written.modified, job.bytes);
+      } catch {}
+      done.push(written.handle.name);
+      // Saved as new, the companions become the new files only together with the document.
+      const record = { name: written.handle.name, handle: written.handle, path: "", diskSeen: seen, savedText: job.text, unconfirmed: null, handedOver: null };
+      if (job.file && asNew && !isData(job.file)) renamed.push([job.file, record]);
+      else if (job.file) Object.assign(job.file, record);
+      else {
+        mainWritten = written;
+        mainSeen = seen;
+      }
+    }
     // Opening is refused while a save runs, so the document is still the one saved; should it not be, nothing is said about it.
     if (opened !== generation) return;
+    if (!mainWritten) {
+      updateMark();
+      const level = levelOf(plan, "");
+      const confirmation = [t("save.saved", { name: list(done) }), note].filter(Boolean).join(" ");
+      reportSave(level, confirmation);
+      return;
+    }
+    const written = mainWritten;
+    const seen = mainSeen;
     const late = plan.commit();
     const wasMade = made !== null;
     // A document of the list is never written in place: the editor works on
@@ -702,14 +1156,19 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
     if (handle === null) path = "";
     handle = written.handle;
     name = written.handle.name;
+    // The document and its companions are the new files now: the includes in the editor name them, outside the undo history.
+    if (asNew) {
+      for (const [file, record] of renamed) Object.assign(file, record);
+      companions?.rename(asNew.names);
+    }
     diskSeen = seen;
     unconfirmedWrite = null;
     markSaved(text);
     onSaved(overwrote);
-    // The confirmation says at once everything known now: the file and what the save wrote or left out.
+    // The confirmation says at once everything known now: the files and what the save wrote or left out.
     const level = levelOf(plan, late);
     const unseen = seen === UNSEEN ? t("save.stateNotKept", { name }) : "";
-    const confirmation = [t("save.saved", { name }), note, late, unseen, wasMade && madeNote].filter(Boolean).join(" ");
+    const confirmation = [t("save.saved", { name: list(done) }), note, late, unseen, wasMade && madeNote].filter(Boolean).join(" ");
     lastSave = { generation, text, level, notes: [note, late].filter(Boolean).join(" ") };
     const shown = reportSave(level, confirmation, text);
     // The bytes are confirmed, so the next save may start while the state of this one is determined.
@@ -732,7 +1191,8 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
     confirming = true;
     let goOn = false;
     try {
-      goOn = await confirmSave(edited());
+      // An edited companion is a change of the document, which asks for the editor as its own edit does.
+      goOn = await confirmSave(edited() || companionsEdited());
     } finally {
       confirming = false;
     }
@@ -760,6 +1220,24 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
     }
   }
 
+  /**
+   * Opens files chosen together, each with the handle that saves it in place
+   * where the browser gave one, as the open dialog and a folder the person
+   * opened give them. The caller asks first about unsaved work.
+   * @param {{ file: File, handle?: any }[]} picked
+   * @returns {Promise<string>} why nothing was opened, "" otherwise
+   */
+  async function openPicked(picked) {
+    const chosen = [];
+    for (const { file, handle } of picked) {
+      const bytes = await file.arrayBuffer();
+      chosen.push((onText && isText(file.name)) || !handle ? { name: file.name, bytes } : { name: file.name, bytes, handle, seen: await diskState(file.lastModified, new Uint8Array(bytes)) });
+    }
+    // A plain text makes a new document by itself and never stands beside a TEI file.
+    const text = chosen.find((c) => onText && isText(c.name));
+    return text ? open(text.bytes, { name: text.name }) : openChosen(chosen);
+  }
+
   $("tei-open").addEventListener("click", async () => {
     if (readOnly || !(await mayDiscard())) return;
     if (!canWriteInPlace()) {
@@ -767,20 +1245,25 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
       return;
     }
     try {
-      const [picked] = await /** @type {any} */ (window).showOpenFilePicker({ types: onText ? OPEN_TYPES() : XML_TYPES });
-      const file = await picked.getFile();
-      const bytes = await file.arrayBuffer();
-      open(bytes, onText && isText(file.name) ? { name: file.name } : { name: file.name, handle: picked, seen: await diskState(file.lastModified, new Uint8Array(bytes)) });
+      // A document with companions is opened with them, chosen together in its folder.
+      const [offered] = onText ? OPEN_TYPES() : XML_TYPES;
+      // The side file is chosen with the document, so the picker offers JSON beside it.
+      const types = [sideFile ? { ...offered, accept: { ...offered.accept, "application/json": [".json"] } } : offered];
+      const picks = await /** @type {any} */ (window).showOpenFilePicker({ types, multiple: !!companions || !!sideFile });
+      await openPicked(await Promise.all(picks.map(async (/** @type {any} */ picked) => ({ file: await picked.getFile(), handle: picked }))));
     } catch (err) {
       if (/** @type {any} */ (err)?.name !== "AbortError") report("error", t("files.openFailed", { reason: String(err) }));
     }
   });
   $("tei-file").addEventListener("change", async (/** @type {Event} */ e) => {
     const input = /** @type {HTMLInputElement} */ (e.target);
-    const file = input.files?.[0];
+    const picked = [...(input.files ?? [])];
     // Cleared, so choosing the same file again fires change again.
     input.value = "";
-    if (file) open(await file.arrayBuffer(), { name: file.name });
+    const chosen = await Promise.all(picked.map(async (file) => ({ name: file.name, bytes: await file.arrayBuffer() })));
+    const text = chosen.find((c) => onText && isText(c.name));
+    if (text) open(text.bytes, { name: text.name });
+    else if (chosen.length) openChosen(chosen);
   });
   // A file dropped anywhere on the window takes the opening path of the picker
   // without a handle. The listeners run in the capture phase and stop the
@@ -810,7 +1293,9 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
       // Read now: the list of a DataTransfer is empty once its event has ended.
       const dropped = [.../** @type {DataTransfer} */ (e.dataTransfer).files];
       try {
-        if (dropped.length !== 1) {
+        // Several files open together only as a document with its companions.
+        // Several files open together only as a document with its companions or its side file, which openChosen tells apart.
+        if (dropped.length !== 1 && !((companions || sideFile) && dropped.length > 1)) {
           report("error", dropped.length ? t("files.droppedMany", { count: dropped.length }) : t("files.droppedNone"));
           return;
         }
@@ -819,14 +1304,17 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
           report("error", t("files.dialogOpen"));
           return;
         }
-        const [file] = dropped;
         const endings = endingsOf(/** @type {HTMLInputElement} */ ($("tei-file")).accept);
-        if (!hasEnding(endings, file.name)) {
-          report("error", t("files.droppedEnding", { name: file.name, endings: list(endings, "disjunction") }));
+        // The side file comes only beside a document, and no other JSON file opens as one.
+        const foreign = dropped.find((file) => (file.name === sideFile?.name ? dropped.length === 1 : !hasEnding(endings, file.name) || /\.json$/i.test(file.name) || (dropped.length > 1 && isText(file.name))));
+        if (foreign) {
+          report("error", t("files.droppedEnding", { name: foreign.name, endings: list(dropped.length > 1 ? endings.filter((e) => !isText(`x${e}`)) : endings, "disjunction") }));
           return;
         }
         if (!(await mayDiscard())) return;
-        open(await file.arrayBuffer(), { name: file.name });
+        const chosen = await Promise.all(dropped.map(async (file) => ({ name: file.name, bytes: await file.arrayBuffer() })));
+        if (chosen.length === 1) open(chosen[0].bytes, { name: chosen[0].name });
+        else openChosen(chosen);
       } catch (err) {
         report("error", t("files.openFailed", { reason: messageOf(err) }));
       }
@@ -840,9 +1328,62 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
       save();
     }
   });
+  /**
+   * Opens a data file the edition names by its file name from the computer,
+   * as a register file of the clone, through the open dialog where the
+   * browser writes in place and through a file input elsewhere, where a save
+   * hands it over as a download. A file of another name is refused, and so
+   * is opening again while the file open holds changes not yet saved.
+   * Called from a click, which the dialog needs, or with the file of a folder
+   * the person opened, which needs no dialog.
+   * @param {string} wanted the file name
+   * @param {(text: string) => void} check throws where the text is no file of its kind
+   * @param {{ file: () => Promise<File>, handle?: any }} [from] the file in the opened folder
+   * @returns {Promise<string | null>} the text, null when the person cancelled
+   */
+  async function openData(wanted, check, from) {
+    const open = dataFiles.find((f) => f.name === wanted);
+    // A file handed over as a download may be opened again, as the person keeps it.
+    if (open && ((companionEdited(open) && open.text !== open.handedOver) || open.unconfirmed !== null)) throw new Error(t("data.unsaved", { file: wanted }));
+    /** @type {{ name: string, bytes: ArrayBuffer, handle: any, seen: string | null }} */
+    let picked;
+    if (from) {
+      const file = await from.file();
+      const bytes = await file.arrayBuffer();
+      picked = { name: file.name, bytes, handle: from.handle ?? null, seen: from.handle ? await diskState(file.lastModified, new Uint8Array(bytes)) : null };
+    } else if (canWriteInPlace()) {
+      let picks;
+      try {
+        picks = await /** @type {any} */ (window).showOpenFilePicker({ types: DATA_TYPES });
+      } catch (err) {
+        if (/** @type {any} */ (err)?.name === "AbortError") return null;
+        throw err;
+      }
+      const file = await picks[0].getFile();
+      const bytes = await file.arrayBuffer();
+      picked = { name: file.name, bytes, handle: picks[0], seen: await diskState(file.lastModified, new Uint8Array(bytes)) };
+    } else {
+      const input = Object.assign(document.createElement("input"), { type: "file", accept: ".json" });
+      const file = await new Promise((resolve) => {
+        input.addEventListener("change", () => resolve(input.files?.[0] ?? null), { once: true });
+        input.addEventListener("cancel", () => resolve(null), { once: true });
+        input.click();
+      });
+      if (!file) return null;
+      picked = { name: file.name, bytes: await file.arrayBuffer(), handle: null, seen: null };
+    }
+    if (picked.name !== wanted) throw new Error(t("data.otherName", { name: picked.name, wanted }));
+    const { text, bom } = decodeXml(picked.bytes, picked.name);
+    check(text);
+    const record = { name: picked.name, handle: picked.handle, path: "", bom, savedText: text, text, diskSeen: picked.seen, unconfirmed: null, handedOver: null };
+    dataFiles = [...dataFiles.filter((f) => f.name !== wanted), record];
+    updateMark();
+    return text;
+  }
+
   // The browser asks before a tab with unsaved work is closed or reloaded.
   window.addEventListener("beforeunload", (e) => {
-    if (unsaved() || unconfirmedWrite) e.preventDefault();
+    if (unsaved() || unconfirmedAny()) e.preventDefault();
   });
 
   return {
@@ -856,12 +1397,33 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
     get savedText() {
       return savedText;
     },
+    /** The handle a save writes the document to, null for a download; compared by identity only. */
+    get handle() {
+      return handle;
+    },
     get savedBy() {
       return savedBy;
     },
+    companionsEdited,
     create,
+    openData,
+    /** The text of a data file now, null while none of that name is open. @param {string} fileName */
+    dataText: (fileName) => dataFiles.find((f) => f.name === fileName)?.text ?? null,
+    /** Whether a data file holds changes the next save writes. @param {string} fileName */
+    dataEdited: (fileName) => dataFiles.some((f) => f.name === fileName && companionEdited(f)),
+    /**
+     * Changes the text of an open data file, which the next save writes.
+     * @param {string} fileName @param {string} text
+     */
+    setData(fileName, text) {
+      const f = dataFiles.find((x) => x.name === fileName);
+      if (!f) throw new Error(t("data.notOpen", { name: fileName }));
+      f.text = text;
+      updateMark();
+    },
     load,
     mayDiscard,
+    openPicked,
     save,
     updateMark,
   };

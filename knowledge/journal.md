@@ -20,19 +20,62 @@ related: [project, specification, architecture, data, design, testing, derivatio
 
 # teiCrafter Decision Journal
 
-The entries record the triggers, decisions and reasons that explain teiCrafter's development, in reverse chronological order. Integrated, Corrected and Rejected identify substantive transitions, Decided identifies a direction set without a received delta, and Compacted identifies maintenance of their provenance.
+The entries record the triggers, decisions and reasons that explain teiCrafter's development, in reverse chronological order. Integrated, Corrected and Rejected identify substantive transitions, Built identifies abilities added to the core, Decided identifies a direction set without a received delta, and Compacted identifies maintenance of their provenance.
 
 ## Open
 
 Received deltas awaiting verification and integration. Verify each source and current destination, integrate durable content into its owning document, record the source, destination and outcome in a journal entry, then remove the item here.
 
-- The browser case TC-VAL-01 on the verdict of libxml2 fails at its precondition, that Chromium refuses a nested entity of a thousand characters. The Chromium used here reads it. The rest of the case passes without the precondition, and the case fails in the same way on the version before the start page was rewritten.
-  - Received: 2026-12-17
-  - Source: `test/browser/limits.test.mjs`, full browser run before publishing the start page
-  - Target: the test case, and [testing](testing.md) if the limit of the browser is described there
-  - Context: the case needs a document that this Chromium still refuses and libxml2 reads, so that it shows again which of the two gives the verdict
+- The move itself happens in the repository wenzelsbibel-teiCrafter, with `docs/core` as an unchanged copy, `docs/edition/edition.js` with the slot values the packages report, and the byte comparison that [derivation](derivation.md#wenzelsbibel) describes.
+- A working state per division with more than two steps, such as edited, corrected and released, is not built. The working state of TC-SAV-09 knows only `draft` and `approved`.
+- Whether the core also writes a register kept in TEI, beside the JSON register file of TC-REG-04, is a direction question for the operator.
 
 Entries older than the five newest are condensed below into one entry per phase, and their full text stands in the [journal archive](https://github.com/DigitalHumanitiesCraft/teiCrafter/blob/73332944b5f3c9667bf0bb8184d2cc16572ac273/knowledge/journal-archive.md) at commit `7333294`.
+
+## 2026-12-17 | Decided | Versions, taking part and the repository root
+
+The operator asked that the version named in public match GitHub and that versions be planned and kept with issues and commits in mind. Until then no version had a tag, and the extended core still carried the number of the published one. The [rules](../AGENTS.md#versions-issues-and-commits) now say that one number names one state of the core, that each released version has a tag and a release, and that a planned change is an issue in the milestone of its version. This replaces the rule of 2026-12-16 that no feature is assigned to a version below 1.0. `test/unit/version.test.mjs` finds a place that names another number.
+
+- Version 0.4.0 takes up the ten packages for the Wenzelsbibel.
+- The README names ways to take part and says that the software is developed by agentic engineering. It cites the software itself, because the survey it cited before mentions only the earlier tool of the same name.
+- The code of conduct, `codemeta.json` and the editor recommendation under `.vscode/` left the repository. The first promised a procedure nobody had needed, the second repeated CITATION.cff, and the third recommended a server the project does not use. `ruff.toml` lies beside the Python code in `tools/`.
+- Two browser cases no longer depend on timing or on the version of the browser. One clicked a field that the editor may open by itself at the same moment, which failed the workflow of `217a35d`. The other needed a text that Chromium refuses and libxml2 reads, and now makes the parser of the browser refuse it (TC-VAL-01).
+
+## 2026-12-17 | Built | Word model, stand-off apparatus and register for the Wenzelsbibel
+
+The last three packages of the core extension for the Wenzelsbibel landed on main, each after review rounds by an independent reader.
+
+- Word model (TC-EDT-18). The slot `words` lets the text view edit running words. A selection snaps to whole word elements, a join concatenates only the readings the edition names and refuses another differing attribute, a split refuses a reading out of step, and Enter inside a word writes the break mark of `words.breakInside` or is refused. `textView.enterWrites: "element"` writes the line break element alone. Empty parts of a contraction are boxes whose attributes the dialog edits. A line number click and Shift+Home or Shift+End select the manuscript line. `newId` receives every identifier of the document and, through `words.reserved`, the indices other book files reserve, read from a JSON file beside the document and checked at the boundary, and a `newId` that cannot prove an identifier free refuses the split. `xmlView.fold` folds identifiers in the XML view, and an edit that would remove folded attributes unseen is refused rather than unfolded, as the simpler safe option.
+- Stand-off apparatus (TC-EDT-19). The slot `apparatus` names container, entry, pointers, anchors, identifier templates, a binding type list and the texts of an entry. The editor lists every entry covering a place, nested or crossing, reports unresolved pointers and types outside the list, and creates, edits by difference and deletes entries in one undo step across document and companion. The options `word`, `anchorForm`, `indent` and `always` let an edition write a new entry with the bytes of its earlier editor. A second trial edition with notes in a `noteGrp` shows that the slot does not depend on `listApp/app`.
+- Register (TC-REG-03, TC-REG-04). The right column shows a register with the references of the open document, identifiers without an entry included, which the person resolves and nothing repairs. A missing entry is created while linking in a register file, read from the opened folder or chosen, and written as a data file through the one save path, outside the document's undo.
+
+Whether the anchors of a new entry stand inside or outside the word elements is left to the edition. Whether the core writes registers in TEI stands in `## Open`. Pre-marked places for comments and the search of an authority from the form of a new register entry are not built and stand as deviations.
+
+Evidence: `npm run unit` on main after the last landing (524), the browser files of the three packages and their neighbours run one at a time, a byte comparison of new apparatus entries against those of the earlier editor of the Wenzelsbibel, made by the reader.
+
+## 2026-12-17 | Built | Companion documents, line zones, working state per division and the passage corrections
+
+Further packages for the Wenzelsbibel landed on main, each with tests that failed before the change and an independent reader.
+
+- Companion documents (TC-EDT-15, TC-SAV-08). A document opens with the files its `xi:include` names in one editor state, and one settled save writes companions first and the document last. Project rules read the document with its companions in place and name file and line. A document is saved as new files with derived companion names and rewritten includes, and the person names it in an editor dialog, because a second file dialog in a row is not reliably allowed. Typing in a companion joins undo steps. A save interrupted between files is found at the next opening through companion pointers that name nothing on disk, without any marker in the data or in browser storage. An edit without a pointer stays unnoticed, which the operator accepted as the limit.
+- Line zones (TC-FAC-04). The slot `facsimileZones` draws the zones of the page shown over its image, marks the zones of the lines a selection covers, and leads from a clicked zone to its line, or says so where several lines name that zone. An optional list of zone types limits the zones, and an image of another aspect ratio draws none.
+- Passages, third review round (TC-EDT-03). The menu decides the root of a passage holding markup the way the text view does, through `shownPart`, and every passage holding markup apart from line breaks alone is checked against the schema, so `passages` only restricts. A timed-out check hands over to the dialog with its reason and the marker intact, and a mismatched end tag gets its own reason.
+- Working state per division, going to a passage, documents of a folder (TC-SAV-09, TC-EDT-16, TC-EDT-17). The slot `acceptance` keeps the state per division in `change` records with `@target`, so separately accepted book files merge back. Its options let an edition write the records of its earlier editor byte for byte, which a comparison script against the Wenzelsbibel editor confirmed on invented book files, with two deviations that the [known deviations](specification.md#known-deviations-of-the-starting-state) name under TC-SAV-09. `goTo` adds a field that goes to a passage by an identifier the edition derives from a citation. `folder` lets the document list open a folder and show its documents with the state read from the files.
+
+Rejected: a marker in browser storage or in the files for an interrupted save, because the first can be lost and the second writes what nobody asked for. Not built: a working state per division with more than two steps.
+
+Evidence: `npm run unit` on main after each landing (484 on the last), the browser files of each package run one at a time, `npm run fidelity` for the save path changes.
+
+## 2026-12-17 | Built | Four abilities of the core for the Wenzelsbibel
+
+The first four packages of the move of the Wenzelsbibel onto the core were built side by side, each with a test that failed before it and an independent reader.
+
+- Passages of complete elements (TC-EDT-03). The Wenzelsbibel and the ParlaMint trial mark names across several word elements, so an action wraps a passage of complete elements. A selection boundary with only tags between it and the text moves over the tags of each element it would cut, and the slot `passages` keeps the SZD test edition at the former rule. The slot `xmlView.completeEndTags` lets an edition have the XML view write exactly the typed characters. The reader found that the trim of the date editor could cut word elements, and the trimmed part now passes the same test.
+- Manuscript layout (TC-EDT-14). Column breaks become dividers, the lines layout numbers each line in the margin with a count that restarts where the edition says, header lines carry a label and are not counted, and dividers take place labels from data templates. Numbers are point widgets outside every hidden range, so caret, guard and drawn text are unchanged. The reader found four defects in the first version, among them a line between two dividers that lost its line, which also hit two page breaks.
+- Pointers into other documents and an image service (TC-VAL-07, TC-FAC-03). `externalTargets` lets pointers into another document of the edition count as not checked and as no open work until the identifiers of that document are known, which `pointerTargets` will supply for companion documents. `imageService` maps the file name of a graphic to an image service, and a page follows its `@facs` and not its position.
+- Project rules (TC-VAL-02, TC-VAL-03). An edition names a Schematron with phases. Since Chrome no longer ships XSLT and libxml2-wasm offers no Schematron, the core evaluates an allow-listed subset with the XPath of libxml2 in a worker of its own, and refuses every construct outside it by name. The reader found that the first build let unread structure pass, showed warnings as errors and let a dialog run displace the automatic phase, which are corrected with tests.
+
+These packages left open that a single word was wrapped inside its `w` while several words were wrapped around theirs, and that proposals still placed by the former rule, both for the word model. Line zones of a page and a `pb` whose surface lies in another document wait for the companion documents.
 
 ## 2026-12-17 | Decided | The Wenzelsbibel becomes an edition of the core
 

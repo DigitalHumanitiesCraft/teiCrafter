@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TEI xmlns="http://www.tei-c.org/ns/1.0">
+  <teiHeader>
+    <fileDesc>
+      <titleStmt><title>Brief mit Registerverweisen</title></titleStmt>
+      <publicationStmt><p>Testdatei</p></publicationStmt>
+      <sourceDesc><p>Für die Prüfung der Register geschrieben</p></sourceDesc>
+    </fileDesc>
+  </teiHeader>
+  <text>
+    <body>
+      <p><rs type="person" ref="Anna_Muster">Anna</rs> schreibt aus <rs type="place" ref="Musterstadt">Musterstadt</rs> an ihre Schwester, die <ref type="person" target="Anna_Muster">Anna</ref> grüßen lässt.</p>
+      <p>Der Gruß gilt <rs type="person" ref="Musterstadt">Hans von <rs type="place" ref="Musterstadt">Musterstadt</rs></rs> und <rs type="person" ref="Hans_Beispiel">Hans Beispiel</rs>.</p>
+      <p>Bertha Probe kam am Abend.</p>
+    </body>
+  </text>
+</TEI>

@@ -1,17 +1,14 @@
-# preferred-citation points to the ZfdG article that references teiCrafter; it is
-# a field survey rather than a paper solely about this software, used here per
-# the maintainer's stated citation preference.
 cff-version: 1.2.0
 message: >-
-  If you use teiCrafter in academic work, please cite the preferred-citation
-  (the ZfdG article). To cite the software itself, use the metadata below.
+  If you use teiCrafter in academic work, please cite the software with the
+  version you used.
 title: teiCrafter
 abstract: >-
   An editor core for TEI XML that runs in the browser as static files and saves
   a document so that it differs from the opened file only where a person edited
   it. An edition project builds its own editor from the core with a coding
   agent, choosing from the TEI Guidelines the elements and attributes its texts
-  need, and adapts only its edition folder. Version 0.3.0 is a research
+  need, and adapts only its edition folder. It is a research
   preview.
 type: software
 authors:
@@ -30,34 +27,10 @@ keywords:
   - lossless editing
   - editor core
   - human-in-the-loop
-version: "0.3.0"
+version: "0.4.0"
 # Filled in once the release is tagged and Zenodo mints the concept DOI:
 # date-released: "YYYY-MM-DD"
 # doi: 10.5281/zenodo.XXXXXXX
-preferred-citation:
-  type: article
-  title: "When it was 2024 - Generative AI in the Field of Digital Scholarly Editions"
-  authors:
-    - given-names: Christopher
-      family-names: Pollin
-      orcid: "https://orcid.org/0000-0002-4879-129X"
-    - given-names: Franz
-      family-names: Fischer
-      orcid: "https://orcid.org/0000-0002-2162-5531"
-    - given-names: Patrick
-      family-names: Sahle
-      orcid: "https://orcid.org/0000-0002-8648-2033"
-    - given-names: Martina
-      family-names: Scholger
-      orcid: "https://orcid.org/0000-0003-1438-3236"
-    - given-names: Georg
-      family-names: Vogeler
-      orcid: "https://orcid.org/0000-0002-1726-1712"
-  journal: "Zeitschrift fuer digitale Geisteswissenschaften"
-  year: 2025
-  volume: 10
-  doi: 10.17175/2025_008
-  url: "https://zfdg.de/2025_008"
 references:
   - type: conference-paper
     title: >-
@@ -75,3 +48,27 @@ references:
     doi: 10.5281/zenodo.8425163
     conference:
       name: "FORGE 2023"
+  # A survey that mentions the earlier tool of the same name and not this editor.
+  - type: article
+    title: "When it was 2024 - Generative AI in the Field of Digital Scholarly Editions"
+    authors:
+      - given-names: Christopher
+        family-names: Pollin
+        orcid: "https://orcid.org/0000-0002-4879-129X"
+      - given-names: Franz
+        family-names: Fischer
+        orcid: "https://orcid.org/0000-0002-2162-5531"
+      - given-names: Patrick
+        family-names: Sahle
+        orcid: "https://orcid.org/0000-0002-8648-2033"
+      - given-names: Martina
+        family-names: Scholger
+        orcid: "https://orcid.org/0000-0003-1438-3236"
+      - given-names: Georg
+        family-names: Vogeler
+        orcid: "https://orcid.org/0000-0002-1726-1712"
+    journal: "Zeitschrift fuer digitale Geisteswissenschaften"
+    year: 2025
+    volume: 10
+    doi: 10.17175/2025_008
+    url: "https://zfdg.de/2025_008"

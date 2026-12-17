@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TEI xmlns="http://www.tei-c.org/ns/1.0">
+  <teiHeader>
+    <fileDesc>
+      <titleStmt><title>Ein Kodex in zwei Spalten, erfunden für die Tests</title></titleStmt>
+      <publicationStmt><p>Testdaten.</p></publicationStmt>
+      <sourceDesc><p>Erfunden.</p></sourceDesc>
+    </fileDesc>
+  </teiHeader>
+  <facsimile>
+    <surface xml:id="f1r" ulx="0" uly="0" lrx="2000" lry="3000">
+      <zone xml:id="f1r_a" ulx="150" uly="200" lrx="950" lry="2800"/>
+      <zone xml:id="f1r_b" ulx="1050" uly="200" lrx="1850" lry="2800"/>
+    </surface>
+    <surface xml:id="f1v" ulx="0" uly="0" lrx="2000" lry="3000">
+      <zone xml:id="f1v_a" ulx="150" uly="200" lrx="950" lry="2800"/>
+    </surface>
+  </facsimile>
+  <text>
+    <body>
+      <pb n="1r" facs="#f1r"/>
+      <cb facs="#f1r_a"/>
+      <fw type="header" ana="header"><lb/>VORREDE</fw>
+      <p>
+        <lb/>Hier hebt die erste Zeile an
+        <lb/>und hier steht die zweite
+        <lb/>bis zum Ende der Spalte
+        <cb facs="#f1r_b"/>
+        <lb/>wo die zweite Spalte beginnt
+        <lb/>und neu gezählt wird.
+      </p>
+      <pb n="1v" facs="#f1v"/>
+      <cb facs="#f1v_a"/>
+      <p>
+        <lb/>Auf der Rückseite zählt
+        <lb/>es wieder von eins.
+      </p>
+    </body>
+  </text>
+</TEI>

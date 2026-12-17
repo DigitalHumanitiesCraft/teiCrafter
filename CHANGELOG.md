@@ -2,6 +2,37 @@
 
 Each version has a section with its number, its date and its review state. The review state is one of three words. Built means that agents built the state and the executable checks of the repository pass. Reviewed means in addition that an independent agent with a fresh context examined the state and reports no substantial finding. Validated means in addition that a person named by role and institution accepted the state for a named purpose. Changes of the edition contract, the slots of `docs/edition/edition.js`, the form of `docs/edition/actions.json` and `docs/core/edition.schema.json`, stand apart from internal changes, because an edition repository has to adapt to them.
 
+## 0.4.0
+
+2026-12-17. Review state: built. Each package was examined by an independent agent with a fresh context, and its findings were corrected afterwards. These abilities are built for the Wenzelsbibel edition, which moves onto the core. No edition uses them yet.
+
+### Edition contract
+
+- An action wraps a passage of complete elements, such as several words with the punctuation and line breaks between them. A selection boundary with only tags between it and the text moves over the tags of each element it would cut, and a selection that still cuts an element is refused with its name (TC-EDT-03). The new slot `passages` restricts what a passage may hold. An edition that should keep the former rule, which admitted only the line-break element, sets `passages: { elements: ["lb"] }`.
+- The new slot `xmlView.completeEndTags`, on when absent, set to `false` makes the XML view write exactly the typed characters without completing an end tag.
+- `textView` takes `columnBreak`, `lineNumbers` with `restartAt`, `headerLine` and `placeLabels` with the places `{n}`, `{page}` and `{column}` for the layout of a manuscript (TC-EDT-14).
+- The new function slot `externalTargets` places pointers of `@facs` and `@resp` that name nothing in the open document into another document of the edition, where they count as not checked and as no open work (TC-VAL-07).
+- The new function slot `imageService` maps the image address of a page and its surface to an IIIF Image API description, so a page break shows the surface its `@facs` names (TC-FAC-03).
+- The new slot `projectRules` (`url`, `label`, `automatic` with `phase` and `label`, `blocksAcceptance`, `onRequest`) names a Schematron file. Its automatic phase runs after a valid schema result and by default refuses acceptance on errors, never on warnings, and its other phases run on request in a dialog. The start of the editor and `tools/check-edition.mjs` refuse a file that does not load, uses Schematron outside the evaluated subset or lacks a named phase (TC-VAL-02, TC-VAL-03).
+- The new slot `companions` names the roles of companion documents that a document includes through `xi:include`. The document opens with them in one editor state, one settled save writes them, project rules read them in place, and a document can be saved as new files with derived companion names (TC-EDT-15, TC-SAV-08).
+- The new slot `facsimileZones` (`lineBreak`, `attribute`, `type`) draws the zones of the page shown over its image, marks the zones of the selected lines and puts the caret on the line of a clicked zone (TC-FAC-04).
+- The new slot `acceptance` keeps the working state per division in `change` records with `@target`, and its options `inside`, `read`, `withdraw`, `withdrawalNote`, `withdrawalWho` and `onlyIncluded` write the records of an earlier editor (TC-SAV-09).
+- The new slot `goTo` adds a field that goes to a passage by an identifier the edition names (TC-EDT-16).
+- The new slot `folder` lets the document list open a folder and list its documents with their working state, and saving writes into the folder (TC-EDT-17).
+- The new slot `words` (with `element`, `punctuation`, `readings`, `firstChild`, `keep`, `join`, `newId`, `breakInside`, `reserved`) lets the text view edit running word elements. Selections snap to whole words, joins and splits keep the edition's readings, and `newId` receives the identifiers of the document and the reserved indices of a JSON file beside it (TC-EDT-18). `textView.enterWrites`, `textView.writeEmpty` and `xmlView.fold` belong to it.
+- The new slot `apparatus` (with `word`, `anchorForm`, `indent` and per text `always`) lists, creates, edits and deletes the entries of a stand-off apparatus pointing to anchors, in the open document or a companion (TC-EDT-19).
+- A register slot takes `local`, `prefix`, `fields`, `kinds`, `newEntry` and `panel`. The right column shows the register with the references of the open document, and new entries are written into a register file of the data through the save path (TC-REG-03, TC-REG-04).
+- Every passage holding markup is checked at the root the text view shows and, apart from line breaks alone, against the schema in every edition.
+
+### Changes
+
+- A save interrupted between files is reported at the next opening through companion pointers that name nothing in the files, and an include given twice or an identifier declared in two files is reported.
+- A timed-out check of a passage hands over to the dialog with its reason and the marker intact, and a mismatched end tag in a selection gets its own message.
+- Save messages name divisions where a document is partly accepted.
+- Enter beside a line break inside a word is refused, and the XML view refuses an edit that would remove folded attributes unseen.
+- A line break that stands between two page or column breaks in the same stretch of markup gets a line of its own in the text view, so the caret can rest on it.
+- The test of `tools/update-core.mjs` reads the version of the earlier core from its own `VERSION.json`.
+
 ## 0.3.0
 
 2026-12-17. Review state: built. An independent agent examined the change, and its findings were corrected afterwards, so the corrected state has passed the executable checks and no further independent examination.

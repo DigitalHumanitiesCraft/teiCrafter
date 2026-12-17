@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/project
 status: active
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-17
 language: en
 topics: ["[[TEI XML]]", "[[Requirements Engineering]]"]
 related: [specification, architecture, derivation, plan, variant-common-core, journal]
@@ -20,7 +20,7 @@ related: [specification, architecture, derivation, plan, variant-common-core, jo
 
 # teiCrafter Project
 
-teiCrafter is to become an editor core with which edition teams correct and annotate TEI beside the facsimile. An edition is to set the core up in one folder, and people outside the project are to take it over with a coding agent and without help from the developers of the core. The core lies under [`docs/core/`](architecture.md#layout-of-the-core). It was formed from the editor of the Stefan Zweig Digital edition, whose edition is now a test edition of this repository until szd-teiCrafter takes over the core. Why the product changed to this core on 2026-12-14, the alternatives and what was given up stand in the [decision record](variant-common-core.md).
+teiCrafter is to become an editor core with which edition teams correct and annotate TEI beside the facsimile. An edition is to set the core up in one folder, and people outside the project are to take it over with a coding agent and without help from the developers of the core. The core lies under [`docs/core/`](architecture.md#layout-of-the-core). It was formed from the editor of the Stefan Zweig Digital edition, whose edition is a test edition of this repository until the [takeover](plan.md#takeover-by-szd-teicrafter) by szd-teiCrafter is complete. Why the product changed to this core on 2026-12-14, the alternatives and what was given up stand in the [decision record](variant-common-core.md).
 
 ## Purpose and scope
 
@@ -40,7 +40,7 @@ The operator stated on 2026-12-16 what the core has to be general enough for. It
 
 ## Completion of version 1.0
 
-The operator stated on 2026-12-16 that version 1.0 is the finished, fully tested and stable version with which someone else can work with certainty. No feature is assigned to an intermediate version. Versions below 1.0 are working states, numbered as they are finished by Semantic Versioning with one of the words built, reviewed or validated.
+The operator stated on 2026-12-16 that version 1.0 is the finished, fully tested and stable version with which someone else can work with certainty. Versions below 1.0 are working states. Since 2026-12-17 a planned change is assigned to the version it is meant for ([rules](../AGENTS.md#versions-issues-and-commits)). They are numbered as they are finished by Semantic Versioning with one of the words built, reviewed or validated.
 
 The operator bound version 1.0 on 2026-12-16 to three proofs and to the fidelity of saving. The criteria that make each proof fail were set by the session on the same day as reversible decisions. This replaces the seven completion criteria of 2026-12-14, whose remaining parts stand under [after version 1.0](#after-version-10).
 
@@ -55,7 +55,7 @@ The examiner is an LLM (Large Language Model) agent in a fresh context. That sep
 
 The operator decided on 2026-12-14 that version 1.0 is examined completely before editors of the editions work with it, so that their time goes into judgement. Apart from the operator's own trial, the work of editors is examined for this version by simulated editors who complete fixed tasks on the test edition, by a walk through each task and by a review against usability heuristics. The obstacles found this way are a list of work and no evidence that editors work well with the editor. That judgement comes from the editions afterwards. Passing these checks shows that the editor fits the examined tasks, which is less than perfection.
 
-The Wenzelsbibel editor moves onto the core once the core carries its word model and its companion documents ([derivation](derivation.md#wenzelsbibel-standalone-editor)). Until then its evidence supports the concept and not the core.
+The core carries the abilities the Wenzelsbibel needs since 2026-12-17, and the edition moves onto it once the byte comparison that [derivation](derivation.md#wenzelsbibel) describes passes. Until then the evidence of that editor supports the concept and not the core.
 
 ### Work of editors
 
@@ -109,7 +109,7 @@ The operator took these decisions on 2026-12-14 and 2026-12-16. Their reasons be
 | Origin of the core | The SZD editor, instead of extracting a core from `docs/` or resuming `src/` | The three editions already follow this architecture, and their teams can change a static application themselves |
 | Opening a TEI document without an edition folder | Supported, through a default edition that uses TEI All and no registers | Visitors of the public page and workshop participants arrive with their own file |
 | Save gate | Saving in every state with a visible working state. Acceptance requires the configured checks to pass | All three editions decided this way after working with real documents. The earlier recommendation to keep the output gate is withdrawn |
-| Typing | No automatic closing of tags | The three editors closed tags automatically, which can change a document without a deliberate edit |
+| Typing | The editor closes no tag on its own, except that the XML view completes the end tag of a typed start tag or `</` where no text follows on the line, as an undo step of its own that an edition can switch off (operator, 2026-12-16, TC-FID-04) | The three editors closed tags automatically, which can change a document without a deliberate edit. The operator asked for the end tag after using the core ([design](design.md#operator-feedback)) |
 | Schema set | Every entry runs, with a setting that marks an entry as fallback | It covers both observed forms |
 | Authority lookup from the browser | A setting of the edition, off by default. The mandatory check uses no service of a third party | One edition uses it, two exclude network services, and a check that depends on such a service stops when the service does |
 | Creating TEI from plain text | One deterministic starter. No model service is called from the browser | The starter needs no service, and model work is done by agents beside the editor |
@@ -118,7 +118,7 @@ The operator took these decisions on 2026-12-14 and 2026-12-16. Their reasons be
 | Later changes of the core | An edition repository holds a copy of the core with its version and a hash list, replaces it as a whole and changes nothing in it | A partner can run it without a toolchain, and the rule prevents renewed drift |
 | What this repository is | The knowledge about the software and the finished code of the core, to derive from | An edition team works with its own tool, and this repository serves whoever builds or maintains such a tool |
 | Several files and the Wenzelsbibel | The core gains companion documents in one editor state, a word model and a working state per division, so that the Wenzelsbibel becomes an edition of the core (operator, 2026-12-17) | One core instead of a second editor that copies modules, and the ParlaMint trial needs the word model as well |
-| Existing editions | The Wenzelsbibel editor moves to the core when the core carries its abilities and a save of an unedited and an edited book gives the bytes of its present editor. A move of any other edition to the core is agreed with its team | The Wenzelsbibel project decided not to share an editor with the SZD edition, and the core names no edition. Its team keeps the data model and the acceptance |
+| Existing editions | The Wenzelsbibel editor moves to the core when the core carries its abilities and the byte comparison of [derivation](derivation.md#wenzelsbibel) passes. A move of any other edition to the core is agreed with its team | The Wenzelsbibel project decided not to share an editor with the SZD edition, and the core names no edition. Its team keeps the data model and the acceptance |
 | Version 1.0 without people from the editions | Examined completely before editors work with it | Their time goes into judgement |
 | Breadth of the core (2026-12-16) | Any material that TEI can encode, see [Breadth](#breadth) | The core was too close to the SZD edition |
 | Takeover by szd-teiCrafter (2026-12-16) | After version 0.2.0 ([plan](plan.md#takeover-by-szd-teicrafter)), before the trials and the release | The same editor is not accepted twice |

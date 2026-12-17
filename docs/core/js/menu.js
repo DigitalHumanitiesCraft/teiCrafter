@@ -5,7 +5,7 @@
 // at once; the others hand over to the annotation dialog.
 
 import { asks, tags, wrapChanges } from "./actions.js";
-import { scan, textProblem } from "./lib/xmlscan.js";
+import { passageRange, scan } from "./lib/xmlscan.js";
 import { unreadable } from "./state.js";
 import { drawnQuote } from "./textview.js";
 import { explanation, WORDS } from "./explain.js";
@@ -14,28 +14,101 @@ import { $, icon, placeAt } from "./ui.js";
 import { t } from "./labels.js";
 
 /**
- * Why a selection cannot be annotated: "empty" for white space only, "markup"
- * when it meets markup or cuts a character reference, a German reason when
- * the text cannot be read up to its end, else "". The scanner decides, so a
- * comment or an attribute value holding ">" never lets an annotation be
- * written into it.
- * @param {string} text the document with line breaks as \n
- * @param {number} from @param {number} to
- * @param {string} lineBreak the empty line-break element a selection may span
+ * @typedef {{ from: number, to: number } | { why: string }} Shown the part of
+ *   a document the text view shows, or why it shows none
+ * @typedef {{
+ *   only?: string[] | null, blocks?: string[], lineBreak?: string,
+ *   root?: { name: string, shown: (s: import("./lib/xmlscan.js").Scan) => Shown } | null,
+ * }} PassageRules
+ *   `only` names the elements an edition admits in a passage, null for every
+ *   complete element; `blocks` the elements that stand on lines of their own
+ *   in the text view, the cells and the page and column breaks among them,
+ *   which no passage holds; `lineBreak` the line-break element, which alone
+ *   needs no check of the schema; `root` the element of the text view and
+ *   the part it shows, within which a passage that holds markup lies
  */
-export function selectionProblem(text, from, to, lineBreak) {
-  if (!text.slice(from, to).trim()) return "empty";
-  const s = scan(text);
-  if (s.error && to > s.error.at) return unreadable(text, s.error.at);
-  if (textProblem(s, from, to, lineBreak) || insideReference(text, from) || insideReference(text, to)) return "markup";
-  return "";
+
+/**
+ * The passage an action wraps for a selection (TC-EDT-03), with why it cannot:
+ * "empty" where it holds no character data, "markup" when a boundary lies in
+ * markup or a character reference, "mismatch" when an end tag inside does not
+ * close the element opened before it, "restricted" when the edition does not
+ * admit the markup inside, "block" when the passage holds the tag of a block,
+ * "cut" when it cuts an element within its text, "outside" when it holds
+ * markup outside the part the text view shows, a German reason when the text
+ * cannot be read up to its end or up to the end of that part, else "".
+ * `element` names the block, the cut element or the root, and `markup` says
+ * whether the passage holds markup other than the line-break element, which
+ * the schema then checks where it stands, also in an edition that restricts
+ * passages. The scanner decides, so a comment or an attribute value holding
+ * ">" never lets an annotation be written into it.
+ * @param {string | import("./lib/xmlscan.js").Scan} source the document with line breaks as \n, or its scan
+ * @param {number} from @param {number} to @param {PassageRules} [rules]
+ * @returns {{ from: number, to: number, problem: string, element: string, markup: boolean }}
+ */
+export function passageAt(source, from, to, { only = null, blocks = [], lineBreak = "", root = null } = {}) {
+  const s = typeof source === "string" ? scan(source) : source;
+  const { text } = s;
+  const refused = (/** @type {string} */ problem, element = "") => ({ from, to, problem, element, markup: false });
+  if (!text.slice(from, to).trim()) return refused("empty");
+  if (s.error && to >= s.error.at) return refused(unreadable(text, s.error.at));
+  const p = passageRange(s, from, to);
+  if (p.reason) return refused(p.kind === "mismatch" ? "mismatch" : "markup");
+  // Tags alone, as "</w> <w>" or a line break, leave nothing to wrap.
+  if (!p.text) return refused("empty");
+  if (only && p.tokens.some((t) => !["start", "end", "empty"].includes(t.kind) || !only.includes(t.name))) return refused("restricted");
+  const block = p.tokens.find((t) => t.kind !== "comment" && t.kind !== "pi" && t.kind !== "cdata" && blocks.includes(t.name));
+  if (block) return refused("block", block.name);
+  if (p.cut) return refused("cut", p.cut);
+  if (p.tokens.length && root) {
+    const shown = root.shown(s);
+    // A document the view cannot bound because it cannot be read further says so, not that the passage lies outside.
+    if (!("from" in shown)) return s.error ? refused(unreadable(text, s.error.at)) : refused("outside", root.name);
+    if (p.from < shown.from || p.to > shown.to) return refused("outside", root.name);
+  }
+  // A line break alone needs no check where it stands; every other markup does, so `only` restricts and never loosens.
+  const markup = p.tokens.some((t) => !(t.kind === "empty" && t.name === lineBreak));
+  return { from: p.from, to: p.to, problem: "", element: "", markup };
 }
 
-/** Whether a position lies inside a character reference, where wrapping would break it. @param {string} text @param {number} pos */
-function insideReference(text, pos) {
-  return /&[#\w]*$/.test(text.slice(Math.max(0, pos - 4000), pos)) && /^[#\w]*;/.test(text.slice(pos, pos + 40));
+/**
+ * Whether the part `kept` of a passage that a marker leaves can be wrapped:
+ * the marker syntax around it holds no markup, and the part is a passage of
+ * its own that holds character data.
+ * @param {string} text the passage @param {[number, number]} kept
+ */
+export function keptProblem(text, [from, to]) {
+  const inside = passageRange(text, from, to);
+  return !!inside.reason || !!inside.cut || !inside.text || scan(text).tokens.some((t) => t.from < from || t.to > to);
 }
 
+/**
+ * A scan of the document that is read again only when the document changed,
+ * since a large document takes a moment to scan, and the part the text view
+ * shows, read once per scan.
+ * @param {(s: import("./lib/xmlscan.js").Scan) => Shown} [shown]
+ */
+export function scanCache(shown) {
+  let last = { doc: /** @type {unknown} */ (null), scan: scan("") };
+  /** @type {WeakMap<import("./lib/xmlscan.js").Scan, Shown>} */
+  const parts = new WeakMap();
+  return {
+    /** @param {unknown} doc an immutable document value @param {() => string} read its text */
+    scan(doc, read) {
+      if (last.doc !== doc) last = { doc, scan: scan(read()) };
+      return last.scan;
+    },
+    /** @param {import("./lib/xmlscan.js").Scan} s */
+    shown(s) {
+      let part = parts.get(s);
+      if (!part && shown) parts.set(s, (part = shown(s)));
+      return part ?? { why: "" };
+    },
+  };
+}
+
+/** Why a selection cannot be annotated, as passageAt says it. @param {string} text @param {number} from @param {number} to @param {PassageRules} [rules] */
+export const selectionProblem = (text, from, to, rules) => passageAt(text, from, to, rules).problem;
 
 /**
  * @typedef {{ ok: true, suggested: string | null, kept: Record<string, [number, number]> } | { ok: false, reason: string }} Matched
@@ -47,11 +120,12 @@ function insideReference(text, pos) {
 /**
  * @param {{
  *   editor: ReturnType<typeof import("./editor.js").createEditor>,
- *   onDialog: (action: import("./actions.js").LoadedAction, sel: { from: number, to: number, text: string }) => void,
+ *   onDialog: (action: import("./actions.js").LoadedAction, sel: { from: number, to: number, text: string, markup: boolean, kept?: [number, number], unchecked?: string }) => void,
  *   onNext: () => void,
  *   report: (message: string) => void,
- *   markupNote: () => string,
- *   lineBreak?: string,
+ *   markupNote: (problem: string, element: string) => string,
+ *   passage?: PassageRules,
+ *   checkPlace?: (element: string, changes: { from: number, to: number, insert: string }[]) => Promise<{ state: string, message: string }>,
  *   match: (text: string, actions: import("./actions.js").LoadedAction[]) => Promise<Matched>,
  *   spotAction?: () => string | null,
  *   onOther?: (sel: { from: number, to: number, text: string }) => void,
@@ -60,9 +134,13 @@ function insideReference(text, pos) {
  *   onShow?: () => void,
  * }} options `onDialog` opens the annotation dialog of an action, `onNext` selects
  * the next open spot, `report` names a refusal in a calm tone, `markupNote`
- * says in the words of the current view why a selection with markup cannot
- * be annotated, `lineBreak` names the empty line-break element a selection
- * may span, so a name broken across lines becomes one element, `match` asks
+ * says in the words of the current view why a selection is no passage, given
+ * the problem and the element passageAt names, `passage` holds the rules of
+ * passageAt, so several words with their line breaks become one element,
+ * `checkPlace` writes the wrap of a passage that holds markup once the schema
+ * allows it where it stands and answers with the state and a message; without
+ * it such a wrap is not written; after a check without an answer the dialog
+ * receives the kept part of a marker and the reason, `match` asks
  * what the patterns of the actions say about a selection, which runs off the
  * main thread under a time limit and may end without a result, `spotAction`
  * names the action of the open spot the selection is, known at once,
@@ -74,7 +152,7 @@ function insideReference(text, pos) {
  * selection or the caret whose attributes the registry edits, each with the
  * value it has, and opens the attributes of one; `onShow` is called whenever the menu appears
  */
-export function createActionMenu({ editor, onDialog, onNext, report, markupNote, lineBreak, match, spotAction = () => null, onOther, parts, around, onShow = () => {} }) {
+export function createActionMenu({ editor, onDialog, onNext, report, markupNote, passage = {}, checkPlace, match, spotAction = () => null, onOther, parts, around, onShow = () => {} }) {
   const menu = $("actions");
   const box = $("actions-items");
   /** @type {import("./actions.js").LoadedAction[]} */
@@ -203,13 +281,28 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
     marked();
   }
 
+  /** The scan of the document as it stands and the part the text view shows, read once per state of the text. */
+  const cache = scanCache(passage.root?.shown);
+  const rules = { ...passage, root: passage.root ? { name: passage.root.name, shown: cache.shown } : null };
+
+  /** The passage of the current selection with its problem (passageAt). */
+  function current() {
+    const { from, to } = editor.selection();
+    return passageAt(cache.scan(editor.state.doc, () => editor.docText()), from, to, rules);
+  }
+
   /** The refusal for the current selection in the words of the view, "empty" or "". */
   function refusal() {
-    const { from, to } = editor.selection();
-    const problem = selectionProblem(editor.docText(), from, to, lineBreak ?? "");
-    if (problem === "markup") return markupNote();
+    const { problem, element } = current();
+    if (["markup", "mismatch", "restricted", "cut", "block", "outside"].includes(problem)) return markupNote(problem, element);
     if (problem && problem !== "empty") return t("menu.cannotMark", { problem });
     return problem;
+  }
+
+  /** The range an action wraps: the selection, its boundaries moved over the tags of the elements it would cut. */
+  function chosen() {
+    const { from, to, markup } = current();
+    return { from, to, text: editor.slice(from, to), markup };
   }
 
   /**
@@ -297,12 +390,12 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
     allow(passages);
     // The marked text is quoted in the menu, so the judgement is made on what is
     // actually selected even where the menu covers part of the line.
-    const { from, to } = editor.selection();
-    const matched = note || passages ? null : ask(text);
+    const { from, to, text: wrapped } = chosen();
+    const matched = note || passages ? null : ask(wrapped);
     const mine = ++opening;
     enterWaits = false;
     // The text view quotes what it draws, without markers; the XML view the source.
-    const quoted = drawnQuote(editor.state, from, to) ?? text;
+    const quoted = drawnQuote(editor.state, from, to) ?? wrapped;
     $("actions-quote").textContent = t("common.quoted", { text: quoted.length > 90 ? `${quoted.slice(0, 87)}…` : quoted });
     $("actions-quote").hidden = !quoted.trim();
     $("actions-note").textContent = note;
@@ -408,7 +501,8 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
       if (problem && problem !== "empty") report(problem);
       return;
     }
-    const sel = editor.selection();
+    const selected = editor.selection();
+    const sel = chosen();
     /** @type {[number, number]} */
     let kept = [0, sel.text.length];
     const direct = !asks(action);
@@ -423,8 +517,10 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
       // Closed while the pattern ran, as by Escape: the person took the action back.
       if (menu.hidden) return;
       const now = editor.selection();
+      const still = chosen();
       close();
-      if (now.from !== sel.from || now.to !== sel.to || now.text !== sel.text) {
+      // The passage may reach over tags beside the selection, which may have changed as well.
+      if (now.from !== selected.from || now.to !== selected.to || now.text !== selected.text || still.from !== sel.from || still.to !== sel.to || still.text !== sel.text) {
         report(t("menu.changedWhileMatched"));
         return;
       }
@@ -433,10 +529,27 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
         return;
       }
       kept = answer.kept[action.id] ?? kept;
+      if (keptProblem(sel.text, kept)) {
+        report(t("menu.notMarked", { reason: t("menu.markerMarkup") }));
+        return;
+      }
     } else close(direct);
     // The tags replace only the marker syntax, so the kept text keeps every byte.
-    if (direct) editor.apply(wrapChanges(sel.from, sel.to, tags(action), kept));
-    else onDialog(action, sel);
+    if (!direct) onDialog(action, sel);
+    else if (sel.markup) {
+      // Markup inside the passage may not stand inside the new element, so the schema decides before it is written, and nothing is written without the check.
+      if (!checkPlace) {
+        report(t("menu.notMarked", { reason: t("menu.noPlaceCheck") }));
+        return;
+      }
+      running = true;
+      const placed = await checkPlace(action.element, wrapChanges(sel.from, sel.to, tags(action), kept)).finally(() => (running = false));
+      // Without an answer in time the person decides in the dialog, which offers writing without the check at once.
+      if (placed.state === "unchecked") {
+        report("");
+        onDialog(action, { ...sel, kept, unchecked: placed.message });
+      } else if (placed.message) report(placed.message);
+    } else editor.apply(wrapChanges(sel.from, sel.to, tags(action), kept));
   }
 
   /** Hands the selection to the choice of an element outside the registry, under the rule that keeps markup out of an annotation. */
@@ -448,7 +561,7 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
       if (problem !== "empty") report(problem);
       return;
     }
-    onOther?.(editor.selection());
+    onOther?.(chosen());
   }
 
   // Keep the editor selection when a menu item is pressed with the mouse.

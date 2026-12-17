@@ -205,7 +205,11 @@ async function loadFacsimile(page, answer) {
   const address = `${new URL(page.url()).origin}/probe/facsimile`;
   let calls = 0;
   await page.route(address, (route) => (answer(++calls) === "fail" ? route.abort() : route.fulfill({ contentType: "image/png", body: PIXEL, headers: { "access-control-allow-origin": "*" } })));
-  if ((await page.getAttribute("#source-toggle", "aria-expanded")) !== "true") await page.click("#source-toggle");
+  // Read and clicked in one step, since the field may open on its own in between and a click would close it.
+  await page.evaluate(() => {
+    const toggle = /** @type {HTMLElement} */ (document.getElementById("source-toggle"));
+    if (toggle.getAttribute("aria-expanded") !== "true") toggle.click();
+  });
   await page.fill("#iiif-url", address);
   await page.click("#iiif-form button[type='submit']");
   return () => calls;

@@ -1476,15 +1476,22 @@ test("TC-VAL-01 the verdict shown comes from libxml2 in the worker: a save insid
   } finally {
     await app.close();
   }
-  // A nested entity of a thousand characters: libxml2 reads it, the browser refuses it, and the verdict shown stays the one of libxml2.
+  // A nested entity that libxml2 reads and the parser of the browser refuses: the verdict shown stays the one of libxml2.
+  // Where a browser draws that line depends on its version, so the case makes its parser refuse this text.
   const entities = '<!DOCTYPE TEI [<!ENTITY a "&b;&b;&b;&b;&b;&b;&b;&b;&b;&b;"><!ENTITY b "&c;&c;&c;&c;&c;&c;&c;&c;&c;&c;"><!ENTITY c "xxxxxxxxxx">]>\n';
   const expanded = ORIGINAL.replace("<TEI ", `${entities}<TEI `).replace("Liebe Frau Meingast!", "Liebe Frau Meingast!&a;");
-  app = await openLetter(browser, server.origin, { bytes: Buffer.from(expanded, "utf8") });
+  const refusing = (/** @type {import("playwright").BrowserContext} */ context) =>
+    context.addInitScript(() => {
+      const parse = DOMParser.prototype.parseFromString;
+      DOMParser.prototype.parseFromString = function (text, type) {
+        return parse.call(this, String(text).includes('<!ENTITY a "&b;') ? "<refused" : text, type);
+      };
+    });
+  app = await openLetter(browser, server.origin, { bytes: Buffer.from(expanded, "utf8"), prepare: refusing });
   try {
     const { page } = app;
     await reads(page, "wf-label", "Wohlgeformt");
     assert.equal(await labelOf(page, "wf-label"), "Wohlgeformt");
-    // The case holds only where the browser refuses what libxml2 reads.
     assert.equal(await page.evaluate((t) => !!new DOMParser().parseFromString(t, "application/xml").querySelector("parsererror"), expanded), true, "the browser reads the expanded entity");
     const labels = await wellFormedLabels(page, () => quickSave(page), 2500);
     assert.deepEqual(labels.filter((l) => l !== "Wohlgeformt" && l !== "Prüfe …"), [], "the verdict of the browser was shown");

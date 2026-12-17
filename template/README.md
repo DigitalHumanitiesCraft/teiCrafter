@@ -20,7 +20,7 @@ This repository holds the editor of one TEI edition, built on the teiCrafter cor
   cannot express is reported to teiCrafter as an issue with a short TEI example.
 - The edition is adapted only in `docs/edition/` and `docs/data/`. A slot left out of
   `docs/edition/edition.js` switches its feature off, except `otherElements` and `newDocument`,
-  which are on unless set to `false`. The slots stand in `docs/core/edition.schema.json`.
+  which are on unless set to `false`, and `xmlView.completeEndTags`, which keeps end tags completed. The slots stand in `docs/core/edition.schema.json`.
 - `knowledge/annotation.md` is the source of the registry in `docs/edition/`. Change both in the same
   commit, and run the check of the edition afterwards.
 - People of the project decide what is marked and how. The agent proposes entries from real passages of

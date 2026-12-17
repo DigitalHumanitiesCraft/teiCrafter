@@ -364,6 +364,111 @@ export function attributeChange(text, at, name, encode) {
 }
 
 /**
+ * The passage a range [from, to) stands for: a range in which every element
+ * is complete, so two tags around it keep the text well-formed. A boundary
+ * with nothing but tags between it and the text moves over the tags of each
+ * element the range would otherwise cut: first inward over a tag of such an
+ * element that stands right at the boundary inside the range, as the start
+ * tag of the next word at its end, then outward over the start tag (or end
+ * tag) of each element still cut, innermost first; no boundary moves over
+ * text, and white space between a boundary moved inward and the next element
+ * or text stays outside. `cut` names an element the passage still cuts,
+ * `reason` says why no passage can be read, as for a boundary inside markup
+ * or inside a character or entity reference, `kind` the kind of that reason
+ * ("unread", "boundary", "reference" or "mismatch" for an end tag that does
+ * not close the element opened before it in the range), `text` whether the passage holds
+ * character data other than white space, the text of a CDATA section
+ * counting, and `tokens` are the markup inside the passage.
+ * @param {string | Scan} source @param {number} from @param {number} to
+ * @returns {{ from: number, to: number, reason: string, kind: string, cut: string, text: boolean, tokens: Token[] }}
+ */
+export function passageRange(source, from, to) {
+  const s = asScan(source);
+  const none = (/** @type {string} */ reason, /** @type {string} */ kind) => ({ from, to, reason, kind, cut: "", text: false, tokens: /** @type {Token[]} */ ([]) });
+  // What follows a construct that cannot be read is unknown, also right at the end of the range.
+  if (s.error && to >= s.error.at) return none(unread(s.error), "unread");
+  const { tokens } = s;
+  let lo = 0;
+  let hi = tokens.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (tokens[mid].to <= from) lo = mid + 1;
+    else hi = mid;
+  }
+  if (tokens[lo] && tokens[lo].from < from) return none(`offset ${from} lies inside markup at offset ${tokens[lo].from}`, "boundary");
+  /** End tags of elements opened before the range, innermost first. @type {Token[]} */
+  const closedInside = [];
+  /** Start tags of elements still open at the end of the range, innermost last. @type {Token[]} */
+  const open = [];
+  let k = lo;
+  for (; k < tokens.length && tokens[k].from < to; k++) {
+    const t = tokens[k];
+    if (t.to > to) return none(`offset ${to} lies inside markup at offset ${t.from}`, "boundary");
+    if (t.kind === "start") open.push(t);
+    else if (t.kind === "end") {
+      const start = open.pop();
+      if (!start) closedInside.push(t);
+      else if (start.name !== t.name) return none(`the end tag </${t.name}> at offset ${t.from} does not close <${start.name}>`, "mismatch");
+    }
+  }
+  for (const [pos, runFrom] of [[from, lo > 0 ? tokens[lo - 1].to : 0], [to, k > 0 ? tokens[k - 1].to : 0]]) {
+    if (insideReference(s.text, pos, runFrom)) return none(`offset ${pos} lies inside a reference`, "reference");
+  }
+  let first = lo;
+  let start = from;
+  let m = 0;
+  for (; m < closedInside.length && tokens[first] === closedInside[m] && tokens[first].from === start; m++) {
+    start = tokens[first].to;
+    first++;
+  }
+  if (m > 0) while (start < to && isSpace(s.text.charCodeAt(start))) start++;
+  let end = to;
+  let inward = false;
+  while (open.length && tokens[k - 1] === open[open.length - 1] && tokens[k - 1].to === end) {
+    end = /** @type {Token} */ (open.pop()).from;
+    k--;
+    inward = true;
+  }
+  if (inward) while (end > start && isSpace(s.text.charCodeAt(end - 1))) end--;
+  for (; m < closedInside.length; m++) {
+    const t = tokens[first - 1];
+    if (!t || t.to !== start || t.kind !== "start" || t.name !== closedInside[m].name) break;
+    start = t.from;
+    first--;
+  }
+  while (open.length) {
+    const t = tokens[k];
+    if (!t || t.from !== end || t.kind !== "end" || t.name !== open[open.length - 1].name) break;
+    open.pop();
+    end = t.to;
+    k++;
+  }
+  const cut = m < closedInside.length ? closedInside[m].name : (open[open.length - 1]?.name ?? "");
+  const inside = tokens.slice(first, k);
+  return { from: start, to: end, reason: "", kind: "", cut, text: holdsText(s.text, start, end, inside), tokens: inside };
+}
+
+/** Whether a position lies inside a character or entity reference of the run of character data that begins at `runFrom`. @param {string} text @param {number} pos @param {number} runFrom */
+function insideReference(text, pos, runFrom) {
+  const amp = pos > runFrom ? text.lastIndexOf("&", pos - 1) : -1;
+  return amp >= runFrom && referenceEnd(text, amp).to > pos;
+}
+
+/** Whether [from, to) holds character data other than white space outside its markup, the text of a CDATA section counting. @param {string} text @param {number} from @param {number} to @param {Token[]} inside */
+function holdsText(text, from, to, inside) {
+  const some = (/** @type {number} */ a, /** @type {number} */ b) => {
+    for (let i = a; i < b; i++) if (!isSpace(text.charCodeAt(i))) return true;
+    return false;
+  };
+  let at = from;
+  for (const t of inside) {
+    if (some(at, t.from) || (t.kind === "cdata" && some(t.from + 9, t.to - 3))) return true;
+    at = t.to;
+  }
+  return some(at, to);
+}
+
+/**
  * Why [from, to) is not a range of character data between markup, or "" when
  * it is. Markup must not overlap it, except empty tags named `crossable` that
  * lie wholly inside it, as a line break inside an annotated name.

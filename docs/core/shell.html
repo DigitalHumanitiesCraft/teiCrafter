@@ -30,6 +30,7 @@
     <symbol id="i-docs" viewBox="0 0 24 24"><path d="M8 3h9l3 3v12a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M4 7v13a1 1 0 0 0 1 1h11"/><path d="M10 9h7M10 13h7"/></symbol>
     <symbol id="i-org" viewBox="0 0 24 24"><path d="M4 20V9l8-5 8 5v11M4 20h16M9 20v-6h6v6"/></symbol>
     <symbol id="i-proposal" viewBox="0 0 24 24"><path d="M10 3.5 11.7 8.3 16.5 10l-4.8 1.7L10 16.5 8.3 11.7 3.5 10l4.8-1.7z"/><path d="M18 14l.8 2.2 2.2.8-2.2.8L18 20l-.8-2.2-2.2-.8 2.2-.8z"/><path d="M18 3v3M16.5 4.5h3"/></symbol>
+    <symbol id="i-rules" viewBox="0 0 24 24"><path d="m4 6.5 1.5 1.5L8 5.5M4 12.5 5.5 14 8 11.5M4 18.5 5.5 20 8 17.5"/><path d="M11 7h9M11 13h9M11 19h9"/></symbol>
     <symbol id="i-log" viewBox="0 0 24 24"><path d="M6 3h9l3 3v15H6z"/><path d="M9 10h6M9 14h6M9 18h4"/></symbol>
     <symbol id="i-place" viewBox="0 0 24 24"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></symbol>
     <symbol id="i-date" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></symbol>
@@ -118,6 +119,14 @@
           <svg class="icon" aria-hidden="true"><use href="#i-validate"/></svg><span id="check-label" class="label">{{check.button}}</span>
         </button>
         <span id="check-facts" class="visually-hidden"><span id="wf-label">{{check.notChecked}}</span>, <span id="valid-label">{{check.validate}}</span></span>
+        <button id="rules-button" class="icon-button" type="button" aria-haspopup="dialog" hidden>
+          <svg class="icon" aria-hidden="true"><use href="#i-rules"/></svg>
+        </button>
+        <button id="apparatus-button" class="word-button" type="button" aria-haspopup="dialog" hidden><span id="apparatus-label"></span></button>
+        <form id="goto" class="goto" role="search" hidden>
+          <input id="goto-input" type="search" list="goto-list" autocomplete="off" spellcheck="false">
+          <datalist id="goto-list"></datalist>
+        </form>
         <span class="toolbar-gap"></span>
         <button id="diff-button" class="word-button" type="button" aria-haspopup="dialog" aria-label="{{changes.sinceOpening}}" data-tip="{{changes.tip}}">
           <svg class="icon" aria-hidden="true"><use href="#i-diff"/></svg><span>{{changes.button}}</span>
@@ -134,6 +143,7 @@
             <svg class="icon"><use href="#i-zoom-in"/></svg>
           </button>
         </div>
+        <button id="ids-toggle" type="button" aria-pressed="false" data-tip="{{view.idsTip}}" hidden>{{view.ids}}</button>
         <button id="wrap-toggle" class="icon-button" type="button" aria-pressed="true" aria-label="{{view.wrap}}" data-tip="{{view.wrap}}">
           <svg class="icon"><use href="#i-wrap"/></svg>
         </button>
@@ -142,7 +152,9 @@
           <button id="layout-flow" type="button" aria-pressed="false" data-tip="{{layout.flowTip}}"><svg class="icon" aria-hidden="true"><use href="#i-flow"/></svg><span class="label">{{layout.flow}}</span></button>
         </div>
       </div>
+      <div id="file-switch" class="segmented file-switch" role="group" aria-label="{{companions.group}}" hidden></div>
       <div id="editor" class="code"></div>
+      <div id="companion-editor" class="code" hidden></div>
       <p id="reading-note" class="reading-note"></p>
       <div id="xml-status" class="status" role="status"></div>
     </section>
@@ -154,6 +166,10 @@
     <section id="image-pane" class="pane pane-image" aria-labelledby="image-heading">
       <h2 id="image-heading" class="visually-hidden">{{view.facsimile}}</h2>
       <div class="toolbar facs-bar">
+        <div id="column-switch" class="segmented column-switch" role="group" aria-label="{{registerPanel.column}}" hidden>
+          <button id="column-facs" type="button" aria-pressed="true">{{view.facsimile}}</button>
+          <button id="column-register" type="button" aria-pressed="false">{{registerPanel.register}}</button>
+        </div>
         <div id="view-tools" class="toolbar">
           <button id="page-prev" class="icon-button" type="button" aria-label="{{facsimile.previous}}" data-tip="{{facsimile.previous}}">
             <svg class="icon"><use href="#i-prev"/></svg>
@@ -197,6 +213,27 @@
           </label>
           <button type="submit">{{facsimile.load}}</button>
         </form>
+      </div>
+      <div id="register-panel" class="register-panel" hidden>
+        <div class="toolbar register-tools">
+          <label class="grow">
+            <span class="visually-hidden">{{registerPanel.search}}</span>
+            <input id="register-search" type="search" autocomplete="off" placeholder="{{registerPanel.search}}">
+          </label>
+          <label>
+            <span class="visually-hidden">{{registerPanel.kind}}</span>
+            <select id="register-kind"></select>
+          </label>
+          <label>
+            <span class="visually-hidden">{{registerPanel.which}}</span>
+            <select id="register-which"></select>
+          </label>
+        </div>
+        <ul id="register-list" class="register-list" aria-label="{{registerPanel.register}}"></ul>
+        <div class="register-foot">
+          <p id="register-status" class="status" role="status"></p>
+          <button id="register-open" class="link" type="button" hidden></button>
+        </div>
       </div>
     </section>
 
@@ -270,6 +307,8 @@
       <div class="docs-head">
         <h2 id="docs-title">{{docs.title}}</h2>
         <button id="tei-open" type="button" aria-label="{{docs.openFile}}" data-tip="{{docs.openFileTip}}"><svg class="icon" aria-hidden="true"><use href="#i-open"/></svg><span>{{docs.fromComputer}}</span></button>
+        <button id="docs-folder" type="button" aria-label="{{folder.open}}" data-tip="{{folder.openTip}}" hidden><svg class="icon" aria-hidden="true"><use href="#i-docs"/></svg><span>{{folder.button}}</span></button>
+        <input id="docs-folder-input" type="file" webkitdirectory hidden>
         <button id="new-doc" type="button" class="edit-only new-only" aria-haspopup="dialog" aria-label="{{newdoc.create}}" data-tip="{{newdoc.tip}}"><svg class="icon" aria-hidden="true"><use href="#i-new"/></svg><span>{{newdoc.title}}</span></button>
         <button id="docs-close" class="icon-button" type="submit" aria-label="{{common.close}}" data-tip="{{common.close}}" data-key="{{keys.escape}}"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
       </div>
@@ -290,6 +329,7 @@
         </label>
       </div>
       <p id="docs-count" class="visually-hidden" role="status"></p>
+      <p id="docs-folder-status" class="docs-folder-status" role="status"></p>
       <div id="docs-list" class="docs-list"></div>
     </form>
   </dialog>
@@ -356,6 +396,45 @@
         <button type="submit" value="">{{common.cancel}}</button>
         <button id="editor-without" type="submit" value="without" hidden></button>
         <button id="editor-set" type="submit" value="set" class="primary">{{code.set}}</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="rules-dialog" class="diff-dialog rules-dialog" aria-labelledby="rules-title" aria-describedby="rules-summary">
+    <form method="dialog">
+      <h2 id="rules-title"></h2>
+      <p id="rules-phase-row" class="rules-phase"><label for="rules-phase">{{rules.phaseLabel}}</label> <select id="rules-phase"></select></p>
+      <p id="rules-summary" class="status" role="status"></p>
+      <ul id="rules-results" class="rules-results"></ul>
+      <div class="toolbar dialog-actions">
+        <button type="submit" class="primary">{{common.close}}</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="apparatus-dialog" class="person-dialog mark-dialog apparatus-dialog" aria-labelledby="apparatus-title">
+    <form id="apparatus-form" method="dialog">
+      <h2 id="apparatus-title" tabindex="-1"></h2>
+      <div id="apparatus-list" class="apparatus-list"></div>
+      <div id="apparatus-fields" class="mark-fields"></div>
+      <p id="apparatus-status" class="status" role="status"></p>
+      <div class="toolbar dialog-actions">
+        <button type="button" id="apparatus-close">{{common.close}}</button>
+        <button type="submit" id="apparatus-apply" class="primary" value="apply">{{apparatus.add}}</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="asnew-dialog" class="ask-dialog" aria-labelledby="asnew-title">
+    <form id="asnew-form" method="dialog">
+      <h2 id="asnew-title">{{asNew.title}}</h2>
+      <p id="asnew-hint">{{asNew.hint}}</p>
+      <label for="asnew-name">{{asNew.label}}</label>
+      <input id="asnew-name" type="text" autocomplete="off" spellcheck="false" aria-describedby="asnew-hint">
+      <p id="asnew-error" class="status" data-state="error" role="alert"></p>
+      <div class="toolbar dialog-actions">
+        <button type="submit" value="">{{common.cancel}}</button>
+        <button id="asnew-choose" type="submit" value="choose" class="primary">{{asNew.choose}}</button>
       </div>
     </form>
   </dialog>

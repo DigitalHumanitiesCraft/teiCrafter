@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<standOff xmlns="http://www.tei-c.org/ns/1.0">
+  <listBibl>
+    <bibl xml:id="quelle_1" corresp="#stelle_1">Eine erfundene Quelle des Buches.</bibl>
+  </listBibl>
+</standOff>

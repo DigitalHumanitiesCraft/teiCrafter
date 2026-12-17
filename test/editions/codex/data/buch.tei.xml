@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TEI xmlns="http://www.tei-c.org/ns/1.0">
+  <teiHeader>
+    <fileDesc>
+      <titleStmt>
+        <title>Ein Buch aus der Mitte eines Kodex, erfunden für die Tests</title>
+      </titleStmt>
+      <publicationStmt>
+        <p>Testdaten von teiCrafter, CC BY 4.0.</p>
+      </publicationStmt>
+      <sourceDesc>
+        <p>Erfunden.</p>
+      </sourceDesc>
+    </fileDesc>
+  </teiHeader>
+  <facsimile>
+    <surface xml:id="page_9" n="1r">
+      <graphic url="00000009.jpg"/>
+    </surface>
+    <surface xml:id="page_10" n="1v">
+      <graphic url="00000010.jpg"/>
+    </surface>
+    <surface xml:id="page_11" n="2r">
+      <graphic url="00000011.jpg"/>
+    </surface>
+  </facsimile>
+  <text>
+    <body>
+      <pb n="1v" facs="#page_10"/>
+      <p><lb facs="#line_10_1"/>Hier beginnt das Buch
+        <lb facs="#line_10_2"/>mitten im Kodex.</p>
+      <pb n="2r" facs="#page_11"/>
+      <p><lb facs="#line_11_1"/>Die zweite Seite des Buches.</p>
+    </body>
+  </text>
+</TEI>

@@ -8,15 +8,19 @@
 // the status area (js/status.js).
 
 import { createAcceptance } from "./acceptance.js";
+import { createApparatusDialog } from "./apparatusdialog.js";
 import { attributesOf, checkAgainstSchema, elementSuggestions, entryFor, loadActions, missing, offered, tags, withAttributes, wrapChanges, wrapping } from "./actions.js";
 import { elementsAround, valuesShown } from "./around.js";
 import { showChanges } from "./changes.js";
+import { companionElements, companionOf, companionsExtension, companionsOf, companionText, createCompanionView, loadCompanions, renameSpec } from "./companions.js";
 import { createChecks, fitCheckLabels, patternCheck, whyUnchecked } from "./checks.js";
 import { parseDate } from "./dates.js";
 import { createDocumentList } from "./docs.js";
 import { withoutDate } from "./edition-check.js";
 import { createEditor } from "./editor.js";
 import { createFacsimile } from "./facsimile.js";
+import { createFolderPicker, filesToOpen, folderDocuments } from "./folder.js";
+import { createGoTo } from "./goto.js";
 import { explanation, WORDS } from "./explain.js";
 import { canWriteInPlace, createFiles } from "./files.js";
 import { createMarkCard, describeMark } from "./markcard.js";
@@ -26,9 +30,11 @@ import { createNewDocument } from "./newdoc.js";
 import { createNextSpot } from "./nextspot.js";
 import { declarationEdits, dropProposal, proposalField } from "./proposals.js";
 import { createPseudonym } from "./pseudonym.js";
-import { fold } from "./register.js";
+import { fold, parseRegisterFile, registerEntries, useLocalRegisters } from "./register.js";
+import { createRegisterPanel } from "./registerpanel.js";
 import { createReview } from "./review.js";
 import { applyChecked, createSavePath } from "./savepath.js";
+import { acceptanceScope } from "./scope.js";
 import { schemaReader } from "./schema.js";
 import { createSettings } from "./settings.js";
 import { createShortcuts } from "./shortcuts.js";
@@ -41,16 +47,18 @@ import { createPlacementCheck, openElementsAt, TEXT as PLACEMENT } from "./place
 import { edition } from "./slots.js";
 import { attachSplit } from "./split.js";
 import { openSpotsField, openSpotsIn, setOpenSpots } from "./spots.js";
-import { t } from "./labels.js";
-import { scannedFacts } from "./state.js";
+import { list, t } from "./labels.js";
 import { createStatus, reportUnhandled } from "./status.js";
-import { documentFacts, pageAtOffset, parseXml, pointsTo } from "./tei.js";
-import { crossesCell, isMark, markName } from "./textview.js";
+import { documentFacts, pageAtOffset, parseXml, pointerTargets, pointsTo } from "./tei.js";
+import { crossesCell, isMark, markName, shownPart } from "./textview.js";
+import { readReserved, RESERVED_LIMIT } from "./words.js";
 import { attachTooltips } from "./tooltip.js";
 import { $, icon, preferences } from "./ui.js";
 import { identify, valuesProblem } from "./valueeditors.js";
-import { chooseSchema, createValidator } from "./validate.js";
+import { chooseSchema, createRulesChecker, createValidator } from "./validate.js";
+import { createRulesDialog } from "./rulesdialog.js";
 import { createViews } from "./views.js";
+import { crossFileFindings, includesOf, inPlace, renamedIncludes } from "./includes.js";
 import { EditorState, EditorView } from "../vendor/codemirror/codemirror.js";
 
 /**
@@ -86,6 +94,7 @@ const status = createStatus(
   (line, column) => {
     // Line numbers belong to the source, so the jump shows it.
     if (views.mode === "text") views.setView("xml");
+    companionView?.show("");
     editor.jumpTo(line, column);
   },
   // Without a document the status area is hidden, so a report, such as the reason a file was refused, stands on the start page.
@@ -120,7 +129,7 @@ const openWorkRules = {
 const LIMITS = (() => {
   const set = /** @type {any} */ (globalThis).__teiCrafterCheckLimits ?? {};
   const limit = (/** @type {string} */ name, /** @type {number} */ standard) => (Number.isInteger(set[name]) && set[name] > 0 && set[name] < standard ? set[name] : standard);
-  return { wellFormed: limit("wellFormed", 10000), patterns: limit("patterns", 2000), validation: limit("validation", 60000) };
+  return { wellFormed: limit("wellFormed", 10000), patterns: limit("patterns", 2000), validation: limit("validation", 60000), rules: limit("rules", 60000) };
 })();
 
 // Two instances of the check worker: one reads the text with libxml2, one
@@ -151,6 +160,8 @@ schemaReady.then((schema) => validator.prepare(schema.url)).catch(() => {});
 const schemaNames = edition.schemas.map((s) => s.label).join(", ");
 // The schema is read once for every edition, also one without a registry, since the choice of another element reads it too.
 schemaReady.then((schema) => (registry.reader ??= schemaReader(schema.text))).catch(() => {});
+/** The project rules of the edition with the worker of their automatic phase; null without them. The dialog has a worker of its own. */
+const projectRules = edition.projectRules ? { slot: edition.projectRules, checker: createRulesChecker(LIMITS.rules) } : null;
 /** Whether an element outside the registry is written only where the schema allows it. */
 const placement = createPlacementCheck({ validator, schemaReady });
 
@@ -233,7 +244,18 @@ if (edition.product === document.querySelector(".wordmark")?.getAttribute("aria-
 
 /** Counts opened documents, so a validation finishing later is not applied to another one. */
 let opened = 0;
+/**
+ * The folder the person opened for its documents (slot folder), with the key
+ * its entries begin with, and the entry the open document was opened from,
+ * which it stays while the document saves to the handle it was opened with.
+ */
+let folder = /** @type {{ key: string, files: import("./folder.js").Folder } | null} */ (null);
+let fromFolder = { opened: -1, path: "", handle: /** @type {any} */ (null) };
+/** The path the list knows the open document by. */
+const listPath = () => (fromFolder.opened === opened && fromFolder.handle === files.handle ? fromFolder.path : files.path);
 /** The text view of the edition, which draws a mark that lacks a value its registry entry requires. */
+/** The indices other files reserve, as read with the open document (words.reserved). @type {import("./words.js").ReservedRead} */
+let reserved = { value: null, why: "" };
 const textViewConfig = {
   ...edition.textView,
   // An element chosen beside the registry is drawn and opened like every mark.
@@ -244,6 +266,18 @@ const textViewConfig = {
     return !!entry && missing(entry, values).length > 0;
   },
   action: (/** @type {string} */ name, /** @type {string} */ attrs) => entryOf(name, attributesOf(`<${name}${attrs}>`))?.id ?? "",
+  words: edition.words,
+  reserved: () => reserved,
+};
+// A passage holds complete elements within the root of the text view, no block, cell, page or column break, since a
+// mark stands within one line of the text view, and only the elements an edition that restricts passages names.
+// Actions and proposals share these rules.
+/** @type {import("./menu.js").PassageRules} */
+const passageRules = {
+  only: edition.passages?.elements ?? null,
+  blocks: [...edition.textView.blocks, ...(edition.textView.cells ?? []), edition.textView.pageBreak, edition.textView.columnBreak].filter(Boolean),
+  lineBreak: edition.textView.lineBreak,
+  root: { name: edition.textView.root, shown: (s) => shownPart(s, textViewConfig) },
 };
 let scrollFrame = 0;
 
@@ -256,9 +290,25 @@ const commands = [
 
 const editor = createEditor($("editor"), {
   elements: elementSuggestions(registry.actions, edition.elements),
+  completeEndTags: edition.xmlView.completeEndTags,
+  fold: edition.xmlView.fold,
+  onFoldRefuse: (message) => report("", message),
   // The reading version offers no command of the editor and no edit: no keyboard opens and no caret writes.
   keys: reading ? [] : commands,
-  extensions: [proposalField, openSpotsField, reading ? [EditorView.editable.of(false), EditorState.readOnly.of(true)] : []],
+  extensions: [
+    proposalField,
+    openSpotsField,
+    reading ? [EditorView.editable.of(false), EditorState.readOnly.of(true)] : [],
+    edition.companions
+      ? [
+          companionsExtension((state, changes) => companionsChanged(state, changes)),
+          // While a companion is shown the document has no focus, so a selection set in it comes from a step that leads to a place of the document, such as the next open spot or a page of the facsimile, and the document is shown.
+          EditorView.updateListener.of((u) => {
+            if (companionView?.shown && u.transactions.some((tr) => tr.selection && !tr.isUserEvent("undo") && !tr.isUserEvent("redo"))) companionView.show("");
+          }),
+        ]
+      : [],
+  ],
   onChange() {
     checks.release();
     // A card describes positions of the text it opened on.
@@ -266,10 +316,12 @@ const editor = createEditor($("editor"), {
     review.sync();
     checks.schedule();
     files.updateMark();
+    registerPanel.changed();
   },
   onCaret(offset) {
     const before = editor.slice(0, offset);
     viewer.show(pageAtOffset(before, before.length));
+    facsimile.caretMoved();
     menu.hideWithoutSelection();
   },
   onPointerSelect: () => reading || menu.open(false),
@@ -295,8 +347,9 @@ const editor = createEditor($("editor"), {
 const facsimile = createFacsimile({
   opened: () => opened,
   manifestFor: edition.manifestFor,
+  imageService: edition.imageService,
   // A document of the list has an address its images are resolved against; a file of the computer has none.
-  source: () => ({ text: editor.text, base: files.path ? new URL(files.path, location.href).href : null }),
+  source: () => ({ text: withCompanions(editor.text).text, base: files.path ? new URL(files.path, location.href).href : null }),
   // The text goes to the page break of the page, with the caret behind it, so
   // that the image does not follow the scroll back to the page above; the
   // focus stays on the button.
@@ -306,6 +359,20 @@ const facsimile = createFacsimile({
     const pb = [...text.matchAll(/<pb[\s/>]/g)][viewer.index];
     if (pb?.index !== undefined) editor.showPage(text.indexOf(">", pb.index) + 1);
   },
+  zones: edition.facsimileZones,
+  selected() {
+    const { from, to } = editor.view.state.selection.main;
+    return { text: editor.slice(0, to), from };
+  },
+  // The text of a page runs from its page break to the next, counted as the page buttons count them.
+  pageText(index) {
+    const text = editor.docText();
+    const breaks = [...text.matchAll(/<pb[\s/>]/g)].map((m) => m.index ?? 0);
+    if (!breaks.length) return index === 0 ? { from: 0, text } : null;
+    const from = breaks[index];
+    return from === undefined ? null : { from, text: text.slice(from, breaks[index + 1] ?? text.length) };
+  },
+  select: (pos) => editor.select(pos, pos),
 });
 const { viewer } = facsimile;
 
@@ -331,6 +398,13 @@ function showMeta() {
   button.dataset.tip = shelfmark ? `${action}\n${t("header.shelfmark", { shelfmark })}` : action;
 }
 
+/** Whether the working state is kept for the whole document or per division (js/scope.js). */
+const scope = acceptanceScope(edition.acceptance);
+/** The stored state of a text the worker read as well-formed: revisionDesc/@status as it read it, or per division as the scanner reads it. @param {string} text @param {{ status: string }} facts */
+const storedStatus = (text, facts) => (scope.divided(text) ? scope.status(text) : facts.status);
+/** The dialog of the stand-off apparatus where the edition names one, set once the text view is known; its findings join those of the files. @type {ReturnType<typeof createApparatusDialog> | null} */
+let apparatus = null;
+
 const checks = createChecks({
   editor,
   parser,
@@ -340,8 +414,16 @@ const checks = createChecks({
   limits: LIMITS,
   registry,
   rules: openWorkRules,
+  references: () => ({ external: edition.externalTargets, targets: companionTargets() }),
+  companions: edition.companions
+    ? { key: () => companionsOf(editor.state), inPlace: withCompanions, problems: () => [...companionProblems(), ...(apparatus?.findings() ?? [])] }
+    : edition.apparatus
+      ? { key: () => null, inPlace: (text) => ({ text, origin: (line) => ({ file: "", line }) }), problems: () => apparatus?.findings() ?? [] }
+      : undefined,
   opened: () => opened,
   status,
+  projectRules,
+  storedStatus,
   after: {
     updateDocState: () => acceptance.updateDocState(),
     updateViewSwitch: () => views.updateViewSwitch(),
@@ -362,15 +444,24 @@ const acceptance = createAcceptance({
   pseudonym,
   editorRecord: edition.editorRecord,
   product: edition.product,
+  rulesLabel: edition.projectRules?.label ?? "",
+  scope,
   schemaReady,
   report,
   // The list of documents is built after the files.
   onState: () => {
     if (editorReady) rememberFileAnswer();
   },
+  others: () => companionsOf(editor.state).map((c) => `${c.name}\0${companionText(c)}`).join("\0"),
+  // A companion whose check has not answered for its present text counts as well, so an acceptance never runs ahead of it.
+  othersOpen: () =>
+    companionsOf(editor.state).filter((c) => {
+      const answer = companionChecks.get(c.name);
+      return !answer || answer.text !== companionText(c) || answer.value.state === "error" || answer.value.state === "unchecked";
+    }).length + crossFindings().length,
 });
 
-const savePath = createSavePath({ editor, checks, acceptance, pseudonym, editorRecord: edition.editorRecord });
+const savePath = createSavePath({ editor, checks, acceptance, pseudonym, editorRecord: edition.editorRecord, scope });
 
 const files = createFiles({
   editor,
@@ -393,6 +484,46 @@ const files = createFiles({
   // A plain text becomes a new document through the form, where the edition offers new documents.
   onText: edition.newDocument && !reading ? (text, name) => newDocument?.start({ text, name }) : undefined,
   madeNote: edition.documents ? t("newdoc.listNote") : "",
+  companions: edition.companions
+    ? {
+        roles: edition.companions.roles,
+        load: (list) => editor.dispatch(loadCompanions(list.map(companionOf))),
+        texts: () => new Map(companionsOf(editor.state).map((c) => [c.name, companionText(c)])),
+        rename: (names) => editor.dispatch(renameSpec(names, companionsOf(editor.state), renamedIncludes(editor.docText(), names))),
+      }
+    : null,
+  // The indices other files reserve are read with each document; a missing or malformed file leaves none.
+  sideFile: edition.words?.reserved
+    ? {
+        name: edition.words.reserved.file,
+        limit: RESERVED_LIMIT,
+        take(found) {
+          const { file, path } = /** @type {{ file: string, path: string[] }} */ (edition.words?.reserved);
+          if (!found) reserved = { value: null, why: t("words.reservedNone", { file }) };
+          else if ("why" in found) reserved = { value: null, why: t("words.reservedMissing", { file, reason: found.why }) };
+          else reserved = readReserved(found.text, path);
+        },
+      }
+    : null,
+});
+
+useLocalRegisters((name) => files.dataText(name));
+// A register file served without a rule for its identifiers answers whether a value is one of them from its entries, so it is read at once.
+for (const r of Object.values(edition.registers)) if (r.file && !r.isId) registerEntries(r).catch(() => {});
+
+const registerPanel = createRegisterPanel({
+  registers: edition.registers,
+  actions: () => registry.actions,
+  docText: () => editor.docText(),
+  select: (from, to) => editor.select(from, to),
+  files: reading
+    ? null
+    : {
+        open: openRegisterFile,
+        edited: (name) => files.dataEdited(name),
+        isOpen: (name) => files.dataText(name) !== null,
+      },
+  prefs,
 });
 
 /** The registry entry a mark or proposal belongs to, by its element and fixed values. @param {string} element @param {Record<string, string>} [attrs] */
@@ -429,7 +560,32 @@ const sources = {
   months: edition.dateWords.months,
   /** Whether incomplete dates are completed from the date of the document, as the edition says. */
   completes: edition.documentDate !== withoutDate,
+  // A register file of the computer is held by the save path, which writes a new entry with the next save of the document.
+  registerFiles: reading
+    ? undefined
+    : {
+        text: (/** @type {string} */ name) => files.dataText(name),
+        open: (/** @type {import("./valueeditors.js").Register} */ r) => openRegisterFile(r),
+        write(/** @type {string} */ name, /** @type {string} */ text) {
+          files.setData(name, text);
+          registerPanel.refresh();
+        },
+      },
 };
+
+/**
+ * Opens the register file of the computer a register names and shows the
+ * register as read from it: from the folder the person opened for its
+ * documents where the file lies at its top, else from a click through the
+ * open dialog.
+ * @param {import("./valueeditors.js").Register} r
+ */
+async function openRegisterFile(r) {
+  const inFolder = folder ? await folder.files.get(/** @type {string} */ (r.local)) : undefined;
+  const text = await files.openData(/** @type {string} */ (r.local), (read) => void parseRegisterFile(read, r), inFolder);
+  if (text !== null) registerPanel.refresh();
+  return text;
+}
 
 /** The reason the schema refuses a value of an action's attribute, or "". @param {import("./actions.js").LoadedAction} action @param {string} name @param {string} value */
 const schemaCheck = (action, name, value) => registry.reader?.field(action.element, name)?.check(value) ?? "";
@@ -475,6 +631,22 @@ async function placeChecked(element, changes, effects, force) {
   return { state: "ok", message: "" };
 }
 
+/**
+ * Writes a wrap once the schema allows it, as placeChecked does, and puts the
+ * caret after it as an edit of the application does, so a repeated action
+ * letter does not wrap the new element again.
+ * @param {string} element @param {{ from: number, to: number, insert: string }[]} changes
+ * @param {any[] | undefined} effects @param {boolean} force
+ */
+async function wrapChecked(element, changes, effects, force) {
+  const result = await placeChecked(element, changes, effects, force);
+  if (result.state === "ok") {
+    const end = Math.max(...changes.map((c) => c.to)) + changes.reduce((n, c) => n + c.insert.length - (c.to - c.from), 0);
+    editor.dispatch({ selection: { anchor: end } });
+  }
+  return result;
+}
+
 // Parts that take the place of a paragraph (js/parts.js), written only where the schema allows them.
 
 /** The parts the registry offers in the current view. */
@@ -510,7 +682,7 @@ async function restorePart() {
 
 /** The elements around a place whose attributes the registry edits. @param {number} from @param {number} to */
 const around = (from, to) =>
-  elementsAround(editor.docText(), from, to, registry.actions, (name) => isMark(textViewConfig, name))
+  elementsAround(editor.docText(), from, to, registry.actions, (name) => isMark(textViewConfig, name), edition.words?.element ?? null)
     // An entry that only describes elements stands in the views it names; one that wraps names there where it wraps.
     .filter((a) => a.entry.wraps !== false || a.entry.views.includes(views.mode));
 
@@ -552,7 +724,7 @@ const openMarkDialog = createMarkDialog({
   onStale: stale,
   reader: () => registry.reader,
   parentAt,
-  guard: (action, changes, effects, force) => placeChecked(action.element, changes, effects, force),
+  guard: (action, changes, effects, force) => wrapChecked(action.element, changes, effects, force),
 });
 
 // The text view: the same document with the markup hidden (js/textview.js).
@@ -570,11 +742,109 @@ const hooks = {
 
 const views = createViews({ editor, checks, viewer, reading, prefs, config: textViewConfig, hooks, report, closeCard: () => card.close(), onMode: offerActions });
 
+// Companion documents (js/companions.js): their view beside the XML view, their checks and their part in validation, pointers and facsimile.
+
+const companionView = edition.companions ? createCompanionView({ editor, ...companionElements(), name: () => files.name, save: () => files.save(), readOnly: reading }) : null;
+// Choosing a presentation of the document shows the document again.
+$("view-switch").addEventListener("click", () => companionView?.show(""), true);
+if (edition.companions || edition.words?.reserved) /** @type {HTMLInputElement} */ ($("tei-file")).multiple = true;
+
+// The stand-off apparatus (js/apparatusdialog.js): its entries are written within the part the text view shows.
+if (edition.apparatus) apparatus = createApparatusDialog({ slot: edition.apparatus, editor, shown: (s) => shownPart(s, textViewConfig), name: () => files.name, report, reading });
+
+/** The document with its companions in place, as validation and the facsimile read it. @param {string} text */
+function withCompanions(text) {
+  const loaded = companionsOf(editor.state);
+  return loaded.length ? inPlace(text, new Map(loaded.map((c) => [c.name, companionText(c)]))) : { text, origin: (/** @type {number} */ line) => ({ file: "", line }) };
+}
+
+/**
+ * The identifiers of the companions, against which the pointers that
+ * externalTargets places outside are checked, once every companion the
+ * document names is loaded; null while one is missing, so those pointers
+ * stay not checked.
+ */
+function companionTargets() {
+  const loaded = allCompanions();
+  return loaded ? new Map(loaded.flatMap((c) => [...pointerTargets(companionText(c))])) : null;
+}
+
+/** The loaded companions once every companion the document names is loaded, null before or without any. */
+function allCompanions() {
+  const loaded = companionsOf(editor.state);
+  if (!loaded.length) return null;
+  const names = new Set(loaded.map((c) => c.name));
+  return includesOf(editor.docText()).includes.every((i) => names.has(i.href)) ? loaded : null;
+}
+
+/** What the files say about each other, as findings of the status area (crossFileFindings), once every companion is loaded. */
+let crossMemo = { key: /** @type {unknown} */ (null), text: "", findings: /** @type {{ file: string, message: string }[]} */ ([]) };
+function crossFindings() {
+  const loaded = allCompanions();
+  if (!loaded) return [];
+  const text = editor.text;
+  if (crossMemo.key !== loaded || crossMemo.text !== text) {
+    crossMemo = { key: loaded, text, findings: crossFileFindings(text, loaded.map((c) => ({ name: c.name, text: companionText(c) })), edition.externalTargets ?? undefined) };
+  }
+  return crossMemo.findings;
+}
+
+/** What the check worker said about the text of each companion, by its name. @type {Map<string, { text: string, value: any }>} */
+const companionChecks = new Map();
+let companionTimer = 0;
+
+/** Checks the well-formedness of every companion whose text has no answer yet, then the document again. @returns {Promise<unknown>} */
+function checkCompanions() {
+  const asks = companionsOf(editor.state).map((c) => {
+    const text = companionText(c);
+    if (companionChecks.get(c.name)?.text === text) return null;
+    return parser.request({ kind: "wellformed", text }, { limit: LIMITS.wellFormed, key: `companion:${c.name}` }).then((r) => {
+      if (r.ok) companionChecks.set(c.name, { text, value: r.value });
+      else if (r.cause !== "superseded") companionChecks.set(c.name, { text, value: { state: "unchecked", why: whyUnchecked(t("check.theCheck"), r) } });
+    });
+  });
+  return asks.some(Boolean) ? Promise.all(asks).then(() => checks.check()) : Promise.resolve();
+}
+
+/** Whether every companion is well-formed: false when one is not, null while one has no answer for its text. */
+function companionsWellFormed() {
+  const states = companionsOf(editor.state).map((c) => {
+    const answer = companionChecks.get(c.name);
+    return !answer || answer.text !== companionText(c) || answer.value.state === "unchecked" ? null : answer.value.state !== "error";
+  });
+  return states.includes(false) ? false : states.includes(null) ? null : true;
+}
+
+/** The findings about the companions, for the status area: each one that is not well-formed or was not checked. */
+function companionProblems() {
+  const cross = crossFindings().map((f) => ({ message: f.message, line: 0, column: 0 }));
+  return [...cross, ...companionsOf(editor.state).flatMap((c) => {
+    const answer = companionChecks.get(c.name);
+    if (!answer || answer.text !== companionText(c)) return [];
+    if (answer.value.state === "error") return [{ message: t("companions.notWellFormed", { name: c.name, line: answer.value.error.line, reason: answer.value.error.message }), line: 0, column: 0 }];
+    if (answer.value.state === "unchecked") return [{ message: t("companions.unchecked", { name: c.name, reason: answer.value.why }), line: 0, column: 0 }];
+    return [];
+  })];
+}
+
+/** What follows an edit or a load of the companions: their view, the mark of unsaved work and the checks. @param {EditorState} state @param {any[]} changes */
+function companionsChanged(state, changes) {
+  companionView?.changed(state, changes);
+  files.updateMark();
+  clearTimeout(companionTimer);
+  companionTimer = /** @type {any} */ (setTimeout(() => {
+    checkCompanions();
+    checks.schedule();
+  }, changes.some((c) => c.kind === "load") ? 0 : 400));
+}
+
 const menu = createActionMenu({
   editor,
   // An open menu and the card of a mark would lie on each other, so the menu closes the card.
   onShow: () => card.close(),
-  lineBreak: edition.textView.lineBreak,
+  passage: passageRules,
+  // A passage that holds markup is wrapped only where the schema allows the new element around it; the reading version writes nothing.
+  checkPlace: reading ? undefined : (element, changes) => wrapChecked(element, changes, undefined, false),
   // The action that resolves the open spot the selection is, known without asking the patterns.
   spotAction() {
     if (checks.spotState() !== "ok") return null;
@@ -609,9 +879,21 @@ const menu = createActionMenu({
   },
   // A selection that cannot be annotated endangers nothing, so the tone is neutral.
   report: (message) => report("", message),
-  markupNote: () =>
+  markupNote: (problem, element) =>
     crossesCell(editor.docText(), editor.selection().from, editor.selection().to, textViewConfig)
       ? t("textview.cellSelection")
+      : problem === "cut"
+      ? t("menu.passageCuts", { element })
+      : problem === "block"
+      ? t("menu.passageBlock", { element })
+      : problem === "outside"
+      ? t("menu.passageOutside", { element })
+      : problem === "mismatch"
+      ? t("menu.passageMismatch")
+      : problem === "restricted"
+      ? edition.passages?.elements.length
+        ? t("menu.passageRestricted", { elements: list(edition.passages.elements.map((n) => `<${n}>`)) })
+        : t("menu.passageRestrictedText")
       : views.mode === "text"
       ? t("mark.selectionCrosses")
       : t("mark.selectionHasMarkup"),
@@ -624,20 +906,108 @@ const documentList = createDocumentList({
   collections: edition.collections,
   titleParts: edition.titleParts,
   canCreate: !!edition.newDocument && !reading,
-  current: () => ({ path: files.path, open: checks.spotsInText(), status: checks.statusRead ? checks.docStatus : null, ready: acceptance.updateDocState().state === "ready" }),
+  // The reading version opens documents from the list of the site only.
+  folder: !!edition.folder && !reading,
+  // A document of the folder is the entry it was opened from until another document is opened.
+  current: () => ({ path: listPath(), open: checks.spotsInText(), status: checks.statusRead ? checks.docStatus : null, ready: acceptance.updateDocState().state === "ready" }),
   async choose(path) {
-    if (await files.mayDiscard()) files.load(path);
+    if (!(await files.mayDiscard())) return;
+    if (path.startsWith("folder:")) openFromFolder(path);
+    else files.load(path);
   },
 });
 
+if (edition.folder && !reading) {
+  // The open spots of the documents of a folder are counted in a pattern worker of their own, so a pattern that runs out of time there costs the open document nothing.
+  const folderPatterns = createWorkerClient(checkWorker);
+  const countOpen = async (/** @type {string} */ text) => {
+    const r = await folderPatterns.request({ kind: "spots", text, actions: registry.data, rules: openWorkRules }, { limit: LIMITS.patterns });
+    return r.ok ? r.value.length : null;
+  };
+  const note = (/** @type {string} */ message) => ($("docs-folder-status").textContent = message);
+  let folders = 0;
+  createFolderPicker({
+    report: note,
+    async onFolder(chosen, label) {
+      const key = `folder:${++folders}/`;
+      note(t("folder.reading", { name: label }));
+      const found = await folderDocuments(chosen, {
+        label,
+        index: edition.folder.index ?? null,
+        collections: edition.collections,
+        roles: Object.keys(edition.companions?.roles ?? {}),
+        status: (text) => scope.status(text),
+        countOpen,
+        key,
+      });
+      // A folder opened meanwhile replaces this one; until its list stands, the entries of the earlier folder open from that folder.
+      if (key !== `folder:${folders}/`) return;
+      folder = { key, files: chosen };
+      registersFromFolder(chosen);
+      documentList.showFolder(found.collections, found.problem || (found.unread.length ? t("folder.unread", { names: list(found.unread) }) : ""));
+    },
+  });
+}
+
+/**
+ * Reads the register files a folder the person opened holds at its top, as the
+ * clone of the data the documents and the registers belong to. A register
+ * file already open with entries not yet saved stays, and a file that is no
+ * register is said and left unread.
+ * @param {import("./folder.js").Folder} chosen
+ */
+async function registersFromFolder(chosen) {
+  for (const r of Object.values(edition.registers)) {
+    if (!r.local || !chosen.top.includes(r.local) || files.dataEdited(r.local)) continue;
+    try {
+      const found = await chosen.get(r.local);
+      if (found && (await files.openData(r.local, (read) => void parseRegisterFile(read, r), found)) !== null) registerPanel.refresh();
+    } catch (err) {
+      report("error", t("register.notRead", { file: r.local, reason: err instanceof Error ? err.message : String(err) }));
+    }
+  }
+}
+
+/** Counts the documents of a folder asked for, so only the last one asked for opens. */
+let folderOpening = 0;
+
+/**
+ * Opens a document of the opened folder with the companions beside it. The
+ * person was asked about unsaved work before; where the text changed while
+ * the files were read, or another document opened meanwhile, the question
+ * comes again or the request lapses.
+ * @param {string} path the path of its entry in the list
+ */
+async function openFromFolder(path) {
+  const from = folder;
+  if (!from || !path.startsWith(from.key)) return;
+  const name = path.slice(from.key.length);
+  const request = ++folderOpening;
+  // Without companions the field is absent, and its stand-in is a new empty list on every reading.
+  const companionsNow = () => (edition.companions ? companionsOf(editor.state) : null);
+  const was = { opened, doc: editor.state.doc, companions: companionsNow() };
+  try {
+    const picked = await filesToOpen(from.files, name, !!edition.companions, edition.words?.reserved?.file ?? "");
+    if (request !== folderOpening || opened !== was.opened) return;
+    if ((editor.state.doc !== was.doc || companionsNow() !== was.companions) && !(await files.mayDiscard())) return;
+    if (request !== folderOpening || opened !== was.opened) return;
+    const why = await files.openPicked(picked);
+    // Opening may refuse while a save runs or hand a plain text to the form; only a document opened here is the entry.
+    if (!why && opened !== was.opened) fromFolder = { opened, path, handle: files.handle };
+  } catch (err) {
+    report("error", t("folder.notOpened", { name, reason: err instanceof Error ? err.message : String(err) }));
+  }
+}
+
 /** Records the answers of the checks that hold for the text the file of a document of the list holds; an answer for an edited text is none for the file. */
 function rememberFileAnswer() {
-  const path = files.path;
+  const path = listPath();
   if (!path) return;
   const text = files.savedText;
   /** @type {{ open?: number | null, status?: string }} */
   const found = {};
-  if (editor.text === text) {
+  // Edited companions belong to the answers as well, so an answer for them is none for the files.
+  if (editor.text === text && !files.companionsEdited()) {
     const open = checks.spotsInText();
     if (open !== "checking") found.open = open;
     if (checks.statusOf.text === text) found.status = checks.statusOf.status;
@@ -656,7 +1026,7 @@ const card = createMarkCard({
   describe: (mark) =>
     describeMark(mark, entryOfMark(mark), {
       fallbackTitle: markName(edition.textView, mark.name),
-      identify: (field, value) => identify(field, value, sources),
+      identify: (field, value, attrs) => identify(field, value, sources, attrs),
       other: edition.otherElements && !!registry.reader,
       pointedAt: (id) => pointsTo(editor.docText(), id),
     }),
@@ -680,13 +1050,14 @@ const review = createReview({
     return doc && edition.review ? edition.review.documentId(documentFacts(doc).idnos) : "";
   },
   actions: () => registry.actions.filter((a) => !a.refused),
-  lineBreak: edition.textView.lineBreak,
+  // A proposal is placed where an action could wrap the same selection.
+  passage: passageRules,
   values: valuesCheck,
   async describe(p) {
     // A proposal is described as the card describes the mark it would write.
     const facts = await describeMark({ name: p.element, attrs: Object.entries(p.attributes).map(([n, v]) => ` ${n}="${v}"`).join(""), openFrom: 0, openTo: 0, closeFrom: 0, closeTo: 0 }, entryWriting(p.element, p.attributes), {
       fallbackTitle: markName(edition.textView, p.element),
-      identify: (field, value) => identify(field, value, sources),
+      identify: (field, value, attrs) => identify(field, value, sources, attrs),
     });
     // Every value the acceptance would write is shown, also one the entry's rules do not describe.
     const entry = entryWriting(p.element, p.attributes);
@@ -763,6 +1134,7 @@ $("proposal-card-head").append(explanation(WORDS.proposals.topic, WORDS.proposal
  */
 function documentOpened(notice, level) {
   checks.opening(notice, level);
+  registerPanel.refresh();
   delete document.body.dataset.empty;
   $("start").hidden = true;
   review.reset();
@@ -773,12 +1145,12 @@ function documentOpened(notice, level) {
   $("docs-button").removeAttribute("tabindex");
   shelfmark = "";
   showMeta();
-  acceptance.openedState = { text: editor.text, status: scannedFacts(editor.docText()).status };
+  acceptance.openedState = { text: editor.text, status: scope.status(editor.docText()) };
   acceptance.withdrawalRefused = false;
   const text = editor.text;
   const openedAt = opened;
   // A file opened as accepted is remembered so. Until the parser has answered, and where it cannot read the text, the scanner says whether it is.
-  acceptance.acceptedText = scannedFacts(editor.docText()).status === "approved" ? text : null;
+  acceptance.acceptedText = scope.status(editor.docText()) === "approved" ? text : null;
   checks.setCheck("wf", "busy", t("check.running"));
   checks.updateOpenWork();
   acceptance.updateDocState();
@@ -789,7 +1161,7 @@ function documentOpened(notice, level) {
     const facts = answer.state === "ok" ? answer.facts : null;
     if (facts) {
       checks.openedReferences(text);
-      acceptance.acceptedText = facts.status === "approved" ? text : null;
+      acceptance.acceptedText = storedStatus(text, facts) === "approved" ? text : null;
     }
     if (facts) facsimile.showFacsimile(facts);
     // Without header facts there is nothing to look up yet; the field for a manifest opens, and a later successful check still looks it up.
@@ -836,6 +1208,8 @@ if (!newDocument) {
   // Without new documents a plain text is no file the editor offers to open.
   $("tei-file").accept = ".xml,application/xml,text/xml";
 }
+// The file of reserved indices is chosen together with the document; alone it opens nothing.
+if (edition.words?.reserved) /** @type {HTMLInputElement} */ ($("tei-file")).accept += ",.json,application/json";
 $("new-doc").addEventListener("click", () => {
   /** @type {HTMLDialogElement} */ ($("docs-dialog")).close();
   newDocument?.start(null);
@@ -845,6 +1219,8 @@ $("start-new").addEventListener("click", () => newDocument?.start(null));
 // Editor view
 
 createShortcuts({ commands, actions: () => registry.actions });
+// Going to a passage by its identifier, where the edition names the element and attribute that identify one.
+if (edition.goTo) createGoTo({ editor, slot: edition.goTo, opened: () => opened, report });
 $("zoom-in").addEventListener("click", () => editor.zoomBy(1));
 $("zoom-out").addEventListener("click", () => editor.zoomBy(-1));
 $("zoom-reset").addEventListener("click", () => editor.zoomBy(0));
@@ -859,11 +1235,28 @@ if (!CSS.supports("position-area: block-end")) {
     panel.style.left = `${Math.max(0, button.right - panel.offsetWidth)}px`;
   });
 }
+$("ids-toggle").hidden = !editor.folds;
+$("ids-toggle").addEventListener("click", () => $("ids-toggle").setAttribute("aria-pressed", String(editor.toggleIds())));
 $("wrap-toggle").addEventListener("click", () => {
   $("wrap-toggle").setAttribute("aria-pressed", String(editor.toggleWrap()));
 });
 // A pointer on the button leaves the focus where it was, so that closing the
 // changes gives it back there, to the text if it was in the text.
+if (projectRules?.slot.onRequest) {
+  createRulesDialog({
+    slot: projectRules.slot,
+    checker: createRulesChecker(LIMITS.rules),
+    text: () => withCompanions(editor.text),
+    // The rules read the companions in place, so each of them must be well-formed as well.
+    wellFormed: async () => {
+      await checks.check();
+      await checkCompanions();
+      const own = checks.wellFormedNow();
+      return own === true ? companionsWellFormed() : own;
+    },
+    jumpTo: (line) => editor.jumpTo(line, 1),
+  });
+}
 $("diff-button").addEventListener("mousedown", (e) => e.preventDefault());
 $("diff-button").addEventListener("click", () =>
   showChanges({ before: files.savedText, after: editor.text, since: files.savedBy, jumpTo: (line) => editor.jumpTo(line, 1) }),

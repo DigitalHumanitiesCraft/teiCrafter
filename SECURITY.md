@@ -1,6 +1,10 @@
 # Security and data handling
 
-This document describes what the teiCrafter editor core keeps in the browser, which requests it makes to other hosts, and how to report a vulnerability. It covers version 0.3.0 of the core under `docs/core/` with an edition under `docs/edition/`. Its requirements on network, files and edition code stand under trust boundaries in the [specification](knowledge/specification.md#trust-boundaries) and the [architecture](knowledge/architecture.md#trust-boundaries).
+This document describes what the teiCrafter editor core keeps in the browser, which requests it makes to other hosts, and how to report a vulnerability. It covers the present version of the core under `docs/core/` with an edition under `docs/edition/`. Its requirements on network, files and edition code stand under trust boundaries in the [specification](knowledge/specification.md#trust-boundaries) and the [architecture](knowledge/architecture.md#trust-boundaries).
+
+## How the code is written
+
+LLM agents write the code of teiCrafter under the direction of a person ([how teiCrafter is developed](README.md#how-teicrafter-is-developed)). Automated tests and other agents check it. No independent security audit by a person is recorded.
 
 ## Scope
 
@@ -8,21 +12,21 @@ The editor is a set of static files without a backend, account system or telemet
 
 ## Requests to other hosts
 
-The core requests nothing from another host by itself. The edition decides which requests can arise, and the default edition makes none.
+Without any code of the edition, the core reaches another host in two cases. A document whose facsimile names page images by an http or https address loads them from there, in the default edition as well. And a person can type the address of a IIIF manifest or image, whose image services may lie on further hosts. Every other request to another host comes from an address or a function the edition names, and the default edition names none.
 
 | Request | Sent | Destination | Trigger |
 |--------|------|-------------|---------|
-| Documents, document index, action registry, registers and schemas | Normal HTTP request metadata | The addresses `edition.js` names, usually the same site | The editor starts or a document is opened |
-| Page images | Image and IIIF requests with normal HTTP request metadata | The address the slot `manifestFor` of the edition returns, or a manifest or image address a person types | A document with a matching identifier is opened, or a person loads another facsimile |
-| Authority search | The search term and the kind of entity | The service the slot `authoritySearch` of the edition calls | A person asks for a search in a dialog |
+| Documents, document index, action registry, registers, schemas, project rules, the template of a new document, companion documents and the file of reserved word indices | Normal HTTP request metadata | The addresses `edition.js` names, usually the same site. Companion documents and the file of reserved indices are read from the folder of the document | The editor starts, a document is opened or a new document is made |
+| Page images | Image and IIIF requests with normal HTTP request metadata | The address the document names, the address the slot `manifestFor` or `imageService` of the edition returns, the image services a manifest names, or a manifest or image address a person types | A document is opened that names images or whose identifier the edition maps, or a person loads another facsimile |
+| Authority search | The search term and the kind of entity | The service that the search function of an authority in the slot `authorities` calls | A person asks for a search in a dialog |
 
-The code of an edition runs with the rights of the page and is not contained by the core. Whoever sets up an edition answers for the requests its functions make. In version 0.3.0 the page carries no Content Security Policy, so the browser does not restrict which hosts the page can reach. A policy built from the hosts an edition declares is required for version 1.0 (TC-SEC-01).
+The code of an edition runs with the rights of the page and is not contained by the core. Whoever sets up an edition answers for the requests its functions make. The page of the editor carries no Content Security Policy, so the browser does not restrict which hosts the page can reach. A policy built from the hosts an edition declares is required for version 1.0 (TC-SEC-01).
 
 ## Browser storage
 
 | Data | Storage | Purpose |
 |------|---------|---------|
-| Choice of view, layout of the panes and width of the facsimile | `localStorage` under the prefix the slot `storageKey` names | Restores the layout in the same browser |
+| Choice of view, layout of the panes, width of the facsimile, and whether the right column shows the facsimile or the register | `localStorage` under the prefix the slot `storageKey` names | Restores the layout in the same browser |
 | Editor code | `localStorage` under the same prefix | Recorded only where the edition fills the slot `editorRecord`, so a pseudonymous code need not be typed again |
 | Declined request for an editor code | `sessionStorage` | Asks once per browser session |
 
@@ -30,9 +34,11 @@ The core keeps no document text in browser storage. Storage is local to the brow
 
 ## Files
 
-- A document opened from the computer is read through one strict path, and only UTF-8 with or without byte order mark is opened. A file in another encoding or with invalid bytes is refused before editing, because saving would change it silently.
-- In a Chromium-based browser the editor asks for permission to write the file it saves. Saving the action registry from the settings asks for write permission for a whole folder, a deviation to be corrected for version 1.0 (TC-SEC-04). Other browsers save by download, which does not replace the original.
-- Files beside the document, such as the action registry, the document index and the registers, are read without validation and without size limits in version 0.3.0, and the image description of a facsimile service reaches the viewer unfiltered. Their validation is required for version 1.0 (TC-SEC-03). The [known deviations](knowledge/specification.md#known-deviations-of-the-starting-state) list the rest.
+- A document opened from the computer is read through one strict path, and only UTF-8 with or without byte order mark is opened. A file in another encoding or with invalid bytes is refused before editing, because saving would change it silently. The same path reads companion documents, the documents of an opened folder and a register file of the computer. A document names its companions only by a bare file name in `xi:include`, so no include reaches a file outside the folder of the document.
+- In a Chromium-based browser the editor asks for permission to write the file it saves. It asks for write permission for a whole folder in four cases: when a person opens a folder for its documents (slot `folder`), when a document with companions is saved that has no place on the disk yet, when a document is saved as new files with its companions, and when the action registry is saved from the settings. A save writes only its own files, which are the document, its companions and a changed register file. The last three cases ask for more than version 1.0 is to allow (TC-SEC-04).
+- Other browsers save each file as a download, which does not replace the original, and read an opened folder without write permission. The editor keeps its access to files and folders only while the page is open.
+- The document index and the registers the site serves are read without validation and without size limits, companion documents have no size limit, and the image description of a facsimile service reaches the viewer unfiltered. A register file of the computer is checked when it is opened, and the file of reserved word indices is checked and has a size limit. Validation of the rest is required for version 1.0 (TC-SEC-03). The [known deviations](knowledge/specification.md#known-deviations-of-the-starting-state) list the rest.
+- Project rules in Schematron are evaluated in a worker. A rules file outside the supported subset is refused when the editor starts.
 
 ## Data in the repository
 
