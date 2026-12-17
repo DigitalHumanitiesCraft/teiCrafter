@@ -26,7 +26,11 @@ The entries record the triggers, decisions and reasons that explain teiCrafter's
 
 Received deltas awaiting verification and integration. Verify each source and current destination, integrate durable content into its owning document, record the source, destination and outcome in a journal entry, then remove the item here.
 
-Nothing open.
+- The browser case TC-VAL-01 on the verdict of libxml2 fails at its precondition, that Chromium refuses a nested entity of a thousand characters. The Chromium used here reads it. The rest of the case passes without the precondition, and the case fails in the same way on the version before the start page was rewritten.
+  - Received: 2026-12-17
+  - Source: `test/browser/limits.test.mjs`, full browser run before publishing the start page
+  - Target: the test case, and [testing](testing.md) if the limit of the browser is described there
+  - Context: the case needs a document that this Chromium still refuses and libxml2 reads, so that it shows again which of the two gives the verdict
 
 Entries older than the five newest are condensed below into one entry per phase, and their full text stands in the [journal archive](https://github.com/DigitalHumanitiesCraft/teiCrafter/blob/73332944b5f3c9667bf0bb8184d2cc16572ac273/knowledge/journal-archive.md) at commit `7333294`.
 
