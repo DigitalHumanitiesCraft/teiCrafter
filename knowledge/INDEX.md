@@ -16,7 +16,7 @@ updated: 2026-12-17
 language: en
 version: "0.23"
 topics: ["[[TEI XML]]", "[[Knowledge Base]]", "[[Promptotyping]]"]
-related: [project, specification, architecture, data, design, testing, derivation, plan, variant-common-core, journal, journal-archive, converter-reference]
+related: [project, specification, architecture, data, design, testing, derivation, plan, variant-common-core, journal]
 ---
 
 # teiCrafter Knowledge Base
@@ -37,7 +37,6 @@ This folder describes the editor core under `docs/core/`: how it works, why it i
 | [Plan](plan.md) | Where does the work stand, how does a work package proceed, and what leads to version 1.0? |
 | [Decision: one editor core](variant-common-core.md) | Why did the product change to the core, against which alternatives, and what was given up? |
 | [Journal](journal.md) | What is open, and which decisions and reasons led to the present state? |
-| [Journal archive](journal-archive.md) | Which full journal entries stand behind the condensed ones? |
 
 ## Reading routes
 
@@ -53,31 +52,12 @@ This folder describes the editor core under `docs/core/`: how it works, why it i
 
 ## Frozen application and paused library
 
-Each of these documents says in its first sentence which state it describes. The code they describe has left the current state, and commit `0c0922a` is the last that holds it whole, so a path they name is read at that commit. They stay until their removal is decided ([plan](plan.md#decisions-needed-later)), and their links to removed files are read at that commit too.
-
-| Document | Owning question |
-| --- | --- |
-| [Application project](frozen/application-project.md) | What does the frozen application promise, within which boundaries, in which vocabulary and on what evidence? |
-| [Application data](frozen/application-data.md) | Which input, output, manifest, provenance, review and stand-off forms does the frozen application preserve or create? |
-| [Application architecture](frozen/application-architecture.md) | How is the frozen application built, including the local SZD source mapping? |
-| [Application design](frozen/application-design.md) | How does the interface of the frozen application expose structure, risk, provenance and review? |
-| [Application testing](frozen/application-testing.md) | Which evidence supports each claim about the frozen application and the paused library? |
-| [Application integration](frozen/application-integration.md) | Which contracts connect the frozen application to project repositories, schemas, images and model services? |
-| [Application derivation](frozen/application-derivation.md) | How was a project version derived from the frozen application, and which coupling does it meet? |
-| [Application worked examples](frozen/application-worked-examples.md) | How do editorial workflows exercise those contracts in the frozen application? |
-| [Wenzelsbibel workspace](frozen/wenzelsbibel-workspace.md) | Which editorial models and cross-file conventions support the Wenzelsbibel workspace of the frozen application? |
-| [Application plan](frozen/application-plan.md) | Which decisions, defects and dormant steps stay open in the frozen application and the paused library? |
-| [Library specification](frozen/library-specification.md) | What does the paused library under `src/` require, and which key decisions led to the core? |
-| [Library architecture](frozen/library-architecture.md) | How are the layers of the paused library built? |
-| [Library views](frozen/library-views.md) | Which surfaces present a document in the paused library, on what comparison evidence? |
-| [Converter reference](converter-reference.md) | Which contract governed the SZD Page-JSON conversion lane of the frozen application, kept as a historical document? |
-
-The converter reference stays at the top level, because notices of the frozen application named its path. Its generator and Python port left this repository with the frozen application, so the paths it names stand as plain text and are read at commit `0c0922a`.
+The application published under `docs/` until version 0.2.0 and the library that was to follow it under `src/` left the current state with that version. Their code is last whole at commit `0c0922a`. Their documents, the full journal before 2026-12-15 and the reports on them were removed on 2026-12-17, after what still holds had entered the documents above, and are read at commit [`7333294`](https://github.com/DigitalHumanitiesCraft/teiCrafter/tree/73332944b5f3c9667bf0bb8184d2cc16572ac273/knowledge/frozen). The contract of the SZD converter stands in [szd-htr](https://github.com/chpollin/szd-htr-ocr-pipeline/blob/main/knowledge/converter-reference.md).
 
 ## Documentation maintenance
 
-This index owns the shared documentation schema version in its top-level `version` field, and the other documents omit it. It changes only when the shared document contract changes, such as required metadata or document functions. Frontmatter status describes the maturity of a document: `complete` for consolidated reference documents, `draft` for documents still being built, `active` for those kept current as the work proceeds, and `archived` for the documents under `frozen/` and the converter reference. Neither value claims release acceptance or scholarly ratification. The `updated` date records the latest substantive change, and Git holds every revision. The historical SZD contract in [converter-reference.md](converter-reference.md) keeps its own version.
+This index owns the shared documentation schema version in its top-level `version` field, and the other documents omit it. It changes only when the shared document contract changes, such as required metadata or document functions. Frontmatter status describes the maturity of a document: `complete` for consolidated reference documents, `draft` for documents still being built, and `active` for those kept current as the work proceeds. No value claims release acceptance or scholarly ratification. The `updated` date records the latest substantive change, and Git holds every revision.
 
 Each statement has one owning document. Requirements belong in the [specification](specification.md), their work in the [plan](plan.md), current facts in their owning document and history in the journal. The terms of the [conceptual model](architecture.md#conceptual-model) are defined there and used in that sense throughout. The person who decides on direction, acceptance and publication is called the operator. A slot is a place where an edition sets something, the check `predecessor` compares the bytes of fixed scripted edits with those of the SZD editor at commit `2db102b` ([specification](specification.md#mandatory-check)), and a trial edition is an edition set up to test the breadth of the core ([derivation](derivation.md#trial-editions)).
 
-Reports under `reports/` keep dated observations, most of them on the frozen application ([report index](../reports/README.md)). A follow-up is linked instead of rewriting an old failure as a pass. Repository knowledge uses standard Markdown, and research data whose licence does not permit redistribution stays outside the repository.
+Reports under `reports/` keep dated observations. A report names the command, the runtime, the fixtures, the result of each check including skipped ones, and its limits, and a follow-up is linked instead of rewriting an old failure as a pass. The [inventory of 2026-12-16](../reports/core-model-inventory-2026-12-16.md) holds the evidence for the conceptual model. Repository knowledge uses standard Markdown, and research data whose licence does not permit redistribution stays outside the repository.

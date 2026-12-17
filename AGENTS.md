@@ -44,7 +44,7 @@ Run from the root after `npm ci`. Python with lxml 5.4.0 is needed for the fidel
 
 - GitHub Pages publishes `main:/docs` directly, so every change to `docs/` on main is public at once. Until the operator gives the push that replaces the published page with the editor of version 0.2.0, a push that changes `docs/` needs the operator's yes.
 - Research data whose licence does not permit redistribution stays out of the repository. Every folder of documents carries a `NOTICE.md` with source and rights, and no file under `docs/` may hold material whose rights are unresolved.
-- The frozen application and the paused library left the current state with version 0.2.0. They stay in Git history, last whole at commit `0c0922a`, and the documents under `knowledge/frozen/` and `reports/` describe them.
+- The frozen application and the paused library left the current state with version 0.2.0. They stay in Git history, last whole at commit `0c0922a`, and the [index](knowledge/INDEX.md#frozen-application-and-paused-library) names where their documents are read.
 
 ## Writing
 
@@ -66,4 +66,4 @@ Run from the root after `npm ci`. Python with lxml 5.4.0 is needed for the fidel
 
   A journal entry records trigger, decision and reason in a few sentences, without test counts, implementation detail or lists of files. One function per document, cross-linked through `related:` and links instead of repetition.
 - The `## Open` section at the beginning of `journal.md` is the inbox for received deltas. It stays when empty, with the text `Nothing open.`, and each item carries `Received`, `Source`, `Target` and `Context`. Verify source and destination, integrate durable content into its owning document, record the outcome in a journal entry, then remove the item.
-- Re-entry uses Git, the owning documents and dated reports. A dated handoff under `handoffs/` is written only when necessary context cannot be recovered from those, and no session dump repeats the knowledge base. Reports in `reports/` keep their original evidence boundary, and the 0.2.0 scope recorded there belongs to the frozen application.
+- Re-entry uses Git, the owning documents and dated reports. A dated handoff under `handoffs/` is written only when necessary context cannot be recovered from those, and no session dump repeats the knowledge base. Reports in `reports/` keep their original evidence boundary.

@@ -300,7 +300,3 @@ A change of the core is made in this repository and reaches an edition as a new 
 ## Checks
 
 The checks of the core, their commands and what they do not cover stand in [testing](testing.md), and the target of one mandatory command in the [specification](specification.md#mandatory-check).
-
-## Local SZD source mapping
-
-The local SZD source mapping belongs to the frozen application and is described in its [architecture](frozen/application-architecture.md#local-szd-source-mapping).

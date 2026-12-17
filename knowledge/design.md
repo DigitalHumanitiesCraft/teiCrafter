@@ -26,7 +26,7 @@ This document describes the interface of the editor core under `docs/core/`, whi
 
 Source and facsimile are the content, and everything else is a control serving them. A state that changes what the person may do next, such as a malformed document or an outdated validation, stays visible where it applies until its cause is resolved. Each control is named after its function, and an action that cannot work in the current state is disabled with its reason. Colour supports meaning and never carries it alone. Red is kept for states that endanger the document. The visual identity is provisional, a neutral surface with a blue and orange pair for XML highlighting.
 
-Of the principles of the [frozen application](frozen/application-design.md), these hold for the core ([session decision](project.md#decisions-of-the-session)).
+Of the principles of the frozen application, these hold for the core ([session decision](project.md#decisions-of-the-session)).
 
 - The person editing decides. What an outside producer proposed keeps a treatment of its own until it is decided, and a doubt is shown in words.
 - A refusal names the operation it stops and leaves the input of the person in place.

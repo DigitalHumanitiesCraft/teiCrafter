@@ -20,7 +20,7 @@ related: [project, specification, architecture, data, plan, journal]
 
 # Derivation of editions
 
-This document describes how an edition is set up on the core, how it takes over a newer core, how what it misses returns to the core, which trial editions test the [breadth of the core](project.md#breadth), and which derivations have been observed. The derivation of project versions from the frozen application stands in [application derivation](frozen/application-derivation.md).
+This document describes how an edition is set up on the core, how it takes over a newer core, how what it misses returns to the core, which trial editions test the [breadth of the core](project.md#breadth), and which derivations have been observed.
 
 ## Overview
 
