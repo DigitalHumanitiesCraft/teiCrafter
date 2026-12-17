@@ -12,9 +12,9 @@ Example: the editor of Stefan Zweig Digital, with page images and a German inter
 
 ## Build your editor
 
-Each edition sets up its own editor on a shared core, with the help of a coding agent. A coding agent is a Large Language Model (LLM) that can read and write files and run commands on your computer. It runs in a program such as Claude Code or Google Antigravity, called an AI harness. You do not need to program, but you should know your sources and the basics of TEI. The finished editor works without the agent.
+teiCrafter combines a locked, updatable core (`docs/core/`) with a knowledge skeleton (`template/knowledge/`) and a declarative edition contract (`docs/edition/`). You adapt an edition iteratively with a coding agent through Promptotyping, exploring your sources, distilling editorial rules into `knowledge/`, configuring `docs/edition/` and curating findings back. A coding agent is a Large Language Model (LLM) in an AI harness such as Claude Code or Google Antigravity that reads and writes files and runs commands on your computer, while the finished editor runs completely without the agent.
 
-The [guide](guide.md) takes you from your sources to a running editor and gives you the prompt to start with. The agent sends the files it reads to the provider of the LLM, so check first whether you may share them. Using the agent may cost money.
+You do not need to program, though you should know your sources and the basics of TEI. The [guide](guide.md) leads through the steps and gives you the prompt to start with. The agent sends the files it reads to the provider of the LLM, so check first whether you may share them. Using the agent may cost money.
 
 ## What the core does and what an edition decides
 

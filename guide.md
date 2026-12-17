@@ -1,6 +1,6 @@
 # Build your editor
 
-This guide leads an edition project from its sources to an editor of its own built on the teiCrafter core, the part of the editor that is the same for every edition. It is written for the people of the project, who know their sources and TEI, and for the coding agent that works with them. The agent carries out every technical step. Each step says what the people decide and how they recognise that the result is right, so nobody has to read code.
+This guide leads an edition project from its sources to an editor of its own built on the teiCrafter core, the part of the editor that is the same for every edition. It is written for the people of the project, who know their sources and TEI, and for the coding agent that works with them. The agent carries out every technical step. Each step says what the people decide and how they recognise that the result is right, so nobody has to read code. The workflow follows Promptotyping, in which you and the agent explore the sources, distil editorial rules into `knowledge/`, configure `docs/edition/` and curate findings back while keeping `docs/core/` unchanged.
 
 A coding agent is a Large Language Model (LLM) running in an AI harness such as Claude Code or Google Antigravity, a program that lets the model read and write files and run commands on your computer. You tell the agent in plain language what you want. The files it reads are sent to the provider of the LLM, so check first whether you may share them. To begin, open the AI harness in the folder that holds your material, such as transcriptions and page images, and give it this prompt, which also stands on the [start page](https://dhcraft.org/teiCrafter/#adapt). The agent answers with a short account of what teiCrafter can do for you and then asks its first question.
 
@@ -16,7 +16,7 @@ Then ask me, one step at a time:
 - Do I already have ideas for the encoding in TEI?
 Where I have none, make a proposal with examples from my texts and links to the TEI Guidelines.
 
-Build the editor when I agree. Keep your messages short and in plain words, and publish nothing without asking me.
+Build the editor when I agree. Keep docs/core unchanged and adapt only docs/edition and knowledge. Keep your messages short and in plain words, and publish nothing without asking me.
 ```
 
 ## How the agent works with you

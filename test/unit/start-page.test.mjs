@@ -24,9 +24,11 @@ test("the start page loads nothing from another host", () => {
   assert.deepEqual(loaded.filter((v) => /^(https?:)?\/\//.test(v)), []);
 });
 
-test("the prompt on the start page is the prompt of the guide", () => {
+test("the prompt on the start page is the prompt of the guide and states the core boundary", () => {
   const shown = /<pre id="prompt"[^>]*>([^]*?)<\/pre>/.exec(page)?.[1];
   const guide = readFileSync(new URL("../../guide.md", import.meta.url), "utf8");
   assert.ok(shown);
-  assert.equal(shown.replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&"), /```text\r?\n([^]*?)\r?\n```/.exec(guide)?.[1].replaceAll("\r\n", "\n"));
+  const prompt = shown.replaceAll("\r\n", "\n").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&");
+  assert.equal(prompt, /```text\r?\n([^]*?)\r?\n```/.exec(guide)?.[1].replaceAll("\r\n", "\n"));
+  assert.match(prompt, /Keep docs\/core unchanged and adapt only docs\/edition and knowledge\./);
 });
