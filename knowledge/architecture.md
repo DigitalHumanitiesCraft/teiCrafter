@@ -68,6 +68,41 @@ The editor core under `docs/core/` is a static browser application built around 
 
 Each concept below is defined by what it guarantees, what the core owns and what an edition sets. The core knows no genre. An edition chooses the TEI elements and attributes its texts need, and the concepts provide the general mechanisms that serve that choice ([project](project.md#purpose-and-scope)). The code inventory behind this model stands in the [report of 2026-12-16](../reports/core-model-inventory-2026-12-16.md).
 
+In Concept Design terms (independent of libraries or browser APIs), teiCrafter composes eight concepts through explicit synchronizations: canonical document, projection and facsimile, passage and annotation, edition contract, register and authorities, check and finding, external proposal, and working state with acceptance. Accepting a proposal or applying an annotation updates the canonical document as one undoable step and re-triggers checks, a failed required check blocks acceptance while keeping saving open, and any subsequent edit withdraws a prior acceptance on save.
+
+```text
++--------------------+ 1    0..n +--------------------+
+|      Edition       |-----------|      Register      |
+| (active contract)  |           | (file / doc / API) |
++---+------------+---+           +---------+----------+
+    | 1          | 1                       | 1
+    | serves/    | defines                 | holds
+    | configures | 0..n                    | 0..n
+    | 0..n       v                         v
+    |     +-------------+         +-------------------+
+    |     |   Action    |         |   RegisterEntry   |
+    |     | (attr rules)|         +---------+---------+
+    |     +------+------+                   ^ 0..n
+    |            | 0..1                     | references
+    |            | matches                  | n
+    v            v 0..n                     |
++---+------------+---+ 1     0..n +---------+---------+
+|      Document      |------------|       Mark        |
+| (canonical XML)    |            |  (element in text)|
++--+--+--+--+--+--+--+            +-------------------+
+   |  |  |  |  |  |
+   |  |  |  |  |  +--- 0..n --> [ Companion ] (XInclude, own XML)
+   |  |  |  |  +------ 0..n --> [ ApparatusEntry ] (anchors in doc,
+   |  |  |  |                     entries in doc or companion)
+   |  |  |  +--------- 0..n --> [ Page / Zone ] (doc, companion, IIIF)
+   |  |  +------------ 0..n --> [ Finding ] (doc or companion)
+   |  +--------------- 0..n --> [ Proposal ] (external suggestion)
+   +------------------ 0..n --> [ Acceptance ] (doc or division scope)
+
+Derived XML syntax layer inside Document / Companion (not stored as DOM):
+raw string -> xmlscan.js / libxml2 -> ephemeral Element, Attribute, TextNode ranges
+```
+
 ```
                  edition (one folder, edition.js fills the slots)
                    |  chosen elements and attributes  labels  registers
