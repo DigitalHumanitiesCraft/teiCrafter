@@ -30,6 +30,14 @@ Nothing open.
 
 Entries older than the five newest substantive entries are condensed below into phase summaries. Full texts of entries up to 2026-12-15 stand in the [journal archive](https://github.com/DigitalHumanitiesCraft/teiCrafter/blob/73332944b5f3c9667bf0bb8184d2cc16572ac273/knowledge/journal-archive.md) at commit `7333294`.
 
+### 2026-12-17 | Built | UI polish, Promptotyping framing and review hardening for 0.4.1-dev
+
+A live browser review of the public start page and the SZD demo surfaced four UI friction points (blank dark screen on boot, silent cancel on the AI proposals picker, tooltip overlap over the document title button, and a stale `?doc=` parameter after opening local files or creating new documents) plus minor label punctuation drift.
+
+Core version `0.4.1-dev` was opened on branch `fix/ui-and-save-polish` with an accessible initial loading state, explicit picker cancellation feedback and ellipsis on the proposals button, header-aware tooltip positioning, guarded URL cleanup, and consistent DE/EN label punctuation. The README, guide and start page now explicitly frame teiCrafter as an unchanged core paired with a Promptotyping knowledge skeleton and declarative edition contract, with the starter prompt enforcing the core boundary.
+
+Evidence: `npm run check` (unit, browser and fidelity suites), `npm run edition`, regression tests for labels, prompt sync and UI polish, and an independent read-only diff review whose two guard fixes were applied before finalizing the branch.
+
 ### 2026-12-17 | Compacted | Knowledge base distilled and remodelled
 
 The knowledge base had accumulated duplicated slot descriptions across four files, code-level detail in architecture and specification, superseded milestone prose, resolved operator quotes and uncondensed journal entries beyond the five-entry rule.

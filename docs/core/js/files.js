@@ -582,10 +582,14 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
   /** Clears a stale ?doc= query parameter when opening a local file or creating a new document. */
   function clearDocParam() {
     if (typeof location === "undefined" || typeof history === "undefined" || typeof history.replaceState !== "function") return;
-    const url = new URL(location.href);
-    if (!url.searchParams.has("doc")) return;
-    url.searchParams.delete("doc");
-    history.replaceState(history.state, "", url);
+    try {
+      const url = new URL(location.href);
+      if (!url.searchParams.has("doc")) return;
+      url.searchParams.delete("doc");
+      history.replaceState(history.state, "", url);
+    } catch {
+      // Ignore restricted or opaque origins where history.replaceState throws.
+    }
   }
 
   /**

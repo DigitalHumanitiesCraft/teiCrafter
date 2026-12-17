@@ -115,8 +115,9 @@ else {
     document.title = values.product;
     // No document is open yet, so nothing that acts on one is shown, also before the start page appears.
     document.body.dataset.empty = "";
+    const shell = translated(await text(new URL("shell.html", core)));
     document.getElementById("boot-loading")?.remove();
-    document.body.insertAdjacentHTML("afterbegin", translated(await text(new URL("shell.html", core))));
+    document.body.insertAdjacentHTML("afterbegin", shell);
     await script(new URL("vendor/openseadragon/openseadragon.min.js", core));
     await import("./app.js");
   } catch (err) {
