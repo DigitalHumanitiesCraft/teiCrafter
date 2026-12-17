@@ -1,6 +1,6 @@
 # teiCrafter
 
-teiCrafter is the core of an editor for TEI XML, the part that is the same for every edition. The editor runs in the browser and saves a document byte for byte, so the saved file changes only where a person edited it. An edition project builds its own editor from the core with a coding agent, an AI program that works in a folder on the project's computer when asked in plain language. The project chooses from the TEI Guidelines the elements and attributes its texts need, and its editor then offers exactly those. Its interface speaks English or German, as the edition chooses.
+teiCrafter is the core of an editor for TEI XML, the part that is the same for every edition. The editor runs in the browser and saves a document byte for byte, so the saved file changes only where a person edited it. An edition project builds its own editor from the core with a coding agent, an AI program that works in a folder on the project's computer when asked in plain language. The project chooses from the TEI Guidelines the elements and attributes its texts need, and its editor then offers exactly those for marking a passage. Its interface speaks English or German, as the edition chooses.
 
 It serves two groups. People of an edition project who know their sources and TEI and do not program set up an editor for their texts. Developers in the Digital Humanities read, maintain and extend the core. Basic knowledge of TEI is assumed for both.
 
@@ -10,7 +10,7 @@ Version 0.2.0 is a research preview and the first working state from which a pro
 
 - Tested on every push are the unit tests of the core, browser cases that drive the editor with real keys in Chromium, the browser engine of Chrome and Edge, and an independent program in Python that compares the bytes of an unedited save with the file over a small set of TEI files and fails when a change such as rewritten line endings is planted on purpose.
 - Not tested are browsers other than Chromium, saving through the real file system of the computer, input methods on a real keyboard and very large documents ([testing](knowledge/testing.md#not-checked-today)).
-- No edition team has worked with this version. The Stefan Zweig Digital edition serves as the larger test edition under `test/editions/szd/`, and its own editor at [dhcraft.org/szd-teiCrafter](https://dhcraft.org/szd-teiCrafter/) takes over the core after this version.
+- No edition team has worked with this version. The Stefan Zweig Digital edition serves as the larger test edition under `test/editions/szd/`, and its own editor at [dhcraft.org/szd-teiCrafter](https://dhcraft.org/szd-teiCrafter/) runs on this core.
 
 Version 1.0 is to be the finished and fully tested version, bound to the proofs named in the [project](knowledge/project.md#completion-of-version-10).
 

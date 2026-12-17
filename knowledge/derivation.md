@@ -32,7 +32,7 @@ teiCrafter
   template/knowledge/        the knowledge skeleton of an edition project
 
 Editions on the core, each in a repository of its own
-  szd-teiCrafter        takes over the core after version 0.2.0
+  szd-teiCrafter        runs on the core of version 0.2.0
   account book          trial edition, built by the operator from the guide
   language corpus       trial edition
   hersch-teiCrafter     after version 1.0
