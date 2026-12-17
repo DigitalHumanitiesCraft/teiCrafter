@@ -7,7 +7,7 @@
 // this folder and docs/data/ with its own.
 
 export default {
-  /** The interface speaks English, the default of the core. */
+  /** The interface is in English, the default of the core. */
   language: "en",
   name: "Example edition",
   product: "teiCrafter",

@@ -61,7 +61,7 @@ h1 { font-size: clamp(1.9rem, 1.3rem + 2vw, 3.1rem); margin-bottom: 1.25rem; }
 h2 { font-size: 1.5rem; margin-bottom: 1rem; }
 
 /* The picture stands beside the text as soon as its own text stays readable. */
-.hero { display: grid; gap: 2.5rem 3.5rem; align-items: center; }
+.hero { display: grid; gap: 2.5rem 3.5rem; align-items: start; }
 @media (width >= 68rem) { .hero { grid-template-columns: minmax(24rem, 4fr) 7fr; } }
 
 .lede { font-size: 1.125rem; margin-bottom: 1.25rem; }
@@ -91,7 +91,7 @@ figure img {
 figcaption { max-width: none; margin-top: 0.75rem; font-size: 0.8125rem; }
 
 section { margin-top: 4rem; }
-ol { padding-left: 1.5rem; }
+ol { margin-top: 1rem; padding-left: 1.5rem; }
 li { padding-left: 0.25rem; }
 li + li { margin-top: 0.5rem; }
 li::marker { color: var(--text); font-weight: 600; }

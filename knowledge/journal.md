@@ -30,6 +30,12 @@ Nothing open.
 
 Entries older than the five newest are condensed below into one entry per phase, and their full text stands in the [journal archive](https://github.com/DigitalHumanitiesCraft/teiCrafter/blob/73332944b5f3c9667bf0bb8184d2cc16572ac273/knowledge/journal-archive.md) at commit `7333294`.
 
+## 2026-12-17 | Decided | The start page separates the core from what an edition decides
+
+The operator found the opening of the start page imprecise and wrong in its terms. It had named the facsimile and the registers as properties of every editor, called a coding agent an AI program and let the editor speak a language. The opening now says what holds for every editor, the section on adapting names the decisions of an edition and explains an agent as an LLM running in an AI harness, and the hint on sharing files stands at the step in which the files are opened. The README begins with the same text and leads to the guide before it reports the state of the version. A new picture shows a passage being marked, from the checked version of the letter under `test/evidence/review/`, and the caption says that the demo opens the letter before it was annotated.
+
+Evidence: a reader with a fresh context named what the page is for and how one begins, and stumbled over missing links to the harnesses, the place to paste the prompt and the contradiction between picture and demo, which are corrected. Not corrected are the order of steps and prompt on a narrow screen and the German interface in the picture.
+
 ## 2026-12-17 | Decided | A trial gives the core general abilities, built as version 0.3.0
 
 The session had proposed to make bookings of an account book markable and to add a panel for units and commodities. The operator objected that the trial with the Wheaton day book was meant to be generalised and then removed, and that nothing specific to it enters the core. What generalises is that an element standing in the text gets its attributes from the caret, a row as well as a stanza or a paragraph (TC-EDT-13). It follows the rule of the card, so every entry with attributes serves elements already there, and `wraps: false` is the one new key. Rejected are the panel and a mark over several rows. The knowledge base keeps what the trial showed about material in general, and the details of the day book stand only in the [inventory](../reports/core-model-inventory-2026-12-16.md), which is dated evidence.
