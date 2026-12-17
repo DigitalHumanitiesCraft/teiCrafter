@@ -166,7 +166,7 @@ export function createChecks({ editor, parser, patterns, validator, schemaReady,
   /** The sentence a valid result shows, set once the schema is chosen. */
   let validSummary = t("check.validSentence");
   schemaReady.then((schema) => (validSummary = schemaNote(schema))).catch(() => {});
-  /** revisionDesc/@status of the last well-formed parse (ADR-011). */
+  /** revisionDesc/@status of the last well-formed parse. */
   let docStatus = "";
   /** Whether a check has read the status of the open document, so `docStatus` is an answer and not the reset of opening. */
   let statusRead = false;

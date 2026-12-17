@@ -118,7 +118,25 @@
         },
         {
           "name": "cert",
-          "label": "Sicherheit"
+          "label": "Sicherheit",
+          "values": [
+            {
+              "value": "low",
+              "label": "gering"
+            },
+            {
+              "value": "medium",
+              "label": "mittel"
+            },
+            {
+              "value": "high",
+              "label": "hoch"
+            },
+            {
+              "value": "unknown",
+              "label": "unbekannt"
+            }
+          ]
         }
       ],
       "requireOne": [
@@ -189,7 +207,25 @@
         },
         {
           "name": "cert",
-          "label": "Sicherheit"
+          "label": "Sicherheit",
+          "values": [
+            {
+              "value": "low",
+              "label": "gering"
+            },
+            {
+              "value": "medium",
+              "label": "mittel"
+            },
+            {
+              "value": "high",
+              "label": "hoch"
+            },
+            {
+              "value": "unknown",
+              "label": "unbekannt"
+            }
+          ]
         }
       ],
       "views": [

@@ -154,6 +154,8 @@ export function createDocumentList({ index, collections: configured, current, ch
       list.append(section);
     }
     $("docs-count").textContent = shown === total ? t("docs.count", { count: total }) : t("docs.shownOf", { shown, count: total });
+    // The count is only announced, so a search without a hit also says so where the list stands.
+    if (total && !shown) list.append(Object.assign(document.createElement("p"), { className: "docs-none", textContent: t("docs.none") }));
   }
 
   function renderCollectionChips() {

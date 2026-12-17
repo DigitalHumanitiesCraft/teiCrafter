@@ -51,7 +51,8 @@ afterEach(() => {
  * `hang` never ends a write, `slow` delays it by that many milliseconds,
  * `hangClose` never ends a close and leaves the file as it was, `hangAbort`
  * never ends an abort, `hangBack` never ends the first read after a write,
- * and `bump` lets another program write the file right after that read. The
+ * `bump` lets another program write the file right after that read, `fail`
+ * rejects the write, and `lost` ends a close without changing the file. The
  * save picker takes the focus from the editor and gives it back, as the
  * dialog of a real browser does.
  * @param {import("playwright").Browser} browser @param {string} origin
@@ -89,7 +90,7 @@ export async function openEditor(browser, origin, { bytes = LETTER, name = "o_sz
         return;
       }
       const never = () => new Promise(() => {});
-      const disk = { bytes: Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)), mtime: 1761800000000, writes: /** @type {Uint8Array[]} */ ([]), corrupt: false, hang: false, slow: 0, hangClose: false, hangAbort: false, hangBack: false, bump: false, closed: false, aborts: 0 };
+      const disk = { bytes: Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)), mtime: 1761800000000, writes: /** @type {Uint8Array[]} */ ([]), corrupt: false, hang: false, slow: 0, hangClose: false, hangAbort: false, hangBack: false, bump: false, fail: false, lost: false, closed: false, aborts: 0 };
       w.__disk = disk;
       // A real stream encodes a string as UTF-8, which replaces a lone surrogate.
       const toBytes = async (/** @type {any} */ data) =>
@@ -111,6 +112,7 @@ export async function openEditor(browser, origin, { bytes = LETTER, name = "o_sz
           let pending = new Uint8Array();
           return {
             write: async (/** @type {any} */ data) => {
+              if (disk.fail) throw new DOMException("The disk refused the write.", "NoModificationAllowedError");
               if (disk.hang) await never();
               if (disk.slow) await new Promise((resolve) => setTimeout(resolve, disk.slow));
               pending = await toBytes(data);
@@ -118,9 +120,10 @@ export async function openEditor(browser, origin, { bytes = LETTER, name = "o_sz
             close: async () => {
               if (disk.hangClose) await never();
               disk.writes.push(pending);
+              disk.closed = true;
+              if (disk.lost) return;
               disk.bytes = disk.corrupt ? pending.slice(0, -1) : pending;
               disk.mtime += 1000;
-              disk.closed = true;
             },
             abort: async () => {
               disk.aborts++;

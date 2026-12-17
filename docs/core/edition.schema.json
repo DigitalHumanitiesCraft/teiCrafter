@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "edition.schema.json",
   "title": "Slots of a teiCrafter edition",
-  "description": "The default export of edition/edition.js. Each property is a slot. A slot that is absent switches its feature off. Paths are relative to the page that starts the editor. A slot marked x-function takes a pure function, which JSON Schema cannot describe; core/js/edition-check.js reads the mark. A string marked x-regex must compile as a regular expression, with the flags of its sibling `flags` where it has one.",
+  "description": "The default export of edition/edition.js. Each property is a slot. A slot that is absent switches its feature off, except otherElements and newDocument, which are on unless set to false. Paths are relative to the page that starts the editor. A slot marked x-function takes a pure function, which JSON Schema cannot describe; core/js/edition-check.js reads the mark. A string marked x-regex must compile as a regular expression, with the flags of its sibling `flags` where it has one.",
   "type": "object",
   "additionalProperties": false,
   "required": ["name"],

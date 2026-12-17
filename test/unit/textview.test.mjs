@@ -1887,6 +1887,15 @@ test("beside the hidden delimiters of an open spot the keys work on what is draw
   assert.match(String((await reported())[0]), /Marker einer offenen Stelle/);
 });
 
+test("a gap that closes two blocks, as between two stanzas, starts its line with more space, and nothing drawn changes", () => {
+  const doc = teiDoc("<lg>\n      <l>eins</l>\n      <l>zwei</l>\n    </lg>\n    <lg>\n      <l>drei</l>\n    </lg>");
+  for (const layout of /** @type {const} */ (["lines", "flow"])) {
+    const { state, tv } = stateWith(doc, layout);
+    assert.equal(drawnOf(state, tv, state.doc.length, true).trim(), "{tv-block-start}eins\n{tv-block-start}zwei\n{tv-block-start tv-group-start}drei", layout);
+    assert.equal(drawnOf(state, tv).trim(), "eins\nzwei\ndrei", layout);
+  }
+});
+
 test("the text view starts with the main text: no note about the header and no empty line before the first page or paragraph", () => {
   for (const layout of /** @type {const} */ (["lines", "flow"])) {
     const { state, tv } = stateWith(LETTER, layout);

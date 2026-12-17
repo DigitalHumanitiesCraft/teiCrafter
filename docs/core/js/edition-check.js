@@ -52,8 +52,6 @@ function visit(value, node, path, root, problems, parent) {
   const resolved = node.$ref ? { ...resolve(root, node.$ref), description: node.description ?? resolve(root, node.$ref).description } : node;
   const slot = path || "edition";
   // The description of the slot in the schema is English, a text of the core that stays as written.
-  // The description of the slot in the schema is English, a text of the core that stays as written.
-  // The description of the slot in the schema is English, a text of the core that stays as written.
   const hint = (/** @type {string} */ expected) => [expected, resolved.description].filter(Boolean).join(" ");
   if (resolved["x-function"]) {
     if (typeof value !== "function") problems.push({ slot, reason: t("edition.notFunction"), hint: hint(t("edition.expectFunction", { signature: resolved["x-function"] })) });

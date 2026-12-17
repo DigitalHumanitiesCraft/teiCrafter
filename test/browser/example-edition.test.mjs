@@ -153,3 +153,136 @@ test("TC-EDN-03 in the example edition a TEI file of a visitor is checked agains
     await app.close();
   }
 });
+
+/** Opens the poem from the document list. @param {import("playwright").Page} page */
+async function openPoem(page) {
+  await page.click("#start-docs");
+  await page.locator(".doc-item").click();
+  await page.waitForFunction(() => document.getElementById("doc-meta")?.textContent?.startsWith("wordsworth-song.tei.xml"));
+  await page.waitForFunction(() => document.getElementById("wf-label")?.textContent !== "Checking …");
+}
+
+test("the start page shows no workspace before it appears, no lone switcher beside the wordmark, a search without a hit and the reason a file was refused", async () => {
+  const UTF16 = Buffer.from(POEM.toString("utf8"), "utf16le");
+  const app = await openEditor(browser, server.origin, {
+    bytes: UTF16,
+    name: "song.xml",
+    expected: [],
+    // Records every moment the workspace is drawn while no document is open, from the first mutation of the page on.
+    prepare: (context) =>
+      context.addInitScript(() => {
+        const w = /** @type {any} */ (window);
+        w.__flash = 0;
+        const look = () => {
+          const space = document.getElementById("workspace");
+          if (space && !document.getElementById("doc-meta")?.textContent && getComputedStyle(space).display !== "none") w.__flash++;
+        };
+        new MutationObserver(look).observe(document, { childList: true, subtree: true, attributes: true });
+      }),
+  });
+  try {
+    const { page } = app;
+    await page.waitForSelector("#start:not([hidden])");
+    assert.equal(await page.evaluate(() => /** @type {any} */ (window).__flash), 0, "the empty workspace was drawn before the start page");
+    // The name of the editor equals the wordmark, so the switcher shows nothing and is not in the order of the tab key.
+    const box = await page.locator("#docs-button").boundingBox();
+    assert.ok(!box || box.width <= 1, `the switcher stands beside the wordmark, ${JSON.stringify(box)}`);
+    assert.equal(await page.getAttribute("#docs-button", "tabindex"), "-1");
+    await page.click("#start-docs");
+    await page.fill("#docs-query", "zzqqxx");
+    assert.equal(await page.locator("#docs-list .docs-none").innerText(), "No document matches the search and the filters.");
+    await page.keyboard.press("Escape");
+    // A file the editor refuses names its reason where the person looks, on the start page, in a live region.
+    await page.click("#start-open");
+    await page.waitForFunction(() => !!document.getElementById("start-note")?.textContent, null, { timeout: 5000 }).catch(() => {});
+    assert.match(await page.locator("#start-note").innerText(), /^Not opened: song\.xml is encoded in UTF-16LE/);
+    assert.ok(await page.isVisible("#start-note"));
+    assert.equal(await page.getAttribute("#start-note", "role"), "status");
+    assert.ok(await page.isVisible("#start"), "the start page gave way to a refused file");
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("on a phone the footer of the start page stands at the bottom of the screen", async () => {
+  const app = await openEditor(browser, server.origin, { expected: [], device: { viewport: { width: 360, height: 740 } } });
+  try {
+    await app.page.waitForSelector("#start:not([hidden])");
+    const footer = await app.page.locator(".app-footer").boundingBox();
+    assert.ok(footer && Math.abs(footer.y + footer.height - 740) <= 1, `the footer ends at ${footer && footer.y + footer.height}`);
+  } finally {
+    await app.close();
+  }
+});
+
+test("in the poem the texts of the interface are English and plain: the source, the check, the views of an action and the way out of the editor", async () => {
+  const app = await openEditor(browser, server.origin, { expected: [] });
+  try {
+    const { page } = app;
+    await openPoem(page);
+    assert.equal(await page.getAttribute(".cm-content", "aria-label"), "TEI source");
+    await page.locator("#check-facts + .explain .explain-button").click();
+    const explained = String(await page.evaluate(() => document.querySelector(".explain-text:popover-open")?.textContent));
+    assert.match(explained, /follows the TEI schema TEI All \(P5 4\.11\.0\)/);
+    assert.doesNotMatch(explained, /libxml2/);
+    await page.keyboard.press("Escape");
+    await page.click("#keys-button");
+    const rows = await page.evaluate(() => [...document.querySelectorAll("#keys-list dt")].map((dt) => `${[...dt.querySelectorAll("kbd")].map((k) => k.textContent).join(" ")} = ${dt.nextElementSibling?.textContent}`));
+    for (const row of ["S = Stanza, only in the XML view", "V = Verse line, only in the XML view", "Esc Tab = Leaves the editor: first Esc, then Tab"]) assert.ok(rows.includes(row), `missing: ${row}\n${rows.join("\n")}`);
+    assert.ok(!rows.some((r) => r.includes("view.")), rows.join("\n"));
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("Ctrl+. puts the focus on the first entry, and an open menu keeps the card of a mark closed, so the card never covers it", async () => {
+  const app = await openEditor(browser, server.origin, { expected: [] });
+  try {
+    const { page } = app;
+    await openPoem(page);
+    await page.click("#view-text");
+    await page.waitForSelector(".cm-textview");
+    // The stanzas stand apart, by a line class alone.
+    assert.equal(await page.locator(".cm-content .cm-line.tv-group-start").count(), 2);
+    await selectText(page, "Maid");
+    await page.keyboard.press("Control+.");
+    await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "Person", null, { timeout: 5000 }).catch(() => {});
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent?.trim()), "Person");
+    await page.keyboard.press("Enter");
+    await page.waitForSelector("#mark-dialog[open]");
+    await page.click("#mark-cancel");
+
+    const mark = page.locator(".cm-content .tv-mark");
+    await mark.hover();
+    await page.waitForSelector("#mark-card:not([hidden])");
+    await selectText(page, "Beside the springs");
+    await page.keyboard.press("Control+.");
+    await page.waitForSelector("#actions:not([hidden])");
+    assert.ok(await page.isHidden("#mark-card"), "the card stays open beside the menu");
+    await mark.hover();
+    await page.waitForTimeout(600);
+    assert.ok(await page.isHidden("#mark-card"), "the card opened over the menu");
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("after acceptance no explanation of the open spots stands alone beside the badge", async () => {
+  const app = await openEditor(browser, server.origin, { expected: [] });
+  try {
+    const { page } = app;
+    await openPoem(page);
+    assert.equal(await validate(page), "TEI conformant");
+    await page.waitForSelector("#accept:not([hidden])");
+    await page.click("#accept");
+    await page.waitForFunction(() => document.getElementById("doc-state")?.dataset.state === "approved", null, { timeout: 10000 });
+    assert.ok(await page.isHidden("#work-button"));
+    assert.ok(await page.isHidden("#work-button + .explain"), "the (i) of the open spots stands alone beside the badge");
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});

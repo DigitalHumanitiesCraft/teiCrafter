@@ -43,6 +43,27 @@ const named = modules.flatMap((file) => {
 });
 /** The start of a key a template literal builds, as t(`since.${savedBy}`) does. */
 const prefixes = modules.flatMap((file) => [...code(read(file)).matchAll(/`([a-z][a-zA-Z]*(?:\.[a-zA-Z0-9]+)*\.)\$\{/g)].map((m) => m[1])).filter((p) => namespaces.has(p.split(".")[0]));
+/**
+ * Every key a template literal can build, by its start: the values the code
+ * puts behind it. A start the code uses that is missing here fails, so each
+ * built key is checked as if it were written out.
+ */
+const BUILT = {
+  "kind.": ["text", "list", "reference", "date", "number"],
+  "since.": ["opening", "creating", "saving"],
+  "pseudonym.without.": ["save", "accept"],
+  "pseudonym.set.": ["save", "accept"],
+  "view.": ["xml", "text"],
+  "textview.nothing.": ["written", "deleted", "replaced", "moved"],
+  "textview.inside.": ["comment", "pi", "cdata", "reference", "badge", "delimiter"],
+  "textview.quiet.": ["comment", "pi", "cdata"],
+  "textview.beside.": ["comment", "pi", "cdata"],
+  "textview.forbidden.": ["typed", "pasted", "dropped"],
+  "textview.forbiddenAt.": ["typed", "pasted", "dropped"],
+  "date.form.": ["when", "range", "span"],
+  "date.caption.": ["when", "from", "to", "notBefore", "notAfter"],
+};
+const built = Object.entries(BUILT).flatMap(([prefix, values]) => values.map((v) => prefix + v));
 const shell = [...read("shell.html").replace(/<!--[\s\S]*?-->/g, "").matchAll(/\{\{([\w.]+)\}\}/g)].map((m) => m[1]);
 
 test("both languages hold the same keys, each with the same places and with an other form where it has plural forms", () => {
@@ -57,11 +78,12 @@ test("every key the code and the shell look up exists, and every key is looked u
   const missing = [
     ...named.filter(({ key }) => !Object.hasOwn(en, key)).map(({ file, line, key }) => `${file}:${line} ${key}`),
     ...shell.filter((key) => !Object.hasOwn(en, key)).map((key) => `shell.html {{${key}}}`),
-    ...prefixes.filter((prefix) => !Object.keys(en).some((k) => k.startsWith(prefix))).map((prefix) => `no key begins with ${prefix}`),
+    ...prefixes.filter((prefix) => !Object.hasOwn(BUILT, prefix)).map((prefix) => `the keys built from ${prefix} are not listed in BUILT`),
+    ...built.filter((key) => !Object.hasOwn(en, key)).map((key) => `built ${key}`),
   ];
   assert.deepEqual(missing, []);
-  const used = new Set([...named.map((n) => n.key), ...shell]);
-  const unused = Object.keys(en).filter((k) => !used.has(k) && !prefixes.some((p) => k.startsWith(p)));
+  const used = new Set([...named.map((n) => n.key), ...shell, ...built]);
+  const unused = Object.keys(en).filter((k) => !used.has(k));
   assert.deepEqual(unused, []);
 });
 

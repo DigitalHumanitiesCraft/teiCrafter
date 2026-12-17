@@ -1,7 +1,7 @@
 // Working state and acceptance of the open document: the badge that names the
 // state and the button that accepts a document ready for it. Saving stays
-// possible in every state (ADR-008). Who accepted is left to the editorial
-// rules of S4.
+// possible in every state. Who accepted is left to the editorial rules of the
+// edition.
 
 import { declarationEdits } from "./proposals.js";
 import { t } from "./labels.js";

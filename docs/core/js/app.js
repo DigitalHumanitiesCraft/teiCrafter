@@ -80,11 +80,16 @@ if (edition.footer.length) {
   $("footer-links").hidden = false;
 }
 
-const status = createStatus($("xml-status"), (line, column) => {
-  // Line numbers belong to the source, so the jump shows it.
-  if (views.mode === "text") views.setView("xml");
-  editor.jumpTo(line, column);
-});
+const status = createStatus(
+  $("xml-status"),
+  (line, column) => {
+    // Line numbers belong to the source, so the jump shows it.
+    if (views.mode === "text") views.setView("xml");
+    editor.jumpTo(line, column);
+  },
+  // Without a document the status area is hidden, so a report, such as the reason a file was refused, stands on the start page.
+  () => ("empty" in document.body.dataset ? $("start-note") : null),
+);
 const { report } = status;
 reportUnhandled(report);
 fitCheckLabels();
@@ -137,7 +142,7 @@ const registry = {
   reader: null,
 };
 
-// The schema: the strictest of the edition that loads (ADR-014).
+// The schema: the strictest of the edition that loads.
 // The worker compiles it right away, so the first validation finds it ready.
 const validator = createValidator(LIMITS.validation);
 const schemaReady = chooseSchema(edition.schemas);
@@ -148,7 +153,7 @@ schemaReady.then((schema) => (registry.reader ??= schemaReader(schema.text))).ca
 /** Whether an element outside the registry is written only where the schema allows it. */
 const placement = createPlacementCheck({ validator, schemaReady });
 
-/** Reads data/actions.json, completes its rules from the schema and refuses the actions the schema does not allow. */
+/** Reads the action registry of the edition, completes its rules from the schema and refuses the actions the schema does not allow. */
 async function loadRegistry() {
   // Revalidated, so that an updated registry is read at once (as in js/boot.js).
   const text = await fetch(edition.actions, { cache: "no-cache" }).then((r) => (r.ok ? r.text() : Promise.reject(new Error(t("common.status", { status: String(r.status) })))));
@@ -219,7 +224,11 @@ if (!edition.review) $("proposals-button").hidden = true;
 // The header names the editor of the edition until a document is open; a name
 // the wordmark beside it already says is only read out, not shown twice.
 $("doc-title").textContent = edition.product;
-$("doc-title").classList.toggle("visually-hidden", edition.product === document.querySelector(".wordmark")?.getAttribute("aria-label"));
+if (edition.product === document.querySelector(".wordmark")?.getAttribute("aria-label")) {
+  $("doc-title").classList.add("visually-hidden");
+  // The switcher then shows nothing, so it leaves the order of the tab key until a document names it; the start page offers the list.
+  $("docs-button").tabIndex = -1;
+}
 
 /** Counts opened documents, so a validation finishing later is not applied to another one. */
 let opened = 0;
@@ -440,7 +449,11 @@ const parentAt = (pos) => openElementsAt(editor.docText(), pos).at(-1) ?? "";
 async function placeChecked(element, changes, effects, force) {
   const plan = editor.plan(changes, effects);
   if (!force) {
+    // The check can take seconds the first time, so the status line says that it runs.
+    report("", t("placement.checking", { element }));
+    const asking = status.mark();
     const verdict = await placement.check(editor.text, plan.text);
+    if (verdict.state === "ok" && status.mark() === asking) report("", "");
     if (verdict.state === "refused") {
       const parent = parentAt(Math.min(...changes.map((c) => c.from)));
       // Places the document already uses come first, since they are where a person looks.
@@ -520,6 +533,8 @@ const views = createViews({ editor, checks, viewer, reading, prefs, config: text
 
 const menu = createActionMenu({
   editor,
+  // An open menu and the card of a mark would lie on each other, so the menu closes the card.
+  onShow: () => card.close(),
   lineBreak: edition.textView.lineBreak,
   // The action that resolves the open spot the selection is, known without asking the patterns.
   spotAction() {
@@ -593,6 +608,7 @@ const nextSpot = createNextSpot({ editor, checks, registry, views, menu, card: (
 
 const card = createMarkCard({
   editor,
+  blocked: () => !$("actions").hidden,
   markAt: (pos) => views.tv?.markAt(editor.state, pos) ?? null,
   outerOf: (mark) => views.tv?.outerMark(editor.state, mark) ?? null,
   titleOf: (mark) => entryOfMark(mark)?.label ?? markName(edition.textView, mark.name),
@@ -625,7 +641,7 @@ const card = createMarkCard({
   },
 });
 
-// Proposals of an outside producer, decided one by one (ADR-016).
+// Proposals of an outside producer, decided one by one.
 
 const review = createReview({
   editor,
@@ -724,6 +740,7 @@ function documentOpened(notice, level) {
   // The file is identified at once; the header facts follow with the first answer of the check that reads them.
   $("doc-title").textContent = files.name;
   $("doc-title").classList.remove("visually-hidden");
+  $("docs-button").removeAttribute("tabindex");
   shelfmark = "";
   showMeta();
   acceptance.openedState = { text: editor.text, status: scannedFacts(editor.docText()).status };
@@ -832,10 +849,7 @@ $("diff-button").addEventListener("click", () =>
 const showStart = (note) => {
   document.body.dataset.empty = "";
   $("start").hidden = false;
-  if (note) {
-    $("start-note").textContent = note;
-    $("start-note").hidden = false;
-  }
+  if (note) report("error", note);
 };
 const requested = new URLSearchParams(location.search).get("doc");
 if (requested && /^data\/[^?#%\\\0-\x1f\x7f]+\.xml$/.test(requested) && !requested.includes("..")) {

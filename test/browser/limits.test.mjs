@@ -1315,7 +1315,7 @@ test("TC-SAV-07 once the bytes are confirmed the editor is free again: a second 
 });
 
 /** The letter with the editor E01 declared, as after an earlier save, so a save writes only today's record. */
-const DECLARED_E01 = ORIGINAL.replace("      </titleStmt>", '        <respStmt xml:id="editor-E01"><resp>Edited in teiCrafter SZD under a pseudonym</resp><name>E01</name></respStmt>\n      </titleStmt>');
+const DECLARED_E01 = ORIGINAL.replace("      </titleStmt>", '        <respStmt xml:id="editor-E01"><resp>Bearbeitet im teiCrafter SZD unter einem Pseudonym</resp><name>E01</name></respStmt>\n      </titleStmt>');
 
 test("TC-SAV-03 what a save reported is held only until the text changes: undoing back to the saved text after a fault shows nothing of that fault", { timeout: 60000 }, async () => {
   const app = await openLetter(browser, server.origin);

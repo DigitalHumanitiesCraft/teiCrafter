@@ -59,13 +59,15 @@ export function createNewDocument({ slot, lineBreak, pageBreak, mayDiscard, crea
    * @param {{ name: string, label: string, hint?: string, placeholder?: string }} field @param {string} value
    */
   function input(field, value) {
-    const label = document.createElement("label");
     const box = Object.assign(document.createElement("input"), { type: "text", name: field.name, value, autocomplete: "off", spellcheck: false });
     box.id = `new-field-${field.name}`;
+    // The hint stands outside the label, so it describes the field once instead of joining its name.
+    const label = Object.assign(document.createElement("label"), { htmlFor: box.id, textContent: field.label });
     const hint = Object.assign(document.createElement("span"), { className: "field-hint", id: `${box.id}-hint`, textContent: [field.hint, field.placeholder && t("newdoc.placeholderStays", { placeholder: field.placeholder })].filter(Boolean).join(" ") });
     if (hint.textContent) box.setAttribute("aria-describedby", hint.id);
-    label.append(field.label, box, hint);
-    return label;
+    const row = Object.assign(document.createElement("div"), { className: "new-field" });
+    row.append(label, box, hint);
+    return row;
   }
 
   /**

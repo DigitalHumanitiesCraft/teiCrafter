@@ -490,6 +490,9 @@ function build(state, config, hooks, layout) {
     const lay = openCells.length || border ? "flow" : layout;
     const pages = g.tags.filter((t) => t.name === config.pageBreak && t.kind !== "end");
     const block = !atEnd && (atStart || g.tags.some((t) => config.blocks.includes(t.name)));
+    // A gap that closes two blocks, as the last verse line and its stanza, also starts a new group and
+    // draws more space above it; only the class of the line changes, never what the view shows.
+    const blockStart = g.tags.filter((t) => t.kind === "end" && config.blocks.includes(t.name)).length > 1 ? "tv-block-start tv-group-start" : "tv-block-start";
     const lb = g.tags.some((t) => t.name === config.lineBreak && t.kind !== "end");
     /** @type {{ at: number, line: string }[]} kept line breaks with the class of the line after them */
     const keep = [];
@@ -524,10 +527,10 @@ function build(state, config, hooks, layout) {
       }
       const following = breaks.filter((t) => t.from >= cursor);
       if (atEnd) lines(following.map((t) => ({ t, line: "" })));
-      else if (following.length > 1) lines(following.map((t, i) => ({ t, line: i ? "" : "tv-block-start" })));
+      else if (following.length > 1) lines(following.map((t, i) => ({ t, line: i ? "" : blockStart })));
       else {
         const after = newlines.filter((n) => n >= cursor).at(-1);
-        if (after !== undefined) keep.push({ at: after, line: "tv-block-start" });
+        if (after !== undefined) keep.push({ at: after, line: blockStart });
       }
     } else if (atEnd) {
       lines(breaks.map((t) => ({ t, line: "" })));
@@ -539,12 +542,12 @@ function build(state, config, hooks, layout) {
       const anchor = after[0] ?? lastBlock;
       lines([
         ...beforeBlock.map((t) => ({ t, line: "" })),
-        ...(block && anchor ? [{ t: anchor, line: "tv-block-start" }] : []),
+        ...(block && anchor ? [{ t: anchor, line: blockStart }] : []),
         ...(block ? after.slice(1) : after).map((t) => ({ t, line: "" })),
       ]);
     } else if (block || (lb && lay === "lines")) {
       const last = newlines.at(-1);
-      if (last !== undefined) keep.push({ at: last, line: block ? "tv-block-start" : "" });
+      if (last !== undefined) keep.push({ at: last, line: block ? blockStart : "" });
       else {
         widgets.push({ from: g.from, to: g.to, widget: new Label("", "tv-break") });
         if (block) starts.push(g.to);
@@ -1710,6 +1713,8 @@ export function textView(config, hooks, layout) {
       guard,
       unseen,
       Prec.high(keymap.of([
+        // Tab would indent source lines the view hides, so it does nothing here; Escape and then Tab leave the editor.
+        { key: "Tab", run: () => true },
         { key: "Enter", run: enter },
         { key: "Shift-Enter", run: enter },
         ...arrows,

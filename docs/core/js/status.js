@@ -7,8 +7,9 @@ import { t } from "./labels.js";
 /**
  * @param {HTMLElement} area the status area
  * @param {(line: number, column: number) => void} jump goes to a line and column of the source
+ * @param {() => HTMLElement | null} [instead] the place a report goes while the status area is not shown, as on the start page
  */
-export function createStatus(area, jump) {
+export function createStatus(area, jump, instead = () => null) {
   /** Counts the reports the status area was given, so a save can tell whether its report is still the one shown. */
   let shown = 0;
   /**
@@ -23,7 +24,7 @@ export function createStatus(area, jump) {
     write();
   }
   /** Writes one report into the status area. @param {"ok" | "error" | ""} state @param {string} message */
-  const report = (state, message) => writeStatus(() => setStatus(area, state, message));
+  const report = (state, message) => writeStatus(() => setStatus(instead() ?? area, state, message));
 
   /**
    * Lists messages below the editor; each one with a position jumps there.

@@ -1,4 +1,4 @@
-// Review of outside proposals (ADR-016): loading a proposal file for the open
+// Review of outside proposals: loading a proposal file for the open
 // document, the card of a proposal with its basis and doubt, and the
 // decisions accept, change and reject. Each decision goes into a review log
 // the person can save beside the proposal file; the proposals themselves live
@@ -194,7 +194,7 @@ export function createReview({ editor, documentId, actions, lineBreak, describe,
     const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${loaded.document || "dokument"}.pruefung.json`;
+    a.download = t("proposals.logName", { name: loaded.document || t("proposals.logUnnamed") });
     a.click();
     // Revoked later, since some browsers read the URL after the click returns.
     setTimeout(() => URL.revokeObjectURL(url), 10000);

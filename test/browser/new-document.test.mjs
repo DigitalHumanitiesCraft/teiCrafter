@@ -213,6 +213,9 @@ test("TC-SAV-02 the SZD template takes its fields, refuses a wrong object id, an
   const app = await openEditor(browser, szd.origin, { expected, code: "E01" });
   try {
     await openForm(app.page);
+    // The hint of a field describes it and is no part of its name.
+    assert.equal(await app.page.getByLabel("Objekt-ID", { exact: true }).getAttribute("id"), "new-field-objectId");
+    assert.match((await app.page.locator("#new-field-objectId").getAttribute("aria-describedby")) ?? "", /new-field-objectId-hint/);
     await app.page.keyboard.type("Brief an A");
     await app.page.fill("#new-field-objectId", "o:szd.9999");
     await app.page.click("#new-create");
@@ -330,8 +333,9 @@ test("an edition that switches new documents off shows no way to them and opens 
     assert.equal(await app.page.locator("#start .new-only").first().isHidden(), true);
     assert.equal(await app.page.getAttribute("#tei-file", "accept"), ".xml,application/xml,text/xml");
     await drop(app.page, [{ name: "brief.txt", bytes: Buffer.from("Text", "utf8") }]);
-    await app.page.waitForFunction(() => /Nicht geöffnet/.test(document.getElementById("xml-status")?.innerText ?? ""));
-    assert.match(await status(app.page), /hat nicht die Endung \.xml\./);
+    // No document is open, so the reason stands on the start page.
+    await app.page.waitForFunction(() => /Nicht geöffnet/.test(document.getElementById("start-note")?.innerText ?? ""));
+    assert.match(await app.page.locator("#start-note").innerText(), /hat nicht die Endung \.xml\./);
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();

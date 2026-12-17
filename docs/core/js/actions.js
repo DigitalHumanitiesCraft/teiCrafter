@@ -428,21 +428,6 @@ export function elementSuggestions(actions, structural) {
 }
 
 /**
- * Element suggestions from a project schema: every element it defines with
- * every attribute it allows, and the values of a closed or suggested list.
- * @param {ReturnType<typeof import("./schema.js").schemaReader>} reader
- */
-export function schemaSuggestions(reader) {
-  return reader.elementNames().map((name) => ({
-    name,
-    attributes: (reader.attributeNames(name) ?? []).map((n) => {
-      const values = reader.field(name, n)?.values.map((v) => v.value) ?? [];
-      return values.length ? { name: n, values } : n;
-    }),
-  }));
-}
-
-/**
  * The registry as written to disk: two-space JSON with a final line break,
  * in the line ending the file had, without the load-time fields. Loading and
  * writing an unchanged registry yields the same bytes.

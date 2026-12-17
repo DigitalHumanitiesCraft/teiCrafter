@@ -148,7 +148,7 @@
 
   /* Narrow screens stack text above image; the splitter has no role there. */
   @media (width < 50rem) {
-    body { block-size: auto; }
+    body { block-size: auto; min-block-size: 100dvb; }
     .workspace, .workspace[data-facs="shown"] { grid-template-columns: minmax(0, 1fr); }
     .splitter { display: none; }
     .pane-text { border-block-end: 1px solid var(--line); }
@@ -187,8 +187,18 @@
     min-block-size: 2.25rem;
     font-weight: 700;
     & #doc-title { min-inline-size: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    /* Without a document the name beside the wordmark is only read out (js/app.js); the arrow alone stays a target of touch size. */
-    &:has(> #doc-title.visually-hidden) { min-inline-size: 3rem; justify-content: center; }
+    /* Without a document a name the wordmark already shows is only read out (js/app.js), and no arrow stands alone beside the wordmark. */
+    &:has(> #doc-title.visually-hidden) {
+      position: absolute;
+      inline-size: 1px;
+      min-inline-size: 0;
+      block-size: 1px;
+      min-block-size: 0;
+      padding: 0;
+      border: 0;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
   }
   .doc-work { display: flex; align-items: center; gap: var(--space-2); }
   /* File actions stay at the right edge, also when the header wraps. */
@@ -205,7 +215,7 @@
     clip-path: inset(50%);
     white-space: nowrap;
   }
-  .doc-work:has(.doc-state[data-state="approved"], #accept:not([hidden])) > #work-button[data-state="ok"] { display: none; }
+  .doc-work:has(.doc-state[data-state="approved"], #accept:not([hidden])) > :is(#work-button[data-state="ok"], #work-button[data-state="ok"] + .explain) { display: none; }
   .doc-state {
     display: inline-flex;
     align-items: baseline;
@@ -450,7 +460,8 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
-    & label { display: flex; flex-direction: column; gap: var(--space-1); font-weight: 600; }
+    & .new-field { display: flex; flex-direction: column; gap: var(--space-1); }
+    & label { font-weight: 600; }
     & input { font-weight: 400; }
     & .field-hint { font-size: 0.85rem; font-weight: 400; color: var(--muted); }
     & .field-hint:empty { display: none; }
@@ -511,6 +522,7 @@
     & section + section { margin-block-start: var(--space-3); }
     & .results { max-block-size: none; overflow: visible; }
     & .results-heading { display: flex; justify-content: space-between; gap: var(--space-2); position: sticky; inset-block-start: 0; background: var(--surface); padding-block: var(--space-1); }
+    & .docs-none { color: var(--muted); padding-block: var(--space-3); text-align: center; }
   }
   .docs-progress { font-weight: 400; }
   .docs-dialog[data-files-only] {
@@ -875,6 +887,16 @@
   .start-panel p { max-inline-size: 40rem; }
   .start-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2); }
   .start-hint { color: var(--muted); font-size: 0.875rem; }
+  .start-note[data-state="error"] { color: var(--error); }
+  /* An empty note takes no room and stays a live region, so a report written into it is announced. */
+  .start-note:empty {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
   body[data-empty] :is(#workspace, .doc-work, #tei-save, #proposals-button, #proposals-log, #reading-switch) { display: none; }
   /* An edition that fails its check: the problems instead of the editor (js/boot.js). */
   .edition-problems {

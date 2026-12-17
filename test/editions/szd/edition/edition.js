@@ -232,7 +232,7 @@ export default {
     /** @param {string} code */
     id: (code) => `editor-${code}`,
     /** @param {string} code */
-    xml: (code) => `<respStmt xml:id="editor-${code}"><resp>Edited in teiCrafter SZD under a pseudonym</resp><name>${code}</name></respStmt>`,
+    xml: (code) => `<respStmt xml:id="editor-${code}"><resp>Bearbeitet im teiCrafter SZD unter einem Pseudonym</resp><name>${code}</name></respStmt>`,
     note: "Bearbeitet im teiCrafter SZD.",
   },
 

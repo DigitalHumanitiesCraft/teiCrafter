@@ -178,7 +178,7 @@ export function createSavePath({ editor, checks, acceptance, pseudonym, editorRe
         },
       };
     },
-    // The confirmation names the state the file was saved in (ADR-008). The
+    // The confirmation names the state the file was saved in. The
     // open spots of the saved text are counted in the worker, so the
     // confirmation waits for that answer, at most for its time limit.
     /** @param {string} saved */

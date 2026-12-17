@@ -143,7 +143,7 @@ test("TC-EXP-03 at 360 px the open spots, the check and the menu suggestion expl
     await page.keyboard.press("Escape");
     const check = page.locator("button[aria-label='So kommt das zustande: Prüfen']");
     await check.click();
-    assert.match(String(await openText(page)), /TEI All \(P5 4\.11\.0\), das fast alles erlaubt/);
+    assert.match(String(await openText(page)), /dem TEI-Schema TEI All \(P5 4\.11\.0\) folgt, das fast alles erlaubt/);
     assert.ok(await inside());
     await page.keyboard.press("Escape");
     // No suggestion on a plain word: the (i) of the menu stays hidden.

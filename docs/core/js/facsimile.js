@@ -145,6 +145,14 @@ export function createFacsimile({ opened, manifestFor, source, onTurn }) {
     // A result for a document opened meanwhile is dropped.
     const openedAt = opened();
     const load = again ? loads : ++loads;
+    // An address of another scheme is never fetched, and a further attempt could not load it either.
+    const scheme = /^([A-Za-z][A-Za-z0-9+.-]*):/.exec(url)?.[1].toLowerCase();
+    if (scheme && scheme !== "http" && scheme !== "https") {
+      clearFacsimile();
+      setStatus(iiifStatus, "error", t("facsimile.scheme", { scheme }));
+      toggleSource(true);
+      return;
+    }
     setStatus(iiifStatus, "", again ? TEXT.retrying() : t("facsimile.loading"));
     try {
       const resolved = await resolveIiif(url);

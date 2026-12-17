@@ -141,6 +141,24 @@ test("another facsimile is an icon button in the facsimile toolbar, left of the 
   }
 });
 
+test("an address of the facsimile that is not http or https is named as such, never loaded and not offered again", async () => {
+  const app = await openLetter(browser, server.origin);
+  try {
+    const { page } = app;
+    if ((await page.getAttribute("#source-toggle", "aria-expanded")) !== "true") await page.click("#source-toggle");
+    for (const [address, scheme] of [["javascript:window.__pwned=4", "javascript"], ["file:///C:/Windows/win.ini", "file"]]) {
+      await page.fill("#iiif-url", address);
+      await page.press("#iiif-url", "Enter");
+      await page.waitForTimeout(2500);
+      assert.equal(await page.locator("#iiif-status").innerText(), `Die Adresse beginnt mit „${scheme}:“. Geladen werden nur Adressen mit http oder https.`);
+    }
+    assert.equal(await page.evaluate(() => /** @type {any} */ (window).__pwned), undefined);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
 /** The rows of the shortcut overview as „keys = what“. @param {import("playwright").Page} page */
 const shortcutRows = (page) =>
   page.evaluate(() => {
@@ -155,7 +173,7 @@ test("the footer opens an overview of the keyboard shortcuts, with the letters o
     await page.click("#keys-button");
     assert.equal(await page.isVisible("#keys-dialog"), true);
     let rows = await shortcutRows(page);
-    for (const row of ["Strg+S = Speichern", "F8 = Nächste offene Stelle oder nächster Vorschlag", "Strg+. = Aktionsmenü an der Markierung öffnen", "Esc = Schließt Menü, Karte oder Dialog", "Strg+F = Suchen und Ersetzen", "Strg+Z = Rückgängig", "Strg+Y Strg+Umschalt+Z = Wiederholen", "Strg+Mausrad = Schriftgröße"]) {
+    for (const row of ["Strg+S = Speichern", "F8 = Nächste offene Stelle oder nächster Vorschlag", "Strg+. = Aktionsmenü an der Markierung öffnen", "Esc = Schließt Menü, Karte oder Dialog", "Esc Tab = Verlässt den Editor: erst Esc, dann Tab", "Strg+F = Suchen und Ersetzen", "Strg+Z = Rückgängig", "Strg+Y Strg+Umschalt+Z = Wiederholen", "Strg+Mausrad = Schriftgröße"]) {
       assert.ok(rows.includes(row), `missing: ${row}\n${rows.join("\n")}`);
     }
     const letters = await page.evaluate(() => [...document.querySelectorAll("#actions-items button[data-key]")].map((b) => /** @type {HTMLElement} */ (b).dataset.key?.toUpperCase()));

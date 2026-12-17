@@ -87,6 +87,7 @@ const chrome = EditorView.theme({
   },
   "&.cm-textview .cm-line": { paddingInline: "0" },
   ".tv-block-start": { paddingTop: "0.75em" },
+  ".tv-group-start": { paddingTop: "1.75em" },
   // Widgets stay inline: CodeMirror puts buffers beside a widget, which would
   // add an empty line after a block. The page line draws its own hairline.
   ".tv-page-line": {
@@ -511,7 +512,7 @@ export function createEditor(parent, { elements, keys, onChange, onCaret, onZoom
           ...completionKeymap,
           indentWithTab,
         ]),
-        EditorView.contentAttributes.of({ "aria-label": "TEI-Quelltext", spellcheck: "false" }),
+        EditorView.contentAttributes.of({ "aria-label": t("view.source"), spellcheck: "false" }),
         EditorView.updateListener.of((u) => {
           if (u.docChanged) onChange(u.state.sliceDoc());
           if (u.selectionSet || u.docChanged) onCaret(u.state.selection.main.head);

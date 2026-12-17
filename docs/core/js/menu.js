@@ -56,6 +56,7 @@ function insideReference(text, pos) {
  *   spotAction?: () => string | null,
  *   onOther?: (sel: { from: number, to: number, text: string }) => void,
  *   parts?: { at: (from: number, to: number) => { fits: boolean, restore: boolean }, onPart: (action: import("./actions.js").LoadedAction) => void, onRestore: () => void },
+ *   onShow?: () => void,
  * }} options `onDialog` opens the annotation dialog of an action, `onNext` selects
  * the next open spot, `report` names a refusal in a calm tone, `markupNote`
  * says in the words of the current view why a selection with markup cannot
@@ -68,9 +69,9 @@ function insideReference(text, pos) {
  * the last entry when given, `parts` says whether the selection is a whole
  * paragraph a part may replace or lies in a part, and writes or restores one;
  * the parts of the registry form a group of their own after the passages,
- * shown only while it applies
+ * shown only while it applies; `onShow` is called whenever the menu appears
  */
-export function createActionMenu({ editor, onDialog, onNext, report, markupNote, lineBreak, match, spotAction = () => null, onOther, parts }) {
+export function createActionMenu({ editor, onDialog, onNext, report, markupNote, lineBreak, match, spotAction = () => null, onOther, parts, onShow = () => {} }) {
   const menu = $("actions");
   const box = $("actions-items");
   /** @type {import("./actions.js").LoadedAction[]} */
@@ -95,6 +96,8 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
   partGroup.setAttribute("aria-label", PARTS.group);
   /** Every entry in the order of the arrow keys. */
   const entries = () => [...items, ...partItems, restore, ...(other ? [other] : [])].filter((b) => !b.hidden);
+  /** The entry the keyboard starts on, or the menu itself where every entry is disabled. */
+  const firstEnabled = () => entries().find((b) => !b.disabled) ?? menu;
   /** How the suggestion comes about, shown while an entry is suggested; Tab reaches it, the arrow keys pass it. */
   const why = explanation(WORDS.suggestion.topic, WORDS.suggestion.text);
   const draw = () => {
@@ -210,7 +213,8 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
   /**
    * @param {boolean} withFocus true when opened from the keyboard
    * @param {string} [note] for open work without an action: what the menu
-   *   says instead of suggesting one, and the focus rests on the menu itself
+   *   says instead of suggesting one, and the focus rests on the menu itself,
+   *   so Enter applies nothing
    */
   function open(withFocus, note = "") {
     // A late pointer event must not reopen a menu the keyboard is working in,
@@ -256,11 +260,13 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
     const known = note ? null : spotAction();
     suggest(known);
     menu.hidden = false;
-    // Without a suggestion Enter must not apply an arbitrary action, so the
-    // menu itself takes the focus; the arrow keys still reach every item. That
-    // also holds until the patterns have answered.
+    onShow();
+    // While the patterns have not answered, Enter must not apply an action
+    // they may not suggest, so the menu itself takes the focus and the answer
+    // moves it; a note keeps it there; else the keyboard starts on the first
+    // entry it can use.
     const focus = () => {
-      if (withFocus) /** @type {HTMLElement} */ ((known && items[0]) || menu).focus();
+      if (withFocus) /** @type {HTMLElement} */ ((known && items[0]) || (matched || note ? menu : firstEnabled())).focus();
       showLetters();
     };
     if (position()) focus();
@@ -273,6 +279,7 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
         requestAnimationFrame(() => {
           if (mine !== opening) return;
           menu.hidden = false;
+          onShow();
           if (position()) {
             focus();
             // An answer of the patterns that came while the menu was hidden is shown now.
@@ -288,6 +295,7 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
         $("actions-note").textContent = t("menu.noSuggestion", { reason: answer.reason });
         $("actions-note").hidden = false;
         position();
+        if (withFocus && document.activeElement === menu && !enterWaits) firstEnabled().focus();
         return;
       }
       // What the open spot named stays; a late answer moves nothing under the pointer or the focus.
@@ -303,7 +311,11 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
       const target = items.find((b) => b.dataset.action === answer.suggested);
       const pressed = enterWaits;
       enterWaits = false;
-      if (!target) return;
+      // An Enter pressed before an answer without a suggestion chose nothing, so the focus stays.
+      if (!target) {
+        if (!pressed) firstEnabled().focus();
+        return;
+      }
       target.focus();
       if (pressed) target.click();
     };

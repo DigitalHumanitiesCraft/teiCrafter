@@ -77,6 +77,8 @@ export function createShortcuts({ commands, actions }) {
     // The wheel zooms with the Control key on every system (js/editor.js reads ctrlKey).
     editing.push([[mac ? `${modifiers().Ctrl[1]} ${t("keys.wheelName")}` : `${modifiers().Ctrl[0]}+${t("keys.wheelName")}`], t("keys.fontSize")]);
     editing.push([["Esc"], t("keys.escapeDoes")]);
+    // Tab indents in the editor, so the way out is Escape first (js/editor.js, js/textview.js).
+    editing.push([["Esc", "Tab"], t("keys.leave")]);
     /** @type {[string[], string][]} */
     const menu = actions()
       .filter((a) => a.enabled && !a.refused)

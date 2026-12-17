@@ -36,7 +36,7 @@ function recorded(/** @type {string} */ text) {
   return text
     .replace(
       "      </titleStmt>",
-      '        <respStmt xml:id="editor-E01"><resp>Edited in teiCrafter SZD under a pseudonym</resp><name>E01</name></respStmt>\n      </titleStmt>',
+      '        <respStmt xml:id="editor-E01"><resp>Bearbeitet im teiCrafter SZD unter einem Pseudonym</resp><name>E01</name></respStmt>\n      </titleStmt>',
     )
     .replace(
       "  </teiHeader>",
@@ -119,7 +119,7 @@ test("TC-SAV-04 an accepted text edited afterwards is saved with the acceptance 
     const expected = typed(ready, " X")
       .replace(
         "      </titleStmt>",
-        '        <respStmt xml:id="editor-E02"><resp>Edited in teiCrafter SZD under a pseudonym</resp><name>E02</name></respStmt>\n      </titleStmt>',
+        '        <respStmt xml:id="editor-E02"><resp>Bearbeitet im teiCrafter SZD unter einem Pseudonym</resp><name>E02</name></respStmt>\n      </titleStmt>',
       )
       .replace(
         "  </teiHeader>",
@@ -219,6 +219,48 @@ test("TC-SAV-06 a file changed on disk since it was read is not overwritten with
   }
 });
 
+for (const [failure, how] of [
+  ["fail", "a write the disk refuses"],
+  ["lost", "a write that ends but leaves the file on disk as it was"],
+]) {
+  test(`TC-SAV-05 TC-SAV-06 after a conflict and the choice to overwrite, ${how} is never reported as saved, and the work stays open and recoverable`, async () => {
+    const app = await openLetter(browser, server.origin);
+    try {
+      const { page } = app;
+      await caretAfter(page, "Liebe Frau Meingast!");
+      await page.keyboard.type(" X");
+      await page.evaluate((f) => {
+        const disk = /** @type {any} */ (window).__disk;
+        disk.mtime += 60000;
+        disk[f] = true;
+      }, failure);
+      await page.click("#tei-save");
+      await page.waitForSelector("#ask-dialog[open]");
+      await page.click("#ask-actions button[value='overwrite']");
+      await page.waitForFunction(() => /Gespeichert in|Nicht gespeichert|nicht bestätigt|vielleicht/.test(document.getElementById("xml-status")?.innerText ?? ""), null, { timeout: 15000 });
+      // A confirmation that came late would still be a false one.
+      await page.waitForTimeout(500);
+      assert.doesNotMatch(await status(page), /Gespeichert in/);
+      assert.equal(await saveState(page), "Ungespeicherte Änderungen");
+      assert.equal(await editorText(app), typed(ORIGINAL, " X"));
+      assert.ok(await page.isHidden("#start"), "the document was closed");
+      assert.match((await page.locator("#doc-meta").textContent()) ?? "", /^o_szd\.1222\.tei\.xml/);
+      assert.equal(await page.evaluate(() => new TextDecoder().decode(/** @type {any} */ (window).__disk.bytes)), ORIGINAL, "the file on disk changed");
+      // Once the disk takes writes again, the same work is saved.
+      await page.evaluate((f) => (/** @type {any} */ (window).__disk[f] = false), failure);
+      await page.click("#tei-save");
+      await page.waitForSelector("#ask-dialog[open]", { timeout: 3000 }).catch(() => {});
+      if (await page.isVisible("#ask-dialog")) await page.click("#ask-actions button[value='overwrite']");
+      await page.waitForFunction(() => /Gespeichert in/.test(document.getElementById("xml-status")?.innerText ?? ""), null, { timeout: 15000 });
+      const writes = await app.writes();
+      sameWrites([writes[writes.length - 1]], [utf8(typed(ORIGINAL, " X"))]);
+      assert.deepEqual(app.errors, []);
+    } finally {
+      await app.close();
+    }
+  });
+}
+
 test("TC-SAV-07 an error in the step before saving reaches the status area and the text stays unsaved", async () => {
   const app = await openLetter(browser, server.origin);
   try {
@@ -304,7 +346,7 @@ test("TC-SAV-04 an acceptance the scanner cannot reach is written as it stands, 
 /** The letter with the editor E01 declared, as after an earlier save. */
 const DECLARED = ORIGINAL.replace(
   "      </titleStmt>",
-  '        <respStmt xml:id="editor-E01"><resp>Edited in teiCrafter SZD under a pseudonym</resp><name>E01</name></respStmt>\n      </titleStmt>',
+  '        <respStmt xml:id="editor-E01"><resp>Bearbeitet im teiCrafter SZD unter einem Pseudonym</resp><name>E01</name></respStmt>\n      </titleStmt>',
 );
 
 test("TC-SAV-03 on a text that is not well-formed the record is not written, the person's text is, and a notice says when the record follows", async () => {
@@ -348,7 +390,7 @@ test("TC-SEC-02 TC-SAV-04 a foreign-namespace revisionDesc before the TEI revisi
     const expected = withdrawn(typed(FOREIGN, " X"))
       .replace(
         "      </titleStmt>",
-        '        <respStmt xml:id="editor-E01"><resp>Edited in teiCrafter SZD under a pseudonym</resp><name>E01</name></respStmt>\n      </titleStmt>',
+        '        <respStmt xml:id="editor-E01"><resp>Bearbeitet im teiCrafter SZD unter einem Pseudonym</resp><name>E01</name></respStmt>\n      </titleStmt>',
       )
       .replace("x</change>\n", `x</change>\n      <change when="${today()}" who="#editor-E01">Bearbeitet im teiCrafter SZD.</change>\n`);
     sameWrites(await app.writes(), [utf8(expected)]);
@@ -382,7 +424,7 @@ test("TC-SAV-04 a withdrawal that fails its check is named with its own reason, 
     const expected = typed(APPROVED, " X")
       .replace(
         "      </titleStmt>",
-        '        <respStmt xml:id="editor-E01"><resp>Edited in teiCrafter SZD under a pseudonym</resp><name>E01</name></respStmt>\n      </titleStmt>',
+        '        <respStmt xml:id="editor-E01"><resp>Bearbeitet im teiCrafter SZD unter einem Pseudonym</resp><name>E01</name></respStmt>\n      </titleStmt>',
       )
       .replace("x</change>\n", `x</change>\n      <change when="${today()}" who="#editor-E01">Bearbeitet im teiCrafter SZD.</change>\n`);
     sameWrites(await app.writes(), [utf8(expected)]);

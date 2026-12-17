@@ -93,6 +93,14 @@ test("check-edition: attributes, allowed values and registers are compared in bo
   ]);
 });
 
+test("check-edition: an annotation document without any entry leaves every action of the registry without one", async () => {
+  await withRepository(async (dir) => {
+    const empty = join(dir, "empty.md");
+    writeFileSync(empty, "# Annotation\n\nNothing described yet.\n");
+    assert.match(problemsOf(await checkEditionFolder(dir, { annotation: empty })).join("\n"), /`persName` stands in the registry without an entry/);
+  });
+});
+
 test("check-edition: an entry outside the form of the annotation document is named with its line", () => {
   const text = POEM_ANNOTATION.replace("### `l`\n", "### l without backticks\n\n### `l`\n").replace(/- Example: `Lucy` \(line 10\).*\n/, "");
   const { problems } = readAnnotation(text);
@@ -212,6 +220,9 @@ test("the test server answers at the root with the edition's own index.html wher
       try {
         for (const path of ["/", "/index.html"]) assert.equal(await (await fetch(server.origin + path)).text(), want, `${edition} ${path}`);
         assert.equal(await (await fetch(`${server.origin}/editor.html`)).text(), editor);
+        // A malformed escape is refused, and the server answers the next request.
+        assert.equal((await fetch(`${server.origin}/data/%E0%A4%A`)).status, 400);
+        assert.equal((await fetch(`${server.origin}/editor.html`)).status, 200);
       } finally {
         await server.close();
       }

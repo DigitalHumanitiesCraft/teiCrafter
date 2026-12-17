@@ -1,4 +1,4 @@
-// The pseudonymous editor (ADR-018): the code in the header and the dialog
+// The pseudonymous editor: the code in the header and the dialog
 // that asks for it. The code becomes part of an xml:id, so only a short
 // NCName-safe code is accepted; the hint asks for no real name. An edition
 // without an editor record asks for no code and records no work.

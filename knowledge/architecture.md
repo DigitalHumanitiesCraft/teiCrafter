@@ -54,7 +54,7 @@ The raw string of one TEI file as it was read. It is edited through one editor s
 
 ### Edition
 
-One folder beside the core whose module `edition.js` fills named slots, the places where an edition sets something, with data or with pure functions ([edition contract](#edition-contract)). The edition names the elements and attributes it uses, and the core offers nothing else. An absent slot switches its feature off, and a slot that no edition or trial uses does not enter version 1.0 (TC-EDN-01, TC-EDN-02).
+One folder beside the core whose module `edition.js` fills named slots, the places where an edition sets something, with data or with pure functions ([edition contract](#edition-contract)). The edition names the elements and attributes it uses, and the core offers nothing else. An absent slot switches its feature off, except `otherElements` and `newDocument`, which are on unless set to `false`, and a slot that no edition or trial uses does not enter version 1.0 (TC-EDN-01, TC-EDN-02).
 
 ### Presentation and text role
 
@@ -88,7 +88,7 @@ The registry names the elements a project uses and, for each, the attributes it 
 - A value is checked against its kind before it is written.
 - The core owns the five value editors. The edition sets the rules, the words its date parser understands, and whether an incomplete date is completed from the date of the document.
 
-The schema cannot give the choice of attributes, the project's own value lists, the register of a reference, labels or shortcuts, so these stay in the registry. TEI All allows almost every element almost everywhere, so the fields an editor shows start from the registry and never from TEI All. Completion in the XML view offers the elements and attributes of the registry, and with a project schema, an entry not marked as fallback, what that schema allows. The machine-readable specification of the Guidelines is not shipped.
+The schema cannot give the choice of attributes, the project's own value lists, the register of a reference, labels or shortcuts, so these stay in the registry. TEI All allows almost every element almost everywhere, so the fields an editor shows start from the registry and never from TEI All. Completion in the XML view offers the elements and attributes of the registry and the structural elements the edition names. The machine-readable specification of the Guidelines is not shipped.
 
 #### Value kinds from the schema
 
@@ -206,7 +206,7 @@ The slots of `edition.schema.json` are the following. Its descriptions are the r
 - `editorRecord` declares the pseudonymous editor, and `review` the roles of an accepted proposal and the identifier a proposal file names.
 - `textView` sets the root of the text view, line and page break, blocks, cells, marks, delimiters, badges and the elements that frame the root. Each drawn mark carries `data-el` with its element name and `data-action` with the id of the registry entry that describes it, so a stylesheet of the edition can give a kind of mark its own look.
 - `openWork` sets the text patterns of open work, leftover marker syntax and the name under which marks without a required value are listed.
-- `newDocument` gives the template of a new document, its named fields and the placeholder texts that count as open work, and the rules by which a plain text file becomes the main text (TC-NFR-03). It is the one slot whose feature is on when the slot is absent, because every edition can start an empty document from the template of the core, `core/templates/tei.xml`, and `false` switches it off. A template is a TEI file with places `{{name}}` and one line `{{text}}` for the main text, and `template.js` fills it, escaping each value, and reports a place without a field or a field without a place as a problem of the edition.
+- `newDocument` gives the template of a new document, its named fields and the placeholder texts that count as open work, and the rules by which a plain text file becomes the main text (TC-NFR-03). Its feature is on when the slot is absent, because every edition can start an empty document from the template of the core, `core/templates/tei.xml`, and `false` switches it off. A template is a TEI file with places `{{name}}` and one line `{{text}}` for the main text, and `template.js` fills it, escaping each value, and reports a place without a field or a field without a place as a problem of the edition.
 - `language` sets the language of the interface, `en` (the default) or `de`, which also sets `lang` of the page and the form of numbers and dates. `labels` overrides single texts by their key in `core/labels/en.json`, a string or plural forms with the places of that key. The texts live in `core/labels/en.json` and `de.json`, and `labels.js` gives `t(key, values)`, which puts each value in as text. `boot.js` sets the language before it builds the shell, whose places `{{key}}` it fills, and the workers receive the texts as data with their first request. The check refuses an unknown language and names an unknown key or a place its key lacks. The texts an edition writes itself, such as the labels of its actions, stay in its own language, and an error before the edition is loaded is English.
 
 Not yet a slot are the hosts a page may reach (TC-SEC-01). Local page images need no slot, because the document names them.
@@ -288,7 +288,7 @@ Today the page carries no Content Security Policy, the files beside the document
 A change of the core is made in this repository and reaches an edition as a new copy of `docs/core/`. Its procedure, from the failing test to the fresh reader, stands in the [plan](plan.md#how-a-work-package-proceeds). These rules hold for the code.
 
 - No file under `docs/core/` names an edition, a holding or a service of one project. What one edition needs becomes a slot that more than one kind of material can use, or it stays in that edition ([feedback into the core](derivation.md#feedback-into-the-core)).
-- A new slot is added to `edition.schema.json` with a description, given a value in `withDefaults` of `edition-check.js` that switches its feature off, and read only in `app.js`. `newDocument` is the named exception, on by default. A worker receives what it needs as data.
+- A new slot is added to `edition.schema.json` with a description, given a value in `withDefaults` of `edition-check.js` that switches its feature off, and read only in `app.js`. `otherElements` and `newDocument` are the named exceptions, on by default. A worker receives what it needs as data.
 - Text that decides where the editor writes is read through `lib/xmlscan.js`.
 - After the change, `node tools/core-manifest.mjs --write` renews `MANIFEST.sha256`, and the checks of [testing](testing.md) run.
 - A change of `edition.schema.json` or of the meaning of a slot changes the contract every edition relies on and is named apart from internal changes in the changelog.

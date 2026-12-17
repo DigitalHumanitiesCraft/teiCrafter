@@ -234,7 +234,7 @@ export async function checkEditionFolder(dir, { annotation, requireAnnotation = 
     results.push({ check: "annotation", problems: requireAnnotation ? [said] : [], notes: requireAnnotation ? [] : [said], skipped: !requireAnnotation });
   } else {
     const { entries, problems } = readAnnotation(readFileSync(file, "utf8"));
-    const all = [...problems.map((p) => `${relative(process.cwd(), file)} ${p}`), ...(entries.length ? compareAnnotation(actions, entries) : [])];
+    const all = [...problems.map((p) => `${relative(process.cwd(), file)} ${p}`), ...compareAnnotation(actions, entries)];
     results.push({ check: "annotation", problems: all, notes: all.length ? [] : [`${entries.length} entries of ${relative(process.cwd(), file)} match the registry`] });
   }
 

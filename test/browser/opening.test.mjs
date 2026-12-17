@@ -370,8 +370,10 @@ test("TC-FID-03 a UTF-16 file of ASCII characters without a byte order mark does
   const app = await openEditor(browser, server.origin, { bytes: OTHER_UTF16, name: OTHER_NAME, expected: [] });
   try {
     await app.page.click("#start-open");
-    await app.page.waitForFunction(() => !!document.getElementById("xml-status")?.innerText || !!document.getElementById("doc-meta")?.textContent, null, { timeout: 3000 }).catch(() => {});
-    assert.match(await status(app.page), /^Nicht geöffnet: o_szd\.1481\.tei\.xml ist in UTF-16LE ohne Byte-Order-Mark kodiert/);
+    await app.page.waitForFunction(() => !!document.getElementById("start-note")?.textContent || !!document.getElementById("doc-meta")?.textContent, null, { timeout: 3000 }).catch(() => {});
+    // Without a document the reason stands on the start page, where it is seen and announced.
+    assert.match(await app.page.locator("#start-note").innerText(), /^Nicht geöffnet: o_szd\.1481\.tei\.xml ist in UTF-16LE ohne Byte-Order-Mark kodiert/);
+    assert.equal(await app.page.locator("#start-note").isVisible(), true, "the reason is not visible");
     assert.equal(await app.page.locator("#start").isVisible(), true, "the start page gave way to a document");
     assert.equal(await app.text(), "", "the editor holds text of the refused file");
     assert.deepEqual(app.errors, []);

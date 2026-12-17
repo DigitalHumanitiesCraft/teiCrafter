@@ -40,12 +40,21 @@ async function part(page, needle, label) {
     const area = /** @type {HTMLElement} */ (document.getElementById("xml-status"));
     const w = /** @type {any} */ (window);
     w.__said = "";
+    w.__all = [];
     w.__watch?.disconnect();
-    w.__watch = new MutationObserver(() => (w.__said ||= area.textContent ?? ""));
+    // The note that the schema check runs comes first and is kept apart from what the check found.
+    w.__watch = new MutationObserver(() => {
+      const text = area.textContent ?? "";
+      if (text) w.__all.push(text);
+      if (!/^Prüfe am Schema/.test(text)) w.__said ||= text;
+    });
     w.__watch.observe(area, { childList: true, subtree: true, characterData: true });
   });
   await page.locator("#actions-items .actions-group button", { hasText: label }).click();
 }
+
+/** Everything the status said after the last part was chosen. @param {import("playwright").Page} page */
+const allSaid = (page) => page.evaluate(() => /** @type {string[]} */ (/** @type {any} */ (window).__all ?? []));
 
 /** What the status said first after the last part was chosen. @param {import("playwright").Page} page */
 const said = (page) => page.evaluate(() => String(/** @type {any} */ (window).__said ?? ""));
@@ -71,6 +80,8 @@ test("TC-PRT-01 the date line and the salutation become one <opener>, each as on
     await part(page, DATELINE, "Ort und Datum");
     await settled(page, LETTER);
     assert.equal(await editorText(page), dated);
+    // The check against the schema takes its time, and the status line names it while it runs.
+    assert.match((await allSaid(page))[0] ?? "", /^Prüfe am Schema, ob <dateline> hier stehen darf/);
     await part(page, "Liebe Frau Meingast!", "Anrede");
     await settled(page, dated);
     assert.equal(await editorText(page), opened);
@@ -157,7 +168,8 @@ test("the arrow keys of the menu move over its enabled entries only, also when t
     await selectText(page, "Liebe Frau <persName>Meingast</persName>!");
     await page.keyboard.press("Control+.");
     await page.waitForFunction(() => !document.getElementById("actions")?.hidden);
-    const enabled = await page.locator("#actions-items button:not([disabled]):visible").allInnerTexts();
+    // The entries alone: the (i) of a suggestion is reached by Tab, not by the arrow keys.
+    const enabled = await page.locator("#actions-items button[role='menuitem']:not([disabled]):visible").allInnerTexts();
     assert.ok(await page.locator("#actions-items button[disabled]").count(), "no action of the registry is disabled");
     assert.ok(enabled.length > 1, enabled.join(" | "));
     const focused = () => page.evaluate(() => document.activeElement?.textContent?.trim() ?? "");

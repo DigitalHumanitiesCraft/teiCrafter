@@ -13,7 +13,6 @@ blob-report/
 # Local payloads of the retired application and its tests, kept out of Git in
 # clones that still hold them. The Wenzelsbibel fixtures derived from material
 # of the Austrian National Library are never committed.
-docs/data/editor/
 test/fixtures/
 test/reports/
 test/schemas/tei_all.rng

@@ -247,7 +247,7 @@ test("TC-FAC-02 while the document is not well-formed the facsimile says when it
   }
 });
 
-test("at 360 px and 200 percent zoom the facsimile bar stays on the screen, and the name of an empty editor stays a visible button", { timeout: 60000 }, async () => {
+test("at 360 px and 200 percent zoom the facsimile bar stays on the screen, and without a document no lone switcher stands beside the wordmark", { timeout: 60000 }, async () => {
   const device = { viewport: { width: 180, height: 370 }, deviceScaleFactor: 2 };
   const app = await openEditor(browser, server.origin, { path: "/?doc=data/heft.tei.xml", expected: [], device });
   const { page } = app;
@@ -257,9 +257,9 @@ test("at 360 px and 200 percent zoom the facsimile bar stays on the screen, and 
     assert.ok(right <= (await page.evaluate(() => document.documentElement.clientWidth)), `a button of the facsimile bar ends at ${right}`);
     await page.goto(`${server.origin}/`);
     await page.waitForSelector("#start-open");
-    // The name of the editor repeats the wordmark beside it and is only read out; the switch stays a button large enough to hit.
+    // The name of the editor repeats the wordmark beside it and is only read out, so its switch shows no arrow alone; the start page offers the list.
     const title = await page.evaluate(() => ({ button: document.getElementById("docs-button")?.getBoundingClientRect().width ?? 0, text: document.getElementById("doc-title")?.getBoundingClientRect().width ?? 0 }));
-    assert.ok(title.text <= 1 && title.button >= 48, JSON.stringify(title));
+    assert.ok(title.text <= 1 && title.button <= 1, JSON.stringify(title));
     assert.equal((await page.locator("#docs-button").innerText()).trim(), "teiCrafter");
     assert.deepEqual(app.errors, []);
   } finally {

@@ -1,4 +1,4 @@
-// Proposals of an outside producer such as an LLM agent (ADR-015, ADR-016):
+// Proposals of an outside producer such as an LLM agent:
 // read from a proposal file, anchored in the open document, shown over their
 // passages without changing the text, and decided one by one. Nothing is
 // written for a proposal until a person accepts it; accepting writes the

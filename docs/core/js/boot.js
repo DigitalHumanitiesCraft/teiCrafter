@@ -84,6 +84,8 @@ else {
   setEdition(values);
   document.documentElement.lang = language();
   document.title = values.product;
+  // No document is open yet, so nothing that acts on one is shown, also before the start page appears.
+  document.body.dataset.empty = "";
   document.body.insertAdjacentHTML("afterbegin", translated(await text(new URL("shell.html", core))));
   await script(new URL("vendor/openseadragon/openseadragon.min.js", core));
   await import("./app.js");

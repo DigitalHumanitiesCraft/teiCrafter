@@ -87,9 +87,11 @@ export async function describeMark(mark, entry, { fallbackTitle, identify, other
  *   outerOf: (mark: Mark) => Mark | null,
  *   titleOf: (mark: Mark) => string,
  *   onChange: (mark: Mark) => void,
- * }} options `outerOf` gives the mark that encloses one, `titleOf` the name of a mark
+ *   blocked?: () => boolean,
+ * }} options `outerOf` gives the mark that encloses one, `titleOf` the name of a mark,
+ * `blocked` whether something the card must not cover is open
  */
-export function createMarkCard({ editor, markAt, describe, outerOf, titleOf, onChange }) {
+export function createMarkCard({ editor, markAt, describe, outerOf, titleOf, onChange, blocked = () => false }) {
   const card = $("mark-card");
   /** @type {Mark | null} */
   let shown = null;
@@ -104,6 +106,8 @@ export function createMarkCard({ editor, markAt, describe, outerOf, titleOf, onC
     const asked = ++generation;
     const facts = await describe(mark);
     if (asked !== generation) return;
+    // An open action menu keeps the card closed, so the card never covers its entries.
+    if (blocked()) return;
     shown = mark;
     $("mark-card-title").textContent = facts.title;
     // One value stands alone, as the identity of a person does; several carry their labels.

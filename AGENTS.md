@@ -11,7 +11,7 @@ This repository holds the teiCrafter editor core under `docs/core/` and the know
 
 ## Slot contract
 
-- An edition is the default export of `docs/edition/edition.js`. Each property is a slot, described in `docs/core/edition.schema.json`. A slot that is absent switches its feature off.
+- An edition is the default export of `docs/edition/edition.js`. Each property is a slot, described in `docs/core/edition.schema.json`. A slot that is absent switches its feature off, except `otherElements` and `newDocument`, which are on unless set to `false`.
 - A slot takes data where data suffice and a pure function where a transformation is needed. A slot marked `x-function` takes such a function.
 - The registry `docs/edition/actions.json` describes a kind of mark by `element` and optional `fixed` attribute values, with one rule per attribute (`name`, `label`, `kind`, `values`, `registers`, `authorities`, `required`, `ask`) and `requireOne` groups. `docs/core/js/actions.js` refuses an unknown key. What a rule leaves out, the kind of value, one value or several, the allowed values and the description, `docs/core/js/schema.js` takes from the RELAX NG schema of the edition ([architecture](knowledge/architecture.md#attribute-rule-and-value-editor)).
 - A change of `edition.schema.json`, of the registry form or of the meaning of a slot is a change of the edition contract and stands apart in [CHANGELOG.md](CHANGELOG.md).

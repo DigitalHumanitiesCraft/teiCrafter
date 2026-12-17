@@ -72,7 +72,15 @@ export async function serve({ edition = SZD, extra = [], port = 0 } = {}) {
   const own = join(resolve(edition), "index.html");
   const page = (await readFile(own, "utf8").catch(() => "")).includes("core/js/boot.js") ? own : join(DOCS, "editor.html");
   const server = createServer(async (req, res) => {
-    const file = fileOf(decodeURIComponent(new URL(req.url ?? "/", "http://x").pathname), resolve(edition), extra, page);
+    let path;
+    try {
+      path = decodeURIComponent(new URL(req.url ?? "/", "http://x").pathname);
+    } catch {
+      // A malformed escape in the address is the request's fault and must not end the server.
+      res.writeHead(400).end();
+      return;
+    }
+    const file = fileOf(path, resolve(edition), extra, page);
     if (!file) {
       res.writeHead(404).end();
       return;

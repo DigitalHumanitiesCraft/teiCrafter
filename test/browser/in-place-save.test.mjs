@@ -200,7 +200,7 @@ test("a pseudonymous editor code is declared and the day's work recorded once, e
     const saved = (await page.evaluate(() => window.__writes)).map(lf);
     const first = saved[0] ?? "";
     const original = `${lf(ORIGINAL)} `;
-    const declared = '<respStmt xml:id="editor-E01"><resp>Edited in teiCrafter SZD under a pseudonym</resp><name>E01</name></respStmt>';
+    const declared = '<respStmt xml:id="editor-E01"><resp>Bearbeitet im teiCrafter SZD unter einem Pseudonym</resp><name>E01</name></respStmt>';
     const recorded = /<change when="\d{4}-\d{2}-\d{2}" who="#editor-E01">Bearbeitet im teiCrafter SZD\.<\/change>/;
     check("saving declares the pseudonym in titleStmt and records the day in revisionDesc", first.includes(declared) && recorded.test(first), (await label(page, "#xml-status")));
     // The expected file is the original with exactly these two edits.

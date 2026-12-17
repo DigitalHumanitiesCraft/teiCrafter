@@ -287,6 +287,9 @@ test("the text view: annotating, undo across the switch, refused edits, the mark
       (await page.inputValue("#mark-when")) === "1935-01-10" && (await page.inputValue("#mark-cert")) === "low" && (await label(page, "#mark-preview")) === '<date when="1935-01-10" cert="low">10.</date>',
       await label(page, "#mark-preview"),
     );
+    // The certainty is a choice of the TEI values under readable names, and the file gets the TEI value.
+    const certainty = await page.locator("#mark-cert option").allInnerTexts();
+    check("the certainty is chosen from named TEI values", (await page.locator("select#mark-cert").count()) === 1 && ["gering (low)", "mittel (medium)", "hoch (high)", "unbekannt (unknown)"].every((o) => certainty.includes(o)), certainty.join(" | "));
     await page.click("#mark-apply");
     await page.waitForTimeout(300);
     const placesAndDate = afterF8
@@ -485,6 +488,27 @@ async function openText(bytes) {
 }
 /** Waits until the status area says `message`, at most five seconds. @param {import("playwright").Page} page @param {string} message */
 const statusIs = (page, message) => page.waitForFunction((m) => document.getElementById("xml-status")?.innerText === m, message, { timeout: 5000 }).catch(() => {});
+
+test("Tab in the text view does nothing and says nothing, and Escape then Tab leaves the editor", async () => {
+  const app = await openText(probe("<p>eins<lb/>\n      zwei</p>"));
+  try {
+    const { page } = app;
+    const before = await app.text();
+    await caretAt(page, "zwei", 2);
+    await page.evaluate(() => { /** @type {HTMLElement} */ (document.getElementById("xml-status")).innerText = ""; });
+    await page.keyboard.press("Tab");
+    await page.waitForTimeout(300);
+    assert.equal(await status(page), "");
+    assert.equal(await app.text(), before);
+    assert.ok(await page.evaluate(() => !!document.activeElement?.closest(".cm-content")), "Tab left the editor");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Tab");
+    assert.ok(await page.evaluate(() => !document.activeElement?.closest(".cm-content")), "Escape then Tab kept the focus in the editor");
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
 
 test("TC-SEC-02 Shift+Tab, Ctrl+[ and Ctrl+] in a transcription line are refused as commands on source lines, and nothing changes", async () => {
   const app = await openText(probe("<p>eins<lb/>\n      zwei</p>"));

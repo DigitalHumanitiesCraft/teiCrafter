@@ -1,4 +1,4 @@
-// The working state of a document (ADR-006, ADR-008, ADR-011): from not
+// The working state of a document: from not
 // well-formed through open spots and validation to accepted. Pure functions on
 // text, so the document list tool and the browser check can use them as well.
 
