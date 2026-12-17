@@ -28,7 +28,7 @@ The operator stated on 2026-12-16: „Der Kern soll in der Lage sein, für ein b
 
 From this follows the rule that the core can work with any element and attribute of TEI and knows no genre. A project chooses from the TEI Guidelines what its texts need, and what it does not choose appears nowhere in its editor, neither as a field, an action nor a label.
 
-This repository holds the knowledge about the core and its code, from which the tool of an edition is derived, and its version 1.0 is to be the finished code to derive from. Editions are tools in repositories of their own. This repository holds only an example edition under `docs/edition/` and the editions its tests use under `test/editions/`. Only szd-teiCrafter takes over the core before version 1.0. The Wenzelsbibel editor is a separate product, and the Hersch edition follows after version 1.0 by agreement with its team. The starting point is the SZD editor, the corrections of the Hersch editor and the configuration points worked out for the Wenzelsbibel go into it, and the fidelity checks of the frozen application secure it. It is neither a general XML editor nor a publication system.
+This repository holds the knowledge about the core and its code, from which the tool of an edition is derived, and its version 1.0 is to be the finished code to derive from. Editions are tools in repositories of their own. This repository holds only an example edition under `docs/edition/` and the editions its tests use under `test/editions/`. szd-teiCrafter and wenzelsbibel-teiCrafter take over the core before version 1.0, and the Hersch edition follows after version 1.0 by agreement with its team. The starting point is the SZD editor, the corrections of the Hersch editor and the configuration points worked out for the Wenzelsbibel go into it, and the fidelity checks of the frozen application secure it. It is neither a general XML editor nor a publication system.
 
 ## Breadth
 
@@ -55,7 +55,7 @@ The examiner is an LLM (Large Language Model) agent in a fresh context. That sep
 
 The operator decided on 2026-12-14 that version 1.0 is examined completely before editors of the editions work with it, so that their time goes into judgement. Apart from the operator's own trial, the work of editors is examined for this version by simulated editors who complete fixed tasks on the test edition, by a walk through each task and by a review against usability heuristics. The obstacles found this way are a list of work and no evidence that editors work well with the editor. That judgement comes from the editions afterwards. Passing these checks shows that the editor fits the examined tasks, which is less than perfection.
 
-The [Wenzelsbibel editor](derivation.md#wenzelsbibel-standalone-editor) is finished on its own code and by its own criteria, so its evidence supports the concept and not the core.
+The Wenzelsbibel editor moves onto the core once the core carries its word model and its companion documents ([derivation](derivation.md#wenzelsbibel-standalone-editor)). Until then its evidence supports the concept and not the core.
 
 ### Work of editors
 
@@ -117,8 +117,8 @@ The operator took these decisions on 2026-12-14 and 2026-12-16. Their reasons be
 | Browsers | Chromium-based browsers for saving in place, download elsewhere, and a check of the download path in Firefox | It matches what the editions rely on and keeps the second browser examined |
 | Later changes of the core | An edition repository holds a copy of the core with its version and a hash list, replaces it as a whole and changes nothing in it | A partner can run it without a toolchain, and the rule prevents renewed drift |
 | What this repository is | The knowledge about the software and the finished code of the core, to derive from | An edition team works with its own tool, and this repository serves whoever builds or maintains such a tool |
-| Several files and the Wenzelsbibel | Work on several files in one editor state is not part of version 1.0. The Wenzelsbibel editor is a separate product that can take over the [library layer](architecture.md#library-layer) | It differs from the core in its word model and its file model, and the Hersch tool needs only read access to named files beside the document |
-| Existing editions | The Wenzelsbibel editor is finished on its present code. A move of any edition to the core is agreed with its team | The Wenzelsbibel project has decided not to maintain a core shared with the SZD editor, and only its team can revise that |
+| Several files and the Wenzelsbibel | The core gains companion documents in one editor state, a word model and a working state per division, so that the Wenzelsbibel becomes an edition of the core (operator, 2026-12-17) | One core instead of a second editor that copies modules, and the ParlaMint trial needs the word model as well |
+| Existing editions | The Wenzelsbibel editor moves to the core when the core carries its abilities and a save of an unedited and an edited book gives the bytes of its present editor. A move of any other edition to the core is agreed with its team | The Wenzelsbibel project decided not to share an editor with the SZD edition, and the core names no edition. Its team keeps the data model and the acceptance |
 | Version 1.0 without people from the editions | Examined completely before editors work with it | Their time goes into judgement |
 | Breadth of the core (2026-12-16) | Any material that TEI can encode, see [Breadth](#breadth) | The core was too close to the SZD edition |
 | Takeover by szd-teiCrafter (2026-12-16) | After version 0.2.0 ([plan](plan.md#takeover-by-szd-teicrafter)), before the trials and the release | The same editor is not accepted twice |

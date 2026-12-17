@@ -213,7 +213,7 @@ Not yet a slot are the hosts a page may reach (TC-SEC-01). Local page images nee
 
 ## Library layer
 
-`core/js/lib/` holds what works on text alone and imports nothing, because other editors copy these modules unchanged. An editor that is not an edition of the core, as the Wenzelsbibel editor, copies a module at a named commit and records that commit.
+`core/js/lib/` holds what works on text alone and imports nothing, because other editors copy these modules unchanged. An editor that is not an edition of the core copies a module at a named commit and records that commit.
 
 - `xmlscan.js` is the one tokenizer for tags, comments, CDATA sections, processing instructions and the document type declaration with its internal subset, without regular expressions over the markup. It reads the attributes of one tag, finds an element by its path, changes one attribute as a point change and delimits character references by the name rules of XML 1.0, fifth edition. At the first construct it cannot read it stops and returns the offset and the reason.
 - `escape.js` escapes inserted text and attribute values, decodes a value as written and finds characters that XML forbids.

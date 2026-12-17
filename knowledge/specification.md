@@ -152,8 +152,6 @@ The matrix covers genre (letter, play, dictionary, critical apparatus, transcrip
 
 ## Not part of version 1.0
 
-- Several files in one editor state, and with it a working state per part of a document. A read access to named files beside the document is enough for the editions that move to the core.
-- A word model for the text view, as the Wenzelsbibel editor has it.
 - A replaceable document model.
 - Dialogs supplied as code of an edition, and functions of an edition that return edits.
 - A grid presentation for tables and an interlinear presentation of annotated elements, until a trial shows the need.
@@ -161,7 +159,6 @@ The matrix covers genre (letter, play, dictionary, critical apparatus, transcrip
 - Functions that a review of the requirements found in no requirement, input of special characters, search and replace, an export for proofreading, a report of the changes of a day and a statement on two people working on one file, until an edition team asks for one.
 - Writing an inserted element in block form with indentation. The operations insert inline.
 - Recovery of unsaved work in browser storage. It would create a state the fidelity promise has to cover, and it is taken up after version 1.0 as a setting that is off by default. The former application left three lessons for it. A browser limits the size of one stored value, so a document is stored as a UTF-8 Blob. It is read back with a fatal decoder that keeps a leading U+FEFF, which `Blob.text()` drops, and a text with a lone surrogate, which has no UTF-8 form, stays a string. A current Chromium refused a large record in the in-memory storage of private windows that the Chromium of the tests had accepted, so a claim about size needs a run in a current browser.
-- The Wenzelsbibel as an edition on the core. Its editor is a separate product that copies modules of the [library layer](architecture.md#library-layer) at a named commit.
 
 ## Open decisions of the core
 
