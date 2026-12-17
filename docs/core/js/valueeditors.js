@@ -523,13 +523,19 @@ export async function identify(f, value, sources) {
   const parts = [];
   for (const ref of value.split(/\s+/).filter(Boolean)) {
     let said = "";
+    let lone = "";
     for (const key of f.registers) {
       const r = sources.registers[key];
       if (!r) continue;
       const id = r.idOf?.(ref) ?? (!r.file && ref.startsWith("#") ? ref.slice(1) : "");
       if (!id) continue;
       const entry = r.file ? await registerEntry(r.file, id).catch(() => null) : (documentEntries(sources.docText(), /** @type {any} */ (r)).find((e) => e.id === id) ?? null);
-      said = [entry?.name, entry?.dates, id].filter(Boolean).join(" | ");
+      // Several registers of the document read the same form "#id", so the one that holds the entry answers.
+      if (!entry) {
+        lone ||= id;
+        continue;
+      }
+      said = [entry.name, entry.dates, id].filter(Boolean).join(" | ");
       break;
     }
     if (!said) {
@@ -542,7 +548,7 @@ export async function identify(f, value, sources) {
         }
       }
     }
-    parts.push(said || ref);
+    parts.push(said || lone || ref);
   }
   return parts.join(" | ");
 }

@@ -26,7 +26,7 @@ This plan leads from the present state to version 1.0 of the editor core, whose 
 
 Milestone 1 corrected every reproduced defect that could change a document without a deliberate edit, each with a test that failed before its correction ([journal](journal.md)). The indentation that Enter adds is a named exception of TC-FID-04.
 
-Of version 0.2.0, steps 1 to 4 are built. The core lies in the [layout](architecture.md#layout-of-the-core) with its version file and hash list, the SZD edition is a test edition under `test/editions/szd/`, the registry describes marks of any element with value kinds from the schema, the interface speaks English and German, and the poem edition, the knowledge skeleton, the guide, the two edition commands, the README and the changelog are in. Of step 5, the independent checks ran on 2026-12-17, the test suites, an exercise of the example and the SZD edition in Chromium and a reviewer with a fresh context who also added a trial slot in a copy, and their findings led to the corrections of commit `a15088f` ([journal](journal.md)). The set-up of an edition by an uninvolved agent from the guide is open. The check `predecessor` is not built, so that the separation changed no behaviour rests on the unit and browser cases, which were adapted to the new paths. Which requirements the code meets beyond its tests is not established, and the [known deviations](specification.md#known-deviations-of-the-starting-state) list what is known.
+Of version 0.2.0, steps 1 to 4 are built. The core lies in the [layout](architecture.md#layout-of-the-core) with its version file and hash list, the SZD edition is a test edition under `test/editions/szd/`, the registry describes marks of any element with value kinds from the schema, the interface speaks English and German, and the poem edition, the knowledge skeleton, the guide, the two edition commands, the README and the changelog are in. Of step 5, the independent checks ran on 2026-12-17, the test suites, an exercise of the example and the SZD edition in Chromium and a reviewer with a fresh context who also added a trial slot in a copy, and their findings led to the corrections of commit `a15088f` ([journal](journal.md)). Two agents who did not know the repository then each set up an edition from the guide alone, and two others edited in them ([journal](journal.md)). The check `predecessor` is not built, so that the separation changed no behaviour rests on the unit and browser cases, which were adapted to the new paths. Which requirements the code meets beyond its tests is not established, and the [known deviations](specification.md#known-deviations-of-the-starting-state) list what is known.
 
 ## Version 0.2.0
 
@@ -40,7 +40,7 @@ Version 0.2.0 is the first finished and tested working state from which a person
 
 Built beyond the four steps, each on a decision of the operator of 2026-12-16 after using the editor, are any further element of the schema beside the set of the edition (TC-EDT-11), parts that replace a paragraph such as the parts of a letter (TC-EDT-12), an (i) beside every proposed or computed value (TC-NFR-06), an overview of the keyboard shortcuts (TC-NFR-07), new documents from a template, empty or from a plain text file (TC-NFR-03), end tags completed in the XML view (TC-FID-04), page images from the facsimile of the TEI file and cells of a table row (TC-FAC-02, TC-EDT-05), a look of its own for a kind of mark through `data-action`, and the corrections from the operator's rehearsal and the account book trial ([journal](journal.md)).
 
-On a later push that the operator gives, the start page and the editor with the poem edition replace the old page at the public address.
+The operator decided on 2026-12-17 that this state and the SZD editor on its core go to their public addresses together.
 
 ## After version 0.2.0
 
@@ -48,6 +48,14 @@ These are proposals from the account book trial, without a decision of the opera
 
 - Marking a whole table row through attributes on `row`, such as `ana="bk:entry"` on the row at the caret, beside wrapping a selection. A booking that runs over several rows cannot be marked as one passage today, because a mark stands wholly in one cell.
 - A panel of the edition beside the document for what the header holds, such as units, a taxonomy and persons, so that a person sees and edits the values that the attributes of the text point to. Whether it becomes a part of the core or a slot of an edition that needs it is open, and units would come only to editions that use them.
+
+The set-up of two editions from the guide on 2026-12-17 raised these needs of the core, also without a decision.
+
+- A slot that hides the facsimile pane for an edition without images, and one that names the view in which a document opens.
+- The text view honours `@join` and can reach empty elements, such as the two empty `w` of a contraction in ParlaMint.
+- The document index counts a page before the first `pb` and takes the title from an element the edition names.
+- A command that validates an example of an encoding with the parser the core ships, since the guide now relies on lxml.
+- Wording of the working state, such as “Ready for acceptance”, for a project that corrects values and has no acceptance.
 
 ## Takeover by szd-teiCrafter
 

@@ -8,7 +8,7 @@
 // elements of the schema to search, and its attributes on request; such an
 // element is written only once the schema allows it at that place.
 
-import { missing, otherEntry, wrapChanges } from "./actions.js";
+import { missing, otherEntry, withAttributes, wrapChanges } from "./actions.js";
 import { TEXT as PLACEMENT } from "./placement.js";
 import { drawnQuote } from "./textview.js";
 import { $, arrowNavigation, renderResults, setStatus } from "./ui.js";
@@ -75,6 +75,8 @@ export function createMarkDialog({ editor, sources, check, tagsOf, onStale, read
   let action = null;
   /** @type {((changes: Record<string, string | null>) => void) | null} */
   let change = null;
+  /** The opening tag a change starts from, "" for a new mark. */
+  let changedTag = "";
   /** @type {ValueEditor[]} */
   let editors = [];
   /** Whether the schema check gave no answer and the person may write without it. */
@@ -101,6 +103,9 @@ export function createMarkDialog({ editor, sources, check, tagsOf, onStale, read
   /** The values that are written: the empty ones are left out. @param {Record<string, string>} attrs */
   const written = (attrs) => Object.fromEntries(Object.entries(attrs).filter(([, v]) => v !== ""));
 
+  /** The values as changes of a tag: an empty one takes its attribute away. @param {Record<string, string>} attrs @returns {Record<string, string | null>} */
+  const asChanges = (attrs) => Object.fromEntries(Object.entries(attrs).map(([n, v]) => [n, v === "" ? null : v]));
+
   /** Where the mark goes: the date part of the selection where the date editor trims it, else the selection. */
   function target() {
     const part = editors.map((e) => e.range?.()).find(Boolean);
@@ -118,7 +123,9 @@ export function createMarkDialog({ editor, sources, check, tagsOf, onStale, read
       return;
     }
     if (status.dataset.state === "error") setStatus(status, "", "");
-    const t = action ? tagsOf(action, written(r.attrs), true) : null;
+    // A change shows the whole tag as it will stand, with the attributes the dialog does not edit.
+    const changed = changedTag && withAttributes(changedTag, asChanges(r.attrs)).tag;
+    const t = changed ? { open: changed, close: `</${action?.element}>` } : action ? tagsOf(action, written(r.attrs), true) : null;
     const { from, to } = target();
     $("mark-preview").textContent = t ? t.open + editor.slice(from, to) + t.close : "";
   }
@@ -154,9 +161,7 @@ export function createMarkDialog({ editor, sources, check, tagsOf, onStale, read
       return false;
     }
     if (change) {
-      /** @type {Record<string, string | null>} */
-      const changes = Object.fromEntries(Object.entries(r.attrs).map(([n, v]) => [n, v === "" ? null : v]));
-      change(changes);
+      change(asChanges(r.attrs));
       return true;
     }
     // The document may have changed while the dialog was open; only apply if the marked text is still where it was.
@@ -224,13 +229,14 @@ export function createMarkDialog({ editor, sources, check, tagsOf, onStale, read
   /**
    * Fills the dialog for an action and opens it, unless it is open already.
    * @param {{ from: number, to: number, text: string, effects?: any[] }} sel @param {LoadedAction} chosen
-   * @param {{ current: Record<string, string>, apply: ((changes: Record<string, string | null>) => void) | null }} [changing]
+   * @param {{ current: Record<string, string>, tag: string, apply: ((changes: Record<string, string | null>) => void) | null }} [changing]
    */
   function show(sel, chosen, changing) {
     pending = sel;
     action = chosen;
     unchecked = false;
     change = changing?.apply ?? null;
+    changedTag = changing?.tag ?? "";
     const current = changing?.current ?? null;
     $("mark-choose").hidden = true;
     $("mark-attribute-row").hidden = true;
@@ -271,7 +277,7 @@ export function createMarkDialog({ editor, sources, check, tagsOf, onStale, read
   /**
    * The editors of an element outside the registry: the attributes it has,
    * and a choice of the others the schema allows, each added on request.
-   * @param {string} element @param {{ current: Record<string, string>, apply: ((changes: Record<string, string | null>) => void) | null }} [changing]
+   * @param {string} element @param {{ current: Record<string, string>, tag: string, apply: ((changes: Record<string, string | null>) => void) | null }} [changing]
    */
   function showOther(element, changing) {
     const schema = reader();

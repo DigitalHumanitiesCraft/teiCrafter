@@ -172,3 +172,6 @@ export function labelReferenceProblems(problems, initial) {
     return { ...problem, inherited: count > 0, message: problem.message + " " + origin };
   }).sort((a, b) => Number(a.inherited) - Number(b.inherited));
 }
+
+/** Whether an attribute of the source points to an xml:id, as `#id` among its pointers. @param {string} text @param {string} id */
+export const pointsTo = (text, id) => new RegExp(`#${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=[\\s"'])`, "u").test(text);

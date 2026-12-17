@@ -7,9 +7,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { checkAgainstSchema, loadActions } from "../../docs/core/js/actions.js";
+import { parseDate } from "../../docs/core/js/dates.js";
+import { describeMark } from "../../docs/core/js/markcard.js";
 import { documentEntries, searchEntries, searchRegister } from "../../docs/core/js/register.js";
+import { pointsTo } from "../../docs/core/js/tei.js";
 import { schemaReader } from "../../docs/core/js/schema.js";
-import { listValue, referenceProblem, valuesProblem } from "../../docs/core/js/valueeditors.js";
+import { identify, listValue, referenceProblem, valuesProblem } from "../../docs/core/js/valueeditors.js";
 
 const INDEX = readFileSync(new URL("../editions/szd/edition/register/szd-persons.json", import.meta.url), "utf8");
 globalThis.fetch = /** @type {any} */ (async () => new Response(INDEX, { status: 200 }));
@@ -113,4 +116,34 @@ test("a reference into a register of the document must name an entry the documen
   const sources = { registers: { people: { label: "Personen des Dokuments", element: "person", name: "persName" } }, authorities: {}, docText: () => POEM };
   assert.equal(referenceProblem(field, "#lucy", sources), "");
   assert.match(referenceProblem(field, "#nobody", sources), /„#nobody“ in @ref verweist auf keinen Eintrag aus Personen des Dokuments/);
+});
+
+test("a reference is named by the register of the document that holds it, also when another one is asked first", async () => {
+  const text = POEM.replace("</standOff>", '<listOrg><org xml:id="cash"><orgName>Cash</orgName></org></listOrg></standOff>');
+  const registers = { persons: { label: "Persons", element: "person", name: "persName" }, accounts: { label: "Accounts", element: "org", name: "orgName" } };
+  const field = /** @type {any} */ ({ name: "ref", registers: ["persons", "accounts"], authorities: {} });
+  const sources = /** @type {any} */ ({ registers, authorities: {}, docText: () => text });
+  assert.equal(await identify(field, "#cash", sources), "Cash | cash");
+  assert.equal(await identify(field, "#lucy", sources), "Lucy | lucy");
+  assert.equal(await identify(field, "#nobody", sources), "nobody");
+});
+
+test("a mark whose xml:id the document points to is changed and not removed", async () => {
+  const text = '<s><w xml:id="w1" lemma="a">a</w><w xml:id="w10">b</w><link target="#w10 #w2"/></s>';
+  assert.equal(pointsTo(text, "w10"), true);
+  assert.equal(pointsTo(text, "w2"), true);
+  assert.equal(pointsTo(text, "w1"), false);
+  const entry = /** @type {any} */ ({ label: "Word", element: "w", fixed: {}, fields: [{ name: "lemma", label: "Lemma", kind: "text", values: [], registers: [], authorities: {} }] });
+  const mark = (/** @type {string} */ id) => /** @type {any} */ ({ name: "w", attrs: ` xml:id="${id}" lemma="a"` });
+  const options = { fallbackTitle: "w", identify: async () => "", pointedAt: (/** @type {string} */ id) => pointsTo(text, id) };
+  const held = await describeMark(mark("w10"), entry, options);
+  assert.equal(held.removable, false);
+  assert.equal(held.changeable, true);
+  assert.match(held.note, /w10/);
+  assert.equal((await describeMark(mark("w1"), entry, options)).removable, true);
+});
+
+test("a month before its day takes the year of the document", () => {
+  for (const [text, when] of [["Dec 31", "1896-12-31"], ["Jan 1st", "1896-01-01"], ["March 4th", "1896-03-04"], ["December", "1896-12"]]) assert.equal(parseDate(text, { year: 1896 })?.when, when, text);
+  assert.equal(parseDate("Dec 31")?.when, undefined);
 });

@@ -4,7 +4,7 @@ Each version has a section with its number, its date and its review state. The r
 
 ## 0.2.0
 
-Release date and review state are entered at release.
+2026-12-17. Review state: built. Independent agents examined the state, and their findings were corrected afterwards, so the corrected state has passed the executable checks and no further independent examination.
 
 The first working state from which a project builds the editor of its edition with a coding agent. On 2026-12-14 the product changed from a general TEI application to an editor core, formed from the editor of the Stefan Zweig Digital edition at its commit `2db102b` ([decision record](knowledge/variant-common-core.md)).
 
@@ -39,6 +39,7 @@ The first working state from which a project builds the editor of its edition wi
 - The executable checks, `npm run unit`, `npm run browser` in Chromium and `npm run fidelity` with its planted normalisations, run in the workflow `.github/workflows/checks.yml` on every push.
 - Each package that changed where or when the editor writes was read before its commit by an LLM agent with a fresh context, and its findings were reproduced and corrected ([journal](knowledge/journal.md)).
 - On 2026-12-17 LLM agents with a fresh context ran the test suites on commit `6691361`, exercised the example and the SZD edition in Chromium and reviewed the state with a trial change of the core in a copy. The faults they found were corrected in commit `a15088f`.
+- On the same day two agents who did not know teiCrafter each built an editor from the [guide](guide.md) alone, for an account book of 1896 and for a corpus with word annotation, and two further agents made three prepared corrections in each in Chromium. An unchanged save kept every byte, and five of the six corrections made in the text view gave the expected file. The sixth lacked an attribute that the registry of that trial edition did not write, and gave the expected file once the registry named it. What misled them in the guide and the core was corrected ([journal](knowledge/journal.md)).
 
 ### Not checked
 

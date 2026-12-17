@@ -254,6 +254,7 @@
     "one": "Ein weiteres Attribut ({attributes}) steht in der XML-Ansicht.",
     "other": "Weitere Attribute ({attributes}) stehen in der XML-Ansicht."
   },
+  "card.pointedAt": "Andere Stellen des Dokuments verweisen auf die xml:id {id}, deshalb lässt sich die Auszeichnung nur in der XML-Ansicht entfernen.",
   "card.outer": "Umgebende Auszeichnung: {title}",
   "menu.other": "Weiteres Element …",
   "menu.otherTip": "Ein anderes Element des Schemas\nWird nur geschrieben, wo TEI es an dieser Stelle erlaubt",

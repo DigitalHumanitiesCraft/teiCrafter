@@ -372,7 +372,7 @@
     pointer-events: none;
     & p { display: flex; align-items: baseline; gap: 0.6rem; font-weight: 600; }
     & p.tooltip-state { display: block; font-weight: 400; opacity: 0.82; }
-    & kbd { margin-inline-start: auto; padding-inline: 0.3rem; border: 1px solid color-mix(in oklch, var(--bg) 45%, transparent); border-radius: 3px; font: inherit; font-weight: 400; font-size: 0.75rem; white-space: nowrap; }
+    & kbd { margin-inline-start: auto; padding-inline: 0.3rem; border: 1px solid color-mix(in oklch, var(--bg) 45%, transparent); border-radius: 3px; background: none; font: inherit; font-weight: 400; font-size: 0.75rem; white-space: nowrap; }
   }
   .app-header button, .pane > .toolbar > button { min-block-size: 2.25rem; }
   .doc-work .count { display: none; }
@@ -718,6 +718,7 @@
     & .toolbar { margin-block-start: var(--space-1); }
   }
   .mark-card-title { font-weight: 600; }
+  .mark-card-line, .mark-card-note { overflow-wrap: anywhere; }
   .mark-card-detail { font-size: 0.9rem; display: flex; flex-direction: column; }
   .mark-card-line[data-unlinked] { color: var(--muted); font-style: italic; }
   .mark-card-label { color: var(--muted); }

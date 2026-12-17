@@ -30,6 +30,16 @@ Nothing open.
 
 Entries older than the five newest are condensed below into one entry per phase, and their full text stands in the [journal archive](journal-archive.md).
 
+## 2026-12-17 | Corrected | Findings of two set-ups from the guide alone
+
+Two agents who did not know the repository each set up an edition from the guide, one for an account of 1896 from the Jane Addams Financial Documents and one for a ParlaMint session with word annotation. Two others then opened each editor in Chromium, saved without an edit and made three corrections with expected files fixed beforehand. Every unchanged save kept its bytes. Five corrections made in the text view gave the expected file, and the sixth did so once the registry of that edition named `ana="bk:when"` under `fixed`.
+
+Corrected in the core. A reference of the form `#id` is named by the register that holds the entry, where the first register of the document had claimed it. A mark whose `xml:id` the document points to is no longer removed from its card. The preview of a change shows the whole tag with the attributes that stay. A month before its day, as in “Dec 31”, is read with the year of the document. Long values wrap in the card. The look at the SZD edition on the same day added that the action menu covered the selection once a suggestion gave it another row, and that the letter of an action was drawn in the colour of its tooltip.
+
+Corrected in the guide. It now covers texts that are already encoded, `enabled`, `required` and `fixed` for existing marks, the slots `textView`, `documentDate` and `dateWords`, another port, unknown rights, how the editor is opened again on another day and how a newer core is fetched. An independent reader had found the last two missing. What needs a decision stands in the [plan](plan.md#after-version-020).
+
+Evidence: the reports of the four agents, the new cases in `test/unit/register.test.mjs` and `test/browser/explanations.test.mjs`, the latter red before its correction.
+
 ## 2026-12-17 | Corrected | Findings of the independent checks of version 0.2.0
 
 Three agents with a fresh context checked the state at `6691361`: one ran the test suites, one exercised the example and the SZD edition in Chromium, and one reviewed the code and the documents and added a trial slot for line numbers in a copy. Commit `a15088f` corrected what they reproduced. A refused file without an open document now gives its reason on the start page, the menu closes the card of a mark, the keyboard starts on an entry of the menu that can be used, the status line names the schema check of a part or a further element while it runs, the shortcuts name the way out of the editor, a search in the document list without a hit says so, the facsimile address field names a scheme other than http and https, and the accessible name of the XML view and the file name of the review log come from the label files. `check-edition` compares the registry also with an annotation document without entries, and `test/serve.mjs` answers a malformed address instead of ending. A flaky browser case had counted the (i) of a suggestion as an entry of the menu and now counts the entries alone.

@@ -92,13 +92,16 @@ export async function serve({ edition = SZD, extra = [], port = 0 } = {}) {
       res.writeHead(404).end();
     }
   });
-  await new Promise((done) => server.listen(port, "127.0.0.1", () => done(undefined)));
+  await new Promise((done, failed) => server.once("error", failed).listen(port, "127.0.0.1", () => done(undefined)));
   const { port: bound } = /** @type {import("node:net").AddressInfo} */ (server.address());
   return { origin: `http://127.0.0.1:${bound}`, close: () => new Promise((done) => server.close(() => done(undefined))) };
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const { values } = parseArgs({ options: { edition: { type: "string", default: DOCS }, port: { type: "string", default: "8000" } } });
-  const { origin } = await serve({ edition: values.edition, port: Number(values.port) });
+  const { origin } = await serve({ edition: values.edition, port: Number(values.port) }).catch((err) => {
+    console.error(err.code === "EADDRINUSE" ? `Port ${values.port} is in use. Choose another one with --port, such as --port 8010.` : err.message);
+    process.exit(1);
+  });
   console.log(`${origin}/ serves docs/core with the edition in ${resolve(values.edition)}`);
 }

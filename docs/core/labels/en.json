@@ -254,6 +254,7 @@
     "one": "One more attribute ({attributes}) is in the XML view.",
     "other": "More attributes ({attributes}) are in the XML view."
   },
+  "card.pointedAt": "Other places in the document point to its xml:id {id}, so only the XML view removes it.",
   "card.outer": "Enclosing mark: {title}",
   "menu.other": "Other element …",
   "menu.otherTip": "Another element of the schema\nWritten only where TEI allows it at this place",

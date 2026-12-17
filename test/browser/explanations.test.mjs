@@ -170,3 +170,42 @@ test("TC-EXP-03 at 360 px the open spots, the check and the menu suggestion expl
     await app.close();
   }
 });
+
+test("the action menu leaves the selected words free, also when the suggestion adds a row to a menu above them, and the tooltip shows the letter of the action", async () => {
+  const bytes = Buffer.from(LETTER, "utf8");
+  for (const viewport of [{ width: 1280, height: 800 }, { width: 360, height: 740 }]) {
+    const app = await openLetter(browser, server.origin, { bytes, name: "o_szd.1207.tei.xml", expected: MANIFEST, device: { viewport } });
+    const { page } = app;
+    try {
+      // A selection low in the editor leaves no room below, so the menu stands above it.
+      await page.evaluate(async () => {
+        const { EditorView } = await import(new URL("core/vendor/codemirror/codemirror.js", location.href).href);
+        const view = EditorView.findFromDOM(/** @type {HTMLElement} */ (document.querySelector(".cm-editor")));
+        const at = view.state.doc.toString().indexOf("Meingast", view.state.doc.toString().indexOf("<body"));
+        view.dispatch({ selection: { anchor: at, head: at + 8 }, effects: EditorView.scrollIntoView(at, { y: "end", yMargin: 4 }) });
+        view.focus();
+      });
+      await page.waitForTimeout(300);
+      await page.keyboard.press("Control+.");
+      await page.waitForSelector("#actions-items [data-suggested]");
+      // An arrow key makes the focus visible, and the tooltip follows it.
+      await page.keyboard.press("ArrowRight");
+      await page.waitForFunction(() => document.querySelector("#tooltip:popover-open kbd")?.textContent);
+      const seen = await page.evaluate(async () => {
+        const { EditorView } = await import(new URL("core/vendor/codemirror/codemirror.js", location.href).href);
+        const view = EditorView.findFromDOM(/** @type {HTMLElement} */ (document.querySelector(".cm-editor")));
+        const at = view.coordsAtPos(view.state.selection.main.from);
+        const menu = /** @type {HTMLElement} */ (document.querySelector("#actions")).getBoundingClientRect();
+        const key = /** @type {HTMLElement} */ (document.querySelector("#tooltip kbd"));
+        const style = getComputedStyle(key);
+        return { free: menu.bottom <= at.top || menu.top >= at.bottom, menu: [menu.top, menu.bottom], at: [at.top, at.bottom], key: key.textContent, same: style.color === style.backgroundColor };
+      });
+      assert.ok(seen.free, `the menu covers the selection: ${JSON.stringify(seen)}`);
+      assert.ok(seen.key);
+      assert.equal(seen.same, false, "the letter has the colour of its ground");
+      assert.deepEqual(app.errors, []);
+    } finally {
+      await app.close();
+    }
+  }
+});

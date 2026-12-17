@@ -43,7 +43,7 @@ import { openSpotsField, openSpotsIn, setOpenSpots } from "./spots.js";
 import { t } from "./labels.js";
 import { scannedFacts } from "./state.js";
 import { createStatus, reportUnhandled } from "./status.js";
-import { documentFacts, pageAtOffset, parseXml } from "./tei.js";
+import { documentFacts, pageAtOffset, parseXml, pointsTo } from "./tei.js";
 import { crossesCell, markName } from "./textview.js";
 import { attachTooltips } from "./tooltip.js";
 import { $, icon, preferences } from "./ui.js";
@@ -617,6 +617,7 @@ const card = createMarkCard({
       fallbackTitle: markName(edition.textView, mark.name),
       identify: (field, value) => identify(field, value, sources),
       other: edition.otherElements && !!registry.reader,
+      pointedAt: (id) => pointsTo(editor.docText(), id),
     }),
   onChange(mark) {
     const action = entryOfMark(mark);
@@ -636,8 +637,8 @@ const card = createMarkCard({
       }
       editor.replace(mark.openFrom, mark.openTo, next.tag);
     };
-    if (action) openMarkDialog(sel, action, { current: attributesOf(tag), apply: change });
-    else openMarkDialog.other(sel, { element: mark.name, current: attributesOf(tag), apply: change });
+    if (action) openMarkDialog(sel, action, { current: attributesOf(tag), tag, apply: change });
+    else openMarkDialog.other(sel, { element: mark.name, current: attributesOf(tag), tag, apply: change });
   },
 });
 

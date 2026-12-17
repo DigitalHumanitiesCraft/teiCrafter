@@ -148,6 +148,8 @@ const rulesFor = (table) => {
   [new RegExp(`${DAY}\\s*ds\\.`, "iu"), (m, ctx) => (ctx?.month ? inferred(when(iso(ctx.year, ctx.month, +m[1]))) : undefined)],
   // 8.Oktober, du 6 Juillet, 25. II, 27.9.: the year of the document
   [new RegExp(`${DAY_NAMED}\\s*${MONTH}`, "iu"), (m, ctx) => !ctx ? undefined : inferred(when(iso(ctx.year, month(m[2]), +m[1])))],
+  // Dec 31, Jan 1st, March 4th
+  [new RegExp(`(?<![\\p{L}])${MONTH}[\\s-]*(\\d{1,2})(?:st|nd|rd|th|d)?(?![\\d\\p{L}])`, "iu"), (m, ctx) => !ctx ? undefined : inferred(when(iso(ctx.year, month(m[1]), +m[2])))],
   [new RegExp(`${DAY}\\s*${ROMAN}`, "iu"), (m, ctx) => !ctx ? undefined : inferred(when(iso(ctx.year, roman(m[2]), +m[1])))],
   [new RegExp(`${DAY}\\s*(\\d{1,2})\\.(?!\\s*\\d)`, "u"), (m, ctx) => !ctx ? undefined : inferred(when(iso(ctx.year, +m[2], +m[1])))],
   // im Herbst, über den Winter

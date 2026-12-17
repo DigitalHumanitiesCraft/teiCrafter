@@ -301,8 +301,11 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
       // What the open spot named stays; a late answer moves nothing under the pointer or the focus.
       if (known) return;
       const settled = !menu.matches(":hover") && !items.includes(/** @type {any} */ (document.activeElement));
-      if (settled) suggest(answer.suggested);
-      else {
+      if (settled) {
+        suggest(answer.suggested);
+        // The suggestion and its (i) can add a row, and a menu above the selection would then cover it.
+        position();
+      } else {
         for (const b of items) b.toggleAttribute("data-suggested", b.dataset.action === answer.suggested);
         marked();
       }

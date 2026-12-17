@@ -122,7 +122,7 @@
         "root": { "type": "string", "minLength": 1 },
         "lineBreak": { "type": "string", "minLength": 1 },
         "pageBreak": { "type": "string", "minLength": 1 },
-        "blocks": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "blocks": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "The elements that stand on lines of their own. The list replaces the one of the core: div, p, head, ab, lg, l, list, item, opener, closer, dateline, salute, signed, postscript, note, table, row and fw." },
         "cells": {
           "type": "array",
           "items": { "type": "string", "minLength": 1 },

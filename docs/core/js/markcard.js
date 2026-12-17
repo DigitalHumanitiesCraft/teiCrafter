@@ -31,23 +31,25 @@ function dateLine(v) {
  * What the card says about a marked passage, from the registry entry it belongs to.
  * @param {import("./textview.js").Mark} mark
  * @param {import("./actions.js").LoadedAction | undefined} entry
- * @param {{ fallbackTitle: string, identify: (field: import("./actions.js").Field, value: string) => Promise<string>, other?: boolean }} options
+ * @param {{ fallbackTitle: string, identify: (field: import("./actions.js").Field, value: string) => Promise<string>, other?: boolean, pointedAt?: (id: string) => boolean }} options
  *   `other` when the card changes and removes a mark of an element the
- *   registry does not describe, with the attributes the schema gives it
+ *   registry does not describe, with the attributes the schema gives it;
+ *   `pointedAt` whether the document points to an xml:id
  * @returns {Promise<Facts>}
  */
-export async function describeMark(mark, entry, { fallbackTitle, identify, other = false }) {
+export async function describeMark(mark, entry, { fallbackTitle, identify, other = false, pointedAt = () => false }) {
   const values = attributesOf(`<${mark.name}${mark.attrs}>`);
+  // Without its element an xml:id other places point to would leave them pointing nowhere.
+  const held = !!values["xml:id"] && pointedAt(values["xml:id"]);
+  const heldNote = held ? t("card.pointedAt", { id: values["xml:id"] }) : "";
   if (!entry) {
     return {
       title: fallbackTitle,
       lines: Object.entries(values).map(([n, v]) => ({ label: `@${n}`, value: v, missing: false })),
-      note: other
-        ? t("card.otherNote", { element: mark.name })
-        : t("card.noActionNote", { element: mark.name }),
+      note: [t(other ? "card.otherNote" : "card.noActionNote", { element: mark.name }), other && heldNote].filter(Boolean).join(" "),
       unlinked: false,
       changeable: other,
-      removable: other,
+      removable: other && !held,
     };
   }
   const gaps = missing(entry, values).flat();
@@ -71,10 +73,10 @@ export async function describeMark(mark, entry, { fallbackTitle, identify, other
   return {
     title: entry.label || fallbackTitle,
     lines,
-    note: extra.length ? t("card.moreAttributes", { count: extra.length, attributes: list(extra.map((n) => `@${n}`)) }) : "",
+    note: [extra.length && t("card.moreAttributes", { count: extra.length, attributes: list(extra.map((n) => `@${n}`)) }), heldNote].filter(Boolean).join(" "),
     unlinked: lines.some((l) => l.missing),
     changeable: entry.fields.length > 0,
-    removable: true,
+    removable: !held,
   };
 }
 
