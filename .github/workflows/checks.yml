@@ -16,6 +16,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # update-core reads the earlier states of the core from the Git history.
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: "24.13.0"
