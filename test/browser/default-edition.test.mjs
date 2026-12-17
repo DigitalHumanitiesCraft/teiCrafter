@@ -83,6 +83,11 @@ test("?doc= opens an XML file under data/ whatever its name ends in, and a refus
     await app.page.goto(`${server.origin}/?doc=data/nichtda.xml`);
     await app.page.waitForSelector("#start-note:not([hidden])");
     assert.equal(await app.page.textContent("#start-note"), "Die Adresse nennt „data/nichtda.xml“. Dokument nicht geladen: Status 404.");
+    // A server that answers a missing path with a page of its own and status 200 gives no document either.
+    await app.page.route("**/data/nichtda.xml", (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html>\n<html><body>Startseite</body></html>" }));
+    await app.page.goto(`${server.origin}/?doc=data/nichtda.xml`);
+    await app.page.waitForFunction(() => /HTML-Seite und kein TEI-Dokument/.test(document.getElementById("start-note")?.textContent ?? ""));
+    assert.equal(await app.page.locator(".cm-content").innerText().then((t) => t.includes("Startseite")), false);
     assert.equal(await app.page.evaluate(() => document.body.hasAttribute("data-empty")), true);
     assert.deepEqual(app.errors, []);
   } finally {

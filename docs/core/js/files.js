@@ -13,6 +13,8 @@ const XML_TYPES = [{ description: "TEI/XML", accept: { "application/xml": [".xml
 const OPEN_TYPES = () => [{ description: t("files.xmlOrText"), accept: { "application/xml": [".xml"], "text/plain": [".txt"] } }];
 /** Whether a file is a plain text, which never opens itself but becomes a new document. @param {string} name */
 const isText = (name) => /\.txt$/i.test(name);
+/** Whether a text begins as an HTML page, as a server may answer for a path it does not find. @param {string} text */
+const isWebPage = (text) => /^\s*(?:(?:<\?[^>]*>|<!--(?:(?!-->)[\s\S])*-->)\s*)*(?:<!doctype\s+html|<html)(?=[\s>])/i.test(text);
 const BOM = "﻿";
 
 /**
@@ -446,20 +448,23 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
   /**
    * @param {ArrayBuffer} bytes
    * @param {{ name: string, path?: string, handle?: any, seen?: string | null }} from
+   * @returns {string} why nothing was opened, "" otherwise
    */
   function open(bytes, from) {
-    if (refuseWhileSaving()) return;
+    if (refuseWhileSaving()) return "";
     let decoded;
     try {
       decoded = decodeXml(bytes, from.name);
+      if (!(onText && isText(from.name)) && isWebPage(decoded.text)) throw new Error(t("files.webPage", { name: from.name }));
     } catch (err) {
-      report("error", t("files.notOpened", { reason: String(err instanceof Error ? err.message : err) }));
-      return;
+      const why = t("files.notOpened", { reason: String(err instanceof Error ? err.message : err) });
+      report("error", why);
+      return why;
     }
     // A text file becomes a new document; its handle is dropped, so nothing is ever written to it.
     if (onText && isText(from.name)) {
       onText(decoded.text, from.name);
-      return;
+      return "";
     }
     generation++;
     // A list request still in flight must not replace this document.
@@ -488,6 +493,7 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
     // the same place, so the notice is handed over to stay above them.
     onOpened(notice);
     if (notice) report("error", notice);
+    return "";
   }
 
   /**
@@ -554,13 +560,12 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
       if (request !== loading) return "";
       if (editor.text !== before && !(await mayDiscard())) return "";
       if (request !== loading) return "";
-      open(bytes, { name: url.split("/").pop() ?? name, path: url });
+      return open(bytes, { name: url.split("/").pop() ?? name, path: url });
     } catch (err) {
       const why = t("files.notLoaded", { reason: String(err instanceof Error ? err.message : err) });
       report("error", why);
       return why;
     }
-    return "";
   }
 
   /**

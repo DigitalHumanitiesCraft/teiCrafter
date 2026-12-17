@@ -2,6 +2,24 @@
 
 Each version has a section with its number, its date and its review state. The review state is one of three words. Built means that agents built the state and the executable checks of the repository pass. Reviewed means in addition that an independent agent with a fresh context examined the state and reports no substantial finding. Validated means in addition that a person named by role and institution accepted the state for a named purpose. Changes of the edition contract, the slots of `docs/edition/edition.js`, the form of `docs/edition/actions.json` and `docs/core/edition.schema.json`, stand apart from internal changes, because an edition repository has to adapt to them.
 
+## 0.3.0
+
+2026-12-17. Review state: built. An independent agent examined the change, and its findings were corrected afterwards, so the corrected state has passed the executable checks and no further independent examination.
+
+### Edition contract
+
+- The menu offers the elements around the caret or the selection whose attributes the registry lists, such as a paragraph, a stanza or a table row, each with the value it has. Choosing one opens the same dialog as the card of a mark and changes only the tag of that element. Every entry that is switched on and has `attributes` gives this in both views, for elements the text view does not draw as marks. An edition whose registry has such entries finds them in the menu without a change of its own.
+- The new key `wraps` of an entry, set to `false`, makes the entry describe only elements the text already holds. The menu then offers it around the caret, in the views it names, and never for wrapping a passage, and no proposal writes it. Such an entry needs `attributes` and takes no `replaces`, `resolves` or `suggest`.
+
+### Changes
+
+- A mark is kept from being removed also where the document points to its `xml:id` through a pointer scheme such as `#range(a,b)`, percent-encoded or with character references.
+- An HTML page is refused as a document on every way a file is opened. A server that answers a missing path with a page of its own and status 200 had that page opened as the document.
+- Changing the values of a mark without a difference writes nothing.
+- A menu that is open while the view changes keeps the entries that do not apply switched off and the focus.
+- A menu opened at the caret no longer shows an empty quotation, and the dialog shortens a long text to its beginning and its end.
+- The example edition gives a stanza the attribute `rhyme`.
+
 ## 0.2.0
 
 2026-12-17. Review state: built. Independent agents examined the state, and their findings were corrected afterwards, so the corrected state has passed the executable checks and no further independent examination.

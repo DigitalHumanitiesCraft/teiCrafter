@@ -38,18 +38,17 @@ Version 0.2.0 is the first finished and tested working state from which a person
 4. A poem edition as the example in `docs/edition/` and `docs/data/` (TC-EDN-08), the guide for building one's own editor, the README and the changelog. The guide is finished when an uninvolved reader can name every step of setting up an edition from it.
 5. An independent review of the whole state, then an uninvolved agent sets up an edition from the guide.
 
-Built beyond the four steps, each on a decision of the operator of 2026-12-16 after using the editor, are any further element of the schema beside the set of the edition (TC-EDT-11), parts that replace a paragraph such as the parts of a letter (TC-EDT-12), an (i) beside every proposed or computed value (TC-NFR-06), an overview of the keyboard shortcuts (TC-NFR-07), new documents from a template, empty or from a plain text file (TC-NFR-03), end tags completed in the XML view (TC-FID-04), page images from the facsimile of the TEI file and cells of a table row (TC-FAC-02, TC-EDT-05), a look of its own for a kind of mark through `data-action`, and the corrections from the operator's rehearsal and the account book trial ([journal](journal.md)).
+Built beyond the four steps, each on a decision of the operator of 2026-12-16 after using the editor, are any further element of the schema beside the set of the edition (TC-EDT-11), parts that replace a paragraph such as the parts of a letter (TC-EDT-12), an (i) beside every proposed or computed value (TC-NFR-06), an overview of the keyboard shortcuts (TC-NFR-07), new documents from a template, empty or from a plain text file (TC-NFR-03), end tags completed in the XML view (TC-FID-04), page images from the facsimile of the TEI file and cells of a table row (TC-FAC-02, TC-EDT-05), a look of its own for a kind of mark through `data-action`, and the corrections from the operator's rehearsal and trial ([journal](journal.md)).
 
 The operator decided on 2026-12-17 that this state and the SZD editor on its core go to their public addresses together.
 
 ## After version 0.2.0
 
-These are proposals from the account book trial, without a decision of the operator.
+Version 0.3.0 adds the attributes of the elements around a place (TC-EDT-13) and corrects two known deviations. The operator decided on 2026-12-17 that a trial edition gives the core general abilities and nothing of its own. A panel for the header of a document and a mark over several rows are therefore left to the edition that needs them.
 
-- Marking a whole table row through attributes on `row`, such as `ana="bk:entry"` on the row at the caret, beside wrapping a selection. A booking that runs over several rows cannot be marked as one passage today, because a mark stands wholly in one cell.
-- A panel of the edition beside the document for what the header holds, such as units, a taxonomy and persons, so that a person sees and edits the values that the attributes of the text point to. Whether it becomes a part of the core or a slot of an edition that needs it is open, and units would come only to editions that use them.
+After version 0.3.0 nothing is built into the core in advance. Work goes on when an edition needs something, and the language corpus trial and the steps to version 1.0 below wait with it.
 
-The set-up of two editions from the guide on 2026-12-17 raised these needs of the core, also without a decision.
+The set-up of two editions from the guide on 2026-12-17 raised these needs of the core, without a decision of the operator. They wait until an edition needs them.
 
 - A slot that hides the facsimile pane for an edition without images, and one that names the view in which a document opens.
 - The text view honours `@join` and can reach empty elements, such as the two empty `w` of a contraction in ParlaMint.
@@ -63,12 +62,12 @@ szd-teiCrafter replaces its editor with a copy of the core and keeps only its ed
 
 ## Trials
 
-Two trial editions test the breadth of the core ([trial editions](derivation.md#trial-editions)). What a trial needs of the core is built before it as a general ability, with small fixtures of its own, and no trial edition is built before its trial.
+Two trial editions test the breadth of the core ([trial editions](derivation.md#trial-editions)). What a trial needs of the core enters it as a general ability, with small fixtures of its own.
 
-- The account book trial needs registers from any list of elements with `xml:id` (TC-REG-02), table cells as a text role (TC-EDT-05) and page images from an opened folder (TC-FAC-01, TC-FAC-02). These abilities are built. An uninvolved agent first makes a dry run on the Jane Addams Financial Documents and records every change of the core it needs. The operator's trial with the Wheaton day book took place on 2026-12-16, and what it found is recorded in [derivation](derivation.md#account-book).
+- The account book trial took place on 2026-12-16 and 2026-12-17, and what it showed stands in [derivation](derivation.md#account-book).
 - The language corpus trial needs selections of complete elements (TC-EDT-03), proposals that set attributes (TC-PRO-01), reading direction and joined elements (TC-EDT-09) and `front` and `back` (TC-EDT-10). An uninvolved agent sets up the ParlaMint session of the Israeli parliament from the guide and makes three edits fixed beforehand.
 
-Each observation of a trial ends as a correction of the guide, a slot, a correction of the core or a recorded rejection, and saving changes only the edits. For the dry run the record fixed on 2026-12-14 holds. The file opens, saving without an edit returns the same bytes, three given annotations yield their expected files and every change of the core is recorded, with the lines of own code and the tool calls beside it. The dry-run file has no facsimile, so the page check of that record waits for the operator's trial.
+Each observation of a trial ends as a correction of the guide, a slot, a correction of the core or a recorded rejection, and saving changes only the edits. The record of a trial shows that the file opens, that saving without an edit returns the same bytes, that given annotations yield their expected files, and which changes of the core it needed.
 
 ## Version 1.0
 

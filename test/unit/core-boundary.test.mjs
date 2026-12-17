@@ -19,7 +19,7 @@ test("the core matches its MANIFEST.sha256", () => {
 });
 
 test("VERSION.json names the version of the core", () => {
-  assert.equal(JSON.parse(readFileSync(join(CORE, "VERSION.json"), "utf8")).version, "0.2.0");
+  assert.equal(JSON.parse(readFileSync(join(CORE, "VERSION.json"), "utf8")).version, "0.3.0");
 });
 
 test("only js/boot.js imports the edition, and no file of the core names an edition or its services", () => {

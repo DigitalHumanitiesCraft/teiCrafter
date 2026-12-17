@@ -1,0 +1,56 @@
+// The elements around a place whose attributes the registry edits: a table
+// row, a paragraph or a stanza stands in the text already, so it is found
+// from the caret or the selection and its tag is changed, without a new
+// element around anything. An element drawn as a mark has its card
+// (js/markcard.js) and is not among them.
+
+import { attributesOf, entryFor } from "./actions.js";
+import { scan } from "./lib/xmlscan.js";
+
+/**
+ * @typedef {import("./actions.js").LoadedAction} LoadedAction
+ * @typedef {{ entry: LoadedAction, attrs: Record<string, string>, openFrom: number, openTo: number, closeFrom: number, closeTo: number }} Around
+ *   an element around a place, the registry entry that describes it, its
+ *   attribute values and the positions of its tags
+ */
+
+/**
+ * The elements that hold a whole selection and have an entry with attributes
+ * to edit, the innermost first and at most one for each entry. A text the
+ * scanner cannot read to its end, or whose tags do not match, gives none,
+ * since an end tag could then belong to another element.
+ * @param {string} text @param {number} from @param {number} to
+ * @param {LoadedAction[]} actions all entries: the most specific one describes an element, also where it is switched off
+ * @param {(element: string) => boolean} isMark whether the text view draws an element as a mark
+ * @returns {Around[]}
+ */
+export function elementsAround(text, from, to, actions, isMark) {
+  const usable = (/** @type {LoadedAction} */ a) => a.enabled && !a.refused && a.fields.length > 0 && !a.replaces && !isMark(a.element);
+  if (!actions.some(usable)) return [];
+  const s = scan(text);
+  if (s.error) return [];
+  /** @type {import("./lib/xmlscan.js").Token[]} */
+  const stack = [];
+  /** @type {Around[]} */
+  const found = [];
+  for (const token of s.tokens) {
+    if (token.kind === "start") stack.push(token);
+    if (token.kind !== "end") continue;
+    const open = stack.pop();
+    if (open?.name !== token.name) return [];
+    if (open.to > from || token.from < to) continue;
+    const attrs = attributesOf(text.slice(open.from, open.to));
+    const entry = entryFor(actions, open.name, attrs, stack.at(-1)?.name ?? "");
+    if (entry && usable(entry) && !found.some((f) => f.entry === entry)) found.push({ entry, attrs, openFrom: open.from, openTo: open.to, closeFrom: token.from, closeTo: token.to });
+  }
+  return found;
+}
+
+/** How much of a value a menu entry shows. */
+const SHOWN = 40;
+
+/** The values an element has for the attributes of its entry, as a menu entry names them, or "". @param {Around} around */
+export function valuesShown({ entry, attrs }) {
+  const all = entry.fields.flatMap((f) => (attrs[f.name]?.trim() ? [f.values.find((v) => v.value === attrs[f.name])?.label ?? attrs[f.name]] : [])).join(", ");
+  return all.length > SHOWN ? `${all.slice(0, SHOWN - 1)}…` : all;
+}

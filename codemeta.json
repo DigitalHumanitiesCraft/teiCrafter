@@ -3,7 +3,7 @@
   "@type": "SoftwareSourceCode",
   "name": "teiCrafter",
   "description": "Editor core for TEI XML that runs in the browser as static files and saves a document so that it differs from the opened file only where a person edited it. An edition project builds its own editor from the core with a coding agent and adapts only its edition folder. Research preview.",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "codeRepository": "https://github.com/DigitalHumanitiesCraft/teiCrafter",
   "programmingLanguage": "JavaScript",
   "runtimePlatform": "Web browser",
@@ -21,5 +21,5 @@
     }
   ],
   "license": "https://spdx.org/licenses/MIT",
-  "dateModified": "2026-12-16"
+  "dateModified": "2026-12-17"
 }

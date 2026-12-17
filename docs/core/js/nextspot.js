@@ -12,14 +12,16 @@ import { t } from "./labels.js";
  *   registry: { actions: import("./actions.js").LoadedAction[], openWork: import("./state.js").Detector[] },
  *   views: ReturnType<typeof import("./views.js").createViews>,
  *   menu: ReturnType<typeof import("./menu.js").createActionMenu>,
+ *   around: (from: number, to: number) => boolean,
  *   card: () => ReturnType<typeof import("./markcard.js").createMarkCard>,
  *   review: () => ReturnType<typeof import("./review.js").createReview>,
  *   reading: boolean,
  *   report: (state: "ok" | "error" | "", message: string) => void,
- * }} options card and review are created after this module and asked for
+ * }} options `around` says whether the menu offers the element whose
+ *   content is the given range, card and review are created after this module and asked for
  *   when a spot is gone to
  */
-export function createNextSpot({ editor, checks, registry, views, menu, card, review, reading, report }) {
+export function createNextSpot({ editor, checks, registry, views, menu, around, card, review, reading, report }) {
   /** What the menu says for a kind of open work without a usable action. @param {import("./state.js").Detector | undefined} kind */
   function openRuleNote(kind) {
     const action = registry.actions.find((a) => a.resolves?.kind === kind?.key);
@@ -78,9 +80,11 @@ export function createNextSpot({ editor, checks, registry, views, menu, card, re
     }
     if (next.key === "unlinked") {
       // A missing value is given through the card of the mark, which the text
-      // view opens; the XML view names the way there.
+      // view opens; the XML view names the way there. An element without a
+      // card, as a table row, stands in the menu with its attributes.
       const mark = views.tv?.markAt(editor.state, next.from) ?? null;
       if (mark && views.mode === "text") card().openWithFocus(mark);
+      else if (around(next.from, next.to)) menu.open(true);
       else menu.open(true, t("next.cardInTextView", { kind: kind?.label ?? "" }));
       return true;
     }

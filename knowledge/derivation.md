@@ -33,7 +33,7 @@ teiCrafter
 
 Editions on the core, each in a repository of its own
   szd-teiCrafter        runs on the core of version 0.2.0
-  account book          trial edition, built by the operator from the guide
+  account book          trial edition, set up from the guide and not kept
   language corpus       trial edition
   hersch-teiCrafter     after version 1.0
 
@@ -69,24 +69,15 @@ An account book and a language corpus are set up as editions without rebuilding 
 
 ### Account book
 
-The operator builds an editor for the Laban Morey Wheaton Day Book in person, as a user with a coding agent and the guide ([project](project.md#the-account-book-trial)). It was published by the DEPCHA project (Digital Edition Publishing Cooperative for Historical Accounts), whose TEI the operator knows. The developers of the core do not build this edition beforehand.
+Two editions of account books were set up from the guide, one by the operator with a coding agent of another provider and one by an agent that did not know the repository, both with the core copy unchanged. They served the trial and are not kept in this repository. What the material asks of the core holds beyond account books.
 
-- The day book is four TEI files of the order of a megabyte each, with CRLF line endings. Each carries a large header with a person register, a commodity taxonomy and unit definitions.
-- The body is tables whose rows are bookings and whose cells hold a name, a date or a measure. The meaning of a row or cell stands in `@ana` with the prefix `bk:`, and commodities, units and quantities in `@commodity`, `@unit` and `@quantity`. Persons are referenced to the register inside the same file.
-- Some references point to nothing in the file, among them account numbers in `cell/@corresp` and a unit `_`.
-- The page images are local JPEG files, with no IIIF service.
-- The context file of the collection and the DEPCHA imprint state CC BY 4.0, and the TEI files state no licence of their own. The rights of the scans are not stated and are clarified before an image is shown publicly.
-- How totals relate to their rows is open. A naive rule that compares each amount with the rows since the previous amount matched only a minority of cases, so the rule is established with someone who knows the source.
-
-On 2026-12-16 the operator had a coding agent of another provider build the Wheaton editor from the guide. The agent converted both volumes into valid TEI without losing a character and set up a registry after the bookkeeping vocabulary of DEPCHA with persons, commodities, services, money, transactions, debit, credit and dates, with the core copy unchanged. Its report and the operator's own recording named these needs.
-
-- Each line of the transcription became a row, so an entry over several rows could not be marked as one transaction. The guide now asks first what one unit of the material is.
-- An attribute set on the enclosing structural element, such as `ana` on the row at the caret, beside wrapping a selection. Proposed for after version 0.2.0 ([plan](plan.md#after-version-020)).
-- A panel for the header of the edition, with units, taxonomy and persons. Proposed for after version 0.2.0.
-- A look of its own for one kind of mark, now given by `data-action` and a stylesheet of the edition, an edition's own `index.html` served by `test/serve.mjs`, a day named alone completed from the date before it, and a note in the guide that a reference `#ID` needs an element with that `xml:id` in the same file. These went into version 0.2.0.
-- A selection over several cells cannot be marked, and the editor now says why. The tidier list of authority results and the feedback for a search without a hit went into version 0.2.0 as well.
-
-An earlier dry run by an uninvolved agent uses `jafd_1896.xml` of the Jane Addams Financial Documents, also published by DEPCHA under CC BY 4.0, so that the operator's trial stays unspoilt. It follows the same encoding on a small scale and has no facsimile.
+- The unit of the material can run over several lines of the transcription, as a booking over several rows. An attribute holds for one element, so the unit needs an element of its own. The guide asks first what one unit is.
+- Elements that stand in the text from the start, such as rows and cells, need attributes without a new element around anything (TC-EDT-13).
+- A mark stands wholly in one cell, and the editor says why a selection over several cells cannot be marked (TC-EDT-05).
+- Persons, units and taxonomies stand in the header of the same file, so a register is read from any list of elements with `xml:id` (TC-REG-02). A panel for editing such a header is left to the edition that needs it.
+- One element serves several kinds of mark told apart by an attribute such as `@ana`, so an entry names fixed values and a mark carries `data-action` for a look of its own.
+- Page images lie beside the document as files, without an IIIF service (TC-FAC-01, TC-FAC-02).
+- Whether totals match their rows follows a rule of the single source and belongs to the edition.
 
 ### Language corpus
 

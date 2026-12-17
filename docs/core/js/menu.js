@@ -56,6 +56,7 @@ function insideReference(text, pos) {
  *   spotAction?: () => string | null,
  *   onOther?: (sel: { from: number, to: number, text: string }) => void,
  *   parts?: { at: (from: number, to: number) => { fits: boolean, restore: boolean }, onPart: (action: import("./actions.js").LoadedAction) => void, onRestore: () => void },
+ *   around?: { at: (from: number, to: number) => { id: string, label: string, element: string, key: string, value: string }[], onChoose: (id: string) => void },
  *   onShow?: () => void,
  * }} options `onDialog` opens the annotation dialog of an action, `onNext` selects
  * the next open spot, `report` names a refusal in a calm tone, `markupNote`
@@ -69,9 +70,11 @@ function insideReference(text, pos) {
  * the last entry when given, `parts` says whether the selection is a whole
  * paragraph a part may replace or lies in a part, and writes or restores one;
  * the parts of the registry form a group of their own after the passages,
- * shown only while it applies; `onShow` is called whenever the menu appears
+ * shown only while it applies; `around` names the elements around the
+ * selection or the caret whose attributes the registry edits, each with the
+ * value it has, and opens the attributes of one; `onShow` is called whenever the menu appears
  */
-export function createActionMenu({ editor, onDialog, onNext, report, markupNote, lineBreak, match, spotAction = () => null, onOther, parts, onShow = () => {} }) {
+export function createActionMenu({ editor, onDialog, onNext, report, markupNote, lineBreak, match, spotAction = () => null, onOther, parts, around, onShow = () => {} }) {
   const menu = $("actions");
   const box = $("actions-items");
   /** @type {import("./actions.js").LoadedAction[]} */
@@ -94,15 +97,22 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
   const partGroup = Object.assign(document.createElement("span"), { className: "actions-group", hidden: true });
   partGroup.setAttribute("role", "group");
   partGroup.setAttribute("aria-label", PARTS.group);
+  /** The elements around the selection, built anew whenever the menu opens. @type {HTMLButtonElement[]} */
+  let aroundItems = [];
+  const aroundGroup = Object.assign(document.createElement("span"), { className: "actions-group", hidden: true });
+  aroundGroup.setAttribute("role", "group");
+  aroundGroup.setAttribute("aria-label", t("around.group"));
   /** Every entry in the order of the arrow keys. */
-  const entries = () => [...items, ...partItems, restore, ...(other ? [other] : [])].filter((b) => !b.hidden);
+  const entries = () => [...items, ...partItems, restore, ...aroundItems, ...(other ? [other] : [])].filter((b) => !b.hidden);
   /** The entry the keyboard starts on, or the menu itself where every entry is disabled. */
   const firstEnabled = () => entries().find((b) => !b.disabled) ?? menu;
   /** How the suggestion comes about, shown while an entry is suggested; Tab reaches it, the arrow keys pass it. */
   const why = explanation(WORDS.suggestion.topic, WORDS.suggestion.text);
   const draw = () => {
     partGroup.replaceChildren(...partItems, restore);
-    box.replaceChildren(...items, partGroup, ...(other ? [other] : []), why);
+    aroundGroup.replaceChildren(...aroundItems);
+    aroundGroup.hidden = !aroundItems.length;
+    box.replaceChildren(...items, partGroup, aroundGroup, ...(other ? [other] : []), why);
     marked();
   };
   const marked = () => {
@@ -135,6 +145,7 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
    */
   function setActions(list) {
     actions = list;
+    const focused = /** @type {HTMLElement | null} */ (menu.hidden || !menu.contains(document.activeElement) ? null : document.activeElement);
     const button = (/** @type {import("./actions.js").LoadedAction} */ a) => {
       const b = Object.assign(document.createElement("button"), { type: "button" });
       b.setAttribute("role", "menuitem");
@@ -145,11 +156,34 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
       b.dataset.tip = `${a.label}\n${t("menu.keyTip", { key: a.key.toUpperCase() })}`;
       return b;
     };
-    items = list.filter((a) => !a.replaces).map(button);
+    items = list.filter((a) => !a.replaces && a.wraps !== false).map(button);
     partItems = parts ? list.filter((a) => a.replaces).map(button) : [];
     draw();
-    $("actions-empty").hidden = entries().length > 0;
+    $("actions-empty").hidden = actions.length > 0 || !!other;
+    // The view may change while the menu is open: the new entries follow the
+    // selection as the old ones did, and the focus stays.
+    if (!menu.hidden) {
+      allow(refusal());
+      if (focused) (entries().find((b) => !b.disabled && b.dataset.action === focused.dataset.action && b.dataset.around === focused.dataset.around) ?? menu).focus();
+    }
     showLetters();
+  }
+
+  /** Switches the entries that mark a passage off where the selection is refused; a part and an element around the place need no passage. @param {string} refused */
+  function allow(refused) {
+    for (const b of entries()) b.disabled = !!refused && !aroundItems.includes(b) && !partItems.includes(b) && b !== restore;
+  }
+
+  /** Offers the elements around a selection. @param {number} from @param {number} to */
+  function findAround(from, to) {
+    aroundItems = (around?.at(from, to) ?? []).map((a) => {
+      const b = Object.assign(document.createElement("button"), { type: "button", textContent: a.value ? t("around.item", { label: a.label, value: a.value }) : t("around.itemEmpty", { label: a.label }) });
+      b.setAttribute("role", "menuitem");
+      b.dataset.around = a.id;
+      b.dataset.tip = t("around.tip", { element: a.element }) + (a.key ? `\n${t("menu.keyTip", { key: a.key.toUpperCase() })}` : "");
+      return b;
+    });
+    draw();
   }
 
   /**
@@ -225,10 +259,21 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
     for (const b of partItems) b.hidden = !place.fits;
     restore.hidden = !place.restore;
     partGroup.hidden = !place.fits && !place.restore;
+    const { text } = editor.selection();
+    // A click while reading asks for nothing; from the keyboard the caret is enough.
+    if (withFocus || text.trim()) findAround(selFrom, selTo);
+    else {
+      aroundItems = [];
+      draw();
+    }
     // A whole paragraph may hold marks and breaks a passage may not, and a part
-    // is restored from the caret; the parts stay offered and only the passages follow the rule for marks.
+    // is restored and an element around it is changed from the caret; these stay
+    // offered and only the passages follow the rule for marks. A refused
+    // selection still says why, also where an element stands around it.
     const passages = refusal();
-    const problem = place.fits || place.restore ? "" : passages;
+    const elsewhere = place.fits || place.restore;
+    const near = withFocus && aroundItems.length > 0;
+    const problem = elsewhere || (near && passages === "empty") ? "" : passages;
     // A pointer selection across markup is ordinary while reading; the menu
     // stays closed without a message, which only an explicit request gets.
     if (problem === "empty" || (problem && !withFocus)) {
@@ -237,27 +282,33 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
       if (problem === t("textview.cellSelection")) report(problem);
       return !!problem;
     }
+    if (!problem && !entries().length && actions.length) {
+      if (!withFocus) {
+        menu.hidden = true;
+        return false;
+      }
+      note ||= t("menu.nothingHere");
+    }
     if (problem) report(problem);
     // A refused keyboard request still opens the menu, with its actions
     // disabled, so the action letter typed next lands there instead of
     // replacing the selected text.
     if (problem) note = problem;
-    for (const b of entries()) b.disabled = !!problem;
-    // Where a part applies, the passages follow the rule for marks as before.
-    if (place.fits || place.restore) for (const b of items) b.disabled = !!passages;
+    allow(passages);
     // The marked text is quoted in the menu, so the judgement is made on what is
     // actually selected even where the menu covers part of the line.
-    const { from, to, text } = editor.selection();
-    const matched = note || !text.trim() ? null : ask(text);
+    const { from, to } = editor.selection();
+    const matched = note || passages ? null : ask(text);
     const mine = ++opening;
     enterWaits = false;
     // The text view quotes what it draws, without markers; the XML view the source.
     const quoted = drawnQuote(editor.state, from, to) ?? text;
     $("actions-quote").textContent = t("common.quoted", { text: quoted.length > 90 ? `${quoted.slice(0, 87)}…` : quoted });
+    $("actions-quote").hidden = !quoted.trim();
     $("actions-note").textContent = note;
     $("actions-note").hidden = !note;
     // An open spot names its action at once; else the patterns answer, usually within moments.
-    const known = note ? null : spotAction();
+    const known = note || passages ? null : spotAction();
     suggest(known);
     menu.hidden = false;
     onShow();
@@ -338,7 +389,11 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
   async function run(id) {
     if (running) return;
     const part = partItems.find((b) => b.dataset.action === id);
-
+    if (around && actions.find((a) => a.id === id)?.wraps === false) {
+      close(false);
+      around.onChoose(id);
+      return;
+    }
     if (part && parts) {
       close(false);
       parts.onPart(/** @type {import("./actions.js").LoadedAction} */ (actions.find((a) => a.id === id)));
@@ -401,6 +456,10 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
   menu.addEventListener("click", (/** @type {MouseEvent} */ e) => {
     const b = /** @type {HTMLElement} */ (e.target).closest("button");
     if (b?.dataset.action) run(b.dataset.action);
+    else if (b?.dataset.around && around) {
+      close(false);
+      around.onChoose(b.dataset.around);
+    }
     else if (b && b === restore && parts) {
       close(false);
       parts.onRestore();

@@ -33,6 +33,8 @@ const OTHER = {
     return t("other.checking");
   },
 };
+/** A text as the dialog shows it: of a long one, as a whole stanza or table row, its beginning and its end. @param {string} text */
+const shortened = (text) => (text.length > 240 ? `${text.slice(0, 150)} … ${text.slice(-60)}` : text);
 /** How many elements a search shows at most. */
 const SHOWN = 40;
 
@@ -127,7 +129,7 @@ export function createMarkDialog({ editor, sources, check, tagsOf, onStale, read
     const changed = changedTag && withAttributes(changedTag, asChanges(r.attrs)).tag;
     const t = changed ? { open: changed, close: `</${action?.element}>` } : action ? tagsOf(action, written(r.attrs), true) : null;
     const { from, to } = target();
-    $("mark-preview").textContent = t ? t.open + editor.slice(from, to) + t.close : "";
+    $("mark-preview").textContent = t ? t.open + shortened(editor.slice(from, to)) + t.close : "";
   }
 
   /** A required reference that may be left for later, whose absence the button "without link" writes. */
@@ -241,7 +243,7 @@ export function createMarkDialog({ editor, sources, check, tagsOf, onStale, read
     $("mark-choose").hidden = true;
     $("mark-attribute-row").hidden = true;
     $("mark-title").textContent = chosen.label;
-    $("mark-text").textContent = drawnQuote(editor.state, sel.from, sel.to) || sources.searchText(sel.text);
+    $("mark-text").textContent = shortened(drawnQuote(editor.state, sel.from, sel.to) || sources.searchText(sel.text));
     $("mark-apply").textContent = change ? t("mark.change") : t("mark.apply");
     $("mark-unlinked").hidden = !linkLater();
     setStatus(status, "", "");
@@ -364,7 +366,7 @@ export function createMarkDialog({ editor, sources, check, tagsOf, onStale, read
     unchecked = false;
     editors = [];
     $("mark-title").textContent = OTHER.title;
-    $("mark-text").textContent = drawnQuote(editor.state, sel.from, sel.to) || sources.searchText(sel.text);
+    $("mark-text").textContent = shortened(drawnQuote(editor.state, sel.from, sel.to) || sources.searchText(sel.text));
     $("mark-fields").replaceChildren();
     $("mark-preview").textContent = "";
     $("mark-apply").textContent = t("mark.apply");

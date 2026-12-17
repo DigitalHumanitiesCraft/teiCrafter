@@ -114,7 +114,7 @@ test("TC-PRT-02 the salutation before the date line is refused with the remedy, 
     // Part of a paragraph: the parts are not offered, and their key says why.
     await selectText(page, "Liebe Frau");
     await page.keyboard.press("Control+.");
-    assert.ok(await page.locator("#actions-items .actions-group").isHidden());
+    assert.ok(await page.locator("#actions-items .actions-group[aria-label='Teile']").isHidden());
     await page.keyboard.press("a");
     await page.waitForFunction(() => /ganzen Text des Absatzes/.test(document.getElementById("xml-status")?.textContent ?? ""));
     assert.equal(await editorText(page), LETTER);

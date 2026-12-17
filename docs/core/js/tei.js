@@ -2,6 +2,7 @@
 // here knows about a particular edition; its specifics live in the edition.
 
 import { xml } from "../vendor/codemirror/codemirror.js";
+import { decodeValue } from "./lib/escape.js";
 import { t } from "./labels.js";
 
 const TEI_NS = "http://www.tei-c.org/ns/1.0";
@@ -173,5 +174,32 @@ export function labelReferenceProblems(problems, initial) {
   }).sort((a, b) => Number(a.inherited) - Number(b.inherited));
 }
 
-/** Whether an attribute of the source points to an xml:id, as `#id` among its pointers. @param {string} text @param {string} id */
-export const pointsTo = (text, id) => new RegExp(`#${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=[\\s"'])`, "u").test(text);
+/** The attribute values of a text; a value that is none only keeps a mark that could go. */
+const VALUES = /=\s*(?:"([^"<]*)"|'([^'<]*)')/g;
+const percentDecoded = (/** @type {string} */ pointer) => {
+  try {
+    return decodeURIComponent(pointer);
+  } catch {
+    // A % that starts no escape stands for itself.
+    return pointer;
+  }
+};
+
+/**
+ * Whether the source points to an xml:id: as `#id` in a list of pointers,
+ * also percent-encoded or with character references, or as an argument of a
+ * pointer scheme such as `#range(a,b)`. Where it is unclear whether an
+ * argument names an id, it counts, since the answer keeps a mark from being
+ * removed.
+ * @param {string} text @param {string} id
+ */
+export function pointsTo(text, id) {
+  for (const [, double, single] of text.matchAll(VALUES)) {
+    const value = decodeValue(double ?? single);
+    if (!value.includes("#")) continue;
+    const pointers = value.split(/\s+/).map(percentDecoded);
+    if (pointers.some((p) => p.includes("#") && p.slice(p.indexOf("#") + 1) === id)) return true;
+    if (/#[A-Za-z][\w-]*\(/.test(value) && pointers.join(" ").split(/[\s,()'"/@=[\]#]+/).includes(id)) return true;
+  }
+  return false;
+}

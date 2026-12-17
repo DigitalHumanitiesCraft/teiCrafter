@@ -146,7 +146,7 @@ test("update-core: an unchanged copy is replaced, a file of the older core is re
     appendFileSync(join(target, "js", "ui.js"), "// older\n");
     const older = manifestOf(target);
     writeFileSync(join(target, "MANIFEST.sha256"), older);
-    const known = new Map([["0.2.0", new Set([older])]]);
+    const known = new Map([[JSON.parse(readFileSync(join(CORE, "VERSION.json"), "utf8")).version, new Set([older])]]);
     const { ok, lines } = updateCore(dir, { known });
     assert.ok(ok, lines.join("\n"));
     assert.match(lines.join("\n"), /2 removed/);

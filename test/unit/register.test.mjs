@@ -133,6 +133,10 @@ test("a mark whose xml:id the document points to is changed and not removed", as
   assert.equal(pointsTo(text, "w10"), true);
   assert.equal(pointsTo(text, "w2"), true);
   assert.equal(pointsTo(text, "w1"), false);
+  // Pointer schemes, percent-encoding and character references name an id as well.
+  for (const target of ["#range(w1,w10)", "#string-range(w1, 0, 2)", "other.xml#left(w1)", "#%771", "#&#119;1", "#w0 #match(w1,'a')", "#range(a,b) #w1", "#w0&#x20;#w1", "#w0&#xA;#w1", "&#35;w1", "#xpath(id('w1'))"]) assert.equal(pointsTo(`<link target="${target}"/>`, "w1"), true, target);
+  for (const target of ["#range(w10,w11)", "#w1.2", "#w1%20", "#50%", "w1"]) assert.equal(pointsTo(`<link target="${target}"/>`, "w1"), false, target);
+  assert.equal(pointsTo('<ref target="#stra%C3%9Fe"/>', "straße"), true);
   const entry = /** @type {any} */ ({ label: "Word", element: "w", fixed: {}, fields: [{ name: "lemma", label: "Lemma", kind: "text", values: [], registers: [], authorities: {} }] });
   const mark = (/** @type {string} */ id) => /** @type {any} */ ({ name: "w", attrs: ` xml:id="${id}" lemma="a"` });
   const options = { fallbackTitle: "w", identify: async () => "", pointedAt: (/** @type {string} */ id) => pointsTo(text, id) };

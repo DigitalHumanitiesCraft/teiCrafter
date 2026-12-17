@@ -54,7 +54,7 @@ test("TC-EDN-08 the poem edition offers lg, l and persName and nothing else, and
     await selectText(page, "Beside the springs of Dove,");
     await page.keyboard.press("Control+.");
     await page.waitForSelector("#actions:not([hidden])");
-    assert.deepEqual(await menuEntries(page), ["Stanza", "Verse line", "Person"]);
+    assert.deepEqual(await menuEntries(page), ["Stanza", "Verse line", "Person", "Verse line: 2", "Stanza: not set"]);
     assert.equal(await page.locator("#actions [data-other]").count(), 0);
     await page.keyboard.press("Escape");
 
@@ -74,12 +74,12 @@ test("TC-EDN-08 the poem edition offers lg, l and persName and nothing else, and
     assert.deepEqual((await page.locator("#actions-list li").allInnerTexts()).map((t) => /<(\w+)>/.exec(t)?.[1]), ["lg", "l", "persName"]);
     await page.keyboard.press("Escape");
 
-    // Text view: only the person is an action, and the only mark is Lucy, whose card names her.
+    // Text view: only the person is an action, beside the line and the stanza that stand around the text, and the only mark is Lucy, whose card names her.
     await page.click("#view-text");
     await selectText(page, "Beside the springs of Dove,");
     await page.keyboard.press("Control+.");
     await page.waitForSelector("#actions:not([hidden])");
-    assert.deepEqual(await menuEntries(page), ["Person"]);
+    assert.deepEqual(await menuEntries(page), ["Person", "Verse line: 2", "Stanza: not set"]);
     await page.keyboard.press("Escape");
     const marks = page.locator(".cm-content .tv-mark");
     assert.equal(await marks.count(), 1);
@@ -103,6 +103,158 @@ test("TC-EDN-08 the poem edition offers lg, l and persName and nothing else, and
     assert.equal(await page.locator("#mark-ref-status").innerText(), "");
     await page.click("#mark-cancel");
     assert.equal(await editorText(page), POEM.toString("utf8"));
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("TC-EDT-13 the stanza around the caret gets its attribute in the text view, changes only its tag in one undo step, and loses it again", async () => {
+  const app = await openEditor(browser, server.origin, { path: "/?doc=data/wordsworth-song.tei.xml", expected: [] });
+  try {
+    const { page } = app;
+    const poem = POEM.toString("utf8");
+    const rhymed = poem.replace('<lg type="stanza">', '<lg type="stanza" rhyme="abab">');
+    await page.waitForFunction(() => document.getElementById("doc-meta")?.textContent?.startsWith("wordsworth-song.tei.xml"));
+    await page.click("#view-text");
+    const choose = async (/** @type {string} */ entry) => {
+      await caretAt(page, "springs of Dove", 3);
+      await page.keyboard.press("Control+.");
+      await page.waitForSelector("#actions:not([hidden])");
+      assert.ok(await page.isHidden("#actions-quote"), "a caret quotes nothing");
+      assert.ok(await page.locator("#actions [data-action='person']").isDisabled(), "a caret holds no text to mark");
+      await page.locator("#actions [data-around='stanza']", { hasText: entry }).click();
+      await page.waitForSelector("#mark-dialog[open]");
+    };
+    await choose("Stanza: not set");
+    assert.match(await page.locator("#mark-text").innerText(), /^She dwelt .* very few to love\.$/);
+    await page.fill("#mark-rhyme", "abab");
+    await page.click("#mark-apply");
+    assert.equal(await editorText(page), rhymed);
+    await page.keyboard.press("Control+z");
+    assert.equal(await editorText(page), poem);
+    await page.keyboard.press("Control+y");
+    await choose("Stanza: abab");
+    await page.click("#mark-apply");
+    assert.equal(await editorText(page), rhymed, "applied without a change nothing is written");
+    await choose("Stanza: abab");
+    await page.fill("#mark-rhyme", "abcb");
+    await page.click("#mark-apply");
+    assert.equal(await editorText(page), rhymed.replace("abab", "abcb"));
+    await choose("Stanza: abcb");
+    await page.fill("#mark-rhyme", "");
+    await page.click("#mark-apply");
+    assert.equal(await editorText(page), poem);
+    // A click while reading opens no menu.
+    await page.locator(".cm-line", { hasText: "Beside the springs" }).click();
+    await page.waitForTimeout(200);
+    assert.ok(await page.isHidden("#actions"));
+    // A selection across markup is refused with its reason, and the stanza around it stays offered.
+    await page.click("#view-xml");
+    const person = poem.slice(poem.lastIndexOf("<persName"), poem.lastIndexOf("</persName>") + 11);
+    await selectText(page, person, 0, person.length - 3);
+    await page.keyboard.press("Control+.");
+    await page.waitForSelector("#actions:not([hidden])");
+    assert.notEqual(await page.locator("#actions-note").innerText(), "");
+    assert.ok(await page.locator("#actions [data-action='person']").isDisabled());
+    assert.ok(await page.locator("#actions [data-around='stanza']").isEnabled());
+    await page.keyboard.press("Escape");
+    // F8 on a person without a reference names the way to its card in the XML view, although a stanza stands around it.
+    await caretAt(page, " ref=\"#lucy\"");
+    await selectText(page, " ref=\"#lucy\"");
+    await page.keyboard.press("Delete");
+    await page.keyboard.press("F8");
+    await page.waitForSelector("#actions-note:not([hidden])");
+    assert.match(await page.locator("#actions-note").innerText(), /text view/i);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("a menu that is open while the view changes keeps its entries in step with the selection and the focus", async () => {
+  const app = await openLetter(browser, server.origin, { bytes: POEM, name: "wordsworth-song.tei.xml", expected: [] });
+  try {
+    const { page } = app;
+    await caretAt(page, "springs of Dove", 3);
+    await page.keyboard.press("Control+.");
+    await page.waitForSelector("#actions:not([hidden])");
+    const person = page.locator("#actions [data-action='person']");
+    assert.ok(await person.isDisabled());
+    // The button alone is pressed, without the pointer that would close the menu first.
+    await page.evaluate(() => document.getElementById("view-text")?.click());
+    await page.waitForFunction(() => !document.querySelector("#actions [data-action='line']"));
+    if (await page.isVisible("#actions")) {
+      assert.ok(await person.isDisabled(), "a caret still holds no text to mark");
+      assert.ok(await page.evaluate(() => document.getElementById("actions")?.contains(document.activeElement)), "the focus stays in the menu");
+    }
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+const ROWS = `<?xml version="1.0" encoding="UTF-8"?>
+<TEI xmlns="http://www.tei-c.org/ns/1.0">
+  <teiHeader>
+    <fileDesc>
+      <titleStmt><title>An account</title></titleStmt>
+      <publicationStmt><p>Test file</p></publicationStmt>
+      <sourceDesc><p>Written for this check</p></sourceDesc>
+    </fileDesc>
+  </teiHeader>
+  <text>
+    <body>
+      <table>
+        <row><cell>Tea</cell><cell>2</cell></row>
+        <row n='2'><cell>Salt</cell><cell>5</cell></row>
+      </table>
+    </body>
+  </text>
+</TEI>
+`.replace(/\n/g, "\r\n");
+
+test("TC-EDT-13 an entry that wraps nothing sets the attribute of a table row from a selection over its cells, by its letter, and is refused outside a row", async () => {
+  const registry = { actions: [{ id: "booking", label: "Booking", key: "b", element: "row", wraps: false, attributes: [{ name: "ana", label: "Kind", values: [{ value: "#sale", label: "Sale" }] }], views: ["xml", "text"], enabled: true }] };
+  const app = await openLetter(browser, server.origin, {
+    bytes: Buffer.from(ROWS, "utf8"), name: "account.xml", expected: [],
+    prepare: (/** @type {import("playwright").Page} */ page) => page.route("**/edition/actions.json", (route) => route.fulfill({ json: registry })),
+  });
+  try {
+    const { page } = app;
+    await page.click("#view-text");
+    const row = "<row n='2'><cell>Salt</cell><cell>5</cell></row>";
+    await selectText(page, row, row.indexOf("Salt"), row.indexOf("5") + 1 - row.indexOf("Salt"));
+    await page.keyboard.press("Control+.");
+    await page.waitForSelector("#actions:not([hidden])");
+    assert.deepEqual(await menuEntries(page), ["Booking: not set"]);
+    await page.keyboard.press("b");
+    await page.waitForSelector("#mark-dialog[open]");
+    await page.fill("#mark-ana", "Sale");
+    await page.click("#mark-apply");
+    const marked = ROWS.replace("<row n='2'>", "<row n='2' ana=\"#sale\">");
+    assert.equal(await editorText(page), marked);
+    await caretAt(page, "Salt", 1);
+    await page.keyboard.press("Control+.");
+    assert.deepEqual(await menuEntries(page), ["Booking: Sale"]);
+    await page.keyboard.press("b");
+    await page.waitForSelector("#mark-dialog[open]");
+    await page.fill("#mark-ana", "");
+    await page.click("#mark-apply");
+    assert.equal(await editorText(page), ROWS);
+    await page.keyboard.press("Control+z");
+    assert.equal(await editorText(page), marked);
+    await save(page, /^Saved to/);
+    sameWrites(await app.writes(), [Buffer.from(marked, "utf8")]);
+    // In the header no row stands around the caret.
+    await page.click("#view-xml");
+    await selectText(page, "Test file");
+    await page.keyboard.press("Control+.");
+    await page.waitForSelector("#actions:not([hidden])");
+    assert.equal(await page.locator("#actions-note").innerText(), "No action applies at this place.");
+    await page.keyboard.press("b");
+    await page.waitForFunction(() => /does not stand inside a <row>/.test(document.getElementById("xml-status")?.textContent ?? ""));
+    assert.equal(await editorText(page), marked);
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();

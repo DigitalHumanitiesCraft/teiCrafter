@@ -8,7 +8,8 @@
 // the status area (js/status.js).
 
 import { createAcceptance } from "./acceptance.js";
-import { attributesOf, checkAgainstSchema, elementSuggestions, entryFor, loadActions, missing, offered, tags, withAttributes, wrapChanges } from "./actions.js";
+import { attributesOf, checkAgainstSchema, elementSuggestions, entryFor, loadActions, missing, offered, tags, withAttributes, wrapChanges, wrapping } from "./actions.js";
+import { elementsAround, valuesShown } from "./around.js";
 import { showChanges } from "./changes.js";
 import { createChecks, fitCheckLabels, patternCheck, whyUnchecked } from "./checks.js";
 import { parseDate } from "./dates.js";
@@ -44,7 +45,7 @@ import { t } from "./labels.js";
 import { scannedFacts } from "./state.js";
 import { createStatus, reportUnhandled } from "./status.js";
 import { documentFacts, pageAtOffset, parseXml, pointsTo } from "./tei.js";
-import { crossesCell, markName } from "./textview.js";
+import { crossesCell, isMark, markName } from "./textview.js";
 import { attachTooltips } from "./tooltip.js";
 import { $, icon, preferences } from "./ui.js";
 import { identify, valuesProblem } from "./valueeditors.js";
@@ -396,6 +397,8 @@ const files = createFiles({
 
 /** The registry entry a mark or proposal belongs to, by its element and fixed values. @param {string} element @param {Record<string, string>} [attrs] */
 const entryOf = (element, attrs = {}) => entryFor(registry.actions, element, attrs);
+/** The registry entry that writes the mark of a proposal. @param {string} element @param {Record<string, string>} attrs */
+const entryWriting = (element, attrs) => entryFor(wrapping(registry.actions), element, attrs);
 /** The registry entry of a mark in the text view. @param {import("./textview.js").Mark} mark */
 const entryOfMark = (mark) => entryOf(mark.name, attributesOf(`<${mark.name}${mark.attrs}>`));
 
@@ -505,6 +508,42 @@ async function restorePart() {
   if (result.state !== "ok") report("", result.state === "refused" ? t("parts.paragraphRefused") : result.message);
 }
 
+/** The elements around a place whose attributes the registry edits. @param {number} from @param {number} to */
+const around = (from, to) =>
+  elementsAround(editor.docText(), from, to, registry.actions, (name) => isMark(textViewConfig, name))
+    // An entry that only describes elements stands in the views it names; one that wraps names there where it wraps.
+    .filter((a) => a.entry.wraps !== false || a.entry.views.includes(views.mode));
+
+/** Opens the attributes of the element around the selection that an entry describes. @param {string} id */
+function changeAround(id) {
+  const { from, to } = editor.selection();
+  const found = around(from, to).find((a) => a.entry.id === id);
+  if (!found) {
+    const action = registry.actions.find((a) => a.id === id);
+    report("", t("around.none", { label: action?.label ?? id, element: action?.element ?? "" }));
+    editor.focus();
+    return;
+  }
+  const tag = editor.slice(found.openFrom, found.openTo);
+  openMarkDialog({ from: found.openTo, to: found.closeFrom, text: editor.slice(found.openTo, found.closeFrom) }, found.entry, { current: found.attrs, tag, apply: tagChange(found, tag) });
+}
+
+/**
+ * Sets attributes on an opening tag, if it is still where it was.
+ * @param {{ openFrom: number, openTo: number }} at @param {string} tag
+ * @returns {(changes: Record<string, string | null>) => void}
+ */
+const tagChange = (at, tag) => (changes) => {
+  if (editor.slice(at.openFrom, at.openTo) !== tag) {
+    stale(t("card.changed"));
+    return;
+  }
+  const next = withAttributes(tag, changes);
+  if (next.tag === null) report("error", t("card.notChanged", { reason: next.reason }));
+  // An attribute left as it was is no edit.
+  else if (next.tag !== tag) editor.replace(at.openFrom, at.openTo, next.tag);
+};
+
 const openMarkDialog = createMarkDialog({
   editor,
   sources,
@@ -560,6 +599,8 @@ const menu = createActionMenu({
         onPart: (action) => void writePart(action),
         onRestore: () => void restorePart(),
       },
+  // The reading version writes nothing.
+  around: reading ? undefined : { at: (from, to) => around(from, to).map((a) => ({ id: a.entry.id, label: a.entry.label, element: a.entry.element, key: a.entry.wraps === false ? a.entry.key : "", value: valuesShown(a) })), onChoose: changeAround },
   // The marker and suggestion patterns of the registry run in the pattern worker under its time limit.
   async match(text, list) {
     const ids = new Set(list.map((a) => a.id));
@@ -604,7 +645,7 @@ function rememberFileAnswer() {
   documentList.remember(path, text, found);
 }
 
-const nextSpot = createNextSpot({ editor, checks, registry, views, menu, card: () => card, review: () => review, reading, report });
+const nextSpot = createNextSpot({ editor, checks, registry, views, menu, around: (/** @type {number} */ from, /** @type {number} */ to) => around(from, to).some((a) => a.openTo === from && a.closeFrom === to), card: () => card, review: () => review, reading, report });
 
 const card = createMarkCard({
   editor,
@@ -624,19 +665,7 @@ const card = createMarkCard({
     if (!action && !(edition.otherElements && registry.reader)) return;
     const tag = editor.slice(mark.openFrom, mark.openTo);
     const sel = { from: mark.openTo, to: mark.closeFrom, text: editor.slice(mark.openTo, mark.closeFrom) };
-    /** Sets attributes on the opening tag, if it is still where it was. @param {Record<string, string | null>} changes */
-    const change = (changes) => {
-      if (editor.slice(mark.openFrom, mark.openTo) !== tag) {
-        stale(t("card.changed"));
-        return;
-      }
-      const next = withAttributes(tag, changes);
-      if (next.tag === null) {
-        report("error", t("card.notChanged", { reason: next.reason }));
-        return;
-      }
-      editor.replace(mark.openFrom, mark.openTo, next.tag);
-    };
+    const change = tagChange(mark, tag);
     if (action) openMarkDialog(sel, action, { current: attributesOf(tag), tag, apply: change });
     else openMarkDialog.other(sel, { element: mark.name, current: attributesOf(tag), tag, apply: change });
   },
@@ -655,12 +684,12 @@ const review = createReview({
   values: valuesCheck,
   async describe(p) {
     // A proposal is described as the card describes the mark it would write.
-    const facts = await describeMark({ name: p.element, attrs: Object.entries(p.attributes).map(([n, v]) => ` ${n}="${v}"`).join(""), openFrom: 0, openTo: 0, closeFrom: 0, closeTo: 0 }, entryOf(p.element, p.attributes), {
+    const facts = await describeMark({ name: p.element, attrs: Object.entries(p.attributes).map(([n, v]) => ` ${n}="${v}"`).join(""), openFrom: 0, openTo: 0, closeFrom: 0, closeTo: 0 }, entryWriting(p.element, p.attributes), {
       fallbackTitle: markName(edition.textView, p.element),
       identify: (field, value) => identify(field, value, sources),
     });
     // Every value the acceptance would write is shown, also one the entry's rules do not describe.
-    const entry = entryOf(p.element, p.attributes);
+    const entry = entryWriting(p.element, p.attributes);
     const described = new Set([...(entry?.fields.map((f) => f.name) ?? []), ...Object.keys(entry?.fixed ?? {})]);
     const extra = Object.entries(p.attributes).filter(([n]) => !described.has(n)).map(([n, v]) => `@${n}: ${v}`);
     // One value stands alone, as on the card of a mark.
@@ -670,7 +699,7 @@ const review = createReview({
   accept(p) {
     // What is known about the text now decides how strictly the edit is checked before it is written.
     const known = checks.guardWellFormed();
-    const action = entryOf(p.element, p.attributes);
+    const action = entryWriting(p.element, p.attributes);
     const text = editor.docText();
     if (!action || text.slice(p.from, p.to) !== p.text) return t("proposal.noLongerFits");
     // Checked again on acceptance: the registry or a register of the document may have changed since loading.
@@ -694,7 +723,7 @@ const review = createReview({
     return "";
   },
   change(p) {
-    const action = entryOf(p.element, p.attributes);
+    const action = entryWriting(p.element, p.attributes);
     if (!action) return;
     // The dialog writes the markup in a transaction that names the proposal, so exactly that one is withdrawn.
     const sel = { from: p.from, to: p.to, text: p.text, effects: [dropProposal.of(p.id)] };

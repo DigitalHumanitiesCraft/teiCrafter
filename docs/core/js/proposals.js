@@ -6,7 +6,7 @@
 // an edition: the actions and the declarations come from the caller.
 
 import { Decoration, EditorView, StateEffect, StateField } from "../vendor/codemirror/codemirror.js";
-import { entryFor } from "./actions.js";
+import { entryFor, wrapping } from "./actions.js";
 import { findElement, readAttribute, referenceEnd, scan, textProblem } from "./lib/xmlscan.js";
 import { unreadable } from "./state.js";
 import { t } from "./labels.js";
@@ -347,7 +347,7 @@ function refusal(raw, actions, values) {
     if (name === "resp") return t("proposals.resp");
     if (typeof value !== "string") return t("proposals.notText", { name });
   }
-  const action = typeof raw.element === "string" ? entryFor(actions, raw.element, attrs) : undefined;
+  const action = typeof raw.element === "string" ? entryFor(wrapping(actions), raw.element, attrs) : undefined;
   if (!action) return t("proposals.noAction", { element: String(raw.element) });
   if (values) return values(action, attrs);
   const unknown = Object.keys(attrs).find((name) => !(action.attributes ?? []).some((a) => a.name === name) && !Object.hasOwn(action.fixed ?? {}, name));

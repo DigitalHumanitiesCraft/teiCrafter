@@ -9,6 +9,12 @@
       "fixed": {
         "type": "stanza"
       },
+      "attributes": [
+        {
+          "name": "rhyme",
+          "label": "Rhyme scheme"
+        }
+      ],
       "views": [
         "xml"
       ],

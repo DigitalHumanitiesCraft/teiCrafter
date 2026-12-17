@@ -52,6 +52,7 @@ Beyond verse lines and stanzas, only the name of a person is marked, and it is l
 - Meaning here: Groups the four lines that the print sets as one stanza, separated from the next by blank space.
 - Applies to: each of the three four-line groups of the poem.
 - Does not apply to: the poem as a whole, which is the `body` and gets no `lg` of its own.
+- Attribute `rhyme`: gives the rhyme scheme of the stanza, one letter for each line, such as `abab`. It is set on a stanza that already stands in the text, and no stanza of the poem carries it yet.
 - Example: `She dwelt among th’ untrodden ways` to `And very few to love.` (stanza 1, lines 1–4)
 - Counter-example: the indentation of lines 2 and 4 (stanza 1), which is typography of the print and forms no group.
 - Decided by: proposed by an LLM agent, 2026-12-16, not yet confirmed by a person

@@ -11,7 +11,7 @@ abstract: >-
   a document so that it differs from the opened file only where a person edited
   it. An edition project builds its own editor from the core with a coding
   agent, choosing from the TEI Guidelines the elements and attributes its texts
-  need, and adapts only its edition folder. Version 0.2.0 is a research
+  need, and adapts only its edition folder. Version 0.3.0 is a research
   preview.
 type: software
 authors:
@@ -30,7 +30,7 @@ keywords:
   - lossless editing
   - editor core
   - human-in-the-loop
-version: "0.2.0"
+version: "0.3.0"
 # Filled in once the release is tagged and Zenodo mints the concept DOI:
 # date-released: "YYYY-MM-DD"
 # doi: 10.5281/zenodo.XXXXXXX

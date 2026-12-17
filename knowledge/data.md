@@ -54,7 +54,8 @@ The action registry is a JSON file whose path the slot `actions` names. It holds
 - `attributes`, one rule each with `name` and optionally `label`, `kind` (`text`, `list`, `reference`, `date`, `number`), `values` (a value or an object with `value`, `label` and `meaning`), `registers`, the keys of the slot `registers` a reference points into, `authorities`, the keys of the slot `authorities` with the type each searches for, `required`, and `ask` for a value the dialog asks for when the mark is made, while what a rule leaves out comes from the schema
 - `requireOne`, groups of attribute names of which one must be set
 - `replaces` and `within`, for a part that takes the place of a whole element such as a paragraph inside a parent element, where `within` alone restricts the entry to marks inside that parent
-- `views`, the views that offer it, `suggest`, a pattern that proposes it for a selection, and `enabled`
+- `wraps`, which set to `false` keeps the entry to elements the text already holds, whose attributes the action menu offers around the caret (TC-EDT-13)
+- `views`, the views that offer it for wrapping, or at all where `wraps` is `false`, `suggest`, a pattern that proposes it for a selection, and `enabled`
 - `resolves`, the marker it turns into its element, with `kind`, `label` and `marker`, a regular expression written as a string whose first group is the content kept on wrapping
 
 The registry holds no executable code. The actions dialog edits switch, label and key and writes the file through the guarded write. The SZD registry holds person, place, organisation, date, deletion, uncertain reading and addition and the parts of a letter, date line and salutation in `opener`, closing salutation and signature in `closer`, and its markers are those of the szd-htr transcription.

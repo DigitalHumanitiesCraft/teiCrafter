@@ -4,9 +4,9 @@ teiCrafter is the core of an editor for TEI XML, the part that is the same for e
 
 It serves two groups. People of an edition project who know their sources and TEI and do not program set up an editor for their texts. Developers in the Digital Humanities read, maintain and extend the core. Basic knowledge of TEI is assumed for both.
 
-## State of version 0.2.0
+## State of version 0.3.0
 
-Version 0.2.0 is a research preview and the first working state from which a project builds its editor. It is developed with LLM (Large Language Model) agents and has not yet been used by an edition team. Results need checking before any scholarly reuse, and feedback belongs in the [issues](https://github.com/DigitalHumanitiesCraft/teiCrafter/issues). What was checked for this version and by whom stands in the [changelog](CHANGELOG.md).
+Version 0.3.0 is a research preview from which a project builds its editor. It is developed with LLM (Large Language Model) agents and has not yet been used by an edition team, so how well editors work with it is not shown. Results need checking before any scholarly reuse, and feedback belongs in the [issues](https://github.com/DigitalHumanitiesCraft/teiCrafter/issues). What was checked for this version and by whom stands in the [changelog](CHANGELOG.md).
 
 - Tested on every push are the unit tests of the core, browser cases that drive the editor with real keys in Chromium, the browser engine of Chrome and Edge, and an independent program in Python that compares the bytes of an unedited save with the file over a small set of TEI files and fails when a change such as rewritten line endings is planted on purpose.
 - Not tested are browsers other than Chromium, saving through the real file system of the computer, input methods on a real keyboard and very large documents ([testing](knowledge/testing.md#not-checked-today)).

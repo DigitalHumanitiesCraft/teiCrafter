@@ -1,6 +1,6 @@
 # Security and data handling
 
-This document describes what the teiCrafter editor core keeps in the browser, which requests it makes to other hosts, and how to report a vulnerability. It covers version 0.2.0 of the core under `docs/core/` with an edition under `docs/edition/`. Its requirements on network, files and edition code stand under trust boundaries in the [specification](knowledge/specification.md#trust-boundaries) and the [architecture](knowledge/architecture.md#trust-boundaries).
+This document describes what the teiCrafter editor core keeps in the browser, which requests it makes to other hosts, and how to report a vulnerability. It covers version 0.3.0 of the core under `docs/core/` with an edition under `docs/edition/`. Its requirements on network, files and edition code stand under trust boundaries in the [specification](knowledge/specification.md#trust-boundaries) and the [architecture](knowledge/architecture.md#trust-boundaries).
 
 ## Scope
 
@@ -16,7 +16,7 @@ The core requests nothing from another host by itself. The edition decides which
 | Page images | Image and IIIF requests with normal HTTP request metadata | The address the slot `manifestFor` of the edition returns, or a manifest or image address a person types | A document with a matching identifier is opened, or a person loads another facsimile |
 | Authority search | The search term and the kind of entity | The service the slot `authoritySearch` of the edition calls | A person asks for a search in a dialog |
 
-The code of an edition runs with the rights of the page and is not contained by the core. Whoever sets up an edition answers for the requests its functions make. In version 0.2.0 the page carries no Content Security Policy, so the browser does not restrict which hosts the page can reach. A policy built from the hosts an edition declares is required for version 1.0 (TC-SEC-01).
+The code of an edition runs with the rights of the page and is not contained by the core. Whoever sets up an edition answers for the requests its functions make. In version 0.3.0 the page carries no Content Security Policy, so the browser does not restrict which hosts the page can reach. A policy built from the hosts an edition declares is required for version 1.0 (TC-SEC-01).
 
 ## Browser storage
 
@@ -32,7 +32,7 @@ The core keeps no document text in browser storage. Storage is local to the brow
 
 - A document opened from the computer is read through one strict path, and only UTF-8 with or without byte order mark is opened. A file in another encoding or with invalid bytes is refused before editing, because saving would change it silently.
 - In a Chromium-based browser the editor asks for permission to write the file it saves. Saving the action registry from the settings asks for write permission for a whole folder, a deviation to be corrected for version 1.0 (TC-SEC-04). Other browsers save by download, which does not replace the original.
-- Files beside the document, such as the action registry, the document index and the registers, are read without validation and without size limits in version 0.2.0, and the image description of a facsimile service reaches the viewer unfiltered. Their validation is required for version 1.0 (TC-SEC-03). The [known deviations](knowledge/specification.md#known-deviations-of-the-starting-state) list the rest.
+- Files beside the document, such as the action registry, the document index and the registers, are read without validation and without size limits in version 0.3.0, and the image description of a facsimile service reaches the viewer unfiltered. Their validation is required for version 1.0 (TC-SEC-03). The [known deviations](knowledge/specification.md#known-deviations-of-the-starting-state) list the rest.
 
 ## Data in the repository
 

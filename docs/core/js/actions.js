@@ -26,11 +26,13 @@ import { t } from "./labels.js";
  *   id: string, label: string, key: string, icon?: string | null, element: string,
  *   fixed?: Record<string, string>, attributes?: ActionAttribute[], requireOne?: string[][],
  *   views: ("xml" | "text")[], suggest?: string | null, resolves?: Resolves | null, enabled: boolean,
- *   replaces?: string[], within?: string,
+ *   replaces?: string[], within?: string, wraps?: boolean,
  * }} Action `replaces` makes the entry a part that takes the place of a whole
  * element of one of these names, as a paragraph, inside a parent named by
  * `within` (js/parts.js); `within` alone restricts the marks the entry
- * describes to those inside that parent. `icon` names a symbol of the sprite
+ * describes to those inside that parent. `wraps: false` makes the entry one
+ * that only describes elements the text already holds, as the rows of a
+ * table: it wraps nothing and sets their attributes (js/around.js). `icon` names a symbol of the sprite
  * in shell.html without its prefix i-: for marks person, place, org, date,
  * del, add, unclear, money (a banknote) and goods (a parcel), or null for none
  * @typedef {{
@@ -47,7 +49,7 @@ const NAME = /^[A-Za-z_][\w.:-]*$/;
 const VIEWS = ["xml", "text"];
 const KINDS = ["text", "list", "reference", "date", "number"];
 /** Keys of an entry the core reads; any other is refused, so a misspelt key does not silently switch a rule off. */
-const ENTRY_KEYS = new Set(["id", "label", "key", "icon", "element", "fixed", "attributes", "requireOne", "views", "suggest", "resolves", "enabled", "replaces", "within"]);
+const ENTRY_KEYS = new Set(["id", "label", "key", "icon", "element", "fixed", "attributes", "requireOne", "views", "suggest", "resolves", "enabled", "replaces", "within", "wraps"]);
 const ATTRIBUTE_KEYS = new Set(["name", "label", "kind", "registers", "authorities", "values", "required", "ask"]);
 
 const plainValue = (/** @type {unknown} */ v) => typeof v === "string" && !/[<>&"]/.test(v);
@@ -106,6 +108,11 @@ export function actionProblem(a) {
     if (!Array.isArray(a.replaces) || !a.replaces.length || !a.replaces.every((n) => typeof n === "string" && NAME.test(n))) return t("registry.replaces");
     if (a.within === undefined) return t("registry.replacesWithin");
     if (a.resolves || a.attributes?.length || a.fixed) return t("registry.replacesPlain");
+  }
+  if (a.wraps !== undefined && typeof a.wraps !== "boolean") return t("registry.wraps");
+  if (a.wraps === false) {
+    if (!a.attributes?.length) return t("registry.wrapsAttributes");
+    if (a.replaces || a.resolves || a.suggest) return t("registry.wrapsPlain");
   }
   if (a.suggest !== null && a.suggest !== undefined && !compiles(a.suggest, "u")) return t("registry.suggest");
   if (a.resolves) {
@@ -284,6 +291,9 @@ export function missing(a, attrs) {
 
 /** Whether choosing the action opens the dialog: one of its attributes asks for a value. @param {Action} a */
 export const asks = (a) => (a.attributes ?? []).some((x) => x.ask);
+
+/** The entries that write a new element around a text. @template {Action} A @param {A[]} actions @returns {A[]} */
+export const wrapping = (actions) => actions.filter((a) => a.wraps !== false);
 
 /** Actions the menu offers in a view: switched on, not refused. @param {LoadedAction[]} actions @param {"xml" | "text"} view */
 export const offered = (actions, view) => actions.filter((a) => a.enabled && !a.refused && a.views.includes(view));

@@ -53,13 +53,13 @@ Every public statement about the editor points to its evidence, and the limits i
 
 The examiner is an LLM (Large Language Model) agent in a fresh context. That separates examining from building and does not replace an examiner from outside, because builder and examiner can share a misreading of the specification. Three measures narrow this: a run of the same scripted edits against the SZD editor, expected files written from the description of an operation and not from its code, and a hand sample of fixed size by the operator.
 
-The operator decided on 2026-12-14 that version 1.0 is examined completely before editors of the editions work with it, so that their time goes into judgement. Apart from the operator's own trial with the account book, the work of editors is examined for this version by simulated editors who complete fixed tasks on the test edition, by a walk through each task and by a review against usability heuristics. The obstacles found this way are a list of work and no evidence that editors work well with the editor. That judgement comes from the editions afterwards. Passing these checks shows that the editor fits the examined tasks, which is less than perfection.
+The operator decided on 2026-12-14 that version 1.0 is examined completely before editors of the editions work with it, so that their time goes into judgement. Apart from the operator's own trial, the work of editors is examined for this version by simulated editors who complete fixed tasks on the test edition, by a walk through each task and by a review against usability heuristics. The obstacles found this way are a list of work and no evidence that editors work well with the editor. That judgement comes from the editions afterwards. Passing these checks shows that the editor fits the examined tasks, which is less than perfection.
 
 The [Wenzelsbibel editor](derivation.md#wenzelsbibel-standalone-editor) is finished on its own code and by its own criteria, so its evidence supports the concept and not the core.
 
-### The account book trial
+### Work of editors
 
-The operator runs the account book trial in person as an evaluation phase. As a user with a coding agent and the guide, the operator builds an editor for the Laban Morey Wheaton Day Book, whose TEI the operator knows from the DEPCHA project (Digital Edition Publishing Cooperative for Historical Accounts). The developers of the core do not build this edition beforehand. The [derivation](derivation.md#trial-editions) describes the material and what is observed. An earlier dry run by an uninvolved agent uses another, smaller public account book, so that the operator's trial stays unspoilt. The dry run records every change of the core it needs instead of forbidding it.
+No editor is available to try the editor in their own work (operator, 2026-12-17). How well editors work with it is therefore not shown, and every public statement about the editor says so. The operator has built an edition from the guide in person, which shows that a person with a coding agent reaches a working editor, and not that editing with it goes well.
 
 ### After version 1.0
 
@@ -67,12 +67,12 @@ These parts of the goal of 2026-12-14 stay as later work with their reasons.
 
 - The derivation trial is repeated in several runs on editions drawn with a seed from a public list, by a coding agent without prior knowledge that does not touch the core. The number of runs and the share that must succeed are fixed before the first run. Only repeated runs show whether the core is adaptable beyond the editions its developers chose.
 - A comparison with the tools an edition team would otherwise use names what the editor can do and what it cannot, so that a team can choose with knowledge of the alternatives. LEAF-Writer is a named candidate, because it edits TEI in the browser as well.
-- The Hersch edition is set up on the core after the account book trial, and hersch-teiCrafter takes over the core with the agreement of its team.
+- The Hersch edition is set up on the core, and hersch-teiCrafter takes over the core with the agreement of its team.
 - A person from outside repeats the opening of a file of their own by following the README.
 
 ## Users and uses
 
-Edition teams work with the tool of their edition, and someone who builds or maintains such a tool works with this repository. Each use is accepted when the named observation can be made on the test edition and on one edition that the developers of the core did not set up, for which the operator's Wheaton edition counts.
+Edition teams work with the tool of their edition, and someone who builds or maintains such a tool works with this repository. Each use is accepted when the named observation can be made on the test edition and on one edition that the developers of the core did not set up, for which the edition the operator built from the guide counts.
 
 1. An editor opens a TEI document, reads it as XML or as text without visible markup, and corrects it beside the facsimile. The saved file then differs from the opened file only in the corrected places and in the record of the editor, where one is configured.
 2. A project chooses the TEI elements and attributes its texts need and sets its schema, its annotation actions, its registers and its image source in its edition folder. No file outside that folder changes.
