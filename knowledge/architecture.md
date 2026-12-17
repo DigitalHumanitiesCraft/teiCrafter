@@ -22,6 +22,48 @@ related: [specification, data, design, testing, derivation, plan]
 
 The editor core under `docs/core/` is a static browser application built around a strict separation between a genre-neutral core and per-edition configuration. Requirements stand in the [specification](specification.md). The conceptual model below defines the target for version 1.0. Where the current code differs from that target, see [known deviations](specification.md#known-deviations).
 
+## System context and containers
+
+```text
+                         +------------------+
+                         |  Scholarly user  |
+                         +--------+---------+
+                                  |
+  ====== Trust boundary: untrusted files & network (TC-SEC-01..05) ======
+                                  v
++------------------------------------------------------------------------+
+| Browser page (static ES modules, no build, no runtime CDN, TC-NFR-01)  |
+|                                                                        |
+|  +-------------------------------+   +------------------------------+  |
+|  | Main thread (docs/core/js/)   |   | Edition (docs/edition/)      |  |
+|  |  boot.js -> edition-check.js  |<--|  edition.js (slots)          |  |
+|  |  app.js (composition root)    |   |  actions.json, schemas,      |  |
+|  |  editor.js, textview.js       |   |  registers, edition CSS      |  |
+|  |  lib/xmlscan.js (one scanner) |   +------------------------------+  |
+|  |  files.js, savepath.js        |        validated against            |
+|  |  companions.js, viewer.js     |        edition.schema.json          |
+|  +---------------+---------------+                                     |
+|                  | plain data messages, timed (lib/worker-client.js)   |
+|  ---- Trust boundary: isolated execution & time limits (TC-VAL-04) --- |
+|                  v                                                     |
+|  +-------------------------------+                                     |
+|  | Web Workers (off main thread) |                                     |
+|  |  check-worker.js   (libxml2   |                                     |
+|  |    well-formedness, spots)    |                                     |
+|  |  validate-worker.js (RELAX NG,|                                     |
+|  |    Schematron XPath 1.0)      |                                     |
+|  +-------------------------------+                                     |
++------------------+----------------------------------+------------------+
+                   |                                  |
+  -- Trust boundary: disk (TC-SAV-05..08) --  -- Trust boundary: hosts --
+                   v                                  v
++----------------------------------+  +----------------------------------+
+| Local disk                       |  | Declared external hosts          |
+|  File System Access API (in-place|  |  IIIF manifests & page images    |
+|  with read-back) or download     |  |  Authority services (e.g. GND)   |
++----------------------------------+  +----------------------------------+
+```
+
 ## Conceptual model
 
 Each concept below is defined by what it guarantees, what the core owns and what an edition sets. The core knows no genre. An edition chooses the TEI elements and attributes its texts need, and the concepts provide the general mechanisms that serve that choice ([project](project.md#purpose-and-scope)). The code inventory behind this model stands in the [report of 2026-12-16](../reports/core-model-inventory-2026-12-16.md).
@@ -230,33 +272,51 @@ Companions live in a state field of the main editor state, each as a CodeMirror 
 
 ## Operations and the save path
 
+An action or programmatic edit is planned on the text together with the identifiers it declares and enters the editor as one undoable transaction. Opening and saving pass through two guarded runtime paths.
+
+```text
+STRICT OPENING PATH (files.js, includes.js, companions.js | TC-FID-03/05)
+-------------------------------------------------------------------------
+[Picker | List | ?doc= | Drop]
+  |-> dialog open or save running (drop) --------> REFUSE with reason
+  v
+Decode & guard (files.js | TC-FID-03, TC-FID-05)
+  |-> non-UTF-8, NUL byte, lone surrogate, HTML -> REFUSE before editing
+  v
+Bind companions & reserved indices (includes.js, companions.js | TC-EDT-15/18)
+  |-> missing/unknown companion or bad JSON -----> REPORT (keep main doc)
+  v
+One EditorState (XML + Text, one undo history | TC-EDT-01)
+  |-> check-worker.js (TC-VAL-01, TC-VAL-04) ----> well-formedness & spots
+                                                   (timeout -> not checked)
+
+GUARDED SAVE PATH (files.js, savepath.js | TC-FID-01, TC-SAV-01..08)
+-------------------------------------------------------------------------
+[Save] -> compare all files (register, companions, main) vs last read/saved
+  |-> all unchanged (existing handle) -----------> WRITE NOTHING, say so
+  v
+Settle every target before writing (files.js | TC-SAV-06, TC-SAV-08)
+  |-> permission refused / disk changed & cancel -> WRITE NOTHING
+  v
+Plan & check programmatic edits on a copy (savepath.js | TC-SAV-03/04)
+  |-> edit fails encodability, well-formedness, or single-ID parser check
+  |     -> DROP only failing edit, name missing record, keep user text
+  v
+Write in order: local register -> companions -> main (TC-SAV-05, TC-SAV-08)
+  |-> second disk check per file + write + close + read-back byte match
+  |-> fail after earlier file succeeded ---------> REPORT written & failed
+  |-> timeout or read-back mismatch -------------> STATE UNKNOWN (next save
+  |                                                must ask confirmation)
+  |-> no File System Access API -----------------> browser download (stays
+  |                                                marked unsaved)
+  v
+Apply planned edits to EditorState as one undo step (if text unchanged)
+  -> update last-saved snapshots, report saved state
 ```
-action or programmatic edit
-   |  planned on the text: the changes and the identifiers they declare
-   v
-editor transaction (one undo step)
-   ...
-save
-   |  1  nothing changed since the opened or last saved text: write nothing, say so.
-   |     A document without a file is written as a new file without a record
-   |  2  plan the programmatic edits (record, role, acceptance, withdrawal) on a copy
-   |  3  check: encodable, still well-formed, and a parser finds every declared
-   |     identifier exactly once as the identifier of an element
-   |  4  check failed or an edition function threw: drop the failing edit, keep the
-   |     other edits and the person's text, name the missing record
-   |  5  compare disk with the version last read, write, close, read back, compare bytes.
-   |     No answer within the limit or differing bytes: state on disk is unknown
-   |  6  programmatic edits enter the editor as one undo step, and the written text
-   |     becomes the last saved text
-   v
-saved, with the state the file was saved in
-```
 
-A local register file opened from the computer or from the top of an opened document folder participates in the save path as a data file beside the companions, staying open across document switches. A save writes a changed register file first in its own location (even when the document is saved as new files) through the same permission, disk-comparison and read-back steps. A register change alone does not count as a document change, adds no editor record and does not trigger an unsaved-document prompt.
+A local register file opened from the computer or from the top of an opened document folder stays open across document switches and writes in its own location even when the document is saved as new files. A register change alone does not count as a document change, adds no editor record and triggers no unsaved-document prompt. Saving a document without a file handle, or saving a document with companions as new files, reuses the same settled save path after the user chooses a new document name in the editor dialog and a target folder via a separate click, deriving companion names from the new name and switching the active document only after every file is written.
 
-A document with companions passes the same path once across all its files. Step 1 compares each file with its last read or written version, steps 2 to 4 apply to the main document, and step 5 settles permissions and disk comparisons for every target before writing any byte. Companions are written first and the main document last, each with a second disk check and its own read-back. A failure after the first write names which files were written. Step 6 updates the last saved text of every written file. Saving as new files reuses the same path with new targets. After the person chooses a new document name in the editor dialog and a target folder via a separate click (as browser file pickers require), companion names are derived from the new name, all targets are settled before writing, and the new files become the active document only after every file is written.
-
-The entire save path runs inside one error handler, and a global handler surfaces unexpected errors and unhandled rejections in the status area. There is one save path with one branch at step 4 so no rarely exercised fallback stays untested. Until step 6, saving leaves the editor untouched, so a refused permission, cancelled dialog, timeout or failed read-back preserves text, undo history and remembered accepted state. Step 3 verifies the result through an independent parser rather than comparing ranges declared by the same code. Operation accuracy is verified against expected files in tests ([specification](specification.md#operations)).
+The entire save path runs inside one error handler, and a global handler surfaces unexpected errors and unhandled rejections in the status area. Until the final step succeeds, saving leaves the editor text, undo history and remembered accepted state untouched. Pre-write checks verify programmatic edits through an independent parser rather than comparing ranges declared by the same code, and operation accuracy is verified against expected files in tests ([specification](specification.md#operations)).
 
 ## Workers
 
