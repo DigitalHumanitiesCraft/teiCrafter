@@ -201,7 +201,8 @@ test("update-core: the lists of a version are read from the Git history of the c
       const { ok, lines } = updateCore(dir, { known });
       assert.ok(ok, lines.join("\n"));
       const version = JSON.parse(readFileSync(join(old, "docs", "core", "VERSION.json"), "utf8")).version;
-      assert.ok(lines[0].includes(`recorded states of version ${version} in the history`), lines[0]);
+      // One state or several, because a released version can stand in the history once.
+      assert.match(lines[0].replace("recorded states", "recorded state"), new RegExp(`recorded state of version ${version.replaceAll(".", "\\.")} in the history`));
       assert.deepEqual(manifestProblems(join(dir, "docs", "core")), []);
     }, join(old, "docs", "core"));
   } finally {
