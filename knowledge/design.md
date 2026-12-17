@@ -32,6 +32,7 @@ Of the principles of the [frozen application](frozen/application-design.md), the
 - A refusal names the operation it stops and leaves the input of the person in place.
 - The tokens in `docs/core/css/app.css` are the only source of colours, spacing and type, and a component holds no raw colour value.
 - One command keeps one label across its control, tooltip, dialog and status.
+- Facts on one line are separate fields set apart by layout or joined by ordinary punctuation, never by a middle dot (U+00B7), which the operator reads as a mark of generated text. This holds for the labels an edition writes as well.
 - Colour, line style or text together carry a meaning, dialogs and popovers return the focus to where they were opened, status messages reach a live region, and decorative motion respects `prefers-reduced-motion`.
 
 ## Design system

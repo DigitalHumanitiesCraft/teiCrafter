@@ -66,7 +66,7 @@ The operator runs the account book trial in person as an evaluation phase. As a 
 These parts of the goal of 2026-12-14 stay as later work with their reasons.
 
 - The derivation trial is repeated in several runs on editions drawn with a seed from a public list, by a coding agent without prior knowledge that does not touch the core. The number of runs and the share that must succeed are fixed before the first run. Only repeated runs show whether the core is adaptable beyond the editions its developers chose.
-- A comparison with the tools an edition team would otherwise use names what the editor can do and what it cannot, so that a team can choose with knowledge of the alternatives.
+- A comparison with the tools an edition team would otherwise use names what the editor can do and what it cannot, so that a team can choose with knowledge of the alternatives. LEAF-Writer is a named candidate, because it edits TEI in the browser as well.
 - The Hersch edition is set up on the core after the account book trial, and hersch-teiCrafter takes over the core with the agreement of its team.
 - A person from outside repeats the opening of a file of their own by following the README.
 

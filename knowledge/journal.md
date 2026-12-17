@@ -30,6 +30,10 @@ Nothing open.
 
 Entries older than the five newest are condensed below into one entry per phase, and their full text stands in the [journal archive](journal-archive.md).
 
+## 2026-12-17 | Integrated | What still holds from the frozen documents
+
+On the operator's commission to curate, two readers compared the documents under `frozen/`, the converter reference, the reports and the journal archive with the current documents and the code, and the findings were checked before they entered. Taken over are the lessons for storing unsaved work and for Schematron, the Firefox timings, one state instead of sections for very large documents, the single schema file, the rule against the middle dot, and two deviations of the present code, a pointer scheme that does not protect a mark and an HTML page opened as a document. The converter reference stands as [converter-reference](https://github.com/chpollin/szd-htr-ocr-pipeline/blob/main/knowledge/converter-reference.md) in szd-htr, whose `export_tei.py` implements it. The rules of the former PAGE-XML import for the Wenzelsbibel are not taken over. They were never ratified and are read at commit `0c0922a`. The removal of the old documents awaits the operator's yes.
+
 ## 2026-12-17 | Corrected | Findings of two set-ups from the guide alone
 
 Two agents who did not know the repository each set up an edition from the guide, one for an account of 1896 from the Jane Addams Financial Documents and one for a ParlaMint session with word annotation. Two others then opened each editor in Chromium, saved without an edit and made three corrections with expected files fixed beforehand. Every unchanged save kept its bytes. Five corrections made in the text view gave the expected file, and the sixth did so once the registry of that edition named `ana="bk:when"` under `fixed`.

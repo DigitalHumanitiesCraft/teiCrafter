@@ -232,6 +232,8 @@ The raw XML string is canonical, and the syntax tree of the editor is an index o
 - An offset from a parse of the text is never mixed with a position of the editor. CodeMirror counts a CRLF as one position, so the two differ in a file with carriage returns.
 - Text leaves the editor through `state.sliceDoc()` and never through `doc.toString()`, which joins lines with LF.
 
+Both kinds count UTF-16 code units of the decoded string and are no byte offsets. Bytes are decoded and encoded only in `files.js`.
+
 Today each caller converts between the two kinds of position itself. The target names one pair of functions for it.
 
 ## Operations and the save path
@@ -281,7 +283,7 @@ The validation worker takes the first schema of the set that loads, and the badg
 | Disk | The file being saved | Permission for that file, overwrite protection, reading back |
 | Other pages of the same origin | Browser storage | Only preferences are stored, under the `storageKey` of the edition, never document text |
 
-Today the page carries no Content Security Policy, the files beside the document are read without validation and size limits, and saving the action registry asks for permission for a whole repository folder ([known deviations](specification.md#known-deviations-of-the-starting-state)).
+Today the page carries no Content Security Policy, the files beside the document are read without validation and size limits, and saving the action registry asks for permission for a whole repository folder ([known deviations](specification.md#known-deviations-of-the-starting-state)). When the page receives its policy, the stylesheet of an edition is a file linked from its `index.html`, because a policy that admits only stylesheets of its own origin blocks one given as a `data:` URL or as inline style.
 
 ## Changing the core
 

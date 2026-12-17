@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/data
 status: draft
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-17
 language: en
 topics: ["[[TEI XML]]"]
 related: [specification, architecture, derivation, testing]
@@ -24,7 +24,7 @@ This document describes the files the editor core reads and writes. Where a form
 
 ## The canonical XML string
 
-The raw XML string of a document is its canonical state. The editor holds it as the text of one CodeMirror state, and the syntax tree, the text view and the checks derive from it. Only UTF-8 opens. A file in UTF-16 or UTF-32, with or without a byte order mark, or with a NUL byte is refused before editing (TC-FID-03). An unedited save writes the bytes of the opened file (TC-FID-01). An inserted line break takes the majority line ending of the document, and a file with mixed endings keeps them. The editor never pretty-prints. It adds an end tag only where a person types a start tag, or `</`, in the XML view and no text follows on the line (TC-FID-04).
+The raw XML string of a document is its canonical state. The editor holds it as the text of one CodeMirror state, and the syntax tree, the text view and the checks derive from it. Only UTF-8 opens. A file in UTF-16 or UTF-32, with or without a byte order mark, or with a NUL byte is refused before editing, as is a file whose XML declaration names another encoding than UTF-8 (TC-FID-03). An unedited save writes the bytes of the opened file (TC-FID-01). An inserted line break takes the majority line ending of the document, and a file with mixed endings keeps them. The editor never pretty-prints. It adds an end tag only where a person types a start tag, or `</`, in the XML view and no text follows on the line (TC-FID-04).
 
 ## Edition folder
 

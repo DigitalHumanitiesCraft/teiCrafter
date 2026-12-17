@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/testing
 status: draft
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-17
 language: en
 topics: ["[[Software Testing]]", "[[TEI XML]]"]
 related: [specification, architecture, plan, journal]
@@ -54,13 +54,14 @@ The browser cases need no network. The image and authority services of the SZD e
 
 ## Adding a test
 
-A correction closes with a regression test that failed before the correction, and its title names the promise to the user. A unit test goes under `test/unit/` when the logic runs without a page, which holds for every module free of the DOM. A browser case goes under `test/browser/` when the behaviour needs keys, focus, a worker or the save path, and it uses the server and the file handle stand-in of `harness.mjs`. A test cites the identifier of the requirement it checks. A test fixture shows that the code does what the test says and nothing about real data.
+A correction closes with a regression test that failed before the correction, and its title names the promise to the user. A unit test goes under `test/unit/` when the logic runs without a page, which holds for every module free of the DOM. A browser case goes under `test/browser/` when the behaviour needs keys, focus, a worker or the save path, and it uses the server and the file handle stand-in of `harness.mjs`. A test cites the identifier of the requirement it checks. A test fixture shows that the code does what the test says and nothing about real data. In Firefox, the text insertion of Playwright drops the control character U+0001 before it reaches the page (observed 2026-09-05), so a case for a forbidden character sets the value and dispatches the input event there.
 
 A package that changes where or when the editor writes is read by a reader with a fresh context before its commit ([plan](plan.md#how-a-work-package-proceeds)). Faults planted in a scratch copy show that a test can fail.
 
 ## Not checked today
 
-- Browsers other than Chromium, and the download path in Firefox (TC-NFR-02).
+- Browsers other than Chromium, and the download path in Firefox (TC-NFR-02). Runs of the former application with the same validation library found the first validation against TEI All several times slower in Firefox than in Chromium, on one Linux run of 2026-09-11 about 59 s against 10 s. The core ends a validation after 60 s, so a first validation in Firefox may be reported as not checked, and the time is to be measured there before the limit is fixed.
+- That a page image is drawn. The cases of the facsimile pane assert the HTTP answers and the absence of a message, and neither shows that an image appears.
 - Real file handles of the File System Access API and the origin private file system.
 - Input methods on a real keyboard and a real pointer drag.
 - A type check and a lint of `docs/core/`.
