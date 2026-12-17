@@ -13,7 +13,7 @@ template:
   alias: https://dhcraft.org/Promptotyping/#promptotyping-document-plan
 status: active
 created: 2026-10-10
-updated: 2026-12-16
+updated: 2026-12-17
 language: en
 related: [project, specification, architecture, testing, derivation, journal, INDEX]
 ---
@@ -26,7 +26,7 @@ This plan leads from the present state to version 1.0 of the editor core, whose 
 
 Milestone 1 corrected every reproduced defect that could change a document without a deliberate edit, each with a test that failed before its correction ([journal](journal.md)). The indentation that Enter adds is a named exception of TC-FID-04.
 
-Of version 0.2.0, steps 1 to 4 are built. The core lies in the [layout](architecture.md#layout-of-the-core) with its version file and hash list, the SZD edition is a test edition under `test/editions/szd/`, the registry describes marks of any element with value kinds from the schema, the interface speaks English and German, and the poem edition, the knowledge skeleton, the guide, the two edition commands, the README and the changelog are in. Step 5, the independent review of the whole state and the set-up of an edition by an uninvolved agent from the guide, is open. The check `predecessor` is not built, so that the separation changed no behaviour rests on the unit and browser cases, which were adapted to the new paths. Which requirements the code meets beyond its tests is not established, and the [known deviations](specification.md#known-deviations-of-the-starting-state) list what is known.
+Of version 0.2.0, steps 1 to 4 are built. The core lies in the [layout](architecture.md#layout-of-the-core) with its version file and hash list, the SZD edition is a test edition under `test/editions/szd/`, the registry describes marks of any element with value kinds from the schema, the interface speaks English and German, and the poem edition, the knowledge skeleton, the guide, the two edition commands, the README and the changelog are in. Of step 5, the independent checks ran on 2026-12-17, the test suites, an exercise of the example and the SZD edition in Chromium and a reviewer with a fresh context who also added a trial slot in a copy, and their findings led to the corrections of commit `a15088f` ([journal](journal.md)). The set-up of an edition by an uninvolved agent from the guide is open. The check `predecessor` is not built, so that the separation changed no behaviour rests on the unit and browser cases, which were adapted to the new paths. Which requirements the code meets beyond its tests is not established, and the [known deviations](specification.md#known-deviations-of-the-starting-state) list what is known.
 
 ## Version 0.2.0
 

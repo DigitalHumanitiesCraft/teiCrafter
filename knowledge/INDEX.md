@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/index
 status: complete
 created: 2026-05-27
-updated: 2026-12-16
+updated: 2026-12-17
 language: en
 version: "0.23"
 topics: ["[[TEI XML]]", "[[Knowledge Base]]", "[[Promptotyping]]"]
@@ -70,13 +70,13 @@ Each of these documents says in its first sentence which state it describes. The
 | [Library specification](frozen/library-specification.md) | What does the paused library under `src/` require, and which key decisions led to the core? |
 | [Library architecture](frozen/library-architecture.md) | How are the layers of the paused library built? |
 | [Library views](frozen/library-views.md) | Which surfaces present a document in the paused library, on what comparison evidence? |
-| [Converter reference](converter-reference.md) | Which frozen contract governs the SZD Page-JSON conversion lane? |
+| [Converter reference](converter-reference.md) | Which contract governed the SZD Page-JSON conversion lane of the frozen application, kept as a historical document? |
 
-The converter reference stays at the top level, because notices of the frozen application named its path and its relative links resolve from there.
+The converter reference stays at the top level, because notices of the frozen application named its path. Its generator and Python port left this repository with the frozen application, so the paths it names stand as plain text and are read at commit `0c0922a`.
 
 ## Documentation maintenance
 
-This index owns the shared documentation schema version in its top-level `version` field, and the other documents omit it. It changes only when the shared document contract changes, such as required metadata or document functions. Frontmatter status describes the maturity of a document: `complete` for consolidated reference documents, `draft` for documents still being built, `active` for those kept current as the work proceeds, and `archived` under `frozen/`. Neither value claims release acceptance or scholarly ratification. The `updated` date records the latest substantive change, and Git holds every revision. The frozen SZD contract in [converter-reference.md](converter-reference.md) keeps its own version.
+This index owns the shared documentation schema version in its top-level `version` field, and the other documents omit it. It changes only when the shared document contract changes, such as required metadata or document functions. Frontmatter status describes the maturity of a document: `complete` for consolidated reference documents, `draft` for documents still being built, `active` for those kept current as the work proceeds, and `archived` for the documents under `frozen/` and the converter reference. Neither value claims release acceptance or scholarly ratification. The `updated` date records the latest substantive change, and Git holds every revision. The historical SZD contract in [converter-reference.md](converter-reference.md) keeps its own version.
 
 Each statement has one owning document. Requirements belong in the [specification](specification.md), their work in the [plan](plan.md), current facts in their owning document and history in the journal. The terms of the [conceptual model](architecture.md#conceptual-model) are defined there and used in that sense throughout. The person who decides on direction, acceptance and publication is called the operator. A slot is a place where an edition sets something, the check `predecessor` compares the bytes of fixed scripted edits with those of the SZD editor at commit `2db102b` ([specification](specification.md#mandatory-check)), and a trial edition is an edition set up to test the breadth of the core ([derivation](derivation.md#trial-editions)).
 

@@ -10,9 +10,9 @@ template:
   name: Vorlage Reference
   version: 0.1
   url: https://dhcraft.org/Promptotyping/promptotyping-document/reference
-status: complete
+status: archived
 created: 2026-06-08
-updated: 2026-12-12
+updated: 2026-12-17
 language: en
 version: 0.6.1
 topics: ["[[Converter]]", "[[SZD]]", "[[Page-JSON]]", "[[TEI]]"]
@@ -21,31 +21,34 @@ related: [data, architecture, specification, integration, worked-examples, testi
 
 # SZD Page-JSON v0.2 to TEI Converter Reference
 
-This document owns the frozen conversion contract from szd-htr Page-JSON v0.2 to
-teiCrafter-target TEI. The local [reference generator](../test/generators/szd-pagejson-to-tei.mjs)
-defines the output; the local [Python port](../pipeline/export_tei.py) implements the same mapping for SZD inputs.
+This historical document keeps the frozen conversion contract from szd-htr Page-JSON v0.2 to
+teiCrafter-target TEI. The reference generator `test/generators/szd-pagejson-to-tei.mjs`
+defined the output, and the Python port `pipeline/export_tei.py` implemented the same mapping for SZD inputs.
+Both, and the files of the frozen application under `docs/js/editor/` named below, left this
+repository with version 0.2.0. They are last whole at commit `0c0922a`, where every path of this
+document is read, and the paths stand as plain text.
 Conversion applies deterministic rules to the transcription in `pages[].text`.
 
 Contract version `0.6.1` preserves the mappings, identifiers, geometry and deliberate
 omissions established at the June 2026 freeze. The source observations in section 9
 explain that frozen scope. They are historical evidence, and the milestone labels in
-that section refer to the original conversion lane. The current editor workflow is in
-[worked-examples.md](frozen/application-worked-examples.md#stefan-zweig-digital-conversion-workflow);
-[testing.md](frozen/application-testing.md) and the [report index](../reports/README.md) own current
+that section refer to the original conversion lane. The editor workflow of the frozen application is in
+[worked-examples.md](frozen/application-worked-examples.md#stefan-zweig-digital-conversion-workflow), and
+[testing.md](frozen/application-testing.md) and the [report index](../reports/README.md) hold its
 execution evidence. Updating navigation in this document does not revise the converter contract.
 
 ## 0. Sources of truth for this document
 
 - The Page-JSON v0.2 schema: `szd-htr/schemas/page-json-v0.2.json`.
 - The reference prototype (spec-by-example, self-verifying):
-  [test/generators/szd-pagejson-to-tei.mjs](../test/generators/szd-pagejson-to-tei.mjs). Every
+  `test/generators/szd-pagejson-to-tei.mjs`. Every
   mapping below points to the corresponding prototype function.
 - Two real objects read: `o_szd.100` (typescript, en, 3 images,
   creator present) and `o_szd.1079` (letter, de, 5 images, no creator). The demo
   target is **o_szd.1079**.
-- The teiCrafter engine contract: [docs/js/editor/edition.js](../docs/js/editor/edition.js),
-  [docs/js/editor/tei-document.js](../docs/js/editor/tei-document.js),
-  [docs/js/editor/standoff.js](../docs/js/editor/standoff.js).
+- The teiCrafter engine contract: `docs/js/editor/edition.js`,
+  `docs/js/editor/tei-document.js`,
+  `docs/js/editor/standoff.js`.
 
 ## 1. Acceptance (engine checks on every converted TEI)
 
@@ -63,7 +66,7 @@ real engine (not by claim):
    as failures (about 3 percent of a 151-object sample).
 
 The prototype asserts exactly these before it exits
-([szd-pagejson-to-tei.mjs:198-207](../test/generators/szd-pagejson-to-tei.mjs#L198)); the
+(`test/generators/szd-pagejson-to-tei.mjs`, lines 198-207); the
 fixed sweep enforces (1) repo-wide (`node test/proofs/roundtrip_sweep.mjs`). A
 delivered TEI that fails either check is returned with a precise correction
 (file / field / expected value), not a vague rejection.
@@ -91,7 +94,7 @@ before text):
 
 Namespace is the default TEI namespace, no prefix. Encoding is UTF-8. The file ends
 with a single trailing newline (the prototype's template does;
-[szd-pagejson-to-tei.mjs:165-176](../test/generators/szd-pagejson-to-tei.mjs#L165)).
+`test/generators/szd-pagejson-to-tei.mjs`, lines 165-176).
 
 ## 3. Body: text to pb + lb (the core mapping)
 
@@ -99,7 +102,7 @@ This is the line-level rule the whole demo rests on.
 
 - **One `<pb>` per page**, in `pages[]` order. `@n = pages[].page`; `@facs = "#surf_{page}"`
   only when that page has a surface (section 5). The prototype:
-  [bodyForPage szd-pagejson-to-tei.mjs:105-115](../test/generators/szd-pagejson-to-tei.mjs#L105).
+  `bodyForPage` in `test/generators/szd-pagejson-to-tei.mjs`, lines 105-115.
 - **`pages[].text` is canonical.** Normalize CRLF to LF (`\r\n` -> `\n`) once, then:
   - Split into paragraphs on a blank line (`/\n{2,}/`) -> one `<p>` each.
   - Within a paragraph, split on single `\n` -> each line is `<lb/>` immediately
@@ -109,7 +112,7 @@ This is the line-level rule the whole demo rests on.
   no editable line. This is correct and must round-trip.
 - **Escaping:** text content escapes `&`, `<`, `>`; attribute values additionally
   escape `"`. Use exactly these and nothing else, or the round-trip breaks. Helpers:
-  [escText / escAttr szd-pagejson-to-tei.mjs:35-37](../test/generators/szd-pagejson-to-tei.mjs#L35).
+  `escText` and `escAttr` in `test/generators/szd-pagejson-to-tei.mjs`, lines 35-37.
 
 Worked shape (o_szd.100 page 1, abridged):
 
@@ -126,14 +129,14 @@ Worked shape (o_szd.100 page 1, abridged):
 ```
 
 The editor splits folios on `<pb>` and lines on `<lb>`
-([edition.js](../docs/js/editor/edition.js)); this is why the unit must be `<lb>`, not
+(`edition.js`); this is why the unit must be `<lb>`, not
 `<l>` (both are recognized, but the prototype and engine proofs standardize on `<lb>`).
 
 ## 4. teiHeader
 
 Mapped from `source` and `source.descriptive_metadata` (`dm`). Every field is
 optional in the data; omit the element when the source value is absent (never emit an
-empty shell). Prototype: [header szd-pagejson-to-tei.mjs:119-158](../test/generators/szd-pagejson-to-tei.mjs#L119).
+empty shell). Prototype: `header` in `test/generators/szd-pagejson-to-tei.mjs`, lines 119-158.
 
 | TEI target | Source field | Notes |
 |---|---|---|
@@ -161,7 +164,7 @@ Rights: {dm.rights}.        (the Rights clause only if dm.rights is present)
 
 One `<surface>` per page that has an image or at least one zone; pages with neither
 contribute no surface (and their `<pb>` carries no `@facs`). Prototype:
-[surfaces szd-pagejson-to-tei.mjs:84-102](../test/generators/szd-pagejson-to-tei.mjs#L84).
+`surfaces` in `test/generators/szd-pagejson-to-tei.mjs`, lines 84-102.
 
 - **Surface id:** `surf_{page}` (e.g. `surf_1`). Body `<pb facs="#surf_1">` points to it.
 - **Surface extent:** `ulx="0" uly="0" lrx="{image_width}" lry="{image_height}"` when
@@ -172,8 +175,8 @@ contribute no surface (and their `<pb>` carries no `@facs`). Prototype:
   `https://gams.uni-graz.at/o:szd.1079/IMG.1`. Fall back to `pages[].image` (a bare
   filename like `IMG_1.jpg`) only if `source.images[i]` is missing; a bare filename
   will not resolve in the browser, so prefer the GAMS URL.
-  teiCrafter reads this back through `readSurfaces` in [tei-document.js](../docs/js/editor/tei-document.js)
-  and renders it through the facsimile path in [editor-app.js](../docs/js/editor/editor-app.js).
+  teiCrafter reads this back through `readSurfaces` in `tei-document.js`
+  and renders it through the facsimile path in `editor-app.js`.
 - **Zones from regions.** Each `pages[].regions[]` entry becomes one `<zone>`:
   - id: `z_{page}_{region.id}` (e.g. `z_1_r1`).
   - `@type = region.type` when present (`paragraph` / `heading` / `list` / `table` /
@@ -198,7 +201,7 @@ data: o_szd.1079 r1 = `[17.5, 37.9, 34.9, 5.2]`, o_szd.100 r1 = `[3.9, 2.9, 4.8,
 must not be conflated.
 
 The conversion to the image-pixel `<zone>` teiCrafter expects
-([facsimile.js](../docs/js/editor/facsimile.js) uses `ulx/uly/lrx/lry` directly as
+(`facsimile.js` uses `ulx/uly/lrx/lry` directly as
 image pixels):
 
 ```
@@ -209,11 +212,11 @@ lry = round(((y + height) / 100) * image_height)
 ```
 
 This bbox-to-pixel coordinate contract is consumed by
-[facsimile.js](../docs/js/editor/facsimile.js), which reads `ulx/uly/lrx/lry` straight
+`facsimile.js`, which reads `ulx/uly/lrx/lry` straight
 off the `<zone>` as image pixels with no further scaling, so the converter must already
 emit pixels (not percent).
 
-Prototype: [zonesFor szd-pagejson-to-tei.mjs:68-82](../test/generators/szd-pagejson-to-tei.mjs#L68).
+Prototype: `zonesFor` in `test/generators/szd-pagejson-to-tei.mjs`, lines 68-82.
 Zones are skipped entirely when `image_width`/`image_height` are absent (the schema
 makes them required only when regions are present, so in practice they are there
 whenever regions are).
@@ -237,7 +240,7 @@ from a non-empty register; everything else is hand-added in teiCrafter (M3.3).
   ```
 
   inside `<standOff><listPerson>`. Prototype:
-  [persons szd-pagejson-to-tei.mjs:50-65](../test/generators/szd-pagejson-to-tei.mjs#L50).
+  `persons` in `test/generators/szd-pagejson-to-tei.mjs`, lines 50-65.
   `creator.gnd` is a full GND URI (`http://d-nb.info/gnd/118637479`); write it
   **verbatim** into `<idno type="GND">`. This is exactly the authority shape
   teiCrafter reads and edits ([readEntities / setAuthority standoff.js]): the
@@ -261,9 +264,9 @@ from a non-empty register; everything else is hand-added in teiCrafter (M3.3).
 | zone | `z_{page}_{region.id}` | `z_1_r1` |
 
 `slug()` is NFKD, strip combining marks, lowercase, non-`[a-z0-9]` to `_`, trim `_`
-([reference generator](../test/generators/szd-pagejson-to-tei.mjs)). This converter rule
+(the reference generator `test/generators/szd-pagejson-to-tei.mjs`). This converter rule
 is fixed independently of the editor's current `slugify` and identifier allocation
-in [standoff.js](../docs/js/editor/standoff.js). The editor checks existing IDs when
+in `standoff.js`. The editor checks existing IDs when
 adding entities. Entity-class prefixes distinguish persons, places, organisations,
 events and works; a prefix alone does not guarantee uniqueness within a class.
 

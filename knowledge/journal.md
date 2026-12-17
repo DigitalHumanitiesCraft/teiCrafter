@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/journal
 status: active
 created: 2026-02-05
-updated: 2026-12-16
+updated: 2026-12-17
 language: en
 topics: ["[[Decision Log]]", "[[Promptotyping]]"]
 related: [project, specification, architecture, data, design, testing, derivation, plan, journal-archive]
@@ -29,6 +29,14 @@ Received deltas awaiting verification and integration. Verify each source and cu
 Nothing open.
 
 Entries older than the five newest are condensed below into one entry per phase, and their full text stands in the [journal archive](journal-archive.md).
+
+## 2026-12-17 | Corrected | Findings of the independent checks of version 0.2.0
+
+Three agents with a fresh context checked the state at `6691361`: one ran the test suites, one exercised the example and the SZD edition in Chromium, and one reviewed the code and the documents and added a trial slot for line numbers in a copy. Commit `a15088f` corrected what they reproduced. A refused file without an open document now gives its reason on the start page, the menu closes the card of a mark, the keyboard starts on an entry of the menu that can be used, the status line names the schema check of a part or a further element while it runs, the shortcuts name the way out of the editor, a search in the document list without a hit says so, the facsimile address field names a scheme other than http and https, and the accessible name of the XML view and the file name of the review log come from the label files. `check-edition` compares the registry also with an annotation document without entries, and `test/serve.mjs` answers a malformed address instead of ending. A flaky browser case had counted the (i) of a suggestion as an entry of the menu and now counts the entries alone.
+
+The documents were brought to the commit. The reviewer had been misled where documents said that every absent slot switches its feature off, promised schema completion in the XML view, said nothing of where the settings of the XML view live in `editor.js`, left open that a new slot is set in the SZD or a trial edition, and did not say that the English description of a slot reaches people as the hint of a problem. The [architecture](architecture.md#changing-the-core), the [specification](specification.md#edition-contract) and the [guide](../guide.md) now say so, and README and guide were reread for a reader who edits sources and does not program. The converter reference is marked as a historical document, because its generator and Python port left the repository with the frozen application. Not decided by the operator: that without a document the switcher is hidden and out of the order of the Tab key ([design](design.md#operator-feedback)).
+
+Evidence: the reproductions in the reports of the three checks, the regression cases of `a15088f`, and for the documents `npm run unit`, `tools/check-structure.mjs`, `npm run edition` and a check of every relative link. Not checked: this session ran no browser case, and the trial slot for line numbers was not taken into the core.
 
 ## 2026-12-16 | Integrated | Version 0.2.0 built, with the account book trial and the corrections
 

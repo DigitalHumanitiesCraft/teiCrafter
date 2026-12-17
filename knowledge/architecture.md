@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/architecture
 status: draft
 created: 2026-02-05
-updated: 2026-12-16
+updated: 2026-12-17
 language: en
 topics: ["[[Software Architecture]]", "[[TEI XML]]"]
 related: [specification, data, design, testing, derivation, plan]
@@ -112,7 +112,7 @@ The working state summarises the findings and the recorded status of the documen
 
 ### Page and page image
 
-A page is the stretch of the shown part from one `pb` to the next. Its image comes from the edition's image source, either IIIF or an image file named by a `graphic` in a `facsimile/surface` and tied to the `pb` through `pb/@facs` or `surface/@start`. A local image is read only from a folder the person editing has opened, and the path of the `graphic` is resolved by the longest ending of that path that exists there. An ambiguous or missing image is stated.
+A page is the stretch of the shown part from one `pb` to the next. Its image comes from the edition's image source, either IIIF or an image file named by a `graphic` in a `facsimile/surface` and tied to the `pb` through `pb/@facs` or `surface/@start`. A local image is read only from a folder the person editing has opened, and the path of the `graphic` is resolved by the longest ending of that path that exists there. An ambiguous or missing image is stated, and so is a path that leaves the folder of the document with `..`, because a published site serves that image only where the folder above is published too.
 
 The sources are asked in a fixed order: an address the person enters, then the IIIF manifest of the edition where `manifestFor` returns an address, then the facsimile of the TEI file. The pages of the TEI file are counted by their `pb` exactly as the caret counts them, so page turning and following the caret need no second rule. `pb/@facs` names a surface, a graphic or the address of an image, `surface/@start` names a page break, and without any tie the surfaces are the pages in their order. For a document of the document list a relative address is resolved against the address of the document. Every address of the document is untrusted: only http and https are loaded, and the object addresses made for files of the opened folder are revoked whenever the pages are built anew or another source takes over. The folder is chosen through a file input that lists a directory, which every browser offers and which reads only, and it stays chosen across documents. `js/pageimages.js` holds the reading of the surfaces, the matching in the folder and the check of addresses as functions without DOM, and the controller of these pages; `js/facsimile.js` owns the viewer and its controls and asks the sources in this order.
 
@@ -178,7 +178,7 @@ An edition repository takes `docs/core/` unchanged and replaces `docs/edition/` 
 Each module states its task in its head comment. By task the modules of `core/js/` are these.
 
 - Start and composition: `boot.js` loads and checks the edition, `edition-check.js` holds the check and the values of absent slots, `slots.js` holds the checked edition, `app.js` connects the rest, and `labels.js` gives the texts.
-- Editing: `editor.js` is the XML view, `textview.js` the text view, `views.js` switches the presentations, `split.js` sets the split of the panes.
+- Editing: `editor.js` is the XML view, `textview.js` the text view, `views.js` switches the presentations, `split.js` sets the split of the panes. What the XML view shows and does besides the text, completed end tags, line numbers, the fold and lint gutters, the active line and the hanging indent, is the module constant `xmlChrome` of `editor.js`, which every editor shares, so a setting of an edition that changes it is passed to `createEditor` and builds the list there.
 - Marks and actions: `actions.js` reads and checks the registry, `schema.js` reads a RELAX NG schema, `menu.js`, `markdialog.js`, `valueeditors.js` and `markcard.js` make and change marks, `parts.js` writes letter parts and other parts of a text, `placement.js` asks the schema whether an element may stand at a place, `register.js` searches registers, `dates.js` reads dates, `explain.js` gives the (i) beside a computed value.
 - Checks and open work: `checks.js`, `check-worker.js`, `wellformed.js`, `validate.js`, `validate-worker.js`, `openwork.js`, `spots.js` and `nextspot.js`.
 - Files and state: `files.js` opens and saves, `savepath.js` plans the edits of a save, `state.js` reads and writes the working state, `acceptance.js` accepts, `pseudonym.js` records the editor, `changes.js` and `diff.js` compare lines, `tei.js` reads TEI facts and pointers.
@@ -189,7 +189,7 @@ Each module states its task in its head comment. By task the modules of `core/js
 
 ## Edition contract
 
-`boot.js` imports `edition/edition.js` and checks its default export against `edition.schema.json` with `edition-check.js`. A problem names the slot, the reason and what is expected, and the editor does not start. Otherwise `withDefaults` fills the slots the edition leaves out with the values of the core, and `app.js` reads the result from `slots.js`. No other module and no worker imports the edition or `slots.js`, which `tools/check-structure.mjs` checks; `app.js` hands each module the slots it needs. The check worker receives the rules of open work as data in a message, and functions of the edition receive the helpers of the core they need as arguments.
+`boot.js` imports `edition/edition.js` and checks its default export against `edition.schema.json` with `edition-check.js`. A problem names the slot, the reason and what is expected, and the editor does not start. The hint of a problem with the value of a slot ends with the description of that slot from `edition.schema.json`, which is English also in a German edition, so a description is written for the people who set up an edition. Otherwise `withDefaults` fills the slots the edition leaves out with the values of the core, and `app.js` reads the result from `slots.js`. No other module and no worker imports the edition or `slots.js`, which `tools/check-structure.mjs` checks; `app.js` hands each module the slots it needs. The check worker receives the rules of open work as data in a message, and functions of the edition receive the helpers of the core they need as arguments.
 
 A slot takes data where data suffice and a pure function where a transformation is needed, because the editions hold small transformations beside their data, such as the form of an authority reference. Expressing these as data would need a small programming language in the declaration. A function slot is marked `x-function` in the schema. The code of an edition runs with the rights of the page, so whoever sets up an edition answers for it (TC-EDN-05).
 
@@ -289,6 +289,7 @@ A change of the core is made in this repository and reaches an edition as a new 
 
 - No file under `docs/core/` names an edition, a holding or a service of one project. What one edition needs becomes a slot that more than one kind of material can use, or it stays in that edition ([feedback into the core](derivation.md#feedback-into-the-core)).
 - A new slot is added to `edition.schema.json` with a description, given a value in `withDefaults` of `edition-check.js` that switches its feature off, and read only in `app.js`. `otherElements` and `newDocument` are the named exceptions, on by default. A worker receives what it needs as data.
+- A new slot is set in the SZD test edition, `test/editions/szd/edition/edition.js`, or in a trial edition, and a browser case shows its effect there and its absence in an edition that leaves it out, because a slot no edition uses does not enter version 1.0 ([specification](specification.md#edition-contract)).
 - Text that decides where the editor writes is read through `lib/xmlscan.js`.
 - After the change, `node tools/core-manifest.mjs --write` renews `MANIFEST.sha256`, and the checks of [testing](testing.md) run.
 - A change of `edition.schema.json` or of the meaning of a slot changes the contract every edition relies on and is named apart from internal changes in the changelog.

@@ -31,13 +31,14 @@ The first working state from which a project builds the editor of its edition wi
 - In the XML view a typed start tag, or a typed `</`, is completed by its end tag where no text follows on the line, as an undo step of its own. Otherwise typing adds nothing the person did not type.
 - The text view draws the cells of a table row on one line and refuses typing across their border. It shows the page images a document names in its own `facsimile`, from the server or from a folder the person opens.
 - A new document is created from the template of the edition, empty or from a plain text file, and nothing is written before the first save.
-- Wherever the editor proposes or computes a value, an (i) beside it says how. This holds for the reading of a date, the register and authority search, the suggestion in the action menu, the open spots, the check and the proposals. An overview of the keyboard shortcuts opens from the footer.
+- Wherever the editor proposes or computes a value, an (i) beside it says how. This holds for the reading of a date, the register and authority search, the suggestion in the action menu, the open spots, the check and the proposals. An overview of the keyboard shortcuts opens from the footer and names the way out of the editor, Escape and then Tab.
 - The interface was redesigned, with a blue header, a reading version for small touch screens, an icon button for another facsimile and one button for the font size.
 
 ### Checked
 
 - The executable checks, `npm run unit`, `npm run browser` in Chromium and `npm run fidelity` with its planted normalisations, run in the workflow `.github/workflows/checks.yml` on every push.
 - Each package that changed where or when the editor writes was read before its commit by an LLM agent with a fresh context, and its findings were reproduced and corrected ([journal](knowledge/journal.md)).
+- On 2026-12-17 LLM agents with a fresh context ran the test suites on commit `6691361`, exercised the example and the SZD edition in Chromium and reviewed the state with a trial change of the core in a copy. The faults they found were corrected in commit `a15088f`.
 
 ### Not checked
 

@@ -24,7 +24,7 @@ This document records the decision of 2026-12-14 that the product of this reposi
 
 ## Why the product changed
 
-Three edition projects needed an editor in autumn 2026: Stefan Zweig Digital, the Wenzelsbibel and the Jeanne Hersch writings. None of them took a module of the application under `docs/`. The SZD editor was written as a small standalone application, and the other two editors each started from a copy of it ([derivation](derivation.md#case-register)). The application under `docs/` is several times larger than the SZD editor.
+Three edition projects needed an editor in autumn 2026: Stefan Zweig Digital, the Wenzelsbibel and the Jeanne Hersch writings. None of them took a module of the application under `docs/`. The SZD editor was written as a small standalone application, and the other two editors each started from a copy of it ([derivation](derivation.md#observed-derivations)). The application under `docs/` is several times larger than the SZD editor.
 
 The copies have been changed independently since. A correction made in one does not reach the others, and the same questions have been answered more than once in different ways. A person from outside who finds this repository meets the application that these three projects did not choose. Whether anyone outside the project uses that application cannot be established from the repositories.
 

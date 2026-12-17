@@ -1,6 +1,6 @@
 # teiCrafter
 
-teiCrafter is an editor core for TEI XML that runs in the browser and saves a document byte for byte, changing only what a person edited. An edition project builds its own editor from it with a coding agent, choosing from the TEI Guidelines the elements and attributes its texts need, and the editor then shows exactly those. Its interface speaks English or German, as the edition chooses.
+teiCrafter is the core of an editor for TEI XML, the part that is the same for every edition. The editor runs in the browser and saves a document byte for byte, so the saved file changes only where a person edited it. An edition project builds its own editor from the core with a coding agent, an AI program that works in a folder on the project's computer when asked in plain language. The project chooses from the TEI Guidelines the elements and attributes its texts need, and its editor then offers exactly those. Its interface speaks English or German, as the edition chooses.
 
 It serves two groups. People of an edition project who know their sources and TEI and do not program set up an editor for their texts. Developers in the Digital Humanities read, maintain and extend the core. Basic knowledge of TEI is assumed for both.
 
@@ -8,8 +8,8 @@ It serves two groups. People of an edition project who know their sources and TE
 
 Version 0.2.0 is a research preview and the first working state from which a project builds its editor. It is developed with LLM (Large Language Model) agents and has not yet been used by an edition team. Results need checking before any scholarly reuse, and feedback belongs in the [issues](https://github.com/DigitalHumanitiesCraft/teiCrafter/issues). What was checked for this version and by whom stands in the [changelog](CHANGELOG.md).
 
-- Tested on every push are the unit tests of the core, browser cases in Chromium that drive the editor with real keys, and an independent program in Python that compares the bytes of an unedited save with the file over a small corpus and fails on each planted normalisation.
-- Not tested are browsers other than Chromium, real file handles of the operating system, input methods on a real keyboard and documents larger than the working set ([testing](knowledge/testing.md#not-checked-today)).
+- Tested on every push are the unit tests of the core, browser cases that drive the editor with real keys in Chromium, the browser engine of Chrome and Edge, and an independent program in Python that compares the bytes of an unedited save with the file over a small set of TEI files and fails when a change such as rewritten line endings is planted on purpose.
+- Not tested are browsers other than Chromium, saving through the real file system of the computer, input methods on a real keyboard and very large documents ([testing](knowledge/testing.md#not-checked-today)).
 - No edition team has worked with this version. The Stefan Zweig Digital edition serves as the larger test edition under `test/editions/szd/`, and its own editor at [dhcraft.org/szd-teiCrafter](https://dhcraft.org/szd-teiCrafter/) takes over the core after this version.
 
 Version 1.0 is to be the finished and fully tested version, bound to the proofs named in the [project](knowledge/project.md#completion-of-version-10).
@@ -21,13 +21,13 @@ Version 1.0 is to be the finished and fully tested version, bound to the proofs 
 
 ## Try it locally
 
-With [Node.js](https://nodejs.org/) installed, run from the root of a clone
+You need [Node.js](https://nodejs.org/), a program that runs JavaScript on your computer, and a clone of this repository, a copy made with Git. A coding agent can set up both. In the folder of the clone, run
 
 ```
 node test/serve.mjs
 ```
 
-and open `http://127.0.0.1:8000/` in a Chromium-based browser. The editor starts with the example edition in `docs/edition/`, whose document list offers the poem `docs/data/wordsworth-song.tei.xml`. It marks stanzas, verse lines and personal names and offers nothing else, and its interface is English. A TEI file of your own opens from the computer and is checked against TEI All.
+It answers with a line that begins `http://127.0.0.1:8000/ serves docs/core`. Open that address in Chrome or Edge. The page says that no document is open, and “Choose from the collections” offers the poem “Song” by William Wordsworth from `docs/data/wordsworth-song.tei.xml`. You see the right result when the poem opens and a selected line offers only stanza, verse line and person, because the example edition marks nothing else. Its interface is English. A TEI file of your own opens with “Open TEI file” and is checked against TEI All.
 
 Saving in place needs a Chromium-based browser, such as Chrome or Edge, and the page served over https or from localhost. In other browsers the code opens a file through the file dialog and saves it as a download that does not replace the original. That path is not yet tested in any browser other than Chromium and is to be confirmed.
 
