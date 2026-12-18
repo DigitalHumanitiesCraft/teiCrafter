@@ -243,21 +243,32 @@ export function createFacsimile({ opened, manifestFor, imageService, source, onT
       (pbOpen && (s.includes(pbOpen) || s.includes(pbClose))) ||
       QUIET_DELIMITERS.test(s);
     const insideRelevantTag = (/** @type {any} */ d, /** @type {number} */ pos) => {
-      const leadFrom = Math.max(0, pos - 4096);
-      const lead = d.sliceString(leadFrom, pos);
-      let quote = "";
-      let openLt = -1;
-      for (let i = 0; i < lead.length; i++) {
-        const ch = lead[i];
-        if (quote) {
-          if (ch === quote) quote = "";
-        } else if (openLt >= 0) {
-          if (ch === '"' || ch === "'") quote = ch;
-          else if (ch === ">") openLt = -1;
-        } else if (ch === "<") {
-          openLt = i;
+      const scanLead = (/** @type {string} */ lead, /** @type {number} */ from) => {
+        let quote = "";
+        let openLt = -1;
+        for (let i = from; i < lead.length; i++) {
+          const ch = lead[i];
+          if (quote) {
+            if (ch === quote) quote = "";
+          } else if (openLt >= 0) {
+            if (ch === '"' || ch === "'") quote = ch;
+            else if (ch === ">") openLt = -1;
+          } else if (ch === "<") {
+            openLt = i;
+          }
         }
+        return { openLt, quote };
+      };
+      let leadFrom = Math.max(0, pos - 256);
+      let lead = d.sliceString(leadFrom, pos);
+      const firstLt = lead.lastIndexOf("<");
+      let res = firstLt >= 0 ? scanLead(lead, firstLt) : { openLt: -1, quote: "" };
+      if (leadFrom > 0 && (firstLt < 0 || res.quote)) {
+        leadFrom = Math.max(0, pos - 4096);
+        lead = d.sliceString(leadFrom, pos);
+        res = scanLead(lead, 0);
       }
+      const { openLt } = res;
       if (openLt < 0) return false;
       const head = lead.slice(openLt);
       return (

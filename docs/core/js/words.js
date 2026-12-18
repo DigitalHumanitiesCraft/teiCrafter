@@ -46,6 +46,8 @@ const QUIET_REACH = 65536;
 
 /** Returned by a windowed search when it reached the window's edge and needs a larger slice. */
 export const MORE = Symbol("more");
+/** Returned by unitAroundIn when only the backward side of the window needs to grow. */
+const MORE_BACK = Symbol("more-back");
 /** Returned when a backward search hits an ambiguous closing marker before QUIET_REACH. */
 export const UNSURE = Symbol("unsure");
 
@@ -58,10 +60,10 @@ export const UNSURE = Symbol("unsure");
  * @param {number} [limit]
  * @returns {T | null}
  */
-export function windowed(doc, from, to, fn, limit = Infinity) {
+export function windowed(doc, from, to, fn, limit = Infinity, initial = 2048) {
   const lo = Math.max(0, Math.min(from, to));
   const hi = Math.min(doc.length, Math.max(from, to));
-  for (let size = 2048; ; size *= 4) {
+  for (let size = initial; ; size *= 4) {
     const reach = Math.min(size, limit);
     const a = Math.max(0, lo - reach);
     const b = Math.min(doc.length, hi + reach);
@@ -291,9 +293,13 @@ function textSpan(text, tokens, i, j) {
  * @param {string} text @param {number} from @param {WordsConfig} config
  * @returns {Unit | null | typeof MORE}
  */
-function readUnitAt(text, from, config) {
+function readUnitAt(text, from, config, partialAhead = false) {
   const start = tagAt(text, from);
-  if (!start || start.kind !== "start") return null;
+  if (!start) {
+    if (partialAhead && text.charCodeAt(from) === 60 && /[A-Za-z_:]/.test(text[from + 1] ?? "") && /is not closed$/.test(readTag(text, from).error?.reason ?? "")) return MORE;
+    return null;
+  }
+  if (start.kind !== "start") return null;
   const word = start.name === config.element;
   if (!word && start.name !== config.punctuation) return null;
   let depth = 0;
@@ -334,34 +340,40 @@ const shiftUnit = (u, base) => ({
  * @param {string} text @param {number} pos @param {WordsConfig} config @param {WordView} view @param {boolean} partial @param {boolean} [includeTags]
  * @returns {Unit | null | typeof MORE}
  */
-function unitAroundIn(text, pos, config, view, partial, includeTags = false) {
+function unitAroundIn(text, pos, config, view, partialBack, partialAhead, includeTags = false) {
   const blocks = view.blocks ?? [];
   const root = view.root ?? "body";
   const isTarget = (/** @type {string} */ name) => name === config.element || (!!config.punctuation && name === config.punctuation);
-  const quiet = quietBefore(text, pos, partial);
+  const quiet = quietBefore(text, pos, partialBack);
   if (quiet && quiet.inside(pos)) return null;
-  if (quiet && pos < quiet.unsure) return partial ? MORE : null;
+  if (quiet && pos < quiet.unsure) return partialBack ? MORE_BACK : null;
   // When includeTags is true, check a start tag beginning right at `pos`.
   if (includeTags && text.charCodeAt(pos) === 60) {
-    const rightHere = readUnitAt(text, pos, config);
-    if (rightHere === MORE) return partial ? MORE : null;
+    const rightHere = readUnitAt(text, pos, config, partialAhead);
+    if (rightHere === MORE) return partialAhead ? MORE : null;
     if (rightHere) {
       // Make sure it is not nested inside an outer word element.
-      const outer = unitAroundIn(text, pos, config, view, partial, false);
-      if (outer === MORE) return MORE;
+      const outer = unitAroundIn(text, pos, config, view, partialBack, partialAhead, false);
+      if (outer === MORE || outer === MORE_BACK) return outer;
       return outer ?? rightHere;
     }
   }
   /** @type {Map<string, number>} */
   const depths = new Map();
+  /** @type {Map<string, number>} */
+  const blockDepths = new Map();
   let outer = -1;
   let block = false;
   let at = text.lastIndexOf("<", includeTags ? pos : pos - 1);
   for (; at >= 0; at = at > 0 ? text.lastIndexOf("<", at - 1) : -1) {
     if (quiet && quiet.inside(at)) continue;
-    if (quiet && at < quiet.unsure) return partial ? MORE : null;
+    if (quiet && at < quiet.unsure) return partialBack ? MORE_BACK : null;
     const tok = tagAt(text, at);
-    if (!tok || (!includeTags && tok.to > pos)) continue;
+    if (!tok) {
+      if (partialAhead && text.charCodeAt(at) === 60 && /[A-Za-z_:]/.test(text[at + 1] ?? "") && /is not closed$/.test(readTag(text, at).error?.reason ?? "")) return MORE;
+      continue;
+    }
+    if (!includeTags && tok.to > pos) continue;
     if (isTarget(tok.name) && tok.kind !== "empty") {
       const d = depths.get(tok.name) ?? 0;
       if (tok.kind === "end") {
@@ -376,12 +388,21 @@ function unitAroundIn(text, pos, config, view, partial, includeTags = false) {
         block = false;
       }
     } else if (tok.kind === "start" && tok.name === root) break;
-    else if (![...depths.values()].some((d) => d > 0) && blocks.includes(tok.name)) block = true;
+    else if (blocks.includes(tok.name) && tok.kind !== "empty") {
+      const bd = blockDepths.get(tok.name) ?? 0;
+      if (tok.kind === "end") {
+        blockDepths.set(tok.name, bd + 1);
+        if (![...depths.values()].some((d) => d > 0)) block = true;
+      } else if (bd > 0) {
+        blockDepths.set(tok.name, bd - 1);
+        if (![...blockDepths.values()].some((v) => v > 0)) block = false;
+      } else if (![...depths.values()].some((d) => d > 0)) break;
+    }
   }
-  if (at < 0 && partial) return MORE;
+  if (at < 0 && partialBack) return MORE_BACK;
   if (outer < 0) return null;
-  const u = readUnitAt(text, outer, config);
-  if (u === MORE) return partial ? MORE : null;
+  const u = readUnitAt(text, outer, config, partialAhead);
+  if (u === MORE) return partialAhead ? MORE : null;
   if (!u) return null;
   return includeTags ? (u.from <= pos && pos < u.to ? u : null) : u.startTo <= pos && pos <= u.endFrom ? u : null;
 }
@@ -392,10 +413,27 @@ function unitAroundIn(text, pos, config, view, partial, includeTags = false) {
  * @returns {Unit | null}
  */
 export function unitAround(doc, pos, config, view, { includeTags = false } = {}) {
-  return windowed(doc, pos, pos, (text, base, partial) => {
-    const u = unitAroundIn(text, pos - base, config, view, partial, includeTags);
-    return u === MORE ? MORE : u ? shiftUnit(u, base) : null;
-  });
+  const p = Math.max(0, Math.min(doc.length, pos));
+  let back = 2048;
+  let ahead = 512;
+  for (;;) {
+    const a = Math.max(0, p - back);
+    const b = Math.min(doc.length, p + ahead);
+    const partialBack = a > 0;
+    const partialAhead = b < doc.length;
+    const u = unitAroundIn(doc.sliceString(a, b), p - a, config, view, partialBack, partialAhead, includeTags);
+    if (u === MORE_BACK) {
+      if (!partialBack) return null;
+      back = back < 4096 ? 4096 : back * 4;
+      continue;
+    }
+    if (u === MORE) {
+      if (!partialAhead) return null;
+      ahead *= 4;
+      continue;
+    }
+    return u ? shiftUnit(u, a) : null;
+  }
 }
 
 /**
@@ -421,15 +459,25 @@ export function emptyWordAt(doc, from, to, config) {
       }
       if (quiet && at < quiet.unsure) return partial ? MORE : null;
       const tok = tagAt(text, at);
-      if (tok && tok.kind === "empty" && tok.name === config.element && l >= tok.from && h <= tok.to) {
-        return { from: tok.from + base, to: tok.to + base };
+      if (!tok) {
+        if (partial && text.charCodeAt(at) === 60 && /[A-Za-z_:]/.test(text[at + 1] ?? "") && /is not closed$/.test(readTag(text, at).error?.reason ?? "")) return MORE;
+      } else {
+        if (tok.kind === "empty" && tok.name === config.element && l >= tok.from && h <= tok.to) {
+          return { from: tok.from + base, to: tok.to + base };
+        }
+        if (tok.to < l) break;
       }
-      if (tok && tok.to < l) break;
       at = at > 0 ? text.lastIndexOf("<", at - 1) : -1;
+    }
+    if (at < 0 && partial) {
+      const nextGt = text.indexOf(">", h);
+      const nextLt = text.indexOf("<", h);
+      if (nextGt >= 0 && (nextLt < 0 || nextGt < nextLt)) return MORE;
     }
     // Also check if `l === h` sits right at the end `tok.to` of an empty element.
     if (l === h && l > 0 && text.charCodeAt(l - 1) === 62) {
       const start = text.lastIndexOf("<", l - 1);
+      if (start < 0 && partial) return MORE;
       if (start >= 0 && !(quiet && quiet.inside(start))) {
         const tok = tagAt(text, start);
         if (tok && tok.kind === "empty" && tok.name === config.element && tok.to === l) {
@@ -438,7 +486,7 @@ export function emptyWordAt(doc, from, to, config) {
       }
     }
     return null;
-  });
+  }, Infinity, 256);
 }
 
 /**
@@ -1291,8 +1339,8 @@ export function windowedJoin(doc, unit, back, config, view) {
         if (tok.kind === "start" && tok.name === root) return null;
         if (view.blocks.includes(tok.name)) return null;
         if (tok.kind === "end" && isTarget(tok.name)) {
-          const found = unitAroundIn(text, tok.from, config, view, partial, false);
-          if (found === MORE) return partial ? MORE : null;
+          const found = unitAroundIn(text, tok.from, config, view, partial, partial, false);
+          if (found === MORE || found === MORE_BACK) return partial ? MORE : null;
           if (found && found.endFrom === tok.from) return shiftUnit(found, base);
         }
       }

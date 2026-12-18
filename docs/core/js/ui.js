@@ -132,3 +132,26 @@ export function renderResults(list, scope, items, onPick) {
     list.append(li);
   }
 }
+
+/** @type {WeakMap<object, WeakMap<object, boolean>>} */
+const docEqCache = new WeakMap();
+
+/**
+ * Equality of two immutable CodeMirror Text snapshots, memoized per pair so
+ * repeated checks after an edit that restores the original length scan the
+ * changed leaf at most once across all modules.
+ * @param {any} a @param {any} b
+ */
+export function sameDoc(a, b) {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+  let map = docEqCache.get(a);
+  if (map?.has(b)) return /** @type {boolean} */ (map.get(b));
+  const equal = typeof a.eq === "function" ? a.eq(b) : false;
+  if (!map) docEqCache.set(a, (map = new WeakMap()));
+  map.set(b, equal);
+  let rev = docEqCache.get(b);
+  if (!rev) docEqCache.set(b, (rev = new WeakMap()));
+  rev.set(a, equal);
+  return equal;
+}

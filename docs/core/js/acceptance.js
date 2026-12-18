@@ -8,7 +8,7 @@ import { t } from "./labels.js";
 import { applyChecked, localDate } from "./savepath.js";
 import { WHOLE } from "./scope.js";
 import { workingState } from "./state.js";
-import { $ } from "./ui.js";
+import { $, sameDoc } from "./ui.js";
 
 /**
  * @param {{
@@ -72,7 +72,7 @@ export function createAcceptance({ editor, checks, pseudonym, editorRecord, prod
     },
     /** Whether the document and its companions are the texts accepted; O(1) via Text.eq(). */
     covers: () => {
-      const docMatch = acceptedDoc ? editor.state.doc.eq(acceptedDoc) : acceptedTextFallback !== null && editor.text === acceptedTextFallback;
+      const docMatch = acceptedDoc ? sameDoc(editor.state.doc, acceptedDoc) : acceptedTextFallback !== null && editor.text === acceptedTextFallback;
       if (!docMatch) return false;
       const nowDocs = othersDocs();
       return nowDocs.length || acceptedOthersDocs.length ? sameOthers(nowDocs, acceptedOthersDocs) : others() === acceptedOthers;
@@ -97,9 +97,9 @@ export function createAcceptance({ editor, checks, pseudonym, editorRecord, prod
     const spots = checks.spotState();
     const doc = editor.state.doc;
     const sameOpened = acceptance.openedState.doc
-      ? doc.eq(acceptance.openedState.doc)
+      ? sameDoc(doc, acceptance.openedState.doc)
       : acceptance.openedState.text !== null && editor.text === acceptance.openedState.text;
-    const parsedCurrent = checks.parsed?.doc ? doc.eq(checks.parsed.doc) : false;
+    const parsedCurrent = checks.parsed?.doc ? sameDoc(doc, checks.parsed.doc) : false;
     let withdrawalBlocked = false;
     if (changedSinceAcceptance) {
       if (acceptance.withdrawalRefused) withdrawalBlocked = true;

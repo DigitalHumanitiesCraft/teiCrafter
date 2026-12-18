@@ -54,7 +54,7 @@ import { caretStart, documentFacts, parseXml, pointerTargets, pointsTo } from ".
 import { crossesCell, isMark, markName, shownPart } from "./textview.js";
 import { readReserved, RESERVED_LIMIT } from "./words.js";
 import { attachTooltips } from "./tooltip.js";
-import { $, icon, preferences } from "./ui.js";
+import { $, icon, preferences, sameDoc } from "./ui.js";
 import { identify, valuesProblem } from "./valueeditors.js";
 import { chooseSchema, createRulesChecker, createValidator } from "./validate.js";
 import { createRulesDialog } from "./rulesdialog.js";
@@ -1067,7 +1067,7 @@ function rememberFileAnswer() {
   if (!files.edited() && !files.companionsEdited()) {
     const open = checks.spotsInText();
     if (open !== "checking") found.open = open;
-    const sameStatus = typeof saved === "string" ? checks.statusOf.text === saved : !!checks.statusOf.doc?.eq(saved);
+    const sameStatus = typeof saved === "string" ? checks.statusOf.text === saved : sameDoc(checks.statusOf.doc, saved);
     if (sameStatus) found.status = checks.statusOf.status;
   }
   documentList.remember(path, saved, found);

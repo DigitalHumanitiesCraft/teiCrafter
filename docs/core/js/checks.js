@@ -13,7 +13,7 @@ import { t } from "./labels.js";
 import { proposalField } from "./proposals.js";
 import { openSpotsIn, setOpenSpots } from "./spots.js";
 import { labelReferenceProblems, parseXml, referenceProblems, resolveReferences } from "./tei.js";
-import { $ } from "./ui.js";
+import { $, sameDoc } from "./ui.js";
 
 /**
  * @typedef {{
@@ -256,7 +256,7 @@ export function createChecks({
    */
   let checked = { doc: null, wellFormed: null };
   /** Whether the text in the editor is well-formed: true or false as checked for exactly this doc, else null. */
-  const wellFormedNow = () => (checked.doc && checked.doc.eq(editor.state.doc) ? checked.wellFormed : null);
+  const wellFormedNow = () => (checked.doc && sameDoc(checked.doc, editor.state.doc) ? checked.wellFormed : null);
   /** The error of the last check that found one, for the jump to it and the refusal of the text view. @type {import("./tei.js").XmlError | null} */
   let xmlError = null;
   /** @type {{ doc: any, key?: unknown, problems: ReturnType<typeof referenceProblems> }} */
@@ -577,12 +577,12 @@ export function createChecks({
       }
       if (r.value?.stale) {
         parserSync.invalidate();
-        if (!retried && editor.state.doc.eq(doc)) return requestCheck(doc, sep, key, true);
+        if (!retried && sameDoc(editor.state.doc, doc)) return requestCheck(doc, sep, key, true);
         return null;
       }
       const data = r.value.state === "unchecked" ? { ...r.value, again: false } : r.value;
       const result = makeParsed(doc, sep, data);
-      if (result.state === "ok" && !openingReferencesSet && openingDoc?.eq(doc)) {
+      if (result.state === "ok" && !openingReferencesSet && sameDoc(openingDoc, doc)) {
         openingReferenceProblems = resolveRefProblems(result, doc);
         openingReferencesSet = true;
       }
@@ -605,7 +605,7 @@ export function createChecks({
         return r.cause === "superseded" ? null : /** @type {Parsed} */ ({ doc: null, text, state: "unchecked", why: whyUnchecked(t("check.theCheck"), r), again: true });
       });
     }
-    if (asking.doc && asking.doc.eq(doc)) return asking.promise;
+    if (asking.doc && sameDoc(asking.doc, doc)) return asking.promise;
     const sep = editor.state.lineBreak;
     const promise = requestCheck(doc, sep, key).then((result) => {
       if (result === null && asking.promise === promise) {
@@ -644,13 +644,13 @@ export function createChecks({
    * @param {any} doc
    */
   function startWellFormed(doc) {
-    if (parsed?.doc.eq(doc)) {
+    if (sameDoc(parsed?.doc, doc)) {
       return async () => {
         render();
       };
     }
     const busy = setTimeout(() => {
-      if (!editor.state.doc.eq(doc) || parsed?.doc.eq(doc)) return;
+      if (!sameDoc(editor.state.doc, doc) || sameDoc(parsed?.doc, doc)) return;
       setCheck("wf", "busy", t("check.running"));
       after.updateDocState();
     }, BUSY_AFTER);
@@ -658,11 +658,11 @@ export function createChecks({
     return async (/** @type {Promise<void>} */ spots) => {
       const answer = await pending;
       clearTimeout(busy);
-      if (!answer || !editor.state.doc.eq(doc) || parsed?.doc.eq(doc)) return;
+      if (!answer || !sameDoc(editor.state.doc, doc) || sameDoc(parsed?.doc, doc)) return;
       parsed = answer;
       // The open spots usually answer in the same moment; one picture of both is shown, unless the patterns take longer.
       await Promise.race([spots, new Promise((resolve) => setTimeout(resolve, BUSY_AFTER))]);
-      if (editor.state.doc.eq(doc) && parsed === answer) render();
+      if (sameDoc(editor.state.doc, doc) && parsed === answer) render();
     };
   }
 
@@ -691,7 +691,7 @@ export function createChecks({
   }
 
   /** The notice of opening, for as long as the doc is the opened one. @param {any} doc */
-  const noticeMessages = (doc) => (openingNotice.doc && openingNotice.doc.eq(doc) && !openingNotice.calm ? [{ message: openingNotice.message, line: 0, column: 0 }] : []);
+  const noticeMessages = (doc) => (openingNotice.doc && sameDoc(openingNotice.doc, doc) && !openingNotice.calm ? [{ message: openingNotice.message, line: 0, column: 0 }] : []);
 
   /**
    * Resolves reference problems from the worker result without parsing the
@@ -711,17 +711,17 @@ export function createChecks({
    */
   function render() {
     const doc = editor.state.doc;
-    if (!parsed || !parsed.doc.eq(doc)) return;
-    const isHeld = heldForDoc ? doc.eq(heldForDoc) : false;
+    if (!parsed || !sameDoc(parsed.doc, doc)) return;
+    const isHeld = heldForDoc ? sameDoc(doc, heldForDoc) : false;
     const showStatus = (/** @type {Parameters<typeof status.showMessages>[0]} */ items, summary = "") => {
-      const calm = openingNotice.doc && openingNotice.doc.eq(doc) && openingNotice.calm ? openingNotice.message : "";
+      const calm = openingNotice.doc && sameDoc(openingNotice.doc, doc) && openingNotice.calm ? openingNotice.message : "";
       if (!isHeld) status.showMessages(items, [calm, summary].filter(Boolean).join(" "));
     };
     const known = parsed;
-    if (!referenceCheck.doc?.eq(doc) || referenceCheck.key !== companions.key()) {
+    if (!sameDoc(referenceCheck.doc, doc) || referenceCheck.key !== companions.key()) {
       const problems = resolveRefProblems(known, doc);
       referenceCheck = { doc, key: companions.key(), problems };
-      if (known.state === "ok" && !openingReferencesSet && openingDoc?.eq(doc)) {
+      if (known.state === "ok" && !openingReferencesSet && sameDoc(openingDoc, doc)) {
         openingReferenceProblems = problems;
         openingReferencesSet = true;
       }
@@ -940,7 +940,7 @@ export function createChecks({
     /** Whether the text in the editor is well-formed for the working state: as checked, null where its check ended without a result, else "checking". */
     wellFormedFact: () => {
       const doc = editor.state.doc;
-      return checked.doc?.eq(doc) ? checked.wellFormed : parsed?.doc.eq(doc) && parsed.state === "unchecked" ? null : "checking";
+      return sameDoc(checked.doc, doc) ? checked.wellFormed : sameDoc(parsed?.doc, doc) && parsed.state === "unchecked" ? null : "checking";
     },
     /** Why the open spots of the text in the editor were not checked. */
     get spotWhy() {

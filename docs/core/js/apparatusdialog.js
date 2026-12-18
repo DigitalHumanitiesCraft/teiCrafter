@@ -50,21 +50,33 @@ const QUIET_DELIMITERS = /<!--|-->|<!\[CDATA\[|\]\]>|<!DOCTYPE|<\?|\?>/;
  * @param {number} pos @param {readonly string[]} names @param {number} [limit]
  */
 function insideTagNamed(doc, pos, names, limit = 4096) {
-  const leadFrom = Math.max(0, pos - limit);
-  const lead = doc.sliceString(leadFrom, pos);
-  let quote = "";
-  let openLt = -1;
-  for (let i = 0; i < lead.length; i++) {
-    const ch = lead[i];
-    if (quote) {
-      if (ch === quote) quote = "";
-    } else if (openLt >= 0) {
-      if (ch === '"' || ch === "'") quote = ch;
-      else if (ch === ">") openLt = -1;
-    } else if (ch === "<") {
-      openLt = i;
+  const scanLead = (/** @type {string} */ lead, /** @type {number} */ from) => {
+    let quote = "";
+    let openLt = -1;
+    for (let i = from; i < lead.length; i++) {
+      const ch = lead[i];
+      if (quote) {
+        if (ch === quote) quote = "";
+      } else if (openLt >= 0) {
+        if (ch === '"' || ch === "'") quote = ch;
+        else if (ch === ">") openLt = -1;
+      } else if (ch === "<") {
+        openLt = i;
+      }
     }
+    return { openLt, quote };
+  };
+  const probe = Math.min(256, limit);
+  let leadFrom = Math.max(0, pos - probe);
+  let lead = doc.sliceString(leadFrom, pos);
+  let firstLt = lead.lastIndexOf("<");
+  let res = firstLt >= 0 ? scanLead(lead, firstLt) : { openLt: -1, quote: "" };
+  if (leadFrom > 0 && probe < limit && (firstLt < 0 || res.quote)) {
+    leadFrom = Math.max(0, pos - limit);
+    lead = doc.sliceString(leadFrom, pos);
+    res = scanLead(lead, 0);
   }
+  const { openLt } = res;
   if (openLt < 0) return false;
   const start = lead.startsWith("</", openLt) ? openLt + 2 : openLt + 1;
   for (const name of names) {
@@ -372,6 +384,12 @@ export function createApparatusDialog({ slot, editor, shown, name, report, readi
         findingsDirty = true;
         return;
       }
+      /** @type {boolean | null} */
+      let inBeforeInline = null;
+      /** @type {boolean | null} */
+      let inAfterInline = null;
+      const beforeInAnchor = () => (inBeforeInline ??= insideTagNamed(beforeDoc, fromA, anchorTags));
+      const afterInAnchor = () => (inAfterInline ??= insideTagNamed(doc, fromB, anchorTags));
       if (needInline && !inlineDirty) {
         const before = beforeDoc.sliceString(Math.max(0, fromA - inlineMargin), Math.min(beforeDoc.length, toA + inlineMargin));
         const after = doc.sliceString(Math.max(0, fromB - inlineMargin), Math.min(doc.length, toB + inlineMargin));
@@ -379,7 +397,8 @@ export function createApparatusDialog({ slot, editor, shown, name, report, readi
           before.includes(/** @type {string} */ (slot.in)) || after.includes(/** @type {string} */ (slot.in)) ||
           before.includes(slot.container) || after.includes(slot.container) ||
           QUIET_DELIMITERS.test(before) || QUIET_DELIMITERS.test(after) ||
-          insideTagNamed(beforeDoc, fromA, inlineTags) || insideTagNamed(doc, fromB, inlineTags)
+          (beforeInAnchor() && insideTagNamed(beforeDoc, fromA, inlineTags)) ||
+          (afterInAnchor() && insideTagNamed(doc, fromB, inlineTags))
         ) {
           inlineDirty = true;
         }
@@ -400,7 +419,7 @@ export function createApparatusDialog({ slot, editor, shown, name, report, readi
           before.includes(slot.container) || after.includes(slot.container) ||
           before.includes(slot.entry) || after.includes(slot.entry) ||
           QUIET_DELIMITERS.test(before) || QUIET_DELIMITERS.test(after) ||
-          insideTagNamed(beforeDoc, fromA, anchorTags) || insideTagNamed(doc, fromB, anchorTags);
+          beforeInAnchor() || afterInAnchor();
         if (touchesMarkup) {
           coverDirty = true;
           findingsDirty = true;

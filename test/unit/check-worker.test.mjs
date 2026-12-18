@@ -7,6 +7,7 @@ import { applyChanges, handleRequest } from "../../docs/core/js/check-worker.js"
 import { createChecks } from "../../docs/core/js/checks.js";
 import { createDocumentList } from "../../docs/core/js/docs.js";
 import { openSpotsField } from "../../docs/core/js/spots.js";
+import { sameDoc } from "../../docs/core/js/ui.js";
 import { ChangeSet, EditorState, Text } from "../../docs/core/vendor/codemirror/codemirror.js";
 
 /** @param {ChangeSet} changeSet */
@@ -305,4 +306,36 @@ test("createDocumentList.remember compares Text snapshots via .eq() as well as p
     );
     assert.match(JSON.stringify(get("docs-list").children), /"textContent":"3"/);
   });
+});
+
+test("sameDoc memoizes Text.eq symmetrically per pair and handles null or non-object inputs safely", () => {
+  const a = Text.of(["<TEI><p>Hello</p></TEI>"]);
+  const b = Text.of(["<TEI><p>Hello</p></TEI>"]);
+  const c = Text.of(["<TEI><p>World</p></TEI>"]);
+  let calls = 0;
+  const origA = a.eq.bind(a);
+  const origB = b.eq.bind(b);
+  /** @type {any} */ (a).eq = (/** @type {any} */ other) => {
+    calls++;
+    return origA(other);
+  };
+  /** @type {any} */ (b).eq = (/** @type {any} */ other) => {
+    calls++;
+    return origB(other);
+  };
+  assert.equal(sameDoc(a, a), true);
+  assert.equal(calls, 0);
+  assert.equal(sameDoc(a, b), true);
+  assert.equal(calls, 1);
+  assert.equal(sameDoc(a, b), true);
+  assert.equal(sameDoc(b, a), true);
+  assert.equal(calls, 1, "symmetric cache hits avoid re-running Text.eq()");
+  assert.equal(sameDoc(a, c), false);
+  assert.equal(sameDoc(c, a), false);
+  assert.equal(calls, 2);
+  assert.equal(sameDoc(a, null), false);
+  assert.equal(sameDoc(null, null), true);
+  assert.equal(sameDoc("abc", "abc"), true);
+  assert.equal(sameDoc("abc", "def"), false);
+  assert.equal(sameDoc(a, "abc"), false);
 });

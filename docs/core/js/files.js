@@ -6,7 +6,7 @@
 // changes no byte the user did not edit.
 
 import { derivedNames, includesOf, isBareName, renamedIncludes, rootOf } from "./includes.js";
-import { $, ask } from "./ui.js";
+import { $, ask, sameDoc } from "./ui.js";
 import { list, t } from "./labels.js";
 
 const XML_TYPES = [{ description: "TEI/XML", accept: { "application/xml": [".xml"] } }];
@@ -541,10 +541,10 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
    */
   let unconfirmedWrite = /** @type {any} */ (null);
 
-  /** Whether the text was edited since opening, the last save or, for a new document, since it was made; O(1) via Text.eq(). */
-  const edited = () => (savedDoc ? !editor.state.doc.eq(savedDoc) : editor.text !== savedText);
-  /** Whether the open document equals the last downloaded version; O(1) via Text.eq(). */
-  const isHandedOver = () => (handedOverDoc ? editor.state.doc.eq(handedOverDoc) : handedOver !== null && editor.text === handedOver);
+  /** Whether the text was edited since opening, the last save or, for a new document, since it was made; O(1) via cached Text.eq(). */
+  const edited = () => (savedDoc ? !sameDoc(editor.state.doc, savedDoc) : editor.text !== savedText);
+  /** Whether the open document equals the last downloaded version; O(1) via cached Text.eq(). */
+  const isHandedOver = () => (handedOverDoc ? sameDoc(editor.state.doc, handedOverDoc) : handedOver !== null && editor.text === handedOver);
   /** Whether a companion was edited since opening or the last save. */
   const companionsEdited = () => companionFiles.some(companionEdited);
   /** Whether the document or a companion holds work that opening another document would discard; a data file stays open. */

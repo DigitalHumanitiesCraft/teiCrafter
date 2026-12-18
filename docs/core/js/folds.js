@@ -68,7 +68,7 @@ function* tagsIn(text, from, to) {
  * read within REACH; null where none is found.
  * @param {string} text the text from `base` on @param {number} pos offset in `text`
  */
-function elementAround(text, pos) {
+function elementAround(text, pos, truncated = false) {
   /** @type {import("./lib/xmlscan.js").Tag[]} */
   const open = [];
   for (let i = text.indexOf("<"); i >= 0 && i < pos; i = text.indexOf("<", i + 1)) {
@@ -80,8 +80,11 @@ function elementAround(text, pos) {
       continue;
     }
     if (!/[A-Za-z_:]/.test(text[i + 1] ?? "")) continue;
-    const { tag } = readTag(text, i);
-    if (!tag) continue;
+    const { tag, error } = readTag(text, i);
+    if (!tag) {
+      if (truncated && error && /is not closed$/.test(error.reason)) return null;
+      continue;
+    }
     if (tag.to > pos) return tag;
     if (!tag.empty) open.push(tag);
     i = tag.to - 1;
@@ -125,13 +128,13 @@ export function foldedIds(names, onRefuse = (/** @type {string} */ _message) => 
     if (cachedContext && cachedContext.doc === doc && cachedContext.head === head && sameCompanions(cachedContext.companions, companions)) {
       return cachedContext.value;
     }
-    const end = Math.min(doc.length, head + MARGIN);
-    let base = Math.max(0, head - MARGIN);
-    let window = doc.sliceString(base, end);
-    let caret = elementAround(window, head - base);
-    if (!caret && base > 0) {
+    const nearEnd = Math.min(doc.length, head + 256);
+    let base = Math.max(0, head - 512);
+    let window = doc.sliceString(base, nearEnd);
+    let caret = elementAround(window, head - base, nearEnd < doc.length);
+    if (!caret && (base > 0 || nearEnd < doc.length)) {
       base = Math.max(0, head - REACH);
-      window = doc.sliceString(base, end);
+      window = doc.sliceString(base, Math.min(doc.length, head + MARGIN));
       caret = elementAround(window, head - base);
     }
     const shown = new Set(caret ? caret.attributes.flatMap((a) => pointers(decodeValue(window.slice(a.valueFrom, a.valueTo)))) : []);
