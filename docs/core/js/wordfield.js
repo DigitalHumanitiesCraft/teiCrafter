@@ -34,21 +34,19 @@ export function readWordAttribute(text, from, to, config) {
   if (s.error && hi >= s.error.at) return null;
   const { element, attribute, punctuation } = config;
   const wordsConfig = punctuation ? { element, punctuation } : { element };
-  if (lo < hi) {
-    const empty = s.tokens.find((tok) => tok.kind === "empty" && tok.name === element && tok.from === lo && tok.to === hi);
-    if (empty) {
-      const { attribute: found, reason } = readAttribute(text, empty.from, attribute);
-      if (reason) return null;
-      return {
-        from: empty.from,
-        startTo: empty.to,
-        to: empty.to,
-        tag: text.slice(empty.from, empty.to),
-        word: "",
-        value: found ? decodeValue(text.slice(found.valueFrom, found.valueTo)) : "",
-        present: !!found,
-      };
-    }
+  const empty = s.tokens.find((tok) => tok.kind === "empty" && tok.name === element && lo >= tok.from && hi <= tok.to);
+  if (empty) {
+    const { attribute: found, reason } = readAttribute(text, empty.from, attribute);
+    if (reason) return null;
+    return {
+      from: empty.from,
+      startTo: empty.to,
+      to: empty.to,
+      tag: text.slice(empty.from, empty.to),
+      word: "",
+      value: found ? decodeValue(text.slice(found.valueFrom, found.valueTo)) : "",
+      present: !!found,
+    };
   }
   const model = wordModel(text, s.tokens, wordsConfig, { lineBreak: "", blocks: [] });
   /** @type {import("./words.js").Unit | null} */
@@ -123,7 +121,7 @@ export function createWordField({ editor, slot, opened, report, reading = false 
   if (caption) caption.textContent = label;
   input.placeholder = label;
   input.setAttribute("aria-label", t("wordfield.field", { label }));
-  input.dataset.tip = t("wordfield.tip", { label, element, attribute });
+  input.dataset.tip = reading ? t("wordfield.field", { label }) : t("wordfield.tip", { label, attribute });
   input.readOnly = reading;
   input.disabled = true;
   form.hidden = false;
@@ -131,9 +129,15 @@ export function createWordField({ editor, slot, opened, report, reading = false 
   /** @type {ActiveWord | null} */
   let active = null;
 
+  /** Whether a companion XML editor is shown in place of the main document. */
+  const companionActive = () => {
+    const el = document.getElementById("companion-editor");
+    return !!el && !el.hidden;
+  };
+
   /** Updates the field from the editor's current selection and document. */
   function sync() {
-    if (!opened()) {
+    if (!opened() || companionActive()) {
       active = null;
       input.value = "";
       input.disabled = true;
@@ -148,6 +152,7 @@ export function createWordField({ editor, slot, opened, report, reading = false 
       return;
     }
     input.disabled = false;
+    input.readOnly = reading;
     if (document.activeElement !== input || !active || active.from !== next.from || active.tag !== next.tag) {
       input.value = next.value;
     }
@@ -156,7 +161,7 @@ export function createWordField({ editor, slot, opened, report, reading = false 
 
   form.addEventListener("submit", (e) => {
     e.preventDefault();
-    if (reading || !opened() || !active) return;
+    if (reading || !opened() || companionActive() || !active) return;
     if (editor.slice(active.from, active.startTo) !== active.tag) {
       sync();
       report("error", t("wordfield.changed"));

@@ -185,10 +185,11 @@ const JOIN_MS = 500;
  *   name: () => string,
  *   save: () => void,
  *   readOnly: boolean,
+ *   onShow?: (shown: string) => void,
  * }} options `main` holds the view of the document, `parent` takes the view of
  *   a companion, `name` gives the file name of the document, `save` saves
  */
-export function createCompanionView({ editor, main, parent, switcher, name, save, readOnly }) {
+export function createCompanionView({ editor, main, parent, switcher, name, save, readOnly, onShow }) {
   /** The key of the companion shown, or "" for the document. */
   let shown = "";
   /**
@@ -273,6 +274,7 @@ export function createCompanionView({ editor, main, parent, switcher, name, save
     main.hidden = !!shown;
     parent.hidden = !shown;
     for (const b of switcher.querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.file === (companion?.name ?? "")));
+    onShow?.(companion?.name ?? "");
   }
 
   /** Draws the switch for the companions now loaded, hidden where there are none. */

@@ -205,7 +205,14 @@ export function foldedIds(names, onRefuse = (/** @type {string} */ _message) => 
       update(u) {
         if (u.docChanged) opened = opened.map((at) => u.changes.mapPos(at, 1));
         for (const tr of u.transactions) for (const e of tr.effects) if (e.is(unfold)) opened = [...opened, e.value];
-        if (u.docChanged || u.viewportChanged || u.selectionSet || u.transactions.some((tr) => tr.effects.some((e) => e.is(refold) || e.is(unfold)))) this.decorations = decorations(u.view);
+        if (
+          u.docChanged ||
+          u.viewportChanged ||
+          u.selectionSet ||
+          u.transactions.some((tr) => (extraTargets ? tr.effects.length > 0 : tr.effects.some((e) => e.is(refold) || e.is(unfold))))
+        ) {
+          this.decorations = decorations(u.view);
+        }
       }
     },
     {

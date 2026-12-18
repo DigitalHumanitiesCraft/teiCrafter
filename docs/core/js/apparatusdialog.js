@@ -57,9 +57,8 @@ export function createApparatusDialog({ slot, editor, shown, name, report, readi
     return root;
   };
 
-  /** The document, the file of the entries and the companion that holds them, as the editor holds them now. */
-  function source() {
-    const state = editor.state;
+  /** The document, the file of the entries and the companion that holds them, as `state` holds them. @param {import("../vendor/codemirror/codemirror.js").EditorState} [state] */
+  function source(state = editor.state) {
     const doc = state.doc.toString();
     if (!slot.in) return { state, doc, entries: doc, missing: "", companion: null, nl: "\n", file: name() };
     const found = companionsOf(state).filter((c) => rootOfCompanion(c) === slot.in);
@@ -77,12 +76,13 @@ export function createApparatusDialog({ slot, editor, shown, name, report, readi
 
   /** @type {{ model: import("./apparatus.js").Model, src: ReturnType<typeof source>, findings: { message: string, line: number, column: number }[] | null } | null} */
   let memo = null;
-  /** The apparatus as the editor holds it now, read again only when the document or a companion changed. */
-  function current() {
-    if (memo && sameFiles(memo.src.state, editor.state)) return memo;
-    const src = source();
-    memo = { model: readApparatus(slot, src.doc, src.entries, src.missing), src, findings: null };
-    return memo;
+  /** The apparatus as `state` holds it, read again only when the document or a companion changed. @param {import("../vendor/codemirror/codemirror.js").EditorState} [state] */
+  function current(state = editor.state) {
+    if (memo && sameFiles(memo.src.state, state)) return memo;
+    const src = source(state);
+    const next = { model: readApparatus(slot, src.doc, src.entries, src.missing), src, findings: null };
+    if (state === editor.state) memo = next;
+    return next;
   }
 
   /**
@@ -229,7 +229,7 @@ export function createApparatusDialog({ slot, editor, shown, name, report, readi
   return {
     /** Anchor xml:ids of apparatus entries covering `pos` in `state`, so folded XML attributes stay visible around the caret. */
     coveringAnchors(state, pos) {
-      const { model } = memo && sameFiles(memo.src.state, state) ? memo : current();
+      const { model } = current(state);
       if (model.problem) return [];
       return covering(model, slot, pos, pos).flatMap((item) => [item.entry.start, item.entry.end].filter(Boolean));
     },

@@ -231,3 +231,20 @@ test("kinds.caseInsensitive resolves mixed-case kinds to the canonical value whi
   assert.equal(ciUpdated.text, mixedReg.replace('"Anna Muster"', '"Anna Geändert"'));
   assert.equal(ciUpdated.entry.kind, "person");
 });
+
+test("registerEntries preserves empty rawName so renaming an unnamed entry to its id is not skipped", async () => {
+  const emptyNameReg = '{"entries":[{"id":"P1","name":""}]}';
+  const simple = { label: "Persons", local: "persons.json" };
+  try {
+    useLocalRegisters((name) => (name === "persons.json" ? emptyNameReg : null));
+    const [entry] = await registerEntries(simple);
+    assert.equal(entry.id, "P1");
+    assert.equal(entry.name, "P1");
+    assert.equal(entry.rawName, "");
+    const updated = updateEntry(emptyNameReg, simple, undefined, "P1", "P1");
+    assert.equal(updated.text, '{"entries":[{"id":"P1","name":"P1"}]}');
+    assert.equal(updated.entry.rawName, "P1");
+  } finally {
+    useLocalRegisters(() => null);
+  }
+});

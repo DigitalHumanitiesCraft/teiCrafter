@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/journal
 status: active
 created: 2026-02-05
-updated: 2026-12-17
+updated: 2026-12-18
 language: en
 topics: ["[[Decision Log]]", "[[Promptotyping]]"]
 related: [project, specification, architecture, data, design, testing, derivation, plan]
@@ -29,6 +29,14 @@ Nothing open.
 ## Entries
 
 Entries older than the five newest substantive entries are condensed below into phase summaries. Full texts of entries up to 2026-12-15 stand in the [journal archive](https://github.com/DigitalHumanitiesCraft/teiCrafter/blob/73332944b5f3c9667bf0bb8184d2cc16572ac273/knowledge/journal-archive.md) at commit `7333294`.
+
+### 2026-12-18 | Built | 0.5.0-dev core extensions for words, registers, folds, goto and front/back
+
+Moving an edition onto the core exposed gaps in word-level editing, register maintenance, attribute folding, passage navigation and structural text sections, which were resolved as general core extensions.
+
+Core version `0.5.0-dev` was opened on branch `feat/core-0.5-extensions` with declarative slot extensions for bare in-word line breaks (`words.breakInside: true`), attributes reset on split and combined on join (`words.splitReset`), a single-attribute toolbar word editor (`words.field`), optional case-insensitive register kind matching (`kinds.caseInsensitive`) and source-line fallback for unidentified passages (`goTo.includeUnidentified`). In addition, local writable JSON registers now support inline entry renaming while preserving all other bytes, XML attribute folding unfolds covering stand-off apparatus anchors around the caret (closing that TC-EDT-18 deviation), and `textView.root: "text"` renders and edits `front`, `body` and `back` as structural sections while keeping `"body"` as the default root (TC-EDT-10). Keeping each addition declarative and opt-in preserves backwards compatibility for existing editions and keeps project conventions out of the core.
+
+Evidence: unit tests added and extended on branch `feat/core-0.5-extensions` covering word editing, toolbar word attributes, register renaming and case-insensitive kinds, apparatus anchor unfolding, unidentified passage navigation, companions and `front`/`body`/`back` sections.
 
 ### 2026-12-17 | Built | UI polish, Promptotyping framing and review hardening for 0.4.1-dev
 

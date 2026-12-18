@@ -63,13 +63,16 @@ test("readWordAttribute locates the active word from caret inside text, at start
   assert.equal(absent?.value, "");
   assert.equal(absent?.present, false);
 
-  // Empty contraction part selected exactly
+  // Empty contraction part selected exactly or with a collapsed caret inside it
   const deFrom = DOC.indexOf('<w lemma="de"/>');
   const deTo = deFrom + '<w lemma="de"/>'.length;
   const part = readWordAttribute(DOC, deFrom, deTo, CFG);
   assert.equal(part?.from, deFrom);
   assert.equal(part?.value, "de");
   assert.equal(part?.present, true);
+  assert.equal(readWordAttribute(DOC, deFrom + 4, deFrom + 4, CFG)?.value, "de");
+  assert.equal(readWordAttribute(DOC, deFrom, deFrom, CFG)?.value, "de");
+  assert.equal(readWordAttribute(DOC, deTo, deTo, CFG)?.value, "de");
 });
 
 test("readWordAttribute returns null outside words, on punctuation, across multiple words, in comments, or after unreadable markup", () => {

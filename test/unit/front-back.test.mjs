@@ -173,9 +173,11 @@ test("TC-EDT-10 shownPart under root: text handles teiCorpus and rejects header,
     `<tei:TEI xmlns:tei="${TEI_NS}"><tei:text><tei:body><tei:p>X</tei:p></tei:body></tei:text></tei:TEI>\n`,
     `<TEI xmlns="${TEI_NS}"><text xmlns=""><body><p>X</p></body></text></TEI>\n`,
     `<text><body><p>X</p></body></text>\n`,
+    `<TEI xmlns="${TEI_NS}"><teiHeader/><text/></TEI>\n`,
   ]) {
     const res = shownPart(scan(bad), TEXT_ROOT);
     assert.ok("why" in res, `expected refusal for: ${bad}`);
+    assert.doesNotMatch(res.why, /<text>[^.]*in[^.]*<text>/i, `must not say <text> inside <text>: ${res.why}`);
   }
 });
 

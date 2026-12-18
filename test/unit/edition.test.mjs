@@ -110,3 +110,46 @@ test("otherElements is on unless an edition switches it off, and month names of 
     ["dateWords.months.giugno", "dateWords.months.Luglio", "dateWords.months.agosto"],
   );
 });
+
+test("0.5 slot extensions validate words.breakInside, words.splitReset, words.field, registers.*.kinds.caseInsensitive and goTo.includeUnidentified", () => {
+  const slots = (/** @type {Record<string, unknown>} */ ext) => checkEdition({ name: "x", ...ext }, SCHEMA).map((p) => p.slot);
+
+  // words.breakInside: true, false, { attribute, value } pass; invalid {} or wrong types fail.
+  assert.deepEqual(slots({ words: { element: "w", breakInside: true } }), []);
+  assert.deepEqual(slots({ words: { element: "w", breakInside: false } }), []);
+  assert.deepEqual(slots({ words: { element: "w", breakInside: { attribute: "break", value: "no" } } }), []);
+  assert.deepEqual(slots({ words: { element: "w", breakInside: {} } }), ["words.breakInside.attribute", "words.breakInside.value"]);
+  assert.deepEqual(slots({ words: { element: "w", breakInside: { attribute: "", value: "no" } } }), ["words.breakInside.attribute"]);
+  assert.deepEqual(slots({ words: { element: "w", breakInside: "no" } }), ["words.breakInside"]);
+
+  // words.splitReset
+  assert.deepEqual(slots({ words: { element: "w", splitReset: ["lemma", "norm"] } }), []);
+  assert.deepEqual(slots({ words: { element: "w", splitReset: "lemma" } }), ["words.splitReset"]);
+  assert.deepEqual(slots({ words: { element: "w", splitReset: [""] } }), ["words.splitReset[0]"]);
+
+  // words.field
+  assert.deepEqual(slots({ words: { element: "w", field: { attribute: "lemma", label: "Lemma" } } }), []);
+  assert.deepEqual(slots({ words: { element: "w", field: {} } }), ["words.field.attribute", "words.field.label"]);
+  assert.deepEqual(slots({ words: { element: "w", field: { attribute: "1bad", label: "" } } }), ["words.field.attribute", "words.field.label"]);
+  assert.deepEqual(slots({ words: { element: "w", field: { attribute: "lemma", label: "Lemma", extra: true } } }), ["words.field.extra"]);
+
+  // registers.*.kinds.caseInsensitive
+  const reg = (/** @type {unknown} */ caseInsensitive) => ({
+    registers: {
+      names: {
+        label: "Register",
+        file: "data/register.json",
+        kinds: { field: "type", attribute: "type", values: [{ value: "person", label: "Person" }], caseInsensitive },
+      },
+    },
+  });
+  assert.deepEqual(slots(reg(true)), []);
+  assert.deepEqual(slots(reg(false)), []);
+  assert.deepEqual(slots(reg("yes")), ["registers.names.kinds.caseInsensitive"]);
+
+  // goTo.includeUnidentified
+  const gt = (/** @type {unknown} */ includeUnidentified) => ({ goTo: { element: "l", attribute: "xml:id", label: "Vers", includeUnidentified } });
+  assert.deepEqual(slots(gt(true)), []);
+  assert.deepEqual(slots(gt(false)), []);
+  assert.deepEqual(slots(gt("yes")), ["goTo.includeUnidentified"]);
+});

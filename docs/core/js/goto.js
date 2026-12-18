@@ -96,10 +96,7 @@ export function matchingPassages(passages, value, typed, includeUnidentified = f
   const identified = passages.filter((p) => !p.unidentified && p.value === value);
   if (identified.length) return identified;
   if (!includeUnidentified) return [];
-  return passages.filter((p) => {
-    if (!p.unidentified || p.line === undefined) return false;
-    return t("common.line", { line: p.line }) === typed || t("common.line", { line: String(p.line) }) === typed;
-  });
+  return passages.filter((p) => p.unidentified && p.line !== undefined && t("common.line", { line: p.line }) === typed);
 }
 
 /**

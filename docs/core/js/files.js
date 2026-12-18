@@ -1154,6 +1154,7 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
     if (opened !== generation) return;
     if (!mainWritten) {
       updateMark();
+      onSaved("");
       const level = levelOf(plan, "");
       const confirmation = [t("save.saved", { name: list(done) }), note].filter(Boolean).join(" ");
       reportSave(level, confirmation);

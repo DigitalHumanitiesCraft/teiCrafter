@@ -22,7 +22,7 @@ export function fold(/** @type {string} */ s) {
 }
 
 /**
- * @typedef {{ id: string, name: string, kind?: string, dates?: string, search: string } & Record<string, any>} RegisterPerson
+ * @typedef {{ id: string, name: string, rawName?: string, kind?: string, dates?: string, search: string } & Record<string, any>} RegisterPerson
  * an entry of a register: `kind` where the register holds entries of several
  * kinds, `dates` what is shown beside the name, such as life dates or a seat,
  * `search` the folded words it is found by; a register file may carry more
@@ -120,9 +120,10 @@ function entriesOf(list, r) {
       .filter((x) => x && typeof x === "object")
       .map((x) => {
         const id = String(x[f.id] ?? "");
-        const name = String(x[f.name] ?? "") || id;
+        const rawName = String(x[f.name] ?? "");
+        const name = rawName || id;
         const kind = f.kind ? canonicalKind(r, String(x[f.kind] ?? "")) : undefined;
-        return { ...x, id, name, ...(f.kind ? { kind } : {}), search: typeof x.search === "string" && f.id === "id" ? x.search : fold(`${name} ${id}`) };
+        return { ...x, id, name, rawName, ...(f.kind ? { kind } : {}), search: typeof x.search === "string" && f.id === "id" ? x.search : fold(`${name} ${id}`) };
       });
     byFields.set(key, entries);
   }

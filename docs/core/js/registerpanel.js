@@ -144,7 +144,8 @@ export function createRegisterPanel({ registers, actions, docText, select, files
     form.setAttribute("aria-label", t("registerPanel.editName", { name: entry.name }));
     const label = Object.assign(document.createElement("label"), { className: "register-edit-field" });
     const caption = Object.assign(document.createElement("span"), { className: "visually-hidden", textContent: t("registerPanel.nameLabel") });
-    const input = Object.assign(document.createElement("input"), { type: "text", className: "register-edit-input", autocomplete: "off", value: entry.name });
+    const rawName = entry.rawName ?? String(entry[r.fields?.name ?? "name"] ?? "");
+    const input = Object.assign(document.createElement("input"), { type: "text", className: "register-edit-input", autocomplete: "off", value: rawName });
     label.append(caption, input);
     const metaEl = Object.assign(document.createElement("span"), { className: "register-meta", textContent: meta });
     const message = Object.assign(document.createElement("p"), { className: "field-message register-edit-message" });
@@ -156,7 +157,6 @@ export function createRegisterPanel({ registers, actions, docText, select, files
     form.append(label, metaEl, message, actionsBar);
     li.append(form);
 
-    const rawName = String(entry[r.fields?.name ?? "name"] ?? "");
     const close = async () => {
       editingKey = "";
       await render();
@@ -220,6 +220,7 @@ export function createRegisterPanel({ registers, actions, docText, select, files
       editButton.setAttribute("aria-label", t("registerPanel.editName", { name: title }));
       editButton.dataset.tip = t("registerPanel.editTip");
       editButton.addEventListener("click", () => {
+        clearTimeout(timer);
         editingKey = key;
         render();
       });
@@ -230,6 +231,7 @@ export function createRegisterPanel({ registers, actions, docText, select, files
 
   /** Reads the register and the document anew and lists what the search and the filter leave. */
   async function render() {
+    clearTimeout(timer);
     if ($("register-panel").hidden) return;
     const mine = ++rendering;
     const [key, r] = current();

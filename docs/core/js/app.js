@@ -484,6 +484,7 @@ const files = createFiles({
   onSaved(overwrote) {
     if (overwrote) documentList.forget(overwrote);
     showMeta();
+    registerPanel.refresh();
   },
   holdStatus: checks.holdStatus,
   statusMark: status.mark,
@@ -752,7 +753,7 @@ const views = createViews({ editor, checks, viewer, reading, prefs, config: text
 
 // Companion documents (js/companions.js): their view beside the XML view, their checks and their part in validation, pointers and facsimile.
 
-const companionView = edition.companions ? createCompanionView({ editor, ...companionElements(), name: () => files.name, save: () => files.save(), readOnly: reading }) : null;
+const companionView = edition.companions ? createCompanionView({ editor, ...companionElements(), name: () => files.name, save: () => files.save(), readOnly: reading, onShow: () => wordField?.sync() }) : null;
 // Choosing a presentation of the document shows the document again.
 $("view-switch").addEventListener("click", () => companionView?.show(""), true);
 if (edition.companions || edition.words?.reserved) /** @type {HTMLInputElement} */ ($("tei-file")).multiple = true;
@@ -1144,7 +1145,6 @@ function documentOpened(notice, level) {
   document.getElementById("boot-loading")?.remove();
   checks.opening(notice, level);
   registerPanel.refresh();
-  wordField?.sync();
   delete document.body.dataset.empty;
   $("start").hidden = true;
   review.reset();
@@ -1182,6 +1182,7 @@ function documentOpened(notice, level) {
   const start = lines.findIndex((l) => /<pb\b/.test(l));
   const body = lines.findIndex((l) => /<body\b/.test(l));
   if (start >= 0 || body >= 0) editor.jumpTo((start >= 0 ? start : body) + 1, 1);
+  wordField?.sync();
   // XML opens first; the text view returns where it was chosen before, once
   // the text is known to be well-formed. An open text view gives way to XML
   // until then, since it shows and edits only text that was checked.

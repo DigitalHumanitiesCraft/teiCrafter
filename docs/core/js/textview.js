@@ -428,15 +428,16 @@ export function shownPart(s, config) {
     }
     if (t.kind === "start") open.push({ name: t.name, ns });
   }
+  const enclosing = root === container ? member : container;
   if (empty) {
     const others = more ? ` ${t("textview.moreRoots", { root })}` : "";
-    return { why: `${t("textview.emptyRoot", { root, container, line: lineOf(text, empty.from) })}${others}${TEXT.SOURCE}` };
+    return { why: `${t("textview.emptyRoot", { root, container: enclosing, line: lineOf(text, empty.from) })}${others}${TEXT.SOURCE}` };
   }
   if (s.error) return cannot(t("textview.whyUnreadable", { line: lineOf(text, s.error.at), reason: s.error.reason }));
   if (found >= 0) return cannot(t("textview.whyNoEnd", { root, line: lineOf(text, tokens[found].from) }));
   if (passed.length) {
     return {
-      why: `${t("textview.nothingShown", { found: listed(passed), count: passed.length, root, container, member, corpus, header })}${TEXT.SOURCE}`,
+      why: `${t("textview.nothingShown", { found: listed(passed), count: passed.length, root, container: enclosing, member, corpus, header })}${TEXT.SOURCE}`,
     };
   }
   return { why: t("textview.noRoot", { root }) };
