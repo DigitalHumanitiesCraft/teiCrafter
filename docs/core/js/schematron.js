@@ -55,10 +55,11 @@ const SUBSET = {
   p: { attributes: [...DESCRIBING, "class"], children: null },
 };
 
-/** @param {any} lib @param {string} text */
-function parse(lib, text) {
-  const { XML_PARSE_NONET, XML_PARSE_BIG_LINES, XML_PARSE_HUGE } = lib.ParseOption;
-  return lib.XmlDocument.fromString(text, { option: XML_PARSE_NONET | XML_PARSE_BIG_LINES | XML_PARSE_HUGE, encoding: "utf-8" });
+/** @param {any} lib @param {string} text @param {boolean} [skipIds] */
+function parse(lib, text, skipIds = false) {
+  const { XML_PARSE_NONET, XML_PARSE_BIG_LINES, XML_PARSE_HUGE, XML_PARSE_SKIP_IDS } = lib.ParseOption;
+  const option = XML_PARSE_NONET | XML_PARSE_BIG_LINES | XML_PARSE_HUGE | (skipIds ? XML_PARSE_SKIP_IDS : 0);
+  return lib.XmlDocument.fromString(text, { option, encoding: "utf-8" });
 }
 
 /** @param {any} node @param {string} name */
@@ -231,7 +232,7 @@ export function evaluateRules(lib, xml, schematron, phase) {
     /** @type {Map<string, any>} */
     const diagnostics = new Map(rules.find("/sch:schema/sch:diagnostics/sch:diagnostic", NS).map((/** @type {any} */ d) => [attr(d, "id"), d]));
     const patterns = patternsOf(rules, phase);
-    doc = parse(lib, xml);
+    doc = parse(lib, xml, true);
     /** @type {Finding[]} */
     const findings = [];
     for (const pattern of patterns) {

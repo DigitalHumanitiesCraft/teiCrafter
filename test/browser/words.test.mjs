@@ -120,7 +120,7 @@ test("TC-EDT-18 the reading of a word is changed in the one dialog of the elemen
     await page.click("#view-text");
     await page.waitForSelector(".cm-content");
     const open = async () => {
-      await caretAt(page, 'lemma="Karl">karl', 'lemma="Karl">ka'.length);
+      await caretAt(page, ">karl</w>", ">ka".length);
       await page.keyboard.press("Control+.");
       await page.waitForSelector("#actions:not([hidden])");
       await page.locator("#actions [data-around='word']").click();

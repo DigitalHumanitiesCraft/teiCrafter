@@ -44,13 +44,40 @@ test("a version libxml2 does not know beyond 1.x is a fault", async () => {
   assert.equal(v.error.message, "Meldung des Parsers: „Unsupported version '2.0'“");
 });
 
-test("nesting deeper than libxml2 reads is not checked when it is the only error, and a real fault besides it is shown", async () => {
-  const only = /** @type {any} */ (await verdict(`<r>${deep(300)}</r>`));
+test("nesting up to 2048 is well-formed under XML_PARSE_HUGE; deeper nesting is not checked when it is the only error, and a real fault besides it is shown", async () => {
+  assert.equal((await verdict(`<r>${deep(300)}</r>`)).state, "ok");
+  const only = /** @type {any} */ (await verdict(`<r>${deep(2100)}</r>`));
   assert.equal(only.state, "unchecked");
-  assert.match(only.why, /Verschachtelungstiefe von 256/);
-  const both = /** @type {any} */ (await verdict(`<r><b></c>${deep(300)}</r>`));
+  assert.match(only.why, /Verschachtelungstiefe von 2048/);
+  const both = /** @type {any} */ (await verdict(`<r><b></c>${deep(2100)}</r>`));
   assert.equal(both.state, "error");
   assert.equal(both.error.message, "<b> aus Zeile 1 wird mit </c> geschlossen. Start- und Endtag müssen gleich heißen.");
+});
+
+test("TC-VAL-01 duplicate xml:id, non-NCName xml:id and line numbers beyond 65535 match DOMParser well-formedness while RelaxNG still rejects duplicate xml:id", async () => {
+  assert.equal((await verdict('<r><a xml:id="dup"/><b xml:id="dup"/></r>')).state, "ok");
+  assert.equal((await verdict('<r><a xml:id="123"/><b xml:id="a b"/></r>')).state, "ok");
+  const bigLine = /** @type {any} */ (await verdict(`<r>${"\n".repeat(70000)}<a></b></r>`));
+  assert.equal(bigLine.state, "error");
+  assert.equal(bigLine.error.line, 70001);
+
+  const lib = await import("../../docs/core/vendor/libxml2-wasm/lib/index.mjs");
+  const { XML_PARSE_NONET, XML_PARSE_HUGE, XML_PARSE_BIG_LINES, XML_PARSE_SKIP_IDS } = lib.ParseOption;
+  const option = XML_PARSE_NONET | XML_PARSE_HUGE | XML_PARSE_BIG_LINES | XML_PARSE_SKIP_IDS;
+  const rng = `<grammar xmlns="http://relaxng.org/ns/structure/1.0" datatypeLibrary="http://www.w3.org/2001/XMLSchema-datatypes"><start><element name="r"><oneOrMore><element name="a"><attribute name="xml:id"><data type="ID"/></attribute></element></oneOrMore></element></start></grammar>`;
+  const schemaDoc = lib.XmlDocument.fromString(rng, { encoding: "utf-8", option: XML_PARSE_NONET | XML_PARSE_HUGE });
+  const validator = lib.RelaxNGValidator.fromDoc(schemaDoc);
+  const dupDoc = lib.XmlDocument.fromString('<r><a xml:id="dup"/><a xml:id="dup"/></r>', { encoding: "utf-8", option });
+  try {
+    assert.throws(() => validator.validate(dupDoc), (err) => {
+      const details = /** @type {any} */ (err)?.details ?? [];
+      return details.some((/** @type {any} */ d) => /ID dup redefined/.test(String(d.message ?? "")));
+    });
+  } finally {
+    dupDoc.dispose();
+    validator.dispose();
+    schemaDoc.dispose();
+  }
 });
 
 test("the name of a libxml2 option inside the document makes no fault a limit", async () => {
@@ -61,12 +88,7 @@ test("the name of a libxml2 option inside the document makes no fault a limit", 
 
 test("TC-VAL-01 every limit the vendored libxml2 has is not checked, by its code or by its code with the complete message, and named in words", async () => {
   const cases = [
-    ["<" + "n".repeat(50001) + "/>", /Namen .* 50.000 Zeichen/],
-    ["<a><?" + "p".repeat(50001) + " x?></a>", /Namen .* 50.000 Zeichen/],
-    ["<a>&" + "e".repeat(50001) + ";</a>", /Namen .* 50.000 Zeichen/],
-    ["<a><!--" + "x".repeat(10_000_001) + "--></a>", /Kommentare nur bis zu einer Länge von 10.000.000 Zeichen/],
-    ["<a>" + "x".repeat(10_000_001) + "</a>", /Grenze/],
-    ['<a b="' + "x".repeat(10_000_001) + '"/>', /Grenze/],
+    [`<r>${deep(2100)}</r>`, /Verschachtelungstiefe von 2048/],
     ["<!DOCTYPE a [" + Array.from({ length: 60 }, (_, i) => `<!ENTITY e${i} "${i < 59 ? `&e${i + 1};` : "x"}">`).join("") + "]><a>&e0;</a>", /Entitäten/],
   ];
   for (const [text, why] of cases) {
@@ -74,6 +96,10 @@ test("TC-VAL-01 every limit the vendored libxml2 has is not checked, by its code
     assert.equal(v.state, "unchecked", String(text).slice(0, 40));
     assert.match(v.why, /** @type {RegExp} */ (why));
   }
+  // Name, comment and memory limits under XML_PARSE_HUGE (10M / 1B) are checked through verdictOf by code and message.
+  assert.match(/** @type {any} */ (verdictOf({ wellFormed: false, messages: [{ level: 3, code: 110, message: "Name too long", line: 1, column: 1 }] })).why, /Namen .* 10\.000\.000 Zeichen/);
+  assert.match(/** @type {any} */ (verdictOf({ wellFormed: false, messages: [{ level: 3, code: 45, message: "Comment too big found", line: 1, column: 1 }] })).why, /Kommentare nur bis zu einer Länge von 1\.000\.000\.000 Zeichen/);
+  assert.match(/** @type {any} */ (verdictOf({ wellFormed: false, messages: [{ level: 3, code: 2, message: "Out of memory", line: 1, column: 1 }] })).why, /Speicher/);
   // The code of a comment that is too big also names a real fault, so only the complete message makes it a limit.
   // libxml2 reports an unterminated comment as code 45 "Comment not terminated".
   assert.equal((await verdict("<a><!-- x</a>")).state, "error");
@@ -156,7 +182,7 @@ test("TC-VAL-01 under a declared version 1.1 a fault in a document whose interna
     assert.deepEqual([v.state, v.error?.message, v.error?.line], ["error", message, 3], JSON.stringify(body));
   }
   // A limit of libxml2 stays a limit, and a document without a declared entity keeps its fault.
-  assert.match((await of11(`<!DOCTYPE a [<!ENTITY e "x">]><r>${deep(300)}</r>`)).why, /Verschachtelungstiefe/);
+  assert.match((await of11(`<!DOCTYPE a [<!ENTITY e "x">]><r>${deep(2100)}</r>`)).why, /Verschachtelungstiefe/);
   assert.equal((await of11("<a>\n</b>")).state, "error");
   // Under 1.0 libxml2 reads by the version declared, so its fault is the fault.
   assert.equal((await verdict('<?xml version="1.0"?>\n<!DOCTYPE a [<!ENTITY e "&#38;#1;">]><a>&e;</a>')).state, "error");

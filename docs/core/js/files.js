@@ -408,7 +408,7 @@ export function matchCompanions(text, others, roles) {
  *   statusMark: () => number,
  *   onText?: (text: string, name: string) => void,
  *   madeNote?: string,
- *   companions?: { roles: Record<string, string>, load: (files: { name: string, role: string, text: string }[]) => void, texts: () => Map<string, string>, rename: (names: Map<string, string>) => void } | null,
+ *   companions?: { roles: Record<string, string>, load: (files: { name: string, role: string, text: string }[]) => void, texts: () => Map<string, string>, docs?: () => Map<string, any>, rename: (names: Map<string, string>) => void } | null,
  *   sideFile?: { name: string, limit: number, take: (found: { text: string } | { why: string } | null) => void } | null,
  * }} options `readOnly` leaves out saving, opening from the disk and
  *   dropping a file, for the reading version. `confirmSave` may ask a question
@@ -453,7 +453,7 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
    * besides the document: its handle or the address it was loaded from, its
    * byte order mark, its text as opened or last saved, its state on disk and
    * the file of a write that was not confirmed.
-   * @typedef {{ name: string, handle: any, path: string, bom: boolean, savedText: string, diskSeen: string | symbol | null, unconfirmed: any, handedOver: string | null }} CompanionFile
+   * @typedef {{ name: string, handle: any, path: string, bom: boolean, savedText: string, savedDoc?: any, diskSeen: string | symbol | null, unconfirmed: any, handedOver: string | null, handedOverDoc?: any }} CompanionFile
    * @type {CompanionFile[]}
    */
   let companionFiles = [];
@@ -472,8 +472,22 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
   const isData = (f) => !!f && "text" in f;
   /** The files written beside the document, companions and data files. */
   const besides = () => [...companionFiles, ...dataFiles];
-  /** Whether a companion differs from its file as opened or last saved. @param {CompanionFile} f */
-  const companionEdited = (f) => textOf(f) !== f.savedText;
+  /** Whether a companion differs from its file as opened or last saved; O(1) via Text.eq() when companion docs are available. @param {CompanionFile} f */
+  const companionEdited = (f) => {
+    if (!("text" in f) && companions?.docs && f.savedDoc) {
+      const current = companions.docs().get(f.name);
+      if (current) return !current.eq(f.savedDoc);
+    }
+    return textOf(f) !== f.savedText;
+  };
+  /** Whether a companion holds the exact text last handed over as a download. @param {CompanionFile} f */
+  const companionHandedOver = (f) => {
+    if (!("text" in f) && companions?.docs && f.handedOverDoc) {
+      const current = companions.docs().get(f.name);
+      if (current) return current.eq(f.handedOverDoc);
+    }
+    return f.handedOver !== null && textOf(f) === f.handedOver;
+  };
   /**
    * What the save path reports, held against the outcome of a check that
    * answers later, while the editor holds the text it is about. Returns the
@@ -485,8 +499,8 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
     report(state, note ? `${message} ${note}` : message);
     return statusMark();
   };
-  /** The notes of the last confirmed save, with the text and the document they hold for, so saving the same text again repeats them. */
-  let lastSave = { generation: -1, text: "", level: /** @type {"ok" | "error" | ""} */ ("ok"), notes: "" };
+  /** The notes of the last confirmed save, with the doc/text and the document they hold for, so saving the same text again repeats them. */
+  let lastSave = { generation: -1, doc: /** @type {any} */ (null), text: "", level: /** @type {"ok" | "error" | ""} */ ("ok"), notes: "" };
   /** Repository path of a document loaded from the server, "" for a file from disk and once the document is saved into one. */
   let path = "";
   /** File handle when the document was opened through the File System Access API. */
@@ -495,17 +509,20 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
   let diskSeen = /** @type {string | symbol | null} */ (null);
   /** Whether the opened file began with a UTF-8 byte order mark. */
   let bom = false;
+  /** Persistent CodeMirror Text reference as opened, created or saved, for O(1) dirty checks. @type {any} */
+  let savedDoc = null;
+  let savedSep = "\n";
+  /** Fallback string when the saved bytes do not match a CodeMirror Text reference (e.g. commit failed). */
   let savedText = "";
-  /** Whether savedText comes from opening, creating or saving, for titles and questions. @type {"opening" | "creating" | "saving"} */
+  /** Whether savedDoc/savedText comes from opening, creating or saving, for titles and questions. @type {"opening" | "creating" | "saving"} */
   let savedBy = "opening";
   /**
-   * The text of a new document as it was made, which savedText holds as
-   * well, until its first save writes a file, else null. Such a document
-   * stands in no file, so it counts as unsaved and is never discarded without
-   * the question, while its first save without an edit writes no editor record.
+   * Whether the open document is a newly created one that stands in no file
+   * yet, until its first save writes a file.
    */
-  let made = /** @type {string | null} */ (null);
-  /** The text last handed to the browser as a download, which may never have arrived. */
+  let made = false;
+  /** The doc (or fallback text) last handed to the browser as a download, which may never have arrived. */
+  let handedOverDoc = /** @type {any} */ (null);
   let handedOver = /** @type {string | null} */ (null);
   /** Counts opened documents, so a save that finishes later can tell whether its document is still open. */
   let generation = 0;
@@ -524,25 +541,27 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
    */
   let unconfirmedWrite = /** @type {any} */ (null);
 
-  /** Whether the text was edited since opening, the last save or, for a new document, since it was made. */
-  const edited = () => editor.text !== savedText;
+  /** Whether the text was edited since opening, the last save or, for a new document, since it was made; O(1) via Text.eq(). */
+  const edited = () => (savedDoc ? !editor.state.doc.eq(savedDoc) : editor.text !== savedText);
+  /** Whether the open document equals the last downloaded version; O(1) via Text.eq(). */
+  const isHandedOver = () => (handedOverDoc ? editor.state.doc.eq(handedOverDoc) : handedOver !== null && editor.text === handedOver);
   /** Whether a companion was edited since opening or the last save. */
   const companionsEdited = () => companionFiles.some(companionEdited);
   /** Whether the document or a companion holds work that opening another document would discard; a data file stays open. */
-  const documentUnsaved = () => made !== null || edited() || companionsEdited();
+  const documentUnsaved = () => made || edited() || companionsEdited();
   const unsaved = () => documentUnsaved() || dataFiles.some(companionEdited);
   /** Whether a write of the document, a companion or a data file may have reached the disk without being confirmed. */
   const unconfirmedAny = () => unconfirmedWrite !== null || besides().some((f) => f.unconfirmed !== null);
   /** A document from the list or a new one has no file until it is saved; one opened from disk has one, even where it is saved as a download. */
-  const hasFile = () => handle !== null || (!path && made === null);
+  const hasFile = () => handle !== null || (!path && !made);
 
   /** Shows whether the text differs from what was last opened or saved. */
   function updateMark() {
     const dirty = unsaved() || unconfirmedAny();
-    const downloaded = unsaved() && (editor.text === handedOver || !documentUnsaved()) && besides().every((f) => !companionEdited(f) || textOf(f) === f.handedOver);
+    const downloaded = unsaved() && (isHandedOver() || !documentUnsaved()) && besides().every((f) => !companionEdited(f) || companionHandedOver(f));
     $("save-state").textContent = downloaded
       ? t("save.handedOver")
-      : made !== null
+      : made
         ? t("save.newUnsaved")
         : unsaved()
         ? t("save.unsaved")
@@ -625,22 +644,29 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
     handle = from.handle ?? null;
     diskSeen = from.seen ?? null;
     bom = decoded.bom;
+    handedOverDoc = null;
     handedOver = null;
     unconfirmedWrite = null;
-    made = null;
+    made = false;
     const endings = editor.setText(decoded.text);
-    savedText = editor.text;
+    savedDoc = editor.state.doc;
+    savedSep = endings.separator;
+    savedText = "";
     savedBy = "opening";
     // The companions enter the fresh state of the document, outside its undo history.
     const read = beside.map(readBeside);
     const matched = companions ? matchCompanions(editor.docText(), read, companions.roles) : { found: [], notes: [] };
     companionFiles = matched.found.map(({ file }) => {
       const source = /** @type {(typeof beside)[number]} */ (beside.find((b) => b.name === file.name));
-      return { name: file.name, handle: source.handle ?? null, path: source.path ?? "", bom: !!file.bom, savedText: /** @type {string} */ (file.text), diskSeen: source.seen ?? null, unconfirmed: null, handedOver: null };
+      return { name: file.name, handle: source.handle ?? null, path: source.path ?? "", bom: !!file.bom, savedText: /** @type {string} */ (file.text), savedDoc: null, diskSeen: source.seen ?? null, unconfirmed: null, handedOver: null, handedOverDoc: null };
     });
     companions?.load(matched.found.map(({ file, role }) => ({ name: file.name, role, text: /** @type {string} */ (file.text) })));
-    // The text of a companion is the one the state holds, so a later comparison sees no change where there is none.
-    for (const f of companionFiles) f.savedText = textOf(f);
+    // The doc/text of a companion is the one the state holds, so a later comparison sees no change where there is none.
+    const companionDocs = companions?.docs?.();
+    for (const f of companionFiles) {
+      f.savedDoc = companionDocs?.get(f.name) ?? null;
+      if (!f.savedDoc) f.savedText = textOf(f);
+    }
     sideFile?.take(side);
     updateMark();
     const kinds = [
@@ -678,14 +704,17 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
     handle = null;
     diskSeen = null;
     bom = false;
+    handedOverDoc = null;
     handedOver = null;
     unconfirmedWrite = null;
     editor.setText(text);
     companionFiles = [];
     companions?.load([]);
     sideFile?.take(null);
-    made = editor.text;
-    savedText = editor.text;
+    made = true;
+    savedDoc = editor.state.doc;
+    savedSep = editor.state.lineBreak;
+    savedText = "";
     savedBy = "creating";
     updateMark();
     onOpened(notice, "ok");
@@ -697,8 +726,8 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
   async function mayDiscard() {
     if (refuseWhileSaving()) return false;
     if (!documentUnsaved()) return true;
-    const downloaded = editor.text === handedOver;
-    const fresh = made !== null && !downloaded;
+    const downloaded = isHandedOver();
+    const fresh = made && !downloaded;
     const choice = await ask({
       title: t("save.unsaved"),
       text: t(downloaded ? "files.discardDownloaded" : fresh ? "files.discardNew" : "files.discardChanged", { name }),
@@ -821,8 +850,9 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
     // Only the latest request opens, and text typed while it loads is not
     // replaced without asking again.
     const request = ++loading;
-    const before = editor.text;
-    const companionsBefore = companionFiles.map(textOf).join("\0");
+    const beforeDoc = editor.state.doc;
+    const beforeCompanionDocs = companions?.docs ? companionFiles.map((f) => companions.docs().get(f.name) ?? null) : null;
+    const companionsBefore = beforeCompanionDocs ? null : companionFiles.map(textOf).join("\0");
     try {
       const r = await fetch(url);
       if (!r.ok) throw new Error(t("common.status", { status: String(r.status) }));
@@ -831,7 +861,13 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
       const beside = companions ? await besideAt(url, bytes) : [];
       const side = sideFile ? await sideAt(url) : null;
       if (request !== loading) return "";
-      if ((editor.text !== before || companionFiles.map(textOf).join("\0") !== companionsBefore) && !(await mayDiscard())) return "";
+      const companionsChanged = beforeCompanionDocs
+        ? companionFiles.some((f, i) => {
+            const cur = companions?.docs?.().get(f.name) ?? null;
+            return cur && beforeCompanionDocs[i] ? !cur.eq(beforeCompanionDocs[i]) : cur !== beforeCompanionDocs[i];
+          })
+        : companionFiles.map(textOf).join("\0") !== companionsBefore;
+      if ((!editor.state.doc.eq(beforeDoc) || companionsChanged) && !(await mayDiscard())) return "";
       if (request !== loading) return "";
       return open(bytes, { name: url.split("/").pop() ?? name, path: url }, beside, side);
     } catch (err) {
@@ -946,11 +982,14 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
     return false;
   }
 
-  /** @param {string} text */
-  function markSaved(text) {
-    savedText = text;
+  /** @param {string} text @param {any} [doc] @param {string} [sep] */
+  function markSaved(text, doc = null, sep = editor.state.lineBreak) {
+    savedDoc = doc;
+    savedSep = sep;
+    savedText = doc ? "" : text;
     savedBy = "saving";
-    made = null;
+    made = false;
+    handedOverDoc = null;
     handedOver = null;
     updateMark();
   }
@@ -998,13 +1037,14 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
     // from the list has no file yet, so saving it unchanged writes one.
     if (!asNew && !changed && hasFile() && !unconfirmedWrite && !writing.length && !dataEdits.length) {
       // What the last save of this text left out still holds, so it is said again rather than replaced.
-      const earlier = lastSave.generation === generation && lastSave.text === editor.text && lastSave.notes ? lastSave : null;
+      const earlier = lastSave.generation === generation && (lastSave.doc ? editor.state.doc.eq(lastSave.doc) : lastSave.text === editor.text) && lastSave.notes ? lastSave : null;
       const nothing = companionFiles.length
         ? t("save.nothingSet", { names: list([name, ...companionFiles.map((f) => f.name)]), since: t(`since.${savedBy}`) })
         : t("save.nothing", { name, since: t(`since.${savedBy}`) });
       reportSave(earlier ? earlier.level : "ok", [nothing, earlier?.notes].filter(Boolean).join(" "));
       return;
     }
+    const docBeforeWrite = editor.state.doc;
     // Refused before the programmatic edits are planned on a text that cannot be written.
     const problem = encodingProblem(editor.text) || [...dataEdits, ...writing].map((f) => encodingProblem(textOf(f)) && t("companions.inFile", { name: f.name, problem: encodingProblem(textOf(f)) })).find(Boolean);
     if (problem) throw new Error(problem);
@@ -1023,19 +1063,27 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
     // A save writes only the files whose text changed, and the document
     // last, since it names the others: a save that stops between files leaves
     // the document as it was on disk.
-    const writeMain = changed || together || !!asNew || !hasFile() || unconfirmedWrite !== null || text !== savedText;
+    const currentSavedText = savedDoc ? savedDoc.sliceString(0, savedDoc.length, savedSep) : savedText;
+    const writeMain = changed || together || !!asNew || !hasFile() || unconfirmedWrite !== null || text !== currentSavedText;
+    const companionDocsAtSave = companions?.docs?.();
     const jobs = [
-      ...dataEdits.map((f) => ({ file: /** @type {CompanionFile | DataFile | null} */ (f), name: f.name, text: textOf(f), bytes: encodeXml(textOf(f), f.bom) })),
-      ...writing.map((f) => ({ file: /** @type {CompanionFile | DataFile | null} */ (f), name: asNew?.names.get(f.name) ?? f.name, text: textOf(f), bytes: encodeXml(textOf(f), f.bom) })),
-      ...(writeMain ? [{ file: null, name: asNew ? asNew.name : name, text, bytes }] : []),
+      ...dataEdits.map((f) => ({ file: /** @type {CompanionFile | DataFile | null} */ (f), name: f.name, text: textOf(f), doc: null, bytes: encodeXml(textOf(f), f.bom) })),
+      ...writing.map((f) => ({ file: /** @type {CompanionFile | DataFile | null} */ (f), name: asNew?.names.get(f.name) ?? f.name, text: textOf(f), doc: companionDocsAtSave?.get(f.name) ?? null, bytes: encodeXml(textOf(f), f.bom) })),
+      ...(writeMain ? [{ file: null, name: asNew ? asNew.name : name, text, doc: null, bytes }] : []),
     ];
     const names = list(jobs.map((j) => j.name));
     if (!canWriteInPlace()) {
       for (const job of jobs) download(job.bytes, job.name);
       // Handing the download over is all the writing there is in this browser.
       const late = writeMain ? plan.commit() : "";
-      handedOver = text;
-      for (const job of jobs) if (job.file) job.file.handedOver = job.text;
+      handedOverDoc = !late ? editor.state.doc : null;
+      handedOver = late ? text : null;
+      for (const job of jobs) {
+        if (job.file) {
+          job.file.handedOverDoc = job.doc;
+          job.file.handedOver = job.doc ? null : job.text;
+        }
+      }
       updateMark();
       reportSave(
         levelOf(plan, late),
@@ -1142,7 +1190,7 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
       } catch {}
       done.push(written.handle.name);
       // Saved as new, the companions become the new files only together with the document.
-      const record = { name: written.handle.name, handle: written.handle, path: "", diskSeen: seen, savedText: job.text, unconfirmed: null, handedOver: null };
+      const record = { name: written.handle.name, handle: written.handle, path: "", diskSeen: seen, savedText: job.text, savedDoc: job.doc, unconfirmed: null, handedOver: null, handedOverDoc: null };
       if (job.file && asNew && !isData(job.file)) renamed.push([job.file, record]);
       else if (job.file) Object.assign(job.file, record);
       else {
@@ -1162,8 +1210,9 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
     }
     const written = mainWritten;
     const seen = mainSeen;
+    const unchangedDuringWrite = editor.state.doc.eq(docBeforeWrite);
     const late = plan.commit();
-    const wasMade = made !== null;
+    const wasMade = made;
     // A document of the list is never written in place: the editor works on
     // the file the picker returned, no longer on the document of the list. That
     // file may be the repository file itself, which the editor cannot tell, so
@@ -1179,20 +1228,21 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
     }
     diskSeen = seen;
     unconfirmedWrite = null;
-    markSaved(text);
+    const savedNowDoc = !late && unchangedDuringWrite ? editor.state.doc : !late && !asNew && text === docBeforeWrite.sliceString(0, docBeforeWrite.length, editor.state.lineBreak) ? docBeforeWrite : null;
+    markSaved(text, savedNowDoc, editor.state.lineBreak);
     onSaved(overwrote);
     // The confirmation says at once everything known now: the files and what the save wrote or left out.
     const level = levelOf(plan, late);
     const unseen = seen === UNSEEN ? t("save.stateNotKept", { name }) : "";
     const confirmation = [t("save.saved", { name: list(done) }), note, late, unseen, wasMade && madeNote].filter(Boolean).join(" ");
-    lastSave = { generation, text, level, notes: [note, late].filter(Boolean).join(" ") };
+    lastSave = { generation, doc: savedNowDoc, text: savedNowDoc ? "" : text, level, notes: [note, late].filter(Boolean).join(" ") };
     const shown = reportSave(level, confirmation, text);
     // The bytes are confirmed, so the next save may start while the state of this one is determined.
     release();
     // The state is known once the checks of the saved text have answered, each within its own time limit.
     const state = await stateNote(text);
     // It is added to this confirmation only while the document and the saved text are still open and nothing has replaced the confirmation since.
-    if (state && opened === generation && editor.text === text && statusMark() === shown) reportSave(level, `${confirmation} ${state}`, text);
+    if (state && opened === generation && (savedNowDoc ? editor.state.doc.eq(savedNowDoc) : editor.text === text) && statusMark() === shown) reportSave(level, `${confirmation} ${state}`, text);
   }
 
   async function save() {
@@ -1409,10 +1459,15 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
     get path() {
       return path;
     },
+    /** The Text reference as opened, last saved or, for a new document, made. */
+    get savedDoc() {
+      return savedDoc;
+    },
     /** The text as opened, last saved or, for a new document, made. */
     get savedText() {
-      return savedText;
+      return savedDoc ? savedDoc.sliceString(0, savedDoc.length, savedSep) : savedText;
     },
+    edited,
     /** The handle a save writes the document to, null for a download; compared by identity only. */
     get handle() {
       return handle;

@@ -16,7 +16,7 @@
     --bg: light-dark(oklch(98% 0 0), oklch(20% 0 0));
     --surface: light-dark(oklch(100% 0 0), oklch(25% 0 0));
     --text: light-dark(oklch(22% 0 0), oklch(92% 0 0));
-    --muted: light-dark(oklch(45% 0 0), oklch(72% 0 0));
+    --muted: light-dark(oklch(44% 0 0), oklch(76% 0 0));
     --line: light-dark(oklch(86% 0 0), oklch(38% 0 0));
     --blue: light-dark(oklch(47% 0.15 255), oklch(76% 0.12 245));
     --orange: light-dark(oklch(55% 0.16 50), oklch(78% 0.14 60));
@@ -509,6 +509,20 @@
     background: var(--surface);
     font-family: var(--font-code);
   }
+  .word-field input[aria-disabled="true"] {
+    color: var(--muted);
+    background: var(--bg);
+    cursor: default;
+  }
+  /* Pointer targets inside the text view keep at least 24 by 24 CSS pixels and 4.5:1 contrast. */
+  .tv-line, .tv-page, .tv-column {
+    display: inline-block;
+    min-width: 24px;
+    min-height: 24px;
+    line-height: 24px;
+    color: var(--muted);
+  }
+  .tv-head, .cm-fold-ids { color: var(--muted); }
 
   .person-dialog {
     inline-size: min(40rem, calc(100vi - 2rem));

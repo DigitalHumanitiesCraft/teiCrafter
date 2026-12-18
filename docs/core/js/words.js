@@ -1,15 +1,16 @@
 // The word model of an edition whose every word is an element (the slot
 // words): which element is a word and which a punctuation mark, the text of
-// a word as it reads, and the word commands of the text view. A word is the
-// outermost word element; one inside another is a part of it. Typing in a
-// word keeps the reading attributes the edition names in step where they
-// equalled the word's text, and changes no other byte. Every command reads
-// the markup through the scanner of the library layer (TC-SEC-02) and
-// returns its changes, in offsets of the text it was given, or the reason it
-// writes nothing. Free of the DOM, so the unit tests run it as the page does.
+// a word as it reads, windowed O(1) lookup helpers and the word commands of
+// the text view. A word is the outermost word element; one inside another is
+// a part of it. Typing in a word keeps the reading attributes the edition
+// names in step where they equalled the word's text, and changes no other
+// byte. Every command reads the markup through the scanner of the library
+// layer (TC-SEC-02) and returns its changes, in offsets of the text it was
+// given, or the reason it writes nothing, in human labels and never raw tags.
+// Free of the DOM, so the unit tests run it as the page does.
 
 import { decodeValue, escapeAttribute } from "./lib/escape.js";
-import { readTag, referenceEnd } from "./lib/xmlscan.js";
+import { readTag, referenceEnd, scan } from "./lib/xmlscan.js";
 import { t } from "./labels.js";
 
 /**
@@ -30,14 +31,49 @@ import { t } from "./labels.js";
  *   a word or a punctuation mark outside a word: the indices of its start and
  *   end token, the ends of its tags and the span of its visible characters
  *   (-1 without any)
- * @typedef {{ text: string, tokens: Token[], match: Int32Array, units: Unit[], config: WordsConfig, lineBreak: string, blocks: string[] }} Model
+ * @typedef {{ lineBreak: string, blocks: string[], root?: string, pageBreak?: string, columnBreak?: string, numbered?: boolean, labels?: Record<string, string>, marks?: Record<string, string> | null }} WordView
+ * @typedef {{ text: string, tokens: Token[], match: Int32Array, units: Unit[], config: WordsConfig, lineBreak: string, blocks: string[], root?: string, pageBreak?: string, columnBreak?: string, numbered?: boolean, labels?: Record<string, string>, marks?: Record<string, string> | null }} Model
  * @typedef {{ from: number, to: number, insert: string }} Change
  * @typedef {{ changes: Change[], caret?: number } | { refused: string }} Outcome
+ * @typedef {{ length: number, sliceString(from: number, to: number): string }} TextLike
  */
 
 // A run of white space that holds a line end is the layout of the file, never text of a word.
 const LAYOUT = /[ \t\r\n]*\n[ \t\r\n]*/g;
 const NAMED = /** @type {Record<string, string>} */ ({ amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" });
+const QUIET_MARKS = /** @type {const} */ ([["<!--", "-->"], ["<![CDATA[", "]]>"], ["<?", "?>"]]);
+const QUIET_REACH = 65536;
+
+/** Returned by a windowed search when it reached the window's edge and needs a larger slice. */
+export const MORE = Symbol("more");
+/** Returned when a backward search hits an ambiguous closing marker before QUIET_REACH. */
+export const UNSURE = Symbol("unsure");
+
+/**
+ * Runs `fn` on an expanding window of `doc` around [from, to] (2 KiB -> 8 KiB
+ * -> 32 KiB -> 64 KiB -> full document or `limit`) while `fn` returns MORE.
+ * @template T
+ * @param {TextLike} doc @param {number} from @param {number} to
+ * @param {(text: string, base: number, partial: boolean) => T | typeof MORE} fn
+ * @param {number} [limit]
+ * @returns {T | null}
+ */
+export function windowed(doc, from, to, fn, limit = Infinity) {
+  const lo = Math.max(0, Math.min(from, to));
+  const hi = Math.min(doc.length, Math.max(from, to));
+  for (let size = 2048; ; size *= 4) {
+    const reach = Math.min(size, limit);
+    const a = Math.max(0, lo - reach);
+    const b = Math.min(doc.length, hi + reach);
+    const partial = a > 0 || b < doc.length;
+    const r = fn(doc.sliceString(a, b), a, partial);
+    if (r !== MORE) return r;
+    if (!partial || reach >= limit) return null;
+  }
+}
+
+/** Wraps a string as a TextLike for callers that pass a string. @param {string} text @returns {TextLike} */
+export const asTextLike = (text) => ({ length: text.length, sliceString: (a, b) => text.slice(a, b) });
 
 /** Character data as it reads: layout dropped, complete references resolved. @param {string} raw */
 function readable(raw) {
@@ -61,10 +97,125 @@ function readable(raw) {
 const isTag = (tok) => !!tok && (tok.kind === "start" || tok.kind === "end" || tok.kind === "empty");
 
 /**
+ * Resolves an XML element name to a plain-language human label, never raw
+ * `<name>` syntax. Uses edition labels, textView marks, structural names,
+ * and falls back to the generic mark label.
+ * @param {Pick<Model, "config" | "lineBreak" | "pageBreak" | "columnBreak" | "labels" | "marks">} view
+ * @param {string} name
+ */
+export function elementLabel(view, name) {
+  if (name === "comment" || name === "pi" || name === "cdata") return t(`textview.quiet.${name}`);
+  const explicit = view.labels?.[name] ?? view.marks?.[name];
+  if (explicit) return t("common.quoted", { text: explicit });
+  if (name === view.lineBreak) return t("common.quoted", { text: t("words.labelLineBreak") });
+  if (view.pageBreak && name === view.pageBreak) return t("common.quoted", { text: t("words.labelPageBreak") });
+  if (view.columnBreak && name === view.columnBreak) return t("common.quoted", { text: t("words.labelColumnBreak") });
+  if (view.config?.element && name === view.config.element) return t("common.quoted", { text: t("words.labelWord") });
+  if (view.config?.punctuation && name === view.config.punctuation) return t("common.quoted", { text: t("words.labelPunctuation") });
+  return t("common.quoted", { text: t("words.labelMark") });
+}
+
+/**
+ * Streams character data and markup tokens over `[start, limit)` through
+ * `scan` of lib/xmlscan.js in growing chunks so local searches stop early.
+ * @param {string} text @param {number} start @param {number} limit
+ * @returns {Generator<{ kind: "text" | import("./lib/xmlscan.js").Kind, from: number, to: number, name: string }>}
+ */
+function* scanRange(text, start, limit) {
+  let pos = start;
+  let textFrom = start;
+  let size = Math.min(4096, limit - start);
+  while (pos < limit) {
+    const end = Math.min(limit, pos + size);
+    const slice = pos === 0 && end === text.length ? text : text.slice(pos, end);
+    const s = scan(slice);
+    for (const tok of s.tokens) {
+      const tFrom = pos + tok.from;
+      const tTo = pos + tok.to;
+      if (tFrom > textFrom) yield { kind: "text", from: textFrom, to: tFrom, name: "" };
+      yield { kind: tok.kind, from: tFrom, to: tTo, name: tok.name };
+      textFrom = tTo;
+    }
+    if (!s.error) {
+      pos = end;
+      size = Math.min(size * 16, limit - pos);
+      continue;
+    }
+    const errAt = pos + s.error.at;
+    const gt = text.indexOf(">", errAt);
+    if (end < limit && (/is not closed$/.test(s.error.reason) || gt < 0 || gt >= end || errAt + 16 >= end)) {
+      pos = textFrom;
+      size = Math.min(Math.max(size * 16, 65536), limit - pos);
+      continue;
+    }
+    if (/is not closed$/.test(s.error.reason)) {
+      const kind = text.startsWith("<!--", errAt) ? "comment" : text.startsWith("<![CDATA[", errAt) ? "cdata" : text.startsWith("<?", errAt) ? "pi" : text.startsWith("<!DOCTYPE", errAt) ? "doctype" : "";
+      if (kind) {
+        if (errAt > textFrom) yield { kind: "text", from: textFrom, to: errAt, name: "" };
+        yield { kind, from: errAt, to: limit, name: "" };
+        return;
+      }
+    }
+    pos = errAt + 1;
+  }
+  if (limit > textFrom) yield { kind: "text", from: textFrom, to: limit, name: "" };
+}
+
+/** The literal character data inside a CDATA token. @param {string} text @param {{ from: number, to: number }} tok */
+const cdataText = (text, tok) => text.slice(tok.from + 9, tok.to - tok.from >= 12 && text.endsWith("]]>", tok.to) ? tok.to - 3 : tok.to);
+
+/**
+ * The tag that begins at `at`, read through the scanner, or null.
+ * @param {string} text @param {number} at
+ * @returns {{ from: number, to: number, name: string, kind: "start" | "end" | "empty" } | null}
+ */
+function tagAt(text, at) {
+  if (text.charCodeAt(at) !== 60) return null;
+  const next = text.charCodeAt(at + 1);
+  if (next === 47) {
+    const gt = text.indexOf(">", at + 2);
+    if (gt < 0) return null;
+    const s = scan(text.slice(at, gt + 1));
+    const tok = s.tokens[0];
+    return tok && tok.kind === "end" && tok.from === 0 ? { from: at, to: at + tok.to, name: tok.name, kind: "end" } : null;
+  }
+  if (next === 33 || next === 63) return null;
+  const { tag } = readTag(text, at);
+  return tag ? { from: tag.from, to: tag.to, name: tag.name, kind: tag.empty ? "empty" : "start" } : null;
+}
+
+/**
+ * Comments, CDATA sections, processing instructions and doctypes before `pos`,
+ * so backward walks never mistake markup written inside one for real tags.
+ * @param {string} text @param {number} pos @param {boolean} partial
+ * @returns {{ inside: (at: number) => boolean, unsure: number } | null}
+ */
+function quietBefore(text, pos, partial) {
+  if (!QUIET_MARKS.some(([open, close]) => text.lastIndexOf(open, pos) >= 0 || (partial && text.lastIndexOf(close, pos) >= 0))) return null;
+  /** @type {[number, number][]} */
+  const ranges = [];
+  let i = 0;
+  if (partial) {
+    for (const [open, close] of QUIET_MARKS) {
+      const c = text.indexOf(close);
+      const o = text.indexOf(open);
+      if (c >= 0 && c < pos && (o < 0 || c < o)) i = Math.max(i, c + close.length);
+    }
+    if (i && text.length < QUIET_REACH) ranges.push([0, i]);
+  }
+  const unsure = ranges.length ? 0 : i;
+  for (const tok of scanRange(text, i, text.length)) {
+    if (tok.from >= pos) break;
+    if (tok.kind === "comment" || tok.kind === "cdata" || tok.kind === "pi" || tok.kind === "doctype") ranges.push([tok.from, tok.to]);
+  }
+  return ranges.length || unsure ? { inside: (/** @type {number} */ at) => ranges.some(([a, b]) => a <= at && at < b), unsure } : null;
+}
+
+/**
  * The word and punctuation units of a text from its tokens, in document
  * order, with the matching end of every start tag.
  * @param {string} text @param {Token[]} tokens tokens of the scanner, in order
- * @param {WordsConfig} config @param {{ lineBreak: string, blocks: string[] }} view the line-break element and the blocks of the text view
+ * @param {WordsConfig} config @param {WordView} view the line-break element and the blocks of the text view
  * @returns {Model}
  */
 export function wordModel(text, tokens, config, view) {
@@ -95,7 +246,21 @@ export function wordModel(text, tokens, config, view) {
     // A word element inside a word is a part of it, and so is punctuation inside a word.
     i = end;
   }
-  return { text, tokens, match, units, config, lineBreak: view.lineBreak, blocks: view.blocks };
+  return {
+    text,
+    tokens,
+    match,
+    units,
+    config,
+    lineBreak: view.lineBreak,
+    blocks: view.blocks,
+    ...(view.root ? { root: view.root } : {}),
+    ...(view.pageBreak ? { pageBreak: view.pageBreak } : {}),
+    ...(view.columnBreak ? { columnBreak: view.columnBreak } : {}),
+    ...(view.numbered !== undefined ? { numbered: view.numbered } : {}),
+    ...(view.labels ? { labels: view.labels } : {}),
+    ...(view.marks ? { marks: view.marks } : {}),
+  };
 }
 
 /** The first and last visible character between two tokens. @param {string} text @param {Token[]} tokens @param {number} i @param {number} j */
@@ -106,16 +271,312 @@ function textSpan(text, tokens, i, j) {
     const a = tokens[k].to;
     const b = tokens[k + 1].from;
     const cdata = tokens[k].kind === "cdata";
-    const raw = cdata ? text.slice(tokens[k].from + 9, tokens[k].to - 3) : text.slice(a, b);
-    const base = cdata ? tokens[k].from + 9 : a;
     // A CDATA section is shown and not edited, so its characters are no place for the caret of a word.
     if (cdata) continue;
+    const raw = text.slice(a, b);
     const lead = /\S/.exec(raw);
     if (!lead) continue;
-    if (textFrom < 0) textFrom = base + lead.index;
-    textTo = base + raw.trimEnd().length;
+    if (textFrom < 0) textFrom = a + lead.index;
+    textTo = a + raw.trimEnd().length;
   }
   return { textFrom, textTo };
+}
+
+/**
+ * Reads a single word or punctuation unit starting at `from` in `text`, or
+ * null where none starts there, or MORE when its end tag lies beyond `text`.
+ * @param {string} text @param {number} from @param {WordsConfig} config
+ * @returns {Unit | null | typeof MORE}
+ */
+function readUnitAt(text, from, config) {
+  const start = tagAt(text, from);
+  if (!start || start.kind !== "start") return null;
+  const word = start.name === config.element;
+  if (!word && start.name !== config.punctuation) return null;
+  let depth = 0;
+  let textFrom = -1;
+  let textTo = -1;
+  for (const tok of scanRange(text, start.to, text.length)) {
+    if (tok.kind === "text") {
+      const raw = text.slice(tok.from, tok.to);
+      const lead = /\S/.exec(raw);
+      if (lead) {
+        if (textFrom < 0) textFrom = tok.from + lead.index;
+        textTo = tok.from + raw.trimEnd().length;
+      }
+      continue;
+    }
+    if (tok.kind === "start" && tok.name === start.name) depth++;
+    else if (tok.kind === "end" && tok.name === start.name && depth-- === 0) {
+      return { name: start.name, word, start: 0, end: 0, from, startTo: start.to, endFrom: tok.from, to: tok.to, textFrom, textTo };
+    }
+  }
+  return MORE;
+}
+
+/** Shifts a Unit from window offsets to document offsets. @param {Unit} u @param {number} base @returns {Unit} */
+const shiftUnit = (u, base) => ({
+  ...u,
+  from: u.from + base,
+  startTo: u.startTo + base,
+  endFrom: u.endFrom + base,
+  to: u.to + base,
+  textFrom: u.textFrom < 0 ? -1 : u.textFrom + base,
+  textTo: u.textTo < 0 ? -1 : u.textTo + base,
+});
+
+/**
+ * Finds the outermost word or punctuation unit around `pos` in a window `text`.
+ * With `includeTags`, a position at or inside the start/end tag matches too.
+ * @param {string} text @param {number} pos @param {WordsConfig} config @param {WordView} view @param {boolean} partial @param {boolean} [includeTags]
+ * @returns {Unit | null | typeof MORE}
+ */
+function unitAroundIn(text, pos, config, view, partial, includeTags = false) {
+  const blocks = view.blocks ?? [];
+  const root = view.root ?? "body";
+  const isTarget = (/** @type {string} */ name) => name === config.element || (!!config.punctuation && name === config.punctuation);
+  const quiet = quietBefore(text, pos, partial);
+  if (quiet && quiet.inside(pos)) return null;
+  if (quiet && pos < quiet.unsure) return partial ? MORE : null;
+  // When includeTags is true, check a start tag beginning right at `pos`.
+  if (includeTags && text.charCodeAt(pos) === 60) {
+    const rightHere = readUnitAt(text, pos, config);
+    if (rightHere === MORE) return partial ? MORE : null;
+    if (rightHere) {
+      // Make sure it is not nested inside an outer word element.
+      const outer = unitAroundIn(text, pos, config, view, partial, false);
+      if (outer === MORE) return MORE;
+      return outer ?? rightHere;
+    }
+  }
+  /** @type {Map<string, number>} */
+  const depths = new Map();
+  let outer = -1;
+  let block = false;
+  let at = text.lastIndexOf("<", includeTags ? pos : pos - 1);
+  for (; at >= 0; at = at > 0 ? text.lastIndexOf("<", at - 1) : -1) {
+    if (quiet && quiet.inside(at)) continue;
+    if (quiet && at < quiet.unsure) return partial ? MORE : null;
+    const tok = tagAt(text, at);
+    if (!tok || (!includeTags && tok.to > pos)) continue;
+    if (isTarget(tok.name) && tok.kind !== "empty") {
+      const d = depths.get(tok.name) ?? 0;
+      if (tok.kind === "end") {
+        // When includeTags is true and pos lies inside this end tag (at < pos < tok.to), it closes our own unit!
+        if (includeTags && tok.from <= pos && pos < tok.to) continue;
+        if (block) break;
+        depths.set(tok.name, d + 1);
+      } else if (d > 0) {
+        depths.set(tok.name, d - 1);
+      } else {
+        outer = tok.from;
+        block = false;
+      }
+    } else if (tok.kind === "start" && tok.name === root) break;
+    else if (![...depths.values()].some((d) => d > 0) && blocks.includes(tok.name)) block = true;
+  }
+  if (at < 0 && partial) return MORE;
+  if (outer < 0) return null;
+  const u = readUnitAt(text, outer, config);
+  if (u === MORE) return partial ? MORE : null;
+  if (!u) return null;
+  return includeTags ? (u.from <= pos && pos < u.to ? u : null) : u.startTo <= pos && pos <= u.endFrom ? u : null;
+}
+
+/**
+ * Windowed O(1) lookup of the outermost word or punctuation unit at `pos`.
+ * @param {TextLike} doc @param {number} pos @param {WordsConfig} config @param {WordView} view @param {{ includeTags?: boolean }} [opts]
+ * @returns {Unit | null}
+ */
+export function unitAround(doc, pos, config, view, { includeTags = false } = {}) {
+  return windowed(doc, pos, pos, (text, base, partial) => {
+    const u = unitAroundIn(text, pos - base, config, view, partial, includeTags);
+    return u === MORE ? MORE : u ? shiftUnit(u, base) : null;
+  });
+}
+
+/**
+ * Windowed O(1) lookup of an empty word element `<w .../>` covering `[from, to]`.
+ * @param {TextLike} doc @param {number} from @param {number} to @param {WordsConfig} config
+ * @returns {{ from: number, to: number } | null}
+ */
+export function emptyWordAt(doc, from, to, config) {
+  const lo = Math.min(from, to);
+  const hi = Math.max(from, to);
+  return windowed(doc, lo, hi, (text, base, partial) => {
+    const l = lo - base;
+    const h = hi - base;
+    const quiet = quietBefore(text, l, partial);
+    if (quiet && quiet.inside(l)) return null;
+    if (quiet && l < quiet.unsure) return partial ? MORE : null;
+    // Check tag starting at or right before `l`.
+    let at = text.lastIndexOf("<", l);
+    while (at >= 0) {
+      if (quiet && quiet.inside(at)) {
+        at = at > 0 ? text.lastIndexOf("<", at - 1) : -1;
+        continue;
+      }
+      if (quiet && at < quiet.unsure) return partial ? MORE : null;
+      const tok = tagAt(text, at);
+      if (tok && tok.kind === "empty" && tok.name === config.element && l >= tok.from && h <= tok.to) {
+        return { from: tok.from + base, to: tok.to + base };
+      }
+      if (tok && tok.to < l) break;
+      at = at > 0 ? text.lastIndexOf("<", at - 1) : -1;
+    }
+    // Also check if `l === h` sits right at the end `tok.to` of an empty element.
+    if (l === h && l > 0 && text.charCodeAt(l - 1) === 62) {
+      const start = text.lastIndexOf("<", l - 1);
+      if (start >= 0 && !(quiet && quiet.inside(start))) {
+        const tok = tagAt(text, start);
+        if (tok && tok.kind === "empty" && tok.name === config.element && tok.to === l) {
+          return { from: tok.from + base, to: tok.to + base };
+        }
+      }
+    }
+    return null;
+  });
+}
+
+/**
+ * Windowed O(1) lookup of all outermost word and punctuation units overlapping `[from, to]`.
+ * @param {TextLike} doc @param {number} from @param {number} to @param {WordsConfig} config @param {WordView} view
+ * @returns {Unit[]}
+ */
+export function unitsAround(doc, from, to, config, view) {
+  const lo = Math.min(from, to);
+  const hi = Math.max(from, to);
+  const first = unitAround(doc, lo, config, view, { includeTags: true });
+  const startPos = first ? first.from : lo;
+  return (
+    windowed(doc, startPos, hi, (text, base, partial) => {
+      const s = startPos - base;
+      const e = hi - base;
+      const quiet = quietBefore(text, s, partial);
+      if (quiet && quiet.inside(s)) return [];
+      if (partial && quiet && s < quiet.unsure) return MORE;
+      /** @type {Unit[]} */
+      const out = [];
+      let skipTo = s;
+      let unclosed = false;
+      const isTarget = (/** @type {string} */ name) => name === config.element || (!!config.punctuation && name === config.punctuation);
+      for (const tok of scanRange(text, s, text.length)) {
+        if (tok.from >= e) break;
+        if (tok.kind === "text" && tok.to === text.length) {
+          const lt = text.indexOf("<", Math.max(skipTo, tok.from));
+          if (lt >= 0 && lt < e) unclosed = true;
+        }
+        if (tok.from < skipTo || tok.kind !== "start" || !isTarget(tok.name)) continue;
+        const u = readUnitAt(text, tok.from, config);
+        if (u === MORE) return partial ? MORE : out;
+        if (!u) continue;
+        if (u.to > lo - base && u.from < hi - base) out.push(shiftUnit(u, base));
+        skipTo = u.to;
+      }
+      if (partial && unclosed) return MORE;
+      return out;
+    }) ?? []
+  );
+}
+
+/**
+ * Windowed O(1) lookup of the last line break element starting before `pos`.
+ * @param {TextLike} doc @param {number} pos @param {string} lineBreak
+ * @returns {{ from: number, to: number, attrs: Record<string, string> | null } | null}
+ */
+export function lineBreakBeforeIn(doc, pos, lineBreak) {
+  if (!lineBreak) return null;
+  return windowed(doc, pos, pos, (text, base, partial) => {
+    const p = pos - base;
+    const quiet = quietBefore(text, p, partial);
+    const needle = `<${lineBreak}`;
+    for (let at = text.lastIndexOf(needle, p - 1); at >= 0; at = at > 0 ? text.lastIndexOf(needle, at - 1) : -1) {
+      if (quiet && quiet.inside(at)) continue;
+      if (quiet && at < quiet.unsure) return partial ? MORE : null;
+      const tok = tagAt(text, at);
+      if (tok && tok.name === lineBreak && tok.kind !== "end") {
+        const attrs = attributesAt(text, tok.from);
+        return { from: tok.from + base, to: tok.to + base, attrs: attrs ? Object.fromEntries(attrs.map((a) => [a.name, a.value])) : null };
+      }
+    }
+    return partial ? MORE : null;
+  });
+}
+
+/**
+ * Windowed O(1) lookup of the `<lb>` belonging to `pos`: resolves the word at
+ * `pos` first and locates the `<lb>` before `word.textFrom`, so a word spanning
+ * `<lb>` (such as `vor<lb/>her`) belongs to the line where it begins.
+ * @param {TextLike} doc @param {number} pos @param {WordsConfig} config @param {WordView} view
+ */
+export function lineAtIn(doc, pos, config, view) {
+  const u = unitAround(doc, pos, config, view, { includeTags: true });
+  const target = u && u.textFrom >= 0 ? u.textFrom : pos;
+  return lineBreakBeforeIn(doc, target, view.lineBreak);
+}
+
+/**
+ * Windowed O(1) token span of the manuscript line starting at `lbFrom`: covers
+ * all tokens (words and punctuation outside words) whose first visible character
+ * belongs to this line, ignoring `<lb>` inside words and block boundaries when
+ * `view.numbered` is true, and excluding unrelated wrapper tags before the first
+ * token.
+ * @param {TextLike} doc @param {number} lbFrom @param {WordsConfig} config @param {WordView} view
+ * @returns {{ from: number, to: number } | null}
+ */
+export function lineSpanIn(doc, lbFrom, config, view) {
+  const root = view.root ?? "body";
+  const blocks = view.blocks ?? [];
+  const numbered = !!view.numbered;
+  const isDivider = (/** @type {string} */ name) => name === view.pageBreak || (!!view.columnBreak && name === view.columnBreak);
+  return windowed(doc, lbFrom, lbFrom, (text, base, partial) => {
+    const start = lbFrom - base;
+    let line = start;
+    /** @type {{ from: number, to: number } | null} */
+    let span = null;
+    let token = "";
+    let tokenFrom = -1;
+    let depth = 0;
+    /** @type {boolean | null} */
+    let belongs = null;
+    for (const tok of scanRange(text, start, text.length)) {
+      if (tok.kind === "text" || tok.kind === "cdata") {
+        if (!depth) continue;
+        const raw = tok.kind === "cdata" ? cdataText(text, tok) : text.slice(tok.from, tok.to);
+        if (!/\S/.test(raw)) continue;
+        if (belongs === null) {
+          belongs = line === start;
+          if (!belongs) return span ? { from: span.from + base, to: span.to + base } : null;
+          span ??= { from: tokenFrom, to: tokenFrom };
+        }
+        continue;
+      }
+      if (tok.kind !== "start" && tok.kind !== "end" && tok.kind !== "empty") continue;
+      if (tok.kind === "end" && tok.name === root) return span ? { from: span.from + base, to: span.to + base } : null;
+      if (!depth && isDivider(tok.name)) return span ? { from: span.from + base, to: span.to + base } : null;
+      if (!depth && !numbered && tok.kind === "end" && blocks.includes(tok.name)) {
+        return span ? { from: span.from + base, to: span.to + base } : null;
+      }
+      if (tok.kind !== "end" && tok.name === view.lineBreak) {
+        if (tok.from > start && !depth && span) return { from: span.from + base, to: span.to + base };
+        line = tok.from;
+        continue;
+      }
+      if (tok.kind === "empty") continue;
+      if (!depth && tok.kind === "start" && (tok.name === config.element || tok.name === config.punctuation)) {
+        token = tok.name;
+        tokenFrom = tok.from;
+        depth = 1;
+        belongs = null;
+      } else if (depth && tok.name === token) {
+        depth += tok.kind === "end" ? -1 : 1;
+        if (depth === 0 && belongs) {
+          span = { from: /** @type {{ from: number }} */ (span).from, to: tok.to };
+        }
+      }
+    }
+    return partial ? MORE : span ? { from: span.from + base, to: span.to + base } : null;
+  });
 }
 
 /**
@@ -288,13 +749,51 @@ function idsOf(text, tokensOf) {
   return out;
 }
 
-/** Whether an attribute of the document points to the identifier `id` with a pointer "#id". @param {Model} model @param {string} id */
+/** Whether an attribute of the document points to `id` with a pointer "#id". @param {Model} model @param {string} id */
 function pointedTo(model, id) {
   const { text, tokens } = model;
   for (const tok of tokens) {
     if (tok.kind !== "start" && tok.kind !== "empty") continue;
     if (!text.slice(tok.from, tok.to).includes(`#${id}`)) continue;
     if (attributesAt(text, tok.from)?.some((x) => x.value.split(/\s+/).includes(`#${id}`))) return true;
+  }
+  return false;
+}
+
+/**
+ * Chunked pointer check over a full document: searches for `#id` in chunks and
+ * expands around each hit via `windowed` so tags and comments crossing chunk
+ * boundaries are read completely.
+ * @param {TextLike} doc @param {string} id
+ */
+export function hasPointerIn(doc, id) {
+  const needle = `#${id}`;
+  const chunk = 262144;
+  const overlap = needle.length;
+  for (let start = 0; start < doc.length; start += chunk) {
+    const b = Math.min(doc.length, start + chunk + overlap);
+    const slice = doc.sliceString(start, b);
+    for (let idx = slice.indexOf(needle); idx >= 0 && idx < chunk; idx = slice.indexOf(needle, idx + 1)) {
+      const hitPos = start + idx;
+      const found = windowed(doc, hitPos, hitPos + needle.length, (text, base, _partial) => {
+        const p = hitPos - base;
+        const tagStart = text.lastIndexOf("<", p);
+        if (tagStart < 0) return base > 0 ? MORE : false;
+        const quiet = quietBefore(text, tagStart, base > 0);
+        if (quiet && quiet.inside(tagStart)) return false;
+        if (base > 0 && quiet && tagStart < quiet.unsure) return MORE;
+        const { tag, error } = readTag(text, tagStart);
+        if (!tag) {
+          if (base + text.length < doc.length && error && /is not closed$/.test(error.reason)) return MORE;
+          return false;
+        }
+        if (tag.to <= p) return false;
+        if (!tag.attributes.some((x) => decodeValue(text.slice(x.valueFrom, x.valueTo)).split(/\s+/).includes(needle))) return false;
+        // Confirm the matching tag does not lie inside a quiet construct opened before `base`.
+        return base > 0 ? MORE : true;
+      });
+      if (found) return true;
+    }
   }
   return false;
 }
@@ -308,6 +807,51 @@ function lineBreakBefore(model, pos) {
     return attrs ? Object.fromEntries(attrs.map((a) => [a.name, a.value])) : null;
   }
   return null;
+}
+
+/** First non-whitespace character offset in `[from, to)` skipping tokens in `model`. @param {Model} model @param {Unit} u @param {number} from */
+function firstCharAfter(model, u, from) {
+  const { text, tokens } = model;
+  let at = from;
+  for (let i = u.start + 1; i <= u.end; i++) {
+    const tok = tokens[i];
+    if (tok.to <= at) continue;
+    if (tok.from > at) {
+      const lead = /\S/.exec(text.slice(at, tok.from));
+      if (lead) return at + lead.index;
+    }
+    at = Math.max(at, tok.to);
+  }
+  return u.endFrom;
+}
+
+/**
+ * If a line-break element stands directly at the split point `at` inside `u`
+ * (either right at `lb.from` or right after `lb`), returns the `{ closeAt, openAt }`
+ * bounds that keep the `<lb>` intact between the two split words.
+ * @param {Model} model @param {Unit} u @param {number} at
+ */
+function splitAroundLineBreak(model, u, at) {
+  const { text, tokens } = model;
+  if (!model.lineBreak) return { closeAt: at, openAt: at };
+  // Check an <lb> starting at or right after `at` (only whitespace between).
+  for (let i = u.start + 1; i < u.end; i++) {
+    const tok = tokens[i];
+    const empty = tok.kind === "empty" || (tok.kind === "start" && model.match[i] === i + 1 && tokens[i + 1].from === tok.to);
+    if (!empty || tok.name !== model.lineBreak) continue;
+    const lbTo = tok.kind === "empty" ? tok.to : tokens[i + 1].to;
+    if (tok.from >= at && !text.slice(at, tok.from).trim()) {
+      let openAt = lbTo;
+      while (openAt < u.endFrom && /[ \t\r\n]/.test(text[openAt])) openAt++;
+      return { closeAt: at, openAt };
+    }
+    if (lbTo <= at && !text.slice(lbTo, at).trim()) {
+      let closeAt = tok.from;
+      while (closeAt > u.startTo && /[ \t\r\n]/.test(text[closeAt - 1])) closeAt--;
+      return { closeAt, openAt: at };
+    }
+  }
+  return { closeAt: at, openAt: at };
 }
 
 /** Whether a position lies inside an element within a unit, so that a split there would cut it. @param {Model} model @param {Unit} u @param {number} pos */
@@ -366,26 +910,30 @@ export function readReserved(text, path) {
  * Splits the word whose text holds `at` into two: the first keeps its start
  * tag, the second receives every attribute the word carried, its reading
  * attributes with its own reading and, where the word had an identifier, one
- * from the edition's function or none. The function learns the indices other
- * files reserve, or null where none were read, and returns false where it
- * cannot give an identifier known to be free, which refuses the split. Each part takes its own text as its
- * reading, so a reading that differs from the word refuses the split. The attributes of the new tag keep the
- * order and quotes of the old.
+ * from the edition's function or none. When `at` stands beside an `<lb>` inside
+ * the word, the `<lb>` stays between the two words and determines the second
+ * part's line and zone.
  * @param {Model} model @param {number} at @param {string} separator what the editor writes between the two, as the file lays out its words
  * @param {(text: string) => Token[]} tokensOf
  * @param {ReservedRead} [reserved] the indices other files reserve, as read beside the document
+ * @param {{ lineBreakBefore?: (pos: number) => Record<string, string> | null, idsOf?: () => string[], fullText?: () => string }} [opts]
  * @returns {Outcome}
  */
-export function split(model, at, separator, tokensOf, reserved = { value: null, why: "" }) {
+export function split(model, at, separator, tokensOf, reserved = { value: null, why: "" }, opts = {}) {
   const u = unitAt(model, at);
   if (!u || !u.word) return { refused: t("words.noWord") };
   if (at <= u.textFrom || at >= u.textTo) return { refused: t("words.edge") };
   if (insidePart(model, u, at)) return { refused: t("words.splitPart", { word: quoted(model, u) }) };
+  for (let i = u.start + 1; i < u.end; i++) {
+    const tok = model.tokens[i];
+    if (isTag(tok) && tok.name === model.config.element) return { refused: t("words.splitPart", { word: quoted(model, u) }) };
+  }
   const { text, config } = model;
   const attrs = attributesAt(text, u.from);
   if (!attrs) return { refused: t("words.unreadable", { word: quoted(model, u) }) };
-  const firstSource = text.slice(u.from, at) + text.slice(u.endFrom, u.to);
-  const secondSource = text.slice(u.from, u.startTo) + text.slice(at, u.to);
+  const { closeAt, openAt } = splitAroundLineBreak(model, u, at);
+  const firstSource = text.slice(u.from, closeAt) + text.slice(u.endFrom, u.to);
+  const secondSource = text.slice(u.from, u.startTo) + text.slice(openAt, u.to);
   const first = readingOfSource(firstSource, config, tokensOf) ?? "";
   const second = readingOfSource(secondSource, config, tokensOf) ?? "";
   if (!first || !second) return { refused: t("words.edge") };
@@ -396,7 +944,18 @@ export function split(model, at, separator, tokensOf, reserved = { value: null, 
   const apart = attrs.find((a) => readings.includes(a.name) && !splitReset.includes(a.name) && a.value !== whole);
   if (apart) return { refused: t("words.splitApart", { word: quoted(model, u), name: apart.name, value: apart.value }) };
   const id = attrs.find((a) => a.name === "xml:id");
-  const newId = id && config.newId ? config.newId({ id: id.value, lineBreak: lineBreakBefore(model, at), ids: idsOf(text, tokensOf), text, reserved: reserved.value }) : null;
+  const secondChar = firstCharAfter(model, u, openAt);
+  const lb = opts.lineBreakBefore ? opts.lineBreakBefore(secondChar) : lineBreakBefore(model, secondChar);
+  const newId =
+    id && config.newId
+      ? config.newId({
+          id: id.value,
+          lineBreak: lb,
+          ids: opts.idsOf ? opts.idsOf() : idsOf(text, tokensOf),
+          text: opts.fullText ? opts.fullText() : text,
+          reserved: reserved.value,
+        })
+      : null;
   if (newId === false) return { refused: [t("words.noFreeId", { word: quoted(model, u) }), reserved.value ? "" : reserved.why].filter(Boolean).join(" ") };
   const kept = attrs.flatMap((a) => {
     if (readings.includes(a.name) || splitReset.includes(a.name)) return [` ${a.name}=${a.quote}${escapeAttribute(second, a.quote)}${a.quote}`];
@@ -409,6 +968,16 @@ export function split(model, at, separator, tokensOf, reserved = { value: null, 
     return [];
   });
   const element = text.slice(u.from + 1, u.from + 1 + model.tokens[u.start].name.length);
+  if (closeAt < openAt) {
+    return {
+      changes: [
+        ...firstChanges,
+        { from: closeAt, to: closeAt, insert: `</${element}>` },
+        { from: openAt, to: openAt, insert: `<${element}${kept.join("")}>` },
+      ],
+      caret: openAt,
+    };
+  }
   const insert = `</${element}>${separator}<${element}${kept.join("")}>`;
   return { changes: [{ from: at, to: at, insert }, ...firstChanges], caret: at };
 }
@@ -417,15 +986,12 @@ export function split(model, at, separator, tokensOf, reserved = { value: null, 
  * Joins a word with the word before it (`back`) or after it, where only
  * white space and at most one empty line break element stand between them,
  * so both share every enclosing element. The line break moves into the
- * joined word. Each reading attribute of the first word is joined with the
- * second word's, in step or not, as a reading of the original spelling needs;
- * a reading only the second carries, another attribute of the second that
- * the first does not share, and an identifier of the second the document
- * points to refuse the join, since they would be lost.
+ * joined word.
  * @param {Model} model @param {Unit} unit @param {boolean} back @param {(text: string) => Token[]} tokensOf
+ * @param {{ hasPointer?: (id: string) => boolean }} [opts]
  * @returns {Outcome | null} null where no word stands on that side
  */
-export function join(model, unit, back, tokensOf) {
+export function join(model, unit, back, tokensOf, opts = {}) {
   const words = model.units;
   const k = words.indexOf(unit);
   const other = back ? words[k - 1] : words[k + 1];
@@ -451,7 +1017,7 @@ export function join(model, unit, back, tokensOf) {
       if (tok.kind === "start") i++;
       continue;
     }
-    return refuse(t("words.whyElement", { name: tok.name }));
+    return refuse(t("words.whyElement", { label: elementLabel(model, tok.name) }));
   }
   if (text.slice(tokens[b.start - 1].to, b.from).trim()) return refuse(t("words.whyText"));
   const aAttrs = attributesAt(text, a.from);
@@ -463,7 +1029,7 @@ export function join(model, unit, back, tokensOf) {
   if (lost.length) return refuse(t("words.whyLost", { b: quoted(model, b), names: lost.join(", ") }));
   // The identifier of the second word goes with it, so a word the document points to stays.
   const bId = bAttrs.find((x) => x.name === "xml:id")?.value;
-  if (bId && pointedTo(model, bId)) return refuse(t("words.whyPointed", { b: quoted(model, b), id: bId }));
+  if (bId && (opts.hasPointer ? opts.hasPointer(bId) : pointedTo(model, bId))) return refuse(t("words.whyPointed", { b: quoted(model, b), id: bId }));
   // Any other attribute of the second word would be lost unless the first carries the same value.
   const unshared = bAttrs.find((y) => y.name !== "xml:id" && !joinedAttrs.includes(y.name) && aAttrs.find((x) => x.name === y.name)?.value !== y.value);
   if (unshared) return refuse(t("words.whyAttribute", { b: quoted(model, b), name: unshared.name, value: unshared.value }));
@@ -483,62 +1049,298 @@ export function join(model, unit, back, tokensOf) {
 }
 
 /**
- * Deletes whole words and punctuation marks selected in [from, to): the
- * units from the first to the last, with what stands between them, and the
- * white space before them, or after them where none stands before. Refused
- * where a unit is cut, where the range would cut an element or take an
- * element the edition keeps, such as a line break, and where it would leave
- * an element that is no block without a word.
+ * Deletes whole words and punctuation marks selected in [from, to), validating
+ * and deleting each selected unit individually with its surrounding whitespace
+ * so comments and `<lb>` standing between deleted units are preserved. Refused
+ * where a unit is cut, where a `keep` element lies inside a deleted unit, or
+ * where removing the set would leave a non-block container without a unit.
  * @param {Model} model @param {number} from @param {number} to
+ * @param {{ enclosingCheck?: (u: Unit, deletedFroms: Set<number>) => { name: string, others: boolean } | null }} [opts]
  * @returns {Outcome | null} null where the range holds no unit
  */
-export function remove(model, from, to) {
+export function remove(model, from, to, opts = {}) {
   const units = unitsIn(model, from, to);
   if (!units.length) return null;
   if (units.some((u) => u.textFrom >= 0 && (u.textFrom < from || u.textTo > to))) return { refused: t("words.partial") };
   const { text, tokens, config } = model;
+  const keep = config.keep ?? [model.lineBreak];
+  const deletedSet = new Set(units);
+  const deletedFroms = new Set(units.map((u) => u.from));
+  for (const u of units) {
+    /** @type {Token[]} */
+    const open = [];
+    for (let i = u.start + 1; i < u.end; i++) {
+      const tok = tokens[i];
+      if (tok.kind === "comment" || tok.kind === "pi" || tok.kind === "cdata") {
+        return { refused: t("words.kept", { word: quoted(model, u), label: elementLabel(model, tok.kind) }) };
+      }
+      if (!isTag(tok)) continue;
+      if (keep.includes(tok.name) && tok.kind !== "end") {
+        return {
+          refused: tok.name === model.lineBreak
+            ? t("words.keptBreak", { word: quoted(model, u) })
+            : t("words.kept", { word: quoted(model, u), label: elementLabel(model, tok.name) }),
+        };
+      }
+      if (tok.kind === "start") open.push(tok);
+      else if (tok.kind === "end") {
+        if (!open.length) return { refused: t("words.cut", { label: elementLabel(model, tok.name) }) };
+        open.pop();
+      }
+    }
+    if (open.length) return { refused: t("words.cut", { label: elementLabel(model, open[0].name) }) };
+    // Every non-block container enclosing `u` must keep another unit outside the deleted set.
+    if (opts.enclosingCheck) {
+      const parent = opts.enclosingCheck(u, deletedFroms);
+      if (parent && !parent.others) {
+        return { refused: t(u.word ? "words.onlyWord" : "words.onlyMark", { word: quoted(model, u), label: elementLabel(model, parent.name) }) };
+      }
+    } else {
+      let depth = 0;
+      for (let i = u.start - 1; i >= 0; i--) {
+        const tok = tokens[i];
+        if (tok.kind === "end") depth++;
+        else if (tok.kind === "start" && depth) depth--;
+        else if (tok.kind === "start") {
+          if (model.blocks.includes(tok.name) || tok.name === model.root) break;
+          const end = model.match[i];
+          const others = model.units.some((x) => !deletedSet.has(x) && x.from > tok.from && (end < 0 || x.to <= tokens[end].to));
+          if (!others && end >= 0) {
+            return { refused: t(u.word ? "words.onlyWord" : "words.onlyMark", { word: quoted(model, u), label: elementLabel(model, tok.name) }) };
+          }
+          break;
+        }
+      }
+    }
+  }
+  /** @type {Change[]} */
+  const raw = [];
+  let prevTo = 0;
+  for (const u of units) {
+    let a = u.from;
+    let b = u.to;
+    while (a > prevTo && /[ \t\r\n]/.test(text[a - 1])) a--;
+    let c = b;
+    while (c < text.length && /[ \t]/.test(text[c])) c++;
+    // A word that starts its source line (or follows an already-removed space) takes the space after it.
+    if (a === u.from || (/\n/.test(text.slice(a, u.from)) && c > b && c < text.length && !/[\r\n]/.test(text[c]))) {
+      a = u.from;
+      b = c;
+    }
+    raw.push({ from: a, to: b, insert: "" });
+    prevTo = b;
+  }
+  /** @type {Change[]} */
+  const merged = [];
+  for (const ch of raw) {
+    const last = merged.at(-1);
+    if (last && ch.from <= last.to) last.to = Math.max(last.to, ch.to);
+    else merged.push({ ...ch });
+  }
+  return { changes: merged, caret: merged[0].from };
+}
+
+/**
+ * Finds the innermost enclosing element of `[from, to]` in `doc` and whether it
+ * holds another unit whose `from` is not in `skip`, in O(1) via `windowed`.
+ * @param {TextLike} doc @param {{ from: number, to: number }} range @param {Set<number>} skip @param {WordsConfig} config @param {WordView} view
+ * @returns {{ name: string, others: boolean } | null}
+ */
+function enclosingParentIn(doc, range, skip, config, view) {
+  const blocks = view.blocks ?? [];
+  const root = view.root ?? "body";
+  const isTarget = (/** @type {string} */ name) => name === config.element || (!!config.punctuation && name === config.punctuation);
+  return windowed(doc, range.from, range.to, (text, base, partial) => {
+    const from = range.from - base;
+    const to = range.to - base;
+    let depth = 0;
+    let others = false;
+    /** @type {{ from: number, to: number, name: string } | null} */
+    let parent = null;
+    const quiet = quietBefore(text, from, partial);
+    for (let at = text.lastIndexOf("<", from - 1); at >= 0; at = at > 0 ? text.lastIndexOf("<", at - 1) : -1) {
+      if (quiet && quiet.inside(at)) continue;
+      if (quiet && at < quiet.unsure) return partial ? MORE : null;
+      const tok = tagAt(text, at);
+      if (!tok || tok.kind === "empty") continue;
+      if (tok.kind === "end") depth++;
+      else if (depth === 0) {
+        parent = tok;
+        break;
+      } else {
+        depth--;
+        if (isTarget(tok.name) && !skip.has(tok.from + base)) others = true;
+      }
+    }
+    if (!parent) return partial ? MORE : null;
+    if (blocks.includes(parent.name) || parent.name === root) return null;
+    if (others) return { name: parent.name, others: true };
+    depth = 0;
+    for (const tok of scanRange(text, to, text.length)) {
+      if (tok.kind === "start") {
+        if (isTarget(tok.name) && !skip.has(tok.from + base)) return { name: parent.name, others: true };
+        depth++;
+      } else if (tok.kind === "end" && depth-- === 0) {
+        return { name: parent.name, others: false };
+      }
+    }
+    return partial ? MORE : { name: parent.name, others: false };
+  });
+}
+
+/** Shifts an Outcome from local slice coordinates back to document coordinates. @param {Outcome | null} outcome @param {number} base @returns {Outcome | null} */
+function shiftOutcome(outcome, base) {
+  if (!outcome || "refused" in outcome) return outcome;
+  return {
+    changes: outcome.changes.map((c) => ({ from: c.from + base, to: c.to + base, insert: c.insert })),
+    ...(outcome.caret !== undefined ? { caret: outcome.caret + base } : {}),
+  };
+}
+
+/** Builds a local Model covering `[from, to]` of `doc`. @param {TextLike} doc @param {number} from @param {number} to @param {WordsConfig} config @param {WordView} view */
+function sliceModel(doc, from, to, config, view) {
+  const slice = doc.sliceString(from, to);
+  return wordModel(slice, scan(slice).tokens, config, view);
+}
+
+/** Windowed O(1) settle for edits inside a document. @param {TextLike} doc @param {Change[]} edits @param {WordsConfig} config @param {WordView} view @returns {Outcome} */
+export function windowedSettle(doc, edits, config, view) {
+  if (!edits.length) return { changes: [] };
+  const tokensOf = (/** @type {string} */ s) => scan(s).tokens;
+  // Process each edit (or edits in the same word) against its own local unit window.
+  /** @type {Map<string, { u: Unit, edits: Change[] }>} */
+  const groups = new Map();
+  for (const e of edits) {
+    const typed = e.insert.replace(/<[^>]*>/g, "");
+    const u = unitAround(doc, e.from, config, view);
+    if (u && e.to <= u.endFrom) {
+      if (/[ \t\r\n]/.test(typed)) return { refused: t("words.space") };
+      const key = `${u.from}:${u.to}`;
+      const entry = groups.get(key);
+      if (entry) entry.edits.push(e);
+      else groups.set(key, { u, edits: [e] });
+      continue;
+    }
+    const overlapping = unitsAround(doc, e.from, Math.max(e.to, e.from + 1), config, view);
+    if (overlapping.some((x) => (e.to > e.from ? x.from < e.to && e.from < x.to : x.from < e.from && e.from < x.to))) return { refused: t("words.across") };
+    if (typed.replace(/[ \t\r\n]/g, "")) return { refused: t("words.noWord") };
+    if (e.insert) return { refused: t("words.space") };
+  }
+  /** @type {Change[]} */
+  const extra = [];
+  for (const { u, edits: list } of groups.values()) {
+    const local = sliceModel(doc, u.from, u.to, config, view);
+    const shifted = list.map((e) => ({ from: e.from - u.from, to: e.to - u.from, insert: e.insert }));
+    const res = settle(local, shifted, tokensOf);
+    if ("refused" in res) return res;
+    for (const c of res.changes) extra.push({ from: c.from + u.from, to: c.to + u.from, insert: c.insert });
+  }
+  return { changes: extra };
+}
+
+/** Windowed O(1) split at `at` in `doc`. @param {TextLike} doc @param {number} at @param {string} separator @param {WordsConfig} config @param {WordView} view @param {ReservedRead} [reserved] @returns {Outcome} */
+export function windowedSplit(doc, at, separator, config, view, reserved = { value: null, why: "" }) {
+  const u = unitAround(doc, at, config, view);
+  if (!u || !u.word) return { refused: t("words.noWord") };
+  const tokensOf = (/** @type {string} */ s) => scan(s).tokens;
+  const local = sliceModel(doc, u.from, u.to, config, view);
+  const outcome = split(local, at - u.from, separator, tokensOf, reserved, {
+    lineBreakBefore: (posInLocal) => lineBreakBeforeIn(doc, posInLocal + u.from, view.lineBreak)?.attrs ?? null,
+    idsOf: () => idsOf(doc.sliceString(0, doc.length), tokensOf),
+    fullText: () => doc.sliceString(0, doc.length),
+  });
+  return /** @type {Outcome} */ (shiftOutcome(outcome, u.from));
+}
+
+/**
+ * Windowed O(1) join of the word at `unit` with its immediate neighbour on
+ * `back` side.
+ * @param {TextLike} doc @param {Unit} unit @param {boolean} back @param {WordsConfig} config @param {WordView} view
+ * @returns {Outcome | null}
+ */
+export function windowedJoin(doc, unit, back, config, view) {
+  const isTarget = (/** @type {string} */ name) => name === config.element || (!!config.punctuation && name === config.punctuation);
+  const root = view.root ?? "body";
+  const other = windowed(doc, unit.from, unit.to, (text, base, partial) => {
+    const uFrom = unit.from - base;
+    const uTo = unit.to - base;
+    if (back) {
+      const quiet = quietBefore(text, uFrom, partial);
+      for (let at = text.lastIndexOf("<", uFrom - 1); at >= 0; at = at > 0 ? text.lastIndexOf("<", at - 1) : -1) {
+        if (quiet && quiet.inside(at)) continue;
+        if (quiet && at < quiet.unsure) return partial ? MORE : null;
+        const tok = tagAt(text, at);
+        if (!tok) continue;
+        if (tok.kind === "start" && tok.name === root) return null;
+        if (view.blocks.includes(tok.name)) return null;
+        if (tok.kind === "end" && isTarget(tok.name)) {
+          const found = unitAroundIn(text, tok.from, config, view, partial, false);
+          if (found === MORE) return partial ? MORE : null;
+          if (found && found.endFrom === tok.from) return shiftUnit(found, base);
+        }
+      }
+      return partial ? MORE : null;
+    }
+    for (const tok of scanRange(text, uTo, text.length)) {
+      if (tok.kind === "end" && tok.name === root) return null;
+      if ((tok.kind === "start" || tok.kind === "end" || tok.kind === "empty") && view.blocks.includes(tok.name)) return null;
+      if (tok.kind === "start" && isTarget(tok.name)) {
+        const found = readUnitAt(text, tok.from, config);
+        if (found === MORE) return partial ? MORE : null;
+        if (found) return shiftUnit(found, base);
+      }
+    }
+    return partial ? MORE : null;
+  });
+  if (!other) return null;
+  const from = Math.min(unit.from, other.from);
+  const to = Math.max(unit.to, other.to);
+  const local = sliceModel(doc, from, to, config, view);
+  const localUnit = local.units.find((x) => x.from === unit.from - from && x.to === unit.to - from);
+  if (!localUnit) return null;
+  const outcome = join(local, localUnit, back, (s) => scan(s).tokens, { hasPointer: (id) => hasPointerIn(doc, id) });
+  return shiftOutcome(outcome, from);
+}
+
+/**
+ * Windowed O(1) remove of all whole units selected in `[from, to)`.
+ * @param {TextLike} doc @param {number} from @param {number} to @param {WordsConfig} config @param {WordView} view
+ * @returns {Outcome | null}
+ */
+export function windowedRemove(doc, from, to, config, view) {
+  const units = unitsAround(doc, from, to, config, view);
+  if (!units.length) return null;
   const first = units[0];
   const last = /** @type {Unit} */ (units.at(-1));
-  const keep = config.keep ?? [model.lineBreak];
-  /** @type {Token[]} */
-  const open = [];
-  for (let i = first.start; i <= last.end; i++) {
-    const tok = tokens[i];
-    if (tok.kind === "comment" || tok.kind === "pi" || tok.kind === "cdata") return { refused: t("words.kept", { word: quoted(model, first), name: tok.kind }) };
-    if (!isTag(tok)) continue;
-    if (keep.includes(tok.name) && tok.kind !== "end") return { refused: t("words.kept", { word: quoted(model, units.find((u) => u.from <= tok.from && tok.to <= u.to) ?? first), name: tok.name }) };
-    if (tok.kind === "start") open.push(tok);
-    else if (tok.kind === "end") {
-      if (!open.length) return { refused: t("words.cut", { name: tok.name }) };
-      open.pop();
-    }
-  }
-  if (open.length) return { refused: t("words.cut", { name: open[0].name }) };
-  // The element around the range that is no block must keep a word or a punctuation mark.
-  let depth = 0;
-  for (let i = first.start - 1; i >= 0; i--) {
-    const tok = tokens[i];
-    if (tok.kind === "end") depth++;
-    else if (tok.kind === "start" && depth) depth--;
-    else if (tok.kind === "start") {
-      if (model.blocks.includes(tok.name)) break;
-      const end = model.match[i];
-      const others = model.units.some((u) => !units.includes(u) && u.from > tok.from && (end < 0 || u.to <= tokens[end].to));
-      if (!others && end >= 0) return { refused: t("words.onlyWord", { word: quoted(model, first), name: tok.name }) };
-      break;
-    }
-  }
-  let a = first.from;
-  let b = last.to;
-  while (a > 0 && /[ \t\r\n]/.test(text[a - 1])) a--;
-  let c = b;
-  while (c < text.length && /[ \t]/.test(text[c])) c++;
-  // A word that starts its source line takes the space after it, so the line keeps its break and indentation.
-  if (a === first.from || (/\n/.test(text.slice(a, first.from)) && c > b && c < text.length && !/[\r\n]/.test(text[c]))) {
-    a = first.from;
-    b = c;
-  }
-  return { changes: [{ from: a, to: b, insert: "" }], caret: a };
+  // Include leading/trailing whitespace around the outer units so remove() computes exact whitespace cleanup.
+  let sliceFrom = first.from;
+  while (sliceFrom > 0 && /[ \t\r\n]/.test(doc.sliceString(sliceFrom - 1, sliceFrom))) sliceFrom--;
+  let sliceTo = last.to;
+  while (sliceTo < doc.length && /[ \t]/.test(doc.sliceString(sliceTo, sliceTo + 1))) sliceTo++;
+  // Preserve whether a line break follows trailing spaces without feeding a dangling "<" to scan().
+  const after = doc.sliceString(sliceTo, sliceTo + 1);
+  const tail = after === "" ? "" : after === "\r" || after === "\n" ? after : "x";
+  const slice = doc.sliceString(sliceFrom, sliceTo) + tail;
+  const local = wordModel(slice, scan(slice).tokens, config, view);
+  const outcome = remove(local, from - sliceFrom, to - sliceFrom, {
+    enclosingCheck: (u, localDeletedFroms) => {
+      const docDeleted = new Set([...localDeletedFroms].map((p) => p + sliceFrom));
+      return enclosingParentIn(doc, { from: u.from + sliceFrom, to: u.to + sliceFrom }, docDeleted, config, view);
+    },
+  });
+  return shiftOutcome(outcome, sliceFrom);
+}
+
+/**
+ * Windowed O(1) lineBreakPlace at `pos` in `doc`.
+ * @param {TextLike} doc @param {number} pos @param {WordsConfig} config @param {WordView} view
+ */
+export function windowedLineBreakPlace(doc, pos, config, view) {
+  const u = unitAround(doc, pos, config, view);
+  if (!u || u.textFrom < 0) return null;
+  const local = sliceModel(doc, u.from, u.to, config, view);
+  const place = lineBreakPlace(local, pos - u.from);
+  return place ? { at: place.at + u.from, edge: place.edge, unit: u } : null;
 }
 
 /**

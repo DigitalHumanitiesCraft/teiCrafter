@@ -5,6 +5,11 @@
 // marked passages become styled spans, and open spots stay visible as open,
 // drawn in their meaning where the configuration names the text around their
 // content (delimiters) or a badge for part of their marker.
+// An edit updates a drawn view incrementally from checkpoints left after
+// visible text where no mark, cell or header element is open, rescanning only
+// from the checkpoint before the earliest change until converging on a mapped
+// checkpoint in the same state (O(edit) per edit). Edits that cannot be placed
+// incrementally fall back to a full build, which yields the same result.
 // Edits that would cut or silently remove hidden markup are refused. The
 // module knows TEI conventions through its configuration only, never an
 // edition.
@@ -26,7 +31,17 @@ import { Decoration, defaultKeymap, EditorSelection, EditorState, EditorView, ke
 import { decodeValue, escapeAttribute, escapeText, forbiddenAt, forbiddenCharacter } from "./lib/escape.js";
 import { readAttribute, readTag, referenceEnd, scan } from "./lib/xmlscan.js";
 import { list, t } from "./labels.js";
-import { join as joinWords, joins, lineBreakPlace, remove as removeWords, settle, split as splitWord, unitAt, wordModel } from "./words.js";
+import {
+  lineAtIn,
+  lineBreakBeforeIn,
+  lineSpanIn,
+  unitAround,
+  windowedJoin,
+  windowedLineBreakPlace,
+  windowedRemove,
+  windowedSettle,
+  windowedSplit,
+} from "./words.js";
 
 /** The structural parts of TEI <text>, treated as blocks and never as marks when the text view shows the container. */
 const SECTIONS = ["front", "body", "back"];
@@ -38,6 +53,18 @@ const isBlock = (config, name) => config.blocks.includes(name) || isSection(conf
 const wordBlocks = (config) => [...config.blocks, ...(config.cells ?? []), ...(config.root === (config.container ?? "text") ? SECTIONS : [])];
 /** The line break element inside a word: bare where breakInside is true, else with its configured attribute. @param {string} element @param {true | { attribute: string, value: string }} inside */
 const insideBreak = (element, inside) => (typeof inside === "object" ? element.replace(/\/?>/, (end) => ` ${inside.attribute}="${escapeAttribute(inside.value, '"')}"${end}`) : element);
+
+/** View context passed to the windowed helpers of js/words.js. @param {TextViewConfig} config @param {"lines" | "flow"} layout */
+const wordView = (config, layout) => ({
+  lineBreak: config.lineBreak,
+  blocks: wordBlocks(config),
+  root: config.root,
+  pageBreak: config.pageBreak,
+  columnBreak: config.columnBreak,
+  numbered: layout === "lines" && !!config.lineNumbers,
+  marks: config.marks ?? null,
+  labels: config.labels,
+});
 
 /**
  * Whether an element is drawn as a mark. With `otherMarks` an element the
@@ -73,11 +100,20 @@ const markData = (config, name, attrs) => {
 /** The name of a mark as the view says it. @param {TextViewConfig} config @param {string} name */
 export const markName = (config, name) => config.marks?.[name] ?? name;
 
+/** Characters of source between two checkpoints of a scan, at least. */
+const SPACING = 2048;
+/** Minimum pause in milliseconds before reporting the same refusal twice in a row. */
+const REFUSAL_PAUSE = 1000;
+/** Sentinel outcomes for an incremental scan pass. */
+const END = -1;
+const MORE_TEXT = -2;
+const ABORT = -3;
+
 /**
  * @typedef {{
  *   root: string, lineBreak: string, pageBreak: string, blocks: string[], cells?: string[],
  *   marks?: Record<string, string> | null, otherMarks?: boolean, missing?: (name: string, attrs: string) => boolean,
- *   action?: (name: string, attrs: string) => string,
+ *   action?: (name: string, attrs: string) => string, labels?: Record<string, string>,
  *   badges: { pattern: string, text: string, tip: string }[],
  *   delimiters?: { key: string, open: string, close: string }[],
  *   container?: string, header?: string, corpus?: string, member?: string,
@@ -86,62 +122,50 @@ export const markName = (config, name) => config.marks?.[name] ?? name;
  *   placeLabels?: { page?: string, column?: string },
  *   words?: import("./words.js").WordsConfig | null, writeEmpty?: "self-closing" | "as-file", enterWrites?: "line" | "element",
  *   reserved?: () => import("./words.js").ReservedRead,
- * }} TextViewConfig the slot textView of the edition, which this module reads;
- * the shown root is a child of `container` in the root element or in a
- * `member` of a `corpus`, outside `header`; by default the TEI elements
- * text, TEI, teiCorpus and teiHeader. `marks` names the elements drawn as
- * marks with their names; without it every element that is no block, line
- * break or page break is one, named by its element name. `missing` says
- * whether a mark lacks a value its registry entry requires, which is drawn;
- * `action` names the id of that entry, which a mark carries as data-action,
- * so that the stylesheet of an edition can draw kinds of one element apart.
- * `cells` names the cells of a table row: the cells of a row stay on its
- * line, apart by a drawn border that typing and deleting do not cross.
- * `columnBreak` is drawn as a divider like `pageBreak`; `lineNumbers` numbers
- * the lines of the lines layout in the margin, a line inside `headerLine`
- * carrying its label uncounted; `placeLabels` are the templates of the
- * dividers (layoutLabels). `words` is the word model of the edition
- * (js/words.js): typing writes only into words, keeps their readings in step,
- * and a space, Backspace, Delete and Enter work on words. `reserved` gives
- * the indices other files reserve, as read beside the open document, which a
- * divided word's new identifier must not take.
+ * }} TextViewConfig
  * @typedef {{
- *   openWork: (text: string, state: EditorState) => { from: number, to: number, key: string }[],
+ *   openWork: (text: string, state?: EditorState) => { from: number, to: number, key: string }[],
  *   refresh?: (tr: import("../vendor/codemirror/codemirror.js").Transaction) => boolean,
  *   onRefuse: (message: string) => void,
+ *   onRefuseGone?: () => void,
  *   onNote?: (message: string) => void,
  *   onPage: (pos: number) => void,
  *   onMarkKey: (mark: Mark) => void,
- * }} TextViewHooks how the view reaches the application; `refresh` says
- * whether a transaction that leaves the text as it is changes the open work;
- * `onNote` takes a calm note that is no refusal, and without it `onRefuse` does
+ * }} TextViewHooks
  * @typedef {{ name: string, attrs: string, openFrom: number, openTo: number, closeFrom: number, closeTo: number }} Mark
- * A marked passage: the element, its attribute text and the positions of its tags.
- * @typedef {{ from: number, to: number, kind: "markup" | "reference" | "badge" | "cdata" | "delimiter", shows: string, element?: { from: number, to: number } }} Hidden a
- * range drawn hidden or as a widget; every kind but markup stands for text;
- * a delimiter is the text around the content of an open spot, drawn as
- * nothing like markup, which the keys pass as they pass a tag;
- * `shows` is what it puts on screen, "" where it is drawn as nothing;
- * `element` is set on the box of an empty mark and spans the whole element
- * @typedef {{ from: number, to: number, tags: Token[], wall: boolean, end?: boolean }} Gap a run of
- * hidden things between two pieces of visible text, or at the end of the shown
- * part; a wall holds a block or a page break, so that its inside lies in
- * elements without text of their own
- * @typedef {{ from: number, to: number, at: number }} EmptyLine a drawn empty
- * line of a line break inside a wall or at the end of the shown part, or in
- * the flowing text the place behind the last line break before one, where
- * text can stand at `at`
- * @typedef {{ from: number, to: number, closed: boolean }} Blocked an "&" that starts no
- * complete reference, up to the next ";" (closed) or white space or "<"
+ * @typedef {{ from: number, to: number, kind: "markup" | "reference" | "badge" | "cdata" | "delimiter", shows: string, element?: { from: number, to: number } }} Hidden
+ * @typedef {{ from: number, to: number, tags: Token[], wall: boolean, end?: boolean }} Gap
+ * @typedef {{ from: number, to: number, at: number }} EmptyLine
+ * @typedef {{ from: number, to: number, closed: boolean }} Blocked
  * @typedef {import("./lib/xmlscan.js").Token} Token
- * @typedef {{ deco: import("../vendor/codemirror/codemirror.js").DecorationSet, atomic: RangeSet<any>, hidden: Hidden[], marks: Mark[], root: { from: number, to: number } | null, tokens: Token[], blocked: Blocked[], starts: number[], gaps: Gap[], emptyLines: EmptyLine[], cells: { from: number, to: number }[] }} Built
- * tokens is the markup inside the shown part as the scanner reads it; starts
- * are the places where a drawn line opens a block or a page, ascending; cells
- * are the contents of the cells, between their tags
+ * @typedef {{ pos: number, count: number, column: number, page: string, word: number, joinStack: { name: string, after: boolean }[] }} Checkpoint
+ * @typedef {{ oldFrom: number, oldTo: number, newFrom: number, newTo: number }} Region
+ * @typedef {{
+ *   id: number,
+ *   deco: import("../vendor/codemirror/codemirror.js").DecorationSet,
+ *   atomic: RangeSet<any>,
+ *   hiddenSet: RangeSet<any>,
+ *   tokenSet: RangeSet<any>,
+ *   gapSet: RangeSet<any>,
+ *   blockedSet: RangeSet<any>,
+ *   startSet: RangeSet<any>,
+ *   emptyLineSet: RangeSet<any>,
+ *   cellSet: RangeSet<any>,
+ *   marks: Mark[],
+ *   root: { from: number, to: number } | null,
+ *   hidden: Hidden[],
+ *   tokens: Token[],
+ *   blocked: Blocked[],
+ *   starts: number[],
+ *   gaps: Gap[],
+ *   emptyLines: EmptyLine[],
+ *   cells: { from: number, to: number }[],
+ *   regions?: Region[] | null,
+ *   prevId?: number | null,
+ * }} Built
+ * @typedef {{ built: Built, checkpoints: Checkpoint[], spots: boolean, spotsRef: { from: number, to: number, key: string }[], close: { from: number, to: number } | null, doc: EditorState["doc"] }} Value
  */
 
-// The texts of the view are read in the language of the interface when a
-// refusal or a tip is given, so these are getters and functions.
 const TEXT = {
   get REFUSED() {
     return t("textview.refused");
@@ -197,21 +221,8 @@ const TEXT = {
 };
 /** "Nothing written" and its kin, the start of every refusal. @param {"written" | "deleted" | "replaced" | "moved"} verb */
 const nothing = (verb) => t(`textview.nothing.${verb}`);
-/** The lookup of texts under another name, for the places whose tokens are called t. */
+/** The lookup of texts under another name, for places whose tokens are called t. */
 const say = t;
-// The edits the text view checks and lets through, by the user events the
-// editor gives them (isUserEvent also matches a sub-event): input.type for
-// typing, with input.type.compose for an input method; input.paste for
-// pasting; input.drop for a drop from outside and move.drop for a drag inside
-// the editor; input.replace for replace and input.replace.all for replace all
-// of the search panel; input.linebreak for Enter of this view;
-// delete.backward and delete.forward for Backspace and Delete and their word
-// and line variants; delete.selection for either key on a selection;
-// delete.cut for cutting. Every other event is refused, among them
-// delete.dedent (Shift+Tab, Ctrl+[), input.indent (Tab, Ctrl+]), indent,
-// delete.line (Ctrl+Shift+K), move.line, input.copyline, move.character,
-// input.complete and the bare "input" of the line-splitting commands,
-// because they work on source lines whose markup the view hides.
 const CHECKED_EDITS = ["input.type", "input.paste", "input.drop", "move.drop", "input.replace", "input.linebreak", "delete.backward", "delete.forward", "delete.selection", "delete.cut"];
 /** @param {string} name the empty block where typing begins */
 const emptyBlockNote = (name) => t("textview.emptyBlock", { name });
@@ -244,15 +255,19 @@ const closedCell = (name) => `${nothing("written")}: ${t("textview.closedCell", 
 /** How the text an edit brings was given, for the refusal of a character. */
 const GIVEN = /** @type {const} */ ([["input.paste", "pasted"], ["input.drop", "dropped"], ["move.drop", "dropped"]]);
 
-// A line end of the source with the indentation after it is layout, not
-// text; spaces before it or between it and the text are drawn, so that a
-// typed space is seen. It runs on character data only, the text between the
-// scanner's tokens.
+// A line end of the source with the indentation after it is layout, not text;
+// spaces before it or between it and the text are drawn, so that a typed space
+// is seen. It runs on character data only, between scanner tokens.
 const LAYOUT = /(?:\r?\n[ \t]*)+/g;
 const NAMED = /** @type {Record<string, string>} */ ({ amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" });
+const HIDE = Decoration.replace({});
 
 class Label extends WidgetType {
-  /** @param {string} text @param {string} cls @param {string} [tip] @param {(() => void) | null} [onClick] @param {Record<string, string>} [data] attributes of the drawn element */
+  /**
+   * @param {string} text @param {string} cls @param {string} [tip]
+   * @param {((pos: number) => void) | null} [onClick] receives the label's current document position at click time
+   * @param {Record<string, string>} [data] attributes of the drawn element
+   */
   constructor(text, cls, tip = "", onClick = null, data = {}) {
     super();
     this.text = text;
@@ -261,17 +276,18 @@ class Label extends WidgetType {
     this.onClick = onClick;
     this.data = data;
   }
-  /** What the label puts on screen, as the comparison of drawn text reads it: text as text, a block line break as a line end, a label of its own kind framed. */
+  /** What the label puts on screen, as the comparison of drawn text reads it. */
   get shows() {
     if (this.cls === "tv-space" || this.cls === "tv-entity" || this.cls === "tv-cdata") return this.text;
     if (this.cls === "tv-break") return "\n";
     return `\uE000${this.text}\uE000`;
   }
-  /** A clickable label is never reused, since its handler holds the position of its own build. @param {Label} other */
+  /** @param {Label} other */
   eq(other) {
-    return !this.onClick && !other.onClick && other.text === this.text && other.cls === this.cls && other.tip === this.tip && JSON.stringify(other.data) === JSON.stringify(this.data);
+    return this.onClick === other.onClick && other.text === this.text && other.cls === this.cls && other.tip === this.tip && JSON.stringify(other.data) === JSON.stringify(this.data);
   }
-  toDOM() {
+  /** @param {EditorView} view */
+  toDOM(view) {
     const el = document.createElement("span");
     el.className = this.cls;
     el.textContent = this.text;
@@ -281,7 +297,7 @@ class Label extends WidgetType {
       const run = this.onClick;
       el.addEventListener("mousedown", (e) => {
         e.preventDefault();
-        run();
+        run(view ? view.posAtDOM(el) : 0);
       });
     }
     return el;
@@ -291,6 +307,10 @@ class Label extends WidgetType {
     return !!this.onClick && e.type === "mousedown";
   }
 }
+
+const SPACE_WIDGET = new Label(" ", "tv-space");
+const JOIN_WIDGET = new Label("", "tv-space");
+const BREAK_WIDGET = new Label("", "tv-break");
 
 /** The character a complete reference stands for, or the reference itself where it names no predefined entity. @param {string} ref */
 function decodeReference(ref) {
@@ -318,10 +338,7 @@ function resolveReferences(text) {
 
 /**
  * The value of an attribute in the attribute text of a tag as a parser reads
- * it, references resolved, or "". The dialogs get this value, so writing it
- * back unchanged does not escape a reference a second time. The scanner reads
- * the attributes in order, so name="…" inside another value is not taken for
- * the attribute.
+ * it, references resolved, or "".
  * @param {string} attrs @param {string} name
  */
 export function attributeOf(attrs, name) {
@@ -337,7 +354,7 @@ const lineOf = (text, at) => {
   return line;
 };
 
-/** Whether a tag declares a namespace; the scan stays within the tag, so a document is read once. @param {string} text @param {Token} t */
+/** Whether a tag declares a namespace; the scan stays within the tag. @param {string} text @param {Token} t */
 function declaresNamespace(text, t) {
   for (let i = t.from; i + 5 <= t.to; i++) if (text.startsWith("xmlns", i)) return true;
   return false;
@@ -354,11 +371,9 @@ function listed(items) {
  * which is itself a child of the root element or of a member of a corpus,
  * outside the header and in the default namespace that the document's root
  * element is in, with the indices of the tokens inside; or the sentence that
- * says what was found instead and why nothing is shown. A body nested deeper,
- * such as in a floatingText or a group, is the text of an insertion, not the
- * main text.
+ * says what was found instead and why nothing is shown.
  * @param {import("./lib/xmlscan.js").Scan} s @param {TextViewConfig} config
- * @returns {{ from: number, to: number, first: number, last: number } | { why: string }}
+ * @returns {{ from: number, to: number, first: number, last: number, closeTo: number } | { why: string }}
  */
 export function shownPart(s, config) {
   const { root } = config;
@@ -368,7 +383,7 @@ export function shownPart(s, config) {
   const member = config.member ?? "TEI";
   const { text, tokens } = s;
   const cannot = (/** @type {string} */ why) => ({ why: `${t("textview.cannotBound", { root, why })}${TEXT.SOURCE}` });
-  /** @type {{ name: string, ns: string }[]} the open elements with the default namespace inside them */
+  /** @type {{ name: string, ns: string }[]} */
   const open = [];
   /** @type {string | null} */
   let rootNs = null;
@@ -385,7 +400,7 @@ export function shownPart(s, config) {
       const top = open.pop();
       if (!top) return cannot(say("textview.whyEndUnopened", { line: lineOf(text, t.from), name: t.name }));
       if (top.name !== t.name) return cannot(say("textview.whyEndMismatch", { line: lineOf(text, t.from), name: t.name, open: top.name }));
-      if (found >= 0 && open.length === depth) return { from: tokens[found].to, to: t.from, first: found + 1, last: i };
+      if (found >= 0 && open.length === depth) return { from: tokens[found].to, to: t.from, first: found + 1, last: i, closeTo: t.to };
       continue;
     }
     if (t.kind !== "start" && t.kind !== "empty") continue;
@@ -400,7 +415,6 @@ export function shownPart(s, config) {
         else if (colon > 0 && a.name === `xmlns:${t.name.slice(0, colon)}`) prefixNs = value;
       }
     }
-    // A prefixed root element declares its prefix on itself, as documents write it.
     rootNs ??= colon > 0 ? (prefixNs ?? "") : ns;
     if (found < 0 && (t.name === root || t.name.endsWith(`:${root}`))) {
       const names = open.map((o) => o.name);
@@ -457,176 +471,260 @@ export function hasLineBreaks(text, config) {
   return s.tokens.slice(part.first, part.last).some((t) => t.name === config.lineBreak && (t.kind === "start" || t.kind === "empty"));
 }
 
+/**
+ * Windowed version of `hasLineBreaks` on a CodeMirror document (64 KiB
+ * expanding), avoiding a full-document scan when a line break appears near
+ * the start of the shown part.
+ * @param {EditorState["doc"] | string} doc @param {TextViewConfig} config
+ */
+export function hasLineBreaksIn(doc, config) {
+  if (typeof doc === "string") return hasLineBreaks(doc, config);
+  if (doc.length <= 65536) return hasLineBreaks(doc.sliceString(0, doc.length), config);
+  const { root, lineBreak } = config;
+  const container = config.container ?? "text";
+  const header = config.header ?? "teiHeader";
+  const corpus = config.corpus ?? "teiCorpus";
+  const member = config.member ?? "TEI";
+  for (let size = 65536; ; size *= 4) {
+    if (size >= doc.length) return hasLineBreaks(doc.sliceString(0, doc.length), config);
+    const text = doc.sliceString(0, size);
+    const s = scan(text);
+    /** @type {{ name: string, ns: string }[]} */
+    const open = [];
+    /** @type {string | null} */
+    let rootNs = null;
+    let inRoot = false;
+    let depth = 0;
+    for (const tok of s.tokens) {
+      if (tok.kind === "end") {
+        const top = open.pop();
+        if (!top || top.name !== tok.name) return hasLineBreaks(doc.sliceString(0, doc.length), config);
+        if (inRoot && open.length === depth) return false;
+        continue;
+      }
+      if (tok.kind !== "start" && tok.kind !== "empty") continue;
+      if (inRoot && tok.name === lineBreak) return true;
+      let ns = open.at(-1)?.ns ?? "";
+      const colon = tok.name.indexOf(":");
+      /** @type {string | null} */
+      let prefixNs = null;
+      if (declaresNamespace(text, tok)) {
+        for (const a of readTag(text, tok.from).tag?.attributes ?? []) {
+          const value = decodeValue(text.slice(a.valueFrom, a.valueTo));
+          if (a.name === "xmlns") ns = value;
+          else if (colon > 0 && a.name === `xmlns:${tok.name.slice(0, colon)}`) prefixNs = value;
+        }
+      }
+      rootNs ??= colon > 0 ? (prefixNs ?? "") : ns;
+      if (!inRoot && tok.name === root) {
+        const names = open.map((o) => o.name);
+        const parent = names.at(-1);
+        const isContainer = root === container;
+        const placed = isContainer
+          ? names.length === 1 || (names.length === 2 && names[0] === corpus && names[1] === member)
+          : parent === container && (names.length === 2 || (names.length === 3 && names[0] === corpus && names[1] === member));
+        if (!names.includes(header) && placed && ns === rootNs) {
+          if (tok.kind === "empty") return false;
+          inRoot = true;
+          depth = open.length;
+        }
+      }
+      if (tok.kind === "start") open.push({ name: tok.name, ns });
+    }
+  }
+}
+
 /** The core's label of a page break with its n attribute. @param {string} n */
 const pageLabel = (n) => (n ? t("facsimile.page", { label: n }) : t("textview.page"));
 
-/** A template of placeLabels filled with its places; runs of white space close up, so an empty place leaves no gap. @param {string} template @param {Record<string, string>} places */
+/** A template of placeLabels filled with its places; runs of white space close up. @param {string} template @param {Record<string, string>} places */
 const fillPlaces = (template, places) => template.replace(/\{(\w+)\}/g, (_, name) => places[name] ?? "").replace(/\s+/g, " ").trim();
 
-/**
- * The labels of the dividers and of the lines of the shown part, by the start
- * of the tag they stand for: a page or column break gets its place label, and
- * with `numbered` a line break gets its number or, inside a header line, the
- * header label. One pass over the tokens, read in document order.
- * @param {string} text @param {Token[]} tokens @param {TextViewConfig} config @param {boolean} numbered
- * @returns {{ places: Map<number, string>, lines: Map<number, { text: string, header: boolean }> }}
- */
-function layoutLabels(text, tokens, config, numbered) {
-  /** @type {Map<number, string>} */
-  const places = new Map();
-  /** @type {Map<number, { text: string, header: boolean }>} */
-  const lines = new Map();
-  const restart = config.lineNumbers?.restartAt ?? [];
-  const header = numbered ? config.headerLine : undefined;
-  const headerLabel = header?.label ?? t("textview.headerLine");
-  /** Open elements of the header test, each true where it marks a header line. @type {boolean[]} */
-  const open = [];
-  let cells = 0;
-  let count = 0;
-  let page = "";
-  let column = -1;
-  for (const tok of tokens) {
-    if (tok.kind !== "start" && tok.kind !== "end" && tok.kind !== "empty") continue;
-    if (tok.kind !== "end" && tok.name === config.pageBreak) {
-      page = valueAt(text, tok.from, "n");
-      column = -1;
-      if (restart.includes("page")) count = 0;
-      const template = config.placeLabels?.page;
-      places.set(tok.from, (template && fillPlaces(template, { n: page, page, column: "" })) || pageLabel(page));
-    } else if (tok.kind !== "end" && config.columnBreak && tok.name === config.columnBreak) {
-      // Past the alphabet a column is counted, so its label stays a word.
-      const letter = ++column < 26 ? String.fromCharCode(97 + column) : String(column + 1);
-      if (restart.includes("column")) count = 0;
-      const template = config.placeLabels?.column;
-      places.set(tok.from, (template && fillPlaces(template, { n: valueAt(text, tok.from, "n"), page, column: letter })) || t("textview.column", { column: letter }));
-    }
-    if (header && tok.name === header.element && tok.kind !== "empty") {
-      if (tok.kind === "start") open.push(valueAt(text, tok.from, header.attribute).split(/\s+/).includes(header.value));
-      else open.pop();
-    }
-    if (isCell(config, tok.name) && tok.kind !== "empty") cells += tok.kind === "start" ? 1 : -1;
-    // A line break inside a cell is drawn as in the flowing text, so that the row stays one line, and is no numbered line.
-    if (numbered && tok.kind !== "end" && tok.name === config.lineBreak && cells <= 0) {
-      lines.set(tok.from, open.includes(true) ? { text: headerLabel, header: true } : { text: String(++count), header: false });
-    }
-  }
-  return { places, lines };
-}
+/** Helper wrapping a metadata record in a RangeSet-compatible Decoration range. */
+const markRange = (/** @type {number} */ from, /** @type {number} */ to, /** @type {any} */ data) =>
+  (to > from ? Decoration.mark({ data }).range(from, to) : Decoration.widget({ data, side: -1 }).range(from));
 
 /**
- * Decorations, hidden ranges and marks of a document in a layout.
- * @param {EditorState} state @param {TextViewConfig} config @param {TextViewHooks} hooks @param {"lines" | "flow"} layout
- * @returns {Built}
+ * Shared context for building and incrementally updating one text view.
+ * @typedef {{
+ *   config: TextViewConfig, hooks: TextViewHooks, layout: "lines" | "flow",
+ *   numbered: boolean, onPage: (pos: number) => void,
+ *   restart: ("page" | "column")[], header: TextViewConfig["headerLine"] | undefined,
+ *   headerLabel: string, joinMode: boolean,
+ * }} BuildContext
  */
-function build(state, config, hooks, layout) {
-  const text = state.doc.toString();
-  /** @type {import("../vendor/codemirror/codemirror.js").Range<Decoration>[]} */
-  const decos = [];
-  /** @type {Hidden[]} */
-  const hidden = [];
-  /** @type {Mark[]} */
-  const marks = [];
-  /** @type {Blocked[]} */
-  const blocked = [];
-  /** @type {number[]} */
-  const starts = [];
-  /** @type {Gap[]} */
-  const gaps = [];
-  /** @type {EmptyLine[]} */
-  const emptyLines = [];
-  /** @type {{ from: number, to: number }[]} */
-  const cells = [];
-  /** The places of the line numbers, ascending. @type {number[]} */
-  const numberAt = [];
-  /** The open cells, by the end of their start tags. @type {number[]} */
-  const openCells = [];
-  const hide = (/** @type {number} */ from, /** @type {number} */ to, /** @type {Label | null} */ widget = null, /** @type {Hidden["kind"]} */ kind = "markup", /** @type {Hidden["element"]} */ element = undefined) => {
-    if (to <= from && !widget) return;
-    decos.push(Decoration.replace(widget ? { widget } : {}).range(from, to));
-    hidden.push({ from, to, kind, shows: widget ? widget.shows : "", ...(element ? { element } : {}) });
-  };
-  const lineClass = (/** @type {number} */ pos, /** @type {string} */ cls) => decos.push(Decoration.line({ class: cls }).range(pos));
 
-  const s = scan(text);
-  const part = shownPart(s, config);
-  if (!("from" in part)) {
-    // Without bounds the scanner confirms, nothing is shown and every edit is refused.
-    hide(0, text.length, new Label(part.why, "tv-head"));
-    return finish(decos, hidden, marks, null, [], blocked, starts, gaps, emptyLines, cells);
+/**
+ * Single-pass scanner over the shown part (full or from a checkpoint),
+ * producing CodeMirror decorations and RangeSet-backed metadata.
+ */
+class Scan {
+  /**
+   * @param {string} text @param {number} base @param {number} docLength
+   * @param {BuildContext} ctx @param {number} rootEnd in `text` (Infinity if unknown)
+   */
+  constructor(text, base, docLength, ctx, rootEnd) {
+    this.text = text;
+    this.base = base;
+    this.docLength = docLength;
+    this.tail = base + text.length >= docLength;
+    this.ctx = ctx;
+    this.rootEnd = rootEnd;
+    this.update = false;
+    /** @type {import("../vendor/codemirror/codemirror.js").Range<Decoration>[]} */
+    this.decos = [];
+    /** @type {import("../vendor/codemirror/codemirror.js").Range<any>[]} */
+    this.atomicRanges = [];
+    /** @type {import("../vendor/codemirror/codemirror.js").Range<any>[]} */
+    this.hiddenRanges = [];
+    /** @type {import("../vendor/codemirror/codemirror.js").Range<any>[]} */
+    this.tokenRanges = [];
+    /** @type {import("../vendor/codemirror/codemirror.js").Range<any>[]} */
+    this.gapRanges = [];
+    /** @type {import("../vendor/codemirror/codemirror.js").Range<any>[]} */
+    this.blockedRanges = [];
+    /** @type {import("../vendor/codemirror/codemirror.js").Range<any>[]} */
+    this.startRanges = [];
+    /** @type {import("../vendor/codemirror/codemirror.js").Range<any>[]} */
+    this.emptyLineRanges = [];
+    /** @type {import("../vendor/codemirror/codemirror.js").Range<any>[]} */
+    this.cellRanges = [];
+    /** @type {Mark[]} */
+    this.marks = [];
+    /** @type {Checkpoint[]} */
+    this.checkpoints = [];
+    /** @type {number[]} line number widget positions in document coordinates */
+    this.numberAt = [];
+    /** @type {{ from: number, to: number, tags: Token[], layout: boolean, wordBoundary: boolean, joined: boolean, newlines: number[], places: Map<number, string>, lines: Map<number, { text: string, header: boolean }> } | null} */
+    this.gap = null;
+    this.lastVisible = "";
+    this.first = false;
+    this.justWidget = false;
+    this.blockedEnd = -1;
+    /** @type {{ name: string, attrs: string, openFrom: number, openTo: number }[]} */
+    this.stack = [];
+    /** @type {number[]} */
+    this.openCells = [];
+    /** @type {boolean[]} */
+    this.headers = [];
+    /** @type {{ name: string, after: boolean }[]} */
+    this.joinStack = [];
+    this.count = 0;
+    this.column = -1;
+    this.page = "";
+    this.word = 0;
+    this.amp = -1;
   }
-  const { from: start, to: end } = part;
-  const tokens = s.tokens.slice(part.first, part.last);
-  const numbered = layout === "lines" && !!config.lineNumbers;
-  // The word model of the shown part, built once per state and kept with the build for the edits (modelOf);
-  // with its join, the matching tags let an end tag find the @join of its element.
-  const model = config.words?.join ? wordModel(text, tokens, config.words, { lineBreak: config.lineBreak, blocks: wordBlocks(config) }) : null;
-  const match = config.words?.join && model ? model.match : null;
-  // Whether a gap lies between elements that @join joins: an element closed in it joins what follows, or one opened in it what precedes.
-  const indexOf = match ? new Map(tokens.map((tok, i) => [tok, i])) : null;
-  const joinedGap = (/** @type {Token[]} */ tags) => !!match && tags.some((tag) => (tag.kind === "end" || tag.kind === "start") && joins(text, tokens, match, /** @type {number} */ (indexOf?.get(tag)), tag.kind === "end"));
-  // Without the keys of a manuscript layout no extra pass is made, and a page label is read where it is drawn.
-  const labels = config.columnBreak || config.lineNumbers || config.placeLabels ? layoutLabels(text, tokens, config, numbered) : null;
 
-  // The run of hidden things between two visible pieces of text. Only line
-  // breaks of its character data count; one inside a tag, a comment or a
-  // processing instruction is never a line of the view.
-  /** @type {{ from: number, to: number, tags: Token[], layout: boolean, newlines: number[] } | null} */
-  let gap = { from: 0, to: start, tags: [], layout: false, newlines: [] };
-  let lastVisible = "";
-  let first = true;
-  /** @type {{ name: string, attrs: string, openFrom: number, openTo: number }[]} */
-  const stack = [];
+  /** Restarts scanning at a saved checkpoint. @param {number} at in `text` @param {Checkpoint} cp */
+  restart(at, cp) {
+    this.gap = null;
+    this.first = false;
+    this.justWidget = false;
+    this.blockedEnd = -1;
+    this.lastVisible = at > 0 ? this.text.charAt(at - 1) : "";
+    this.stack = [];
+    this.openCells = [];
+    this.headers = [];
+    this.count = cp.count;
+    this.column = cp.column;
+    this.page = cp.page;
+    this.word = cp.word;
+    this.joinStack = cp.joinStack.map((x) => ({ ...x }));
+  }
+
+  /** Captures the current scan state as a checkpoint. @param {number} pos document offset */
+  checkpoint(pos) {
+    return {
+      pos,
+      count: this.count,
+      column: this.column,
+      page: this.page,
+      word: this.word,
+      joinStack: this.joinStack.map((x) => ({ ...x })),
+    };
+  }
 
   /**
-   * Keeps a source line break inside a gap; the rest of the gap is hidden.
-   * The gap at the end of the shown part draws its pages and, in the lines
-   * layout, its line breaks, but no line of a block, since no text follows.
+   * @param {number} from @param {number} to @param {Label | null} [widget]
+   * @param {Hidden["kind"]} [kind] @param {number} [elementLead]
    */
-  const flush = (/** @type {boolean} */ atStart, atEnd = false) => {
-    if (!gap) return;
-    const g = gap;
-    gap = null;
+  hide(from, to, widget = null, kind = "markup", elementLead = -1) {
+    if (to <= from && !widget) return;
+    const b = this.base;
+    this.decos.push((widget ? Decoration.replace({ widget }) : HIDE).range(from + b, to + b));
+    if (to > from) {
+      this.atomicRanges.push(HIDE.range(from + b, to + b));
+      this.hiddenRanges.push(markRange(from + b, to + b, { kind, shows: widget ? widget.shows : "", ...(elementLead >= 0 ? { elementLead } : {}) }));
+    }
+  }
+
+  /** @param {number} pos @param {string} cls */
+  lineClass(pos, cls) {
+    this.decos.push(Decoration.line({ class: cls }).range(pos + this.base));
+  }
+
+  /** @param {number} from @param {number} to @param {Token | null} tag @param {boolean} [layoutNewline] @param {boolean} [layoutSpace] */
+  hidePiece(from, to, tag, layoutNewline = false, layoutSpace = false) {
+    this.gap ??= { from, to, tags: [], layout: false, wordBoundary: false, joined: false, newlines: [], places: new Map(), lines: new Map() };
+    this.gap.to = to;
+    if (tag) this.gap.tags.push(tag);
+    if (layoutNewline) {
+      if (layoutSpace) this.gap.layout = true;
+      for (let i = this.text.indexOf("\n", from); i >= 0 && i < to; i = this.text.indexOf("\n", i + 1)) this.gap.newlines.push(i);
+    }
+  }
+
+  /** Next "&" at or after `from` in `this.text`. @param {number} from */
+  ampFrom(from) {
+    if (this.amp !== -2 && this.amp < from) this.amp = this.text.indexOf("&", from);
+    if (this.amp === -1) this.amp = -2;
+    return this.amp === -2 ? -1 : this.amp;
+  }
+
+  /**
+   * Flushes the open gap before visible text (or at the end of the shown part).
+   * @param {boolean} atStart @param {boolean} [atEnd] @param {string} [nextChar]
+   */
+  flush(atStart, atEnd = false, nextChar = "") {
+    if (!this.gap) return;
+    const g = this.gap;
+    this.gap = null;
+    const { config, layout, numbered, onPage } = this.ctx;
+    const { text, base } = this;
     const { newlines } = g;
-    // Inside a cell and at its edges a line break is drawn as in the flowing text, so that the row stays one line.
     const border = g.tags.some((t) => cellTag(config, t));
-    const lay = openCells.length || border ? "flow" : layout;
-    // Page and column breaks, each a divider on a line of its own.
+    const lay = this.openCells.length || border ? "flow" : layout;
     const pages = g.tags.filter((t) => isDivider(config, t.name) && t.kind !== "end");
-    const block = !atEnd && (atStart || g.tags.some((t) => isBlock(config, t.name)));
-    // A gap that closes two blocks, as the last verse line and its stanza, also starts a new group and
-    // draws more space above it; only the class of the line changes, never what the view shows.
+    const breaks = lay === "lines" ? g.tags.filter((t) => t.name === config.lineBreak && t.kind !== "end") : [];
+    // Under numbered manuscript lines, block tags mid-manuscript-line do not inject visual line breaks.
+    const block = !atEnd && (atStart || (g.tags.some((t) => isBlock(config, t.name)) && (!numbered || pages.length > 0 || breaks.length > 0)));
     const blockStart = g.tags.filter((t) => t.kind === "end" && isBlock(config, t.name)).length > 1 ? "tv-block-start tv-group-start" : "tv-block-start";
     const lb = g.tags.some((t) => t.name === config.lineBreak && t.kind !== "end");
-    /** @type {{ at: number, line: string }[]} kept line breaks with the class of the line after them */
+    /** @type {{ at: number, line: string }[]} */
     const keep = [];
     /** @type {{ from: number, to: number, widget: Label }[]} */
     const widgets = [];
-    // In the lines layout every line break element is a line of its own, so
-    // two in a row draw an empty line; one at the start of a paragraph or page
-    // shares the line that starts it, one before its end does not.
-    const breaks = lay === "lines" ? g.tags.filter((t) => t.name === config.lineBreak && t.kind !== "end") : [];
     let cursor = g.from;
-    /** One line for each anchor: the last source line end before it is kept, or a line widget stands on the anchor. @param {{ t: Token, line: string }[]} anchors */
-    const lines = (anchors) => {
+    const lines = (/** @type {{ t: Token, line: string }[]} */ anchors) => {
       for (const { t, line } of anchors) {
         const before = newlines.filter((n) => n >= cursor && n < t.from).at(-1);
         if (before !== undefined) keep.push({ at: before, line });
-        else widgets.push({ from: t.from, to: t.to, widget: new Label("", "tv-break") });
+        else widgets.push({ from: t.from, to: t.to, widget: BREAK_WIDGET });
         cursor = t.to;
       }
     };
     const lastBlock = g.tags.findLast((t) => isBlock(config, t.name));
-    const beforeBlock = lastBlock && !pages.length ? breaks.filter((t) => t.from < lastBlock.from) : [];
+    const beforeBlock = lastBlock && !pages.length && block ? breaks.filter((t) => t.from < lastBlock.from) : [];
     if (pages.length) {
       for (const pb of pages) {
-        // A line break before a divider, also between two of them, is a line of its own.
         lines(breaks.filter((t) => t.from >= cursor && t.from < pb.from).map((t) => ({ t, line: "" })));
         const at = pb.from;
         const before = newlines.filter((n) => n >= cursor && n < at).at(-1);
         const page = pb.name === config.pageBreak;
         if (before !== undefined) keep.push({ at: before, line: page ? "tv-page-line" : "tv-column-line" });
-        const label = labels?.places.get(at) ?? pageLabel(valueAt(text, at, "n"));
-        widgets.push({ from: at, to: pb.to, widget: new Label(label, page ? "tv-page" : "tv-column", t(page ? "textview.pageTip" : "textview.columnTip"), () => hooks.onPage(at)) });
+        const label = g.places.get(at) ?? pageLabel(valueAt(text, at, "n"));
+        widgets.push({ from: at, to: pb.to, widget: new Label(label, page ? "tv-page" : "tv-column", t(page ? "textview.pageTip" : "textview.columnTip"), onPage) });
         cursor = pb.to;
       }
       const following = breaks.filter((t) => t.from >= cursor);
@@ -639,7 +737,6 @@ function build(state, config, hooks, layout) {
     } else if (atEnd) {
       lines(breaks.map((t) => ({ t, line: "" })));
     } else if (!block && border) {
-      // The border between two cells of a row; an empty cell written as one tag stands as its own box.
       widgets.push({ from: g.from, to: g.to, widget: new Label("│", "tv-cell", TEXT.CELL_TIP) });
     } else if (beforeBlock.length || breaks.length > 1) {
       const after = breaks.filter((t) => !beforeBlock.includes(t));
@@ -653,370 +750,874 @@ function build(state, config, hooks, layout) {
       const last = newlines.at(-1);
       if (last !== undefined) keep.push({ at: last, line: block ? blockStart : "" });
       else {
-        widgets.push({ from: g.from, to: g.to, widget: new Label("", "tv-break") });
-        if (block) starts.push(g.to);
+        widgets.push({ from: g.from, to: g.to, widget: BREAK_WIDGET });
+        if (block) this.startRanges.push(markRange(g.to + base, g.to + base, true));
       }
-    } else if (lb || g.layout) {
-      // A word divided at the line end keeps its hyphen and joins the next line, and elements joined by @join draw no space.
-      widgets.push({ from: g.from, to: g.to, widget: new Label((lb && /[-¬]$/.test(lastVisible)) || joinedGap(g.tags) ? "" : " ", "tv-space") });
+    } else if (lb || g.layout || (g.wordBoundary && nextChar !== "" && !/[ \t]/.test(this.lastVisible) && !/[ \t]/.test(nextChar))) {
+      const joined = (lb && /[-¬]$/.test(this.lastVisible)) || g.joined;
+      widgets.push({ from: g.from, to: g.to, widget: joined ? JOIN_WIDGET : SPACE_WIDGET });
     }
-    // Nothing is drawn before the main text, so the line its first kept break
-    // would end stays empty: the break is hidden with the header, and the
-    // first drawn line takes its class.
     const lead = atStart ? keep.reduce((/** @type {{ at: number, line: string } | null} */ m, k) => (!m || k.at < m.at ? k : m), null) : null;
     if (lead && !widgets.some((w) => w.from < lead.at)) {
       keep.splice(keep.indexOf(lead), 1);
       if (lead.line) {
-        lineClass(g.from, lead.line);
-        starts.push(g.from);
+        this.lineClass(g.from, lead.line);
+        this.startRanges.push(markRange(g.from + base, g.from + base, true));
       }
     }
-    // Hide everything in the gap except the kept breaks, with widgets in their place.
     const cuts = [...keep.map((k) => ({ from: k.at, to: k.at + 1, widget: null })), ...widgets].sort((a, b) => a.from - b.from);
     const wall = pages.length > 0 || g.tags.some((t) => isBlock(config, t.name));
     /** @type {Token[]} */
     const editable = [];
     if (lay === "lines" && (atStart || atEnd || wall)) {
       let inBlock = !atStart;
-      for (const t of g.tags) {
-        if (isBlock(config, t.name)) inBlock = t.kind === "start";
-        else if (inBlock && t.name === config.lineBreak && t.kind !== "end") editable.push(t);
+      for (const tok of g.tags) {
+        if (isBlock(config, tok.name)) inBlock = tok.kind === "start";
+        else if (inBlock && tok.name === config.lineBreak && tok.kind !== "end") editable.push(tok);
       }
-      // The last line break before visible text without a block or page tag after it starts that text's line, not an empty one.
       const last = editable.at(-1);
-      if (!atEnd && last && !g.tags.some((t) => (isDivider(config, t.name) || isBlock(config, t.name)) && t.from > last.from)) editable.pop();
-      for (const t of editable) {
-        const prevCut = cuts.findLast((c) => (!c.widget || c.widget.cls === "tv-break") && c.to <= t.to) ?? (atStart ? { to: g.from } : null);
-        const nextCut = cuts.find((c) => c.from >= t.to);
-        if (prevCut) emptyLines.push({ from: prevCut.to, to: nextCut ? nextCut.from : g.to, at: t.to });
+      if (!atEnd && last && !g.tags.some((tok) => (isDivider(config, tok.name) || isBlock(config, tok.name)) && tok.from > last.from)) editable.pop();
+      for (const tok of editable) {
+        const prevCut = cuts.findLast((c) => (!c.widget || c.widget.cls === "tv-break") && c.to <= tok.to) ?? (atStart ? { to: g.from } : null);
+        const nextCut = cuts.find((c) => c.from >= tok.to);
+        if (prevCut) {
+          const ef = prevCut.to;
+          const et = nextCut ? nextCut.from : g.to;
+          this.emptyLineRanges.push(markRange(ef + base, et + base, { atDelta: tok.to - ef }));
+        }
       }
     } else if (lay === "flow" && !atStart && (atEnd || wall)) {
-      // The flowing text draws no line break that ends a block, a page or the
-      // text, but the place behind it stays, so that text typed after Enter
-      // stands behind the break it wrote.
-      const closing = g.tags.find((t) => isDivider(config, t.name) || isBlock(config, t.name));
-      const last = g.tags.findLast((t) => t.name === config.lineBreak && t.kind === "empty" && (!closing || t.from < closing.from));
+      const closing = g.tags.find((tok) => isDivider(config, tok.name) || isBlock(config, tok.name));
+      const last = g.tags.findLast((tok) => tok.name === config.lineBreak && tok.kind === "empty" && (!closing || tok.from < closing.from));
       if (last) {
         editable.push(last);
-        emptyLines.push({ from: last.to, to: last.to, at: last.to });
+        this.emptyLineRanges.push(markRange(last.to + base, last.to + base, { atDelta: 0 }));
       }
     }
-    const splits = [...cuts, ...editable.map((t) => ({ from: t.to, to: t.to, widget: null }))].sort((a, b) => a.from - b.from || a.to - b.to);
-    // The number of a line stands before the text after the gap where the line
-    // holds it, else right behind its line break, as a widget at a point: it
-    // is no hidden range, so the caret, the guard and the drawn text pass it.
-    // Beside a cell the gap is drawn as flowing text, but its line breaks outside the cell are numbered lines still.
-    const numberedBreaks = labels && numbered ? g.tags.filter((t) => t.name === config.lineBreak && t.kind !== "end" && labels.lines.has(t.from)) : [];
+    const splits = [...cuts, ...editable.map((tok) => ({ from: tok.to, to: tok.to, widget: null }))].sort((a, b) => a.from - b.from || a.to - b.to);
+    const numberedBreaks = numbered ? g.tags.filter((tok) => tok.name === config.lineBreak && tok.kind !== "end" && g.lines.has(tok.from)) : [];
     const lastBreak = numberedBreaks.at(-1);
-    const textLine = !atEnd && lastBreak && !g.tags.some((t) => (isDivider(config, t.name) || isBlock(config, t.name)) && t.from > lastBreak.from) ? lastBreak : null;
-    const points = numberedBreaks.map((t) => (t === textLine ? g.to : t.to));
-    /** Hidden source as one range for the caret and the guard, drawn in pieces where a number stands inside it. @param {number} from @param {number} to */
-    const hideAround = (from, to) => {
-      const inside = points.filter((p) => p > from && p < to);
-      if (!inside.length) return hide(from, to);
-      hidden.push({ from, to, kind: "markup", shows: "" });
+    const textLine = !atEnd && lastBreak && !g.tags.some((tok) => (isDivider(config, tok.name) || isBlock(config, tok.name)) && tok.from > lastBreak.from) ? lastBreak : null;
+    const points = numberedBreaks.map((tok) => (tok === textLine ? g.to : tok.to));
+    const hideAround = (/** @type {number} */ from, /** @type {number} */ to) => {
+      const insidePoints = points.filter((p) => p > from && p < to);
+      if (!insidePoints.length) return this.hide(from, to);
+      this.atomicRanges.push(HIDE.range(from + base, to + base));
+      this.hiddenRanges.push(markRange(from + base, to + base, { kind: "markup", shows: "" }));
       let a = from;
-      for (const p of [...inside, to]) {
-        decos.push(Decoration.replace({}).range(a, p));
+      for (const p of [...insidePoints, to]) {
+        this.decos.push(HIDE.range(a + base, p + base));
         a = p;
       }
     };
     let at = g.from;
     for (const c of splits) {
       if (c.from > at) hideAround(at, c.from);
-      if (c.widget) hide(c.from, c.to, c.widget);
+      if (c.widget) this.hide(c.from, c.to, c.widget);
       at = Math.max(at, c.to);
     }
     if (g.to > at) hideAround(at, g.to);
-    numberAt.push(...points);
-    numberedBreaks.forEach((t, i) => {
-      const line = /** @type {{ text: string, header: boolean }} */ (labels?.lines.get(t.from));
-      decos.push(Decoration.widget({ widget: new Label(line.text, line.header ? "tv-line tv-line-header" : "tv-line", "", null, { "aria-hidden": "true" }), side: -1 }).range(points[i]));
-    });
-    if (!atStart) gaps.push({ from: g.from, to: g.to, tags: g.tags, wall: atEnd || wall, ...(atEnd ? { end: true } : {}) });
+    for (let i = 0; i < numberedBreaks.length; i++) {
+      const line = /** @type {{ text: string, header: boolean }} */ (g.lines.get(numberedBreaks[i].from));
+      const pt = points[i] + base;
+      this.numberAt.push(pt);
+      this.decos.push(Decoration.widget({ widget: new Label(line.text, line.header ? "tv-line tv-line-header" : "tv-line", "", null, { "aria-hidden": "true" }), side: -1 }).range(pt));
+    }
+    if (!atStart && g.to > g.from) {
+      this.gapRanges.push(markRange(g.from + base, g.to + base, { wall: atEnd || wall, ...(atEnd ? { end: true } : {}) }));
+    }
     for (const k of keep) {
       if (!k.line) continue;
-      lineClass(k.at + 1, k.line);
-      starts.push(k.at + 1);
+      this.lineClass(k.at + 1, k.line);
+      this.startRanges.push(markRange(k.at + 1 + base, k.at + 1 + base, true));
     }
-  };
+  }
 
-  // The next "&" of the text, kept across pieces: a search from each piece
-  // would run to the end of a text without one, once per piece.
-  let amp = -1;
-  const ampFrom = (/** @type {number} */ from) => {
-    if (amp !== -2 && amp < from) amp = text.indexOf("&", from);
-    if (amp === -1) amp = -2;
-    return amp === -2 ? -1 : amp;
-  };
-  /** Visible character data: a complete reference shows as its character, an "&" that starts none is blocked. @param {number} from @param {number} to */
-  const visible = (from, to) => {
-    flush(first);
-    first = false;
-    for (let i = ampFrom(from); i >= 0 && i < to; i = ampFrom(i + 1)) {
+  /** Visible character data: references show as their character, unclosed "&" is blocked. @param {number} from @param {number} to */
+  visible(from, to) {
+    this.flush(this.first, false, this.text.charAt(from));
+    this.first = false;
+    this.justWidget = false;
+    const { text, base } = this;
+    for (let i = this.ampFrom(from); i >= 0 && i < to; i = this.ampFrom(i + 1)) {
       const ref = referenceEnd(text, i).to;
       if (ref > 0 && ref <= to) {
-        hide(i, ref, new Label(decodeReference(text.slice(i, ref)), "tv-entity"), "reference");
+        this.hide(i, ref, new Label(decodeReference(text.slice(i, ref)), "tv-entity"), "reference");
         i = ref - 1;
         continue;
       }
       let j = i + 1;
       while (j < to && !" \t\r\n;<".includes(text[j])) j++;
       const closed = text[j] === ";";
-      blocked.push({ from: i, to: closed ? j + 1 : j, closed });
+      const end = closed ? j + 1 : j;
+      this.blockedRanges.push(markRange(i + base, end + base, { closed }));
+      if (end > this.blockedEnd) this.blockedEnd = end;
     }
-    lastVisible = text.slice(Math.max(from, to - 1), to);
-  };
-  /** @param {number} from @param {number} to @param {Token | null} tag */
-  const hidePiece = (from, to, tag, layoutSpace = false) => {
-    gap ??= { from, to, tags: [], layout: false, newlines: [] };
-    gap.to = to;
-    if (tag) gap.tags.push(tag);
-    if (layoutSpace) {
-      gap.layout = true;
-      for (let i = text.indexOf("\n", from); i >= 0 && i < to; i = text.indexOf("\n", i + 1)) gap.newlines.push(i);
-    }
-  };
-  /** Character data between two tokens: layout whitespace joins the gap, the rest is visible. @param {number} from @param {number} to */
-  const characters = (from, to) => {
-    let at = from;
-    for (const m of text.slice(from, to).matchAll(LAYOUT)) {
-      const s = from + (m.index ?? 0);
-      if (s > at) visible(at, s);
-      hidePiece(s, s + m[0].length, null, true);
-      at = s + m[0].length;
-    }
-    if (to > at) visible(at, to);
-  };
+    this.lastVisible = text.slice(Math.max(from, to - 1), to);
+  }
 
-  /** Whether the character data before token `i` lies beside a cell border, comments and processing instructions passed. @param {number} i */
-  const betweenCells = (i) => {
-    let k = i - 1;
-    while (tokens[k]?.kind === "comment" || tokens[k]?.kind === "pi") k--;
-    let j = i;
-    while (tokens[j]?.kind === "comment" || tokens[j]?.kind === "pi") j++;
-    const before = tokens[k];
-    const after = tokens[j];
-    return (!!before && cellTag(config, before) && before.kind !== "start") || (!!after && cellTag(config, after) && after.kind !== "end");
-  };
-  const spots = hooks.openWork(text, state);
-  let at = start;
-  for (const [i, t] of tokens.entries()) {
-    // The end tag of an empty mark was drawn with its start tag.
-    if (t.from < at) continue;
-    // White space between two cells, or before the first and behind the last of a row, is layout like a source line end.
-    if (t.from > at && !text.slice(at, t.from).trim() && betweenCells(i)) hidePiece(at, t.from, null, true);
-    else if (t.from > at) characters(at, t.from);
-    at = t.to;
-    const next = tokens[i + 1];
-    if (t.kind === "start" && isCell(config, t.name) && next?.kind === "end" && next.name === t.name && next.from === t.to) {
-      // An empty cell is a box the caret stands in, so that typed text fills it.
-      hidePiece(t.from, t.to, t);
-      flush(first);
-      first = false;
-      hide(next.from, next.to, new Label("", "tv-cell-empty", TEXT.EMPTY_CELL_TIP), "markup", { from: t.from, to: next.to });
-      cells.push({ from: t.to, to: next.from });
-      lastVisible = "";
-      at = next.to;
-      continue;
-    }
-    if (config.words && t.name === config.words.element && (t.kind === "empty" || (t.kind === "start" && next?.kind === "end" && next.name === t.name && next.from === t.to))) {
-      // An empty word, such as a part of a contraction, is a small box with its
-      // attributes as its tooltip; Shift and an arrow key select it alone, so
-      // that the menu of the elements around a place reaches its attributes.
-      const to = t.kind === "empty" ? t.to : next.to;
-      flush(first);
-      first = false;
-      const tag = readTag(text, t.from).tag;
-      const values = (tag?.attributes ?? []).filter((a) => a.name !== "xml:id").map((a) => `${a.name}=${decodeValue(text.slice(a.valueFrom, a.valueTo))}`).join(", ");
-      hide(t.from, to, new Label("", "tv-wordpart", say("words.partTip", { values }), null, { "data-el": t.name }));
-      at = to;
-      continue;
-    }
-    if (t.kind === "empty" && isCell(config, t.name)) {
-      // A cell written as an empty element holds no place for text; it is seen and left to the XML view.
-      // It counts in the gap before it, so that a border stands there; right behind another empty cell
-      // no gap stands open, and the box carries the border itself.
-      const joined = !gap;
-      gap?.tags.push(t);
-      flush(first);
-      first = false;
-      hide(t.from, t.to, new Label(joined ? "│" : "", joined ? "tv-cell tv-cell-closed" : "tv-cell-empty", TEXT.CLOSED_CELL_TIP));
-      lastVisible = "";
-      continue;
-    }
-    if (t.kind === "start" && isMark(config, t.name) && next?.kind === "end" && next.name === t.name && next.from === t.to) {
-      // An empty mark is drawn as a narrow box in its colour in place of its
-      // end tag, so that it is seen and the caret before the box stands in it.
-      hidePiece(t.from, t.to, t);
-      flush(first);
-      first = false;
-      const attrs = text.slice(t.from + 1 + t.name.length, t.to - 1);
-      const unlinked = !!config.missing?.(t.name, attrs);
-      const open = spots.some((s) => s.from >= t.to && s.to <= next.from);
-      const tip = say(open ? "textview.emptyMarkOpen" : "textview.emptyMark", { label: markName(config, t.name), name: t.name });
-      const cls = `tv-empty tv-el-${t.name}${unlinked ? " tv-unlinked" : ""}${open ? " tv-open" : ""}`;
-      hide(next.from, next.to, new Label("", cls, tip, null, markData(config, t.name, attrs)), "markup", { from: t.from, to: next.to });
-      marks.push({ name: t.name, attrs, openFrom: t.from, openTo: t.to, closeFrom: next.from, closeTo: next.to });
-      lastVisible = "";
-      at = next.to;
-      continue;
-    }
-    if (t.kind === "cdata") {
-      // Its text is text a parser reads, so it is shown where it stands, as a passage this view does not edit.
-      flush(first);
-      first = false;
-      const content = text.slice(t.from + "<![CDATA[".length, t.to - "]]>".length);
-      hide(t.from, t.to, new Label(content, "tv-cdata", TEXT.CDATA_TIP), "cdata");
-      lastVisible = content.slice(-1);
-      continue;
-    }
-    const tag = t.kind === "start" || t.kind === "end" || t.kind === "empty";
-    // Comments and processing instructions are hidden like tags but carry no layout.
-    hidePiece(t.from, t.to, tag ? t : null);
-    if (tag && isCell(config, t.name)) {
-      if (t.kind === "start") openCells.push(t.to);
-      else if (t.kind === "end" && openCells.length) cells.push({ from: /** @type {number} */ (openCells.pop()), to: t.from });
-    }
-    if (!tag || !isMark(config, t.name)) continue;
-    if (t.kind === "start") stack.push({ name: t.name, attrs: text.slice(t.from + 1 + t.name.length, t.to - 1), openFrom: t.from, openTo: t.to });
-    else if (t.kind === "end") {
-      const i = stack.findLastIndex((m) => m.name === t.name);
-      if (i >= 0) {
-        const open = stack.splice(i)[0];
-        marks.push({ ...open, closeFrom: t.from, closeTo: t.to });
+  /** Character data between two tokens: layout whitespace joins the gap, the rest is visible. @param {number} from @param {number} to */
+  characters(from, to) {
+    let at = from;
+    const spaced = this.word === 0;
+    const slice = this.text.slice(from, to);
+    if (slice.includes("\n")) {
+      for (const m of slice.matchAll(LAYOUT)) {
+        const s = from + (m.index ?? 0);
+        if (s > at) this.visible(at, s);
+        this.hidePiece(s, s + m[0].length, null, true, spaced);
+        at = s + m[0].length;
       }
     }
+    if (to > at) this.visible(at, to);
   }
-  if (end > at) characters(at, end);
-  // The end of the shown part to the end of the document; where nothing was
-  // shown at all, the note says that the main text holds no text yet.
-  if (gap && !first) {
-    gap.to = end;
-    flush(false, true);
-    hide(end, text.length);
-  } else if (gap) {
-    gap.to = text.length;
-    const g = gap;
-    gap = null;
-    // A main text without text that holds an empty block, as a new document
-    // does, gets one place inside that block where writing begins, behind the
-    // line breaks Enter wrote there.
-    let lines = 0;
-    const i = tokens.findIndex((t, k) => {
-      if (t.kind !== "start" || !config.blocks.includes(t.name)) return false;
-      for (lines = 0; tokens[k + 1 + lines]?.kind === "empty" && tokens[k + 1 + lines].name === config.lineBreak; lines++);
-      const close = tokens[k + 1 + lines];
-      return close?.kind === "end" && close.name === t.name && (lines > 0 || close.from === t.to);
-    });
-    if (i >= 0) {
-      const at = tokens[i + lines].to;
-      hide(g.from, at);
-      hide(at, g.to, new Label(emptyBlockNote(tokens[i].name), "tv-head"));
-      emptyLines.push({ from: at, to: at, at });
-    } else hide(g.from, g.to, new Label(TEXT.EMPTY_NOTE, "tv-head"));
-  } else hide(end, text.length);
 
-  for (const m of marks) {
-    if (m.closeFrom <= m.openTo) continue;
-    const unlinked = !!config.missing?.(m.name, m.attrs);
-    const deco = Decoration.mark({ class: `tv-mark tv-el-${m.name}${unlinked ? " tv-unlinked" : ""}`, attributes: markData(config, m.name, m.attrs) });
-    // A mark over a line break is drawn in pieces at the line number, so the number does not take the look of the mark.
-    let a = m.openTo;
-    let lo = 0;
-    let hi = numberAt.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (numberAt[mid] <= a) lo = mid + 1;
-      else hi = mid;
+  /** Updates layout counters (page, column, line number, headerLine) for a tag entering the current gap. @param {Token} tok */
+  trackLayout(tok) {
+    const { config, numbered, restart, header, headerLabel } = this.ctx;
+    const { text } = this;
+    if (tok.kind !== "start" && tok.kind !== "end" && tok.kind !== "empty") return;
+    if (tok.kind !== "end" && tok.name === config.pageBreak) {
+      this.page = valueAt(text, tok.from, "n");
+      this.column = -1;
+      if (restart.includes("page")) this.count = 0;
+      const template = config.placeLabels?.page;
+      const label = (template && fillPlaces(template, { n: this.page, page: this.page, column: "" })) || pageLabel(this.page);
+      this.gap?.places.set(tok.from, label);
+    } else if (tok.kind !== "end" && config.columnBreak && tok.name === config.columnBreak) {
+      const letter = ++this.column < 26 ? String.fromCharCode(97 + this.column) : String(this.column + 1);
+      if (restart.includes("column")) this.count = 0;
+      const template = config.placeLabels?.column;
+      const label = (template && fillPlaces(template, { n: valueAt(text, tok.from, "n"), page: this.page, column: letter })) || t("textview.column", { column: letter });
+      this.gap?.places.set(tok.from, label);
     }
-    for (let i = lo; i < numberAt.length && numberAt[i] < m.closeFrom; i++) {
-      decos.push(deco.range(a, numberAt[i]));
-      a = numberAt[i];
+    if (header && tok.name === header.element && tok.kind !== "empty") {
+      if (tok.kind === "start") this.headers.push(valueAt(text, tok.from, header.attribute).split(/\s+/).includes(header.value));
+      else this.headers.pop();
     }
-    decos.push(deco.range(a, m.closeFrom));
+    if (numbered && tok.kind !== "end" && tok.name === config.lineBreak && this.openCells.length <= 0) {
+      this.gap?.lines.set(tok.from, this.headers.includes(true) ? { text: headerLabel, header: true } : { text: String(++this.count), header: false });
+    }
   }
-  // Open spots: orange, with their delimiters hidden and badges in place of
-  // their marker where configured. The patterns and delimiters come from the
-  // edition and only decide what is drawn; both stand for text, so they never
-  // move an edit, and an edit that breaks a marker shows its text again.
-  const badges = config.badges.map((b) => ({ ...b, re: new RegExp(b.pattern, "g") }));
-  const delimiters = config.delimiters ?? [];
-  const isHidden = (/** @type {number} */ a, /** @type {number} */ b) => hidden.some((h) => h.from < b && h.to > a);
-  for (const spot of spots) {
-    // A spot over an element whose text was deleted is empty and has nothing
-    // to colour; CodeMirror refuses an empty mark, and the view would fail.
-    if (spot.from < start || spot.to > end || spot.to <= spot.from) continue;
-    const marked = badges.flatMap((b) => [...text.slice(spot.from, spot.to).matchAll(b.re)].map((m) => ({ b, from: spot.from + (m.index ?? 0), to: spot.from + (m.index ?? 0) + m[0].length })));
-    // A word that carries a badge stays on one line with it: the mark holds the
-    // badge at its end and does not wrap, so the badge never stands alone.
-    const unbroken = marked.some((m) => m.from > spot.from) && !/\s/.test(text.slice(spot.from, spot.to));
-    decos.push(Decoration.mark({ class: `tv-open tv-open-${spot.key}${unbroken ? " tv-unbroken" : ""}`, inclusiveEnd: unbroken }).range(spot.from, spot.to));
-    const d = delimiters.find((x) => x.key === spot.key);
-    const inner = d ? [spot.from + d.open.length, spot.to - d.close.length] : null;
-    if (d && inner && inner[0] < inner[1] && text.startsWith(d.open, spot.from) && text.startsWith(d.close, inner[1]) && !isHidden(spot.from, inner[0]) && !isHidden(inner[1], spot.to)) {
-      hide(spot.from, inner[0], null, "delimiter");
-      hide(inner[1], spot.to, null, "delimiter");
-      // The content in its meaning, inside the open spot, so that its look and the open underline are drawn apart.
-      decos.push(Decoration.mark({ class: `tv-meaning tv-meaning-${spot.key}` }).range(inner[0], inner[1]));
+
+  /**
+   * Processes a slice of scanner tokens from `startAt` up to `this.rootEnd`.
+   * Calls `until(pos, this)` at candidate checkpoints (right before a tag when
+   * after visible text with no open mark, cell or header).
+   * @param {Token[]} tokens @param {number} startAt @param {{ from: number, to: number, key: string }[]} spots
+   * @param {(pos: number, scan: Scan) => boolean} until
+   * @returns {number} stopped document offset, END, MORE_TEXT or ABORT
+   */
+  processTokens(tokens, startAt, spots, until) {
+    const { config } = this.ctx;
+    const { text, base } = this;
+    const betweenCells = (/** @type {number} */ i) => {
+      let k = i - 1;
+      while (tokens[k]?.kind === "comment" || tokens[k]?.kind === "pi") k--;
+      let j = i;
+      while (tokens[j]?.kind === "comment" || tokens[j]?.kind === "pi") j++;
+      const before = tokens[k];
+      const after = tokens[j];
+      return (!!before && cellTag(config, before) && before.kind !== "start") || (!!after && cellTag(config, after) && after.kind !== "end");
+    };
+    let at = startAt;
+    for (let i = 0; i < tokens.length; i++) {
+      const t = tokens[i];
+      if (t.from < at) continue;
+      if (t.from >= this.rootEnd) {
+        if (this.rootEnd > at) this.characters(at, this.rootEnd);
+        return END;
+      }
+      if (t.to > this.rootEnd) return ABORT;
+      if (!this.tail && t.to >= text.length) return MORE_TEXT;
+      if (this.update && t.name === config.root && (t.kind === "start" || t.kind === "end" || t.kind === "empty")) return ABORT;
+      if (t.from > at && !text.slice(at, t.from).trim() && betweenCells(i)) this.hidePiece(at, t.from, null, true, true);
+      else if (t.from > at) this.characters(at, t.from);
+      // Candidate checkpoint right before a tag, after visible text with no open mark, cell, header or unclosed "&".
+      if (
+        t.from > startAt &&
+        !this.gap &&
+        !this.justWidget &&
+        this.lastVisible !== "" &&
+        this.blockedEnd < t.from &&
+        !this.stack.length &&
+        !this.openCells.length &&
+        !this.headers.length &&
+        (t.kind === "start" || t.kind === "end" || t.kind === "empty") &&
+        until(t.from + base, this)
+      ) {
+        return t.from + base;
+      }
+      this.tokenRanges.push(markRange(t.from + base, t.to + base, { kind: t.kind, name: t.name }));
+      at = t.to;
+      const next = tokens[i + 1];
+      if (!this.tail && next && next.to >= text.length) return MORE_TEXT;
+      if (t.kind === "start" && isCell(config, t.name) && next?.kind === "end" && next.name === t.name && next.from === t.to) {
+        this.tokenRanges.push(markRange(next.from + base, next.to + base, { kind: next.kind, name: next.name }));
+        this.hidePiece(t.from, t.to, t);
+        this.flush(this.first);
+        this.first = false;
+        this.hide(next.from, next.to, new Label("", "tv-cell-empty", TEXT.EMPTY_CELL_TIP), "markup", next.from - t.from);
+        this.cellRanges.push(markRange(t.to + base, next.from + base, true));
+        this.lastVisible = "";
+        this.justWidget = true;
+        at = next.to;
+        continue;
+      }
+      if (config.words && t.name === config.words.element && (t.kind === "empty" || (t.kind === "start" && next?.kind === "end" && next.name === t.name && next.from === t.to))) {
+        const to = t.kind === "empty" ? t.to : next.to;
+        if (t.kind === "start" && next) this.tokenRanges.push(markRange(next.from + base, next.to + base, { kind: next.kind, name: next.name }));
+        this.flush(this.first);
+        this.first = false;
+        const tag = readTag(text, t.from).tag;
+        const values = (tag?.attributes ?? []).filter((a) => a.name !== "xml:id").map((a) => `${a.name}=${decodeValue(text.slice(a.valueFrom, a.valueTo))}`).join(", ");
+        this.hide(t.from, to, new Label("", "tv-wordpart", say("words.partTip", { values }), null, { "data-el": t.name }));
+        this.justWidget = true;
+        at = to;
+        continue;
+      }
+      if (t.kind === "empty" && isCell(config, t.name)) {
+        const joined = !this.gap;
+        this.gap?.tags.push(t);
+        this.flush(this.first);
+        this.first = false;
+        this.hide(t.from, t.to, new Label(joined ? "│" : "", joined ? "tv-cell tv-cell-closed" : "tv-cell-empty", TEXT.CLOSED_CELL_TIP));
+        this.lastVisible = "";
+        this.justWidget = true;
+        continue;
+      }
+      if (t.kind === "start" && isMark(config, t.name) && next?.kind === "end" && next.name === t.name && next.from === t.to) {
+        this.tokenRanges.push(markRange(next.from + base, next.to + base, { kind: next.kind, name: next.name }));
+        this.hidePiece(t.from, t.to, t);
+        this.flush(this.first);
+        this.first = false;
+        const attrs = text.slice(t.from + 1 + t.name.length, t.to - 1);
+        const unlinked = !!config.missing?.(t.name, attrs);
+        const open = spots.some((s) => s.from >= t.to + base && s.to <= next.from + base);
+        const tip = say(open ? "textview.emptyMarkOpen" : "textview.emptyMark", { label: markName(config, t.name), name: t.name });
+        const cls = `tv-empty tv-el-${t.name}${unlinked ? " tv-unlinked" : ""}${open ? " tv-open" : ""}`;
+        this.hide(next.from, next.to, new Label("", cls, tip, null, markData(config, t.name, attrs)), "markup", next.from - t.from);
+        this.marks.push({ name: t.name, attrs, openFrom: t.from + base, openTo: t.to + base, closeFrom: next.from + base, closeTo: next.to + base });
+        this.lastVisible = "";
+        this.justWidget = true;
+        at = next.to;
+        continue;
+      }
+      if (t.kind === "cdata") {
+        this.flush(this.first);
+        this.first = false;
+        const content = text.slice(t.from + "<![CDATA[".length, t.to - "]]>".length);
+        this.hide(t.from, t.to, new Label(content, "tv-cdata", TEXT.CDATA_TIP), "cdata");
+        this.lastVisible = content.slice(-1);
+        this.justWidget = true;
+        continue;
+      }
+      const tag = t.kind === "start" || t.kind === "end" || t.kind === "empty";
+      this.hidePiece(t.from, t.to, tag ? t : null);
+      if (tag) {
+        this.trackLayout(t);
+        if (this.ctx.joinMode) {
+          if (t.kind === "start") {
+            const jv = valueAt(text, t.from, "join");
+            if (jv === "left" || jv === "both" || jv === "overlap") {
+              if (this.gap) this.gap.joined = true;
+            }
+            this.joinStack.push({ name: t.name, after: jv === "right" || jv === "both" || jv === "overlap" });
+          } else if (t.kind === "end") {
+            const idx = this.joinStack.findLastIndex((x) => x.name === t.name);
+            if (idx >= 0) {
+              const entry = this.joinStack.splice(idx)[0];
+              if (entry.after && this.gap) this.gap.joined = true;
+            }
+          }
+        }
+        if (config.words && t.kind !== "empty") {
+          if (t.name === config.words.element) {
+            if (t.kind === "start") {
+              if (this.word++ === 0 && this.gap) this.gap.wordBoundary = true;
+            } else if (this.word > 0 && --this.word === 0 && this.gap) {
+              this.gap.wordBoundary = true;
+            }
+          } else if (t.name === config.words.punctuation && this.word === 0 && this.gap) {
+            this.gap.wordBoundary = true;
+          }
+        }
+        if (isCell(config, t.name)) {
+          if (t.kind === "start") this.openCells.push(t.to);
+          else if (t.kind === "end" && this.openCells.length) {
+            const openTo = /** @type {number} */ (this.openCells.pop());
+            this.cellRanges.push(markRange(openTo + base, t.from + base, true));
+          }
+        }
+        if (isMark(config, t.name)) {
+          if (t.kind === "start") this.stack.push({ name: t.name, attrs: text.slice(t.from + 1 + t.name.length, t.to - 1), openFrom: t.from, openTo: t.to });
+          else if (t.kind === "end") {
+            const idx = this.stack.findLastIndex((m) => m.name === t.name);
+            if (idx >= 0) {
+              const open = this.stack.splice(idx)[0];
+              this.marks.push({ name: open.name, attrs: open.attrs, openFrom: open.openFrom + base, openTo: open.openTo + base, closeFrom: t.from + base, closeTo: t.to + base });
+            }
+          }
+        }
+      }
     }
-    for (const { b, from, to } of marked) if (!isHidden(from, to)) hide(from, to, new Label(b.text, "tv-badge", b.tip), "badge");
+    if (!this.tail) return MORE_TEXT;
+    if (this.rootEnd > at && this.rootEnd <= text.length) this.characters(at, this.rootEnd);
+    return END;
   }
-  const built = finish(decos, hidden, marks, { from: start, to: end }, tokens, blocked, starts, gaps, emptyLines, cells);
-  if (model) models.set(built, model);
+
+  /** Emits mark decorations for marks closed during this scan, split at any line number inside them. */
+  emitMarks() {
+    const { config } = this.ctx;
+    const { numberAt } = this;
+    for (const m of this.marks) {
+      if (m.closeFrom <= m.openTo) continue;
+      const unlinked = !!config.missing?.(m.name, m.attrs);
+      const deco = Decoration.mark({ class: `tv-mark tv-el-${m.name}${unlinked ? " tv-unlinked" : ""}`, attributes: markData(config, m.name, m.attrs) });
+      let a = m.openTo;
+      let lo = 0;
+      let hi = numberAt.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (numberAt[mid] <= a) lo = mid + 1;
+        else hi = mid;
+      }
+      for (let i = lo; i < numberAt.length && numberAt[i] < m.closeFrom; i++) {
+        this.decos.push(deco.range(a, numberAt[i]));
+        a = numberAt[i];
+      }
+      this.decos.push(deco.range(a, m.closeFrom));
+    }
+  }
+}
+
+/** Monotonic id for Built instances so incremental updates avoid retaining prior Built objects. */
+let nextBuiltId = 1;
+
+/**
+ * Wraps the RangeSet collections into a Built object with lazy array getters
+ * for backward compatibility with callers and unit tests that inspect arrays.
+ * @param {{
+ *   deco: import("../vendor/codemirror/codemirror.js").DecorationSet,
+ *   atomic: RangeSet<any>, hiddenSet: RangeSet<any>, tokenSet: RangeSet<any>,
+ *   gapSet: RangeSet<any>, blockedSet: RangeSet<any>, startSet: RangeSet<any>,
+ *   emptyLineSet: RangeSet<any>, cellSet: RangeSet<any>,
+ *   marks: Mark[], root: { from: number, to: number } | null,
+ *   regions?: Region[] | null, prevId?: number | null,
+ * }} parts
+ * @returns {Built}
+ */
+function makeBuilt(parts) {
+  /** @type {Hidden[] | null} */ let _hidden = null;
+  /** @type {Token[] | null} */ let _tokens = null;
+  /** @type {Blocked[] | null} */ let _blocked = null;
+  /** @type {number[] | null} */ let _starts = null;
+  /** @type {Gap[] | null} */ let _gaps = null;
+  /** @type {EmptyLine[] | null} */ let _emptyLines = null;
+  /** @type {{ from: number, to: number }[] | null} */ let _cells = null;
+  const built = {
+    id: nextBuiltId++,
+    ...parts,
+    get hidden() {
+      if (!_hidden) {
+        _hidden = [];
+        for (const it = parts.hiddenSet.iter(0); it.value; it.next()) {
+          const d = it.value.spec.data;
+          _hidden.push({ from: it.from, to: it.to, kind: d.kind, shows: d.shows, ...(d.elementLead !== undefined ? { element: { from: it.from - d.elementLead, to: it.to } } : {}) });
+        }
+      }
+      return _hidden;
+    },
+    get tokens() {
+      if (!_tokens) {
+        _tokens = [];
+        for (const it = parts.tokenSet.iter(0); it.value; it.next()) {
+          const d = it.value.spec.data;
+          _tokens.push({ kind: d.kind, name: d.name, from: it.from, to: it.to });
+        }
+      }
+      return _tokens;
+    },
+    get blocked() {
+      if (!_blocked) {
+        _blocked = [];
+        for (const it = parts.blockedSet.iter(0); it.value; it.next()) {
+          _blocked.push({ from: it.from, to: it.to, closed: it.value.spec.data.closed });
+        }
+      }
+      return _blocked;
+    },
+    get starts() {
+      if (!_starts) {
+        _starts = [];
+        for (const it = parts.startSet.iter(0); it.value; it.next()) _starts.push(it.from);
+      }
+      return _starts;
+    },
+    get gaps() {
+      if (!_gaps) {
+        _gaps = [];
+        for (const it = parts.gapSet.iter(0); it.value; it.next()) {
+          const d = it.value.spec.data;
+          const tags = tokensIn(built, it.from, it.to).filter((tok) => tok.kind === "start" || tok.kind === "end" || tok.kind === "empty");
+          _gaps.push({ from: it.from, to: it.to, tags, wall: d.wall, ...(d.end ? { end: true } : {}) });
+        }
+      }
+      return _gaps;
+    },
+    get emptyLines() {
+      if (!_emptyLines) {
+        _emptyLines = [];
+        for (const it = parts.emptyLineSet.iter(0); it.value; it.next()) {
+          _emptyLines.push({ from: it.from, to: it.to, at: it.from + it.value.spec.data.atDelta });
+        }
+      }
+      return _emptyLines;
+    },
+    get cells() {
+      if (!_cells) {
+        _cells = [];
+        for (const it = parts.cellSet.iter(0); it.value; it.next()) _cells.push({ from: it.from, to: it.to });
+      }
+      return _cells;
+    },
+  };
   return built;
 }
 
-/** @param {any[]} decos @param {Hidden[]} hidden @param {Mark[]} marks @param {{ from: number, to: number } | null} root @param {Token[]} tokens @param {Blocked[]} blocked @param {number[]} starts @param {Gap[]} gaps @param {EmptyLine[]} emptyLines @param {{ from: number, to: number }[]} cells */
-function finish(decos, hidden, marks, root, tokens, blocked, starts, gaps, emptyLines, cells) {
-  const replaced = hidden.filter((h) => h.to > h.from).sort((a, b) => a.from - b.from);
-  return {
-    deco: Decoration.set(decos, true),
-    atomic: RangeSet.of(replaced.map((h) => Decoration.replace({}).range(h.from, h.to)), true),
-    hidden: replaced,
-    marks,
-    root,
-    tokens,
-    blocked,
-    starts,
-    gaps,
-    emptyLines,
-    cells: cells.sort((a, b) => a.from - b.from),
+/**
+ * Full build of a document in one layout, recording checkpoints every SPACING chars.
+ * @param {EditorState["doc"]} doc @param {BuildContext} ctx
+ * @param {{ from: number, to: number, key: string }[]} spots
+ * @returns {Value}
+ */
+function buildDoc(doc, ctx, spots) {
+  const text = doc.toString();
+  const { config } = ctx;
+  const s = scan(text);
+  const part = shownPart(s, config);
+  if (!("from" in part)) {
+    const sc = new Scan(text, 0, text.length, ctx, 0);
+    sc.hide(0, text.length, new Label(part.why, "tv-head"));
+    const built = makeBuilt({
+      deco: Decoration.set(sc.decos, true),
+      atomic: RangeSet.of(sc.atomicRanges, true),
+      hiddenSet: RangeSet.of(sc.hiddenRanges, true),
+      tokenSet: RangeSet.empty,
+      gapSet: RangeSet.empty,
+      blockedSet: RangeSet.empty,
+      startSet: RangeSet.empty,
+      emptyLineSet: RangeSet.empty,
+      cellSet: RangeSet.empty,
+      marks: [],
+      root: null,
+    });
+    return { built, checkpoints: [], spots: false, spotsRef: spots, close: null, doc };
+  }
+  const { from: start, to: end, closeTo } = part;
+  const tokens = s.tokens.slice(part.first, part.last);
+  const sc = new Scan(text, 0, text.length, ctx, end);
+  sc.gap = { from: 0, to: start, tags: [], layout: false, wordBoundary: false, joined: false, newlines: [], places: new Map(), lines: new Map() };
+  sc.first = true;
+  let lastCp = -Infinity;
+  sc.processTokens(tokens, start, spots, (pos, scanObj) => {
+    if (pos - lastCp >= SPACING) {
+      scanObj.checkpoints.push(scanObj.checkpoint(pos));
+      lastCp = pos;
+    }
+    return false;
+  });
+  if (sc.gap && !sc.first) {
+    sc.gap.to = end;
+    sc.flush(false, true);
+    sc.hide(end, text.length);
+  } else if (sc.gap) {
+    sc.gap.to = text.length;
+    const g = sc.gap;
+    sc.gap = null;
+    let lines = 0;
+    const i = tokens.findIndex((tok, k) => {
+      if (tok.kind !== "start" || !config.blocks.includes(tok.name)) return false;
+      for (lines = 0; tokens[k + 1 + lines]?.kind === "empty" && tokens[k + 1 + lines].name === config.lineBreak; lines++);
+      const close = tokens[k + 1 + lines];
+      return close?.kind === "end" && close.name === tok.name && (lines > 0 || close.from === tok.to);
+    });
+    if (i >= 0) {
+      const at = tokens[i + lines].to;
+      sc.hide(g.from, at);
+      sc.hide(at, g.to, new Label(emptyBlockNote(tokens[i].name), "tv-head"));
+      sc.emptyLineRanges.push(markRange(at, at, { atDelta: 0 }));
+    } else {
+      sc.hide(g.from, g.to, new Label(TEXT.EMPTY_NOTE, "tv-head"));
+    }
+  } else {
+    sc.hide(end, text.length);
+  }
+  sc.emitMarks();
+  // Open spots: orange, with delimiters hidden and badges in place of their marker.
+  const badges = config.badges.map((b) => ({ ...b, re: new RegExp(b.pattern, "g") }));
+  const delimiters = config.delimiters ?? [];
+  const hiddenNow = RangeSet.of(sc.hiddenRanges, true);
+  /** @type {[number, number][]} */
+  const spotHidden = [];
+  const isHidden = (/** @type {number} */ a, /** @type {number} */ b) => {
+    if (spotHidden.some(([f, t]) => f < b && t > a)) return true;
+    let hit = false;
+    hiddenNow.between(a, b, (from, to) => {
+      if (from < b && to > a) {
+        hit = true;
+        return false;
+      }
+    });
+    return hit;
   };
+  for (const spot of spots) {
+    if (spot.from < start || spot.to > end || spot.to <= spot.from) continue;
+    const marked = badges.flatMap((b) => [...text.slice(spot.from, spot.to).matchAll(b.re)].map((m) => ({ b, from: spot.from + (m.index ?? 0), to: spot.from + (m.index ?? 0) + m[0].length })));
+    const unbroken = marked.some((m) => m.from > spot.from) && !/\s/.test(text.slice(spot.from, spot.to));
+    sc.decos.push(Decoration.mark({ class: `tv-open tv-open-${spot.key}${unbroken ? " tv-unbroken" : ""}`, inclusiveEnd: unbroken }).range(spot.from, spot.to));
+    const d = delimiters.find((x) => x.key === spot.key);
+    const inner = d ? [spot.from + d.open.length, spot.to - d.close.length] : null;
+    if (d && inner && inner[0] < inner[1] && text.startsWith(d.open, spot.from) && text.startsWith(d.close, inner[1]) && !isHidden(spot.from, inner[0]) && !isHidden(inner[1], spot.to)) {
+      sc.hide(spot.from, inner[0], null, "delimiter");
+      sc.hide(inner[1], spot.to, null, "delimiter");
+      spotHidden.push([spot.from, inner[0]], [inner[1], spot.to]);
+      sc.decos.push(Decoration.mark({ class: `tv-meaning tv-meaning-${spot.key}` }).range(inner[0], inner[1]));
+    }
+    for (const { b, from, to } of marked) {
+      if (!isHidden(from, to)) {
+        sc.hide(from, to, new Label(b.text, "tv-badge", b.tip), "badge");
+        spotHidden.push([from, to]);
+      }
+    }
+  }
+  const built = makeBuilt({
+    deco: Decoration.set(sc.decos, true),
+    atomic: RangeSet.of(sc.atomicRanges, true),
+    hiddenSet: RangeSet.of(sc.hiddenRanges, true),
+    tokenSet: RangeSet.of(sc.tokenRanges, true),
+    gapSet: RangeSet.of(sc.gapRanges, true),
+    blockedSet: RangeSet.of(sc.blockedRanges, true),
+    startSet: RangeSet.of(sc.startRanges, true),
+    emptyLineSet: RangeSet.of(sc.emptyLineRanges, true),
+    cellSet: RangeSet.of(sc.cellRanges, true),
+    marks: sc.marks,
+    root: { from: start, to: end },
+  });
+  return { built, checkpoints: sc.checkpoints, spots: spots.length > 0, spotsRef: spots, close: { from: end, to: closeTo }, doc };
 }
 
-// Tokens and hidden ranges are sorted and do not overlap, so a binary search finds them.
-/** The index of the first range that ends after `p`. @param {{ from: number, to: number }[]} list @param {number} p */
-function firstEndingAfter(list, p) {
+/** Whether two scan states match at a checkpoint so the remainder is unchanged. @param {Checkpoint} cp @param {Scan} sc @param {BuildContext} ctx */
+function sameState(cp, sc, ctx) {
+  if (cp.word !== sc.word) return false;
+  if (ctx.numbered && cp.count !== sc.count) return false;
+  if ((ctx.numbered || ctx.config.columnBreak || ctx.config.placeLabels) && (cp.column !== sc.column || cp.page !== sc.page)) return false;
+  if (ctx.joinMode) {
+    if (cp.joinStack.length !== sc.joinStack.length) return false;
+    for (let i = 0; i < cp.joinStack.length; i++) {
+      if (cp.joinStack[i].name !== sc.joinStack[i].name || cp.joinStack[i].after !== sc.joinStack[i].after) return false;
+    }
+  }
+  return true;
+}
+
+/** Index of the last checkpoint strictly before `pos`, or -1. @param {Checkpoint[]} cps @param {number} pos */
+function lastBefore(cps, pos) {
   let lo = 0;
-  let hi = list.length;
+  let hi = cps.length;
   while (lo < hi) {
     const mid = (lo + hi) >> 1;
-    if (list[mid].to <= p) lo = mid + 1;
+    if (cps[mid].pos < pos) lo = mid + 1;
     else hi = mid;
   }
-  return lo;
+  return lo - 1;
 }
-/** The range that holds `p` strictly inside. @template {{ from: number, to: number }} R @param {R[]} list @param {number} p */
-const around = (list, p) => {
-  const r = list[firstEndingAfter(list, p)];
-  return r && r.from < p ? r : null;
-};
-/** @template {{ from: number, to: number }} R @param {R[]} list @param {number} p */
-const startingAt = (list, p) => {
-  const r = list[firstEndingAfter(list, p)];
-  return r && r.from === p ? r : null;
-};
-/** @template {{ from: number, to: number }} R @param {R[]} list @param {number} p */
-const endingAt = (list, p) => {
-  const r = list[firstEndingAfter(list, p) - 1];
-  return r && r.to === p ? r : null;
-};
+
+/**
+ * Incrementally updates a built view from checkpoints across `changes`.
+ * Returns null where the update cannot be placed incrementally (forcing a full build).
+ * @param {Value} prev @param {import("../vendor/codemirror/codemirror.js").ChangeSet} changes
+ * @param {EditorState["doc"]} oldDoc @param {EditorState["doc"]} doc @param {BuildContext} ctx
+ * @returns {Value | null}
+ */
+function updateDoc(prev, changes, oldDoc, doc, ctx) {
+  const { built, checkpoints: cps, close } = prev;
+  if (!built.root || prev.spots || !cps.length || !close) return null;
+  /** @type {{ fromA: number, toA: number, fromB: number, toB: number }[]} */
+  const list = [];
+  changes.iterChanges((fromA, toA, fromB, toB) => list.push({ fromA, toA, fromB, toB }));
+  if (!list.length) return { ...prev, doc };
+  // Edits touching the root start/end tags or before the first checkpoint fall back to full build.
+  if (list[0].fromA < built.root.from) return null;
+  if (list.some((c) => c.fromA < close.to && c.toA > close.from)) return null;
+  const end = changes.mapPos(close.from, 1);
+  const closeTo = end + (close.to - close.from);
+  if (closeTo > doc.length || doc.sliceString(end, closeTo) !== oldDoc.sliceString(close.from, close.to)) return null;
+
+  /** @type {Region[]} */
+  const regions = [];
+  /** @type {Scan[]} */
+  const scans = [];
+  let passed = 0;
+  let delta = 0;
+  while (passed < list.length) {
+    const at = lastBefore(cps, list[passed].fromA);
+    if (at < 0) return null;
+    const oldFrom = cps[at].pos;
+    const newFrom = oldFrom + delta;
+    if (newFrom <= 0) return null;
+    for (let size = 4 * SPACING + Math.max(0, list[passed].toB - newFrom); ; size *= 4) {
+      const base = newFrom - 1;
+      const slice = doc.sliceString(base, Math.min(doc.length, base + size));
+      const sc = new Scan(slice, base, doc.length, ctx, end - base);
+      sc.update = true;
+      sc.restart(1, cps[at]);
+      const scannedSlice = scan(slice);
+      if (scannedSlice.error) {
+        if (!sc.tail) continue;
+        return null;
+      }
+      let k = passed;
+      let d = delta;
+      let dirty = -1;
+      let lastCp = newFrom;
+      /** @type {{ oldTo: number, newTo: number } | null} */
+      let back = null;
+      const stop = sc.processTokens(scannedSlice.tokens, 1, [], (pos, scanObj) => {
+        while (k < list.length && list[k].fromB <= pos) {
+          const c = list[k++];
+          dirty = Math.max(dirty, c.toB);
+          d += c.toB - c.fromB - (c.toA - c.fromA);
+        }
+        if (k > passed && pos > dirty) {
+          const i = lastBefore(cps, pos - d + 1);
+          if (i >= 0 && cps[i].pos === pos - d && sameState(cps[i], scanObj, ctx)) {
+            back = { oldTo: pos - d, newTo: pos };
+            return true;
+          }
+        }
+        if (pos - lastCp >= SPACING) {
+          scanObj.checkpoints.push(scanObj.checkpoint(pos));
+          lastCp = pos;
+        }
+        return false;
+      });
+      if (stop === MORE_TEXT) continue;
+      if (stop === ABORT) return null;
+      if (stop === END) {
+        if (sc.stack.length || sc.openCells.length || sc.headers.length) return null;
+        if (sc.gap) {
+          sc.gap.to = end - base;
+          sc.flush(false, true);
+          sc.hide(end - base, doc.length - base);
+        } else {
+          sc.hide(end - base, doc.length - base);
+        }
+        sc.emitMarks();
+        scans.push(sc);
+        regions.push({ oldFrom, oldTo: oldDoc.length, newFrom, newTo: doc.length });
+        passed = list.length;
+      } else {
+        sc.emitMarks();
+        scans.push(sc);
+        const found = /** @type {{ oldTo: number, newTo: number }} */ (back);
+        regions.push({ oldFrom, oldTo: found.oldTo, newFrom, newTo: found.newTo });
+        passed = k;
+        delta = d;
+      }
+      break;
+    }
+  }
+  // If any old stretch held a root tag, fall back to full build.
+  const rootNeedle = ctx.config.root;
+  for (const r of regions) {
+    let hasRoot = false;
+    built.tokenSet.between(r.oldFrom, Math.min(r.oldTo, close.from), (from, _to, v) => {
+      if (from >= r.oldFrom && from < r.oldTo && v.spec.data.name === rootNeedle) {
+        hasRoot = true;
+        return false;
+      }
+    });
+    if (hasRoot) return null;
+  }
+
+  const inNew = (/** @type {number} */ pos) => regions.some((r) => pos >= r.newFrom && pos < r.newTo);
+  const filterFrom = regions[0].newFrom;
+  const filterTo = regions[regions.length - 1].newTo;
+  const splice = (/** @type {RangeSet<any>} */ set, /** @type {import("../vendor/codemirror/codemirror.js").Range<any>[]} */ add) =>
+    set.map(changes).update({ sort: true, filter: (from) => !inNew(from), filterFrom, filterTo, add });
+
+  const deco = splice(built.deco, scans.flatMap((s) => s.decos));
+  const atomic = splice(built.atomic, scans.flatMap((s) => s.atomicRanges));
+  const hiddenSet = splice(built.hiddenSet, scans.flatMap((s) => s.hiddenRanges));
+  const tokenSet = splice(built.tokenSet, scans.flatMap((s) => s.tokenRanges));
+  const gapSet = splice(built.gapSet, scans.flatMap((s) => s.gapRanges));
+  const blockedSet = splice(built.blockedSet, scans.flatMap((s) => s.blockedRanges));
+  const startSet = splice(built.startSet, scans.flatMap((s) => s.startRanges));
+  const emptyLineSet = splice(built.emptyLineSet, scans.flatMap((s) => s.emptyLineRanges));
+  const cellSet = splice(built.cellSet, scans.flatMap((s) => s.cellRanges));
+
+  const before = list[0].fromA;
+  const markScanned = (/** @type {number} */ pos) => regions.some((r) => pos >= r.oldFrom && pos < r.oldTo);
+  const pointScanned = (/** @type {number} */ pos) => regions.some((r) => pos > r.oldFrom && pos < r.oldTo);
+  /** @type {Mark[]} */
+  const marks = [];
+  for (const m of built.marks) {
+    if (markScanned(m.openFrom)) continue;
+    marks.push(
+      m.closeTo <= before
+        ? m
+        : { ...m, openFrom: changes.mapPos(m.openFrom), openTo: changes.mapPos(m.openTo), closeFrom: changes.mapPos(m.closeFrom), closeTo: changes.mapPos(m.closeTo) },
+    );
+  }
+  for (const s of scans) marks.push(...s.marks);
+  marks.sort((a, b) => a.closeFrom - b.closeFrom);
+
+  /** @type {Checkpoint[]} */
+  const checkpoints = [];
+  for (const cp of cps) {
+    if (pointScanned(cp.pos)) continue;
+    checkpoints.push(cp.pos < before ? cp : { ...cp, pos: changes.mapPos(cp.pos) });
+  }
+  for (const s of scans) checkpoints.push(...s.checkpoints);
+  checkpoints.sort((a, b) => a.pos - b.pos);
+
+  const nextBuilt = makeBuilt({
+    deco,
+    atomic,
+    hiddenSet,
+    tokenSet,
+    gapSet,
+    blockedSet,
+    startSet,
+    emptyLineSet,
+    cellSet,
+    marks,
+    root: { from: built.root.from, to: end },
+    regions,
+    prevId: built.id,
+  });
+  return { built: nextBuilt, checkpoints, spots: false, spotsRef: prev.spotsRef, close: { from: end, to: closeTo }, doc };
+}
+
+// O(log n) RangeSet query helpers on Built.
+/** @param {Built} built @param {number} p @returns {Hidden | null} */
+function aroundHidden(built, p) {
+  /** @type {Hidden | null} */
+  let found = null;
+  built.hiddenSet.between(p, p, (from, to, v) => {
+    if (from < p && p < to) {
+      const d = v.spec.data;
+      found = { from, to, kind: d.kind, shows: d.shows, ...(d.elementLead !== undefined ? { element: { from: from - d.elementLead, to } } : {}) };
+      return false;
+    }
+  });
+  return found;
+}
+/** @param {Built} built @param {number} p @returns {Hidden | null} */
+function startingHidden(built, p) {
+  /** @type {Hidden | null} */
+  let found = null;
+  built.hiddenSet.between(p, p, (from, to, v) => {
+    if (from === p && to > p) {
+      const d = v.spec.data;
+      found = { from, to, kind: d.kind, shows: d.shows, ...(d.elementLead !== undefined ? { element: { from: from - d.elementLead, to } } : {}) };
+      return false;
+    }
+  });
+  return found;
+}
+/** @param {Built} built @param {number} p @returns {Hidden | null} */
+function endingHidden(built, p) {
+  /** @type {Hidden | null} */
+  let found = null;
+  built.hiddenSet.between(p, p, (from, to, v) => {
+    if (to === p && from < p) {
+      const d = v.spec.data;
+      found = { from, to, kind: d.kind, shows: d.shows, ...(d.elementLead !== undefined ? { element: { from: from - d.elementLead, to } } : {}) };
+      return false;
+    }
+  });
+  return found;
+}
+/** @param {Built} built @param {number} p @returns {Token | null} */
+function aroundToken(built, p) {
+  /** @type {Token | null} */
+  let found = null;
+  built.tokenSet.between(p, p, (from, to, v) => {
+    if (from < p && p < to) {
+      found = { kind: v.spec.data.kind, name: v.spec.data.name, from, to };
+      return false;
+    }
+  });
+  return found;
+}
+/** All tokens intersecting [from, to). @param {Built} built @param {number} from @param {number} to @returns {Token[]} */
+function tokensIn(built, from, to) {
+  /** @type {Token[]} */
+  const out = [];
+  if (to <= from) return out;
+  built.tokenSet.between(from, to, (f, t, v) => {
+    if (t > from && f < to) out.push({ kind: v.spec.data.kind, name: v.spec.data.name, from: f, to: t });
+  });
+  return out;
+}
+/** Last non-quiet token ending at or before `p`, and first non-quiet token starting at or after `p`. @param {Built} built @param {number} p */
+function neighborTokens(built, p) {
+  const quiet = (/** @type {string} */ k) => k === "comment" || k === "pi";
+  /** @type {Token | null} */
+  let prev = null;
+  const lo = Math.max(0, p - 4096);
+  built.tokenSet.between(lo, p, (f, t, v) => {
+    if (t <= p && !quiet(v.spec.data.kind)) prev = { kind: v.spec.data.kind, name: v.spec.data.name, from: f, to: t };
+  });
+  if (!prev && lo > 0) {
+    built.tokenSet.between(0, lo, (f, t, v) => {
+      if (t <= p && !quiet(v.spec.data.kind)) prev = { kind: v.spec.data.kind, name: v.spec.data.name, from: f, to: t };
+    });
+  }
+  /** @type {Token | null} */
+  let next = null;
+  for (const it = built.tokenSet.iter(p); it.value; it.next()) {
+    if (it.from >= p && !quiet(it.value.spec.data.kind)) {
+      next = { kind: it.value.spec.data.kind, name: it.value.spec.data.name, from: it.from, to: it.to };
+      break;
+    }
+  }
+  return { prev, next };
+}
+/** Gap strictly containing `p`, or null. @param {Built} built @param {number} p @returns {{ from: number, to: number, wall: boolean, end?: boolean } | null} */
+function aroundGap(built, p) {
+  /** @type {{ from: number, to: number, wall: boolean, end?: boolean } | null} */
+  let found = null;
+  built.gapSet.between(p, p, (from, to, v) => {
+    if (from < p && p < to) {
+      found = { from, to, wall: v.spec.data.wall, end: v.spec.data.end };
+      return false;
+    }
+  });
+  return found;
+}
+/** Gap containing `x` (from <= x < to), with its tags. @param {Built} built @param {number} x @returns {Gap | null} */
+function gapAt(built, x) {
+  /** @type {{ from: number, to: number, wall: boolean, end?: boolean } | null} */
+  let found = null;
+  built.gapSet.between(x, x, (from, to, v) => {
+    if (from <= x && x < to) {
+      found = { from, to, wall: v.spec.data.wall, end: v.spec.data.end };
+      return false;
+    }
+  });
+  if (!found) return null;
+  const g = /** @type {{ from: number, to: number, wall: boolean, end?: boolean }} */ (found);
+  const tags = tokensIn(built, g.from, g.to).filter((tok) => tok.kind === "start" || tok.kind === "end" || tok.kind === "empty");
+  return { ...g, tags };
+}
 
 /** The place behind the hidden markup that starts at `p`. @param {Built} built @param {number} p */
 function behindMarkup(built, p) {
   let at = p;
-  for (let h = startingAt(built.hidden, at); h?.kind === "markup"; h = startingAt(built.hidden, at)) at = h.to;
+  for (let h = startingHidden(built, at); h?.kind === "markup"; h = startingHidden(built, at)) at = h.to;
   return at;
 }
 
@@ -1029,8 +1630,7 @@ function firstText(built, doc, p) {
   const root = /** @type {{ from: number, to: number }} */ (built.root);
   let at = p;
   for (;;) {
-    // Where the shown part holds no text at all, one hidden range runs over it.
-    const h = startingAt(built.hidden, at) ?? around(built.hidden, at);
+    const h = startingHidden(built, at) ?? aroundHidden(built, at);
     if (h?.kind === "markup" && !h.element) at = h.to;
     else if (!h && at < root.to && doc.sliceString(at, at + 1) === "\n") at++;
     else break;
@@ -1039,15 +1639,15 @@ function firstText(built, doc, p) {
 }
 
 /**
- * The end of the last visible text, before the hidden markup and kept line
- * breaks that close the shown part, or -1 where it has none.
+ * The end of the last visible text, before hidden markup and kept line breaks
+ * that close the shown part, or -1 where it has none.
  * @param {Built} built @param {EditorState["doc"]} doc
  */
 function lastText(built, doc) {
   const root = /** @type {{ from: number, to: number }} */ (built.root);
   let at = root.to;
   for (;;) {
-    const h = endingAt(built.hidden, at) ?? around(built.hidden, at);
+    const h = endingHidden(built, at) ?? aroundHidden(built, at);
     if (h?.kind === "markup" && !h.element) at = h.from;
     else if (h?.element) return h.from;
     else if (!h && at > root.from && doc.sliceString(at - 1, at) === "\n") at--;
@@ -1056,18 +1656,15 @@ function lastText(built, doc) {
   return at > root.from ? at : -1;
 }
 
-/**
- * Whether [from, to) holds anything the view draws as text: a character
- * outside hidden markup and delimiters, a reference, a badge or a CDATA section.
- * @param {Built} built @param {number} from @param {number} to
- */
+/** Whether [from, to) holds anything the view draws as text. @param {Built} built @param {number} from @param {number} to */
 function visibleIn(built, from, to) {
   let hiddenLength = 0;
-  for (let i = firstEndingAfter(built.hidden, from); i < built.hidden.length && built.hidden[i].from < to; i++) {
-    const h = built.hidden[i];
-    // What is drawn as a space, a line or a box is seen.
-    if ((h.kind === "markup" || h.kind === "delimiter") && !h.shows) hiddenLength += Math.min(h.to, to) - Math.max(h.from, from);
-  }
+  built.hiddenSet.between(from, to, (f, t, v) => {
+    const d = v.spec.data;
+    if (t > from && f < to && (d.kind === "markup" || d.kind === "delimiter") && !d.shows) {
+      hiddenLength += Math.min(t, to) - Math.max(f, from);
+    }
+  });
   return hiddenLength < to - from;
 }
 
@@ -1075,51 +1672,38 @@ function visibleIn(built, from, to) {
 function drawnBetween(built, doc, a, b) {
   let out = "";
   let at = a;
-  for (let i = firstEndingAfter(built.hidden, a); i < built.hidden.length && built.hidden[i].from < b; i++) {
-    const h = built.hidden[i];
-    if (h.from > at) out += doc.sliceString(at, h.from);
-    out += h.shows;
-    at = Math.max(at, h.to);
+  for (const it = built.hiddenSet.iter(a); it.value && it.from < b; it.next()) {
+    if (it.to <= a) continue;
+    if (it.from > at) out += doc.sliceString(at, it.from);
+    out += it.value.spec.data.shows;
+    at = Math.max(at, it.to);
   }
   return b > at ? out + doc.sliceString(at, b) : out;
 }
 
-/**
- * Where text can stand for a place `p` inside a wall, the run between two
- * paragraphs or around a page break, whose inside lies in elements without
- * text of their own: on the line of the text before the wall, its end; on a
- * line the wall draws, the text next to it in reading direction, after the
- * wall or for `dir` < 0 before it. -1 where `p` lies in no wall.
- * @param {Built} built @param {EditorState["doc"]} doc @param {number} p @param {number} dir
- */
+/** Where text can stand for a place `p` inside a wall, or -1. @param {Built} built @param {EditorState["doc"]} doc @param {number} p @param {number} dir */
 function wallPlace(built, doc, p, dir) {
-  const g = around(built.gaps, p);
+  const g = aroundGap(built, p);
   if (!g?.wall) return -1;
-  if (dir < 0 || !/[\n]/.test(drawnBetween(built, doc, g.from, p))) return g.from;
+  if (dir < 0 || !/[\n\uE000]/.test(drawnBetween(built, doc, g.from, p))) return g.from;
   return g.to;
 }
 
-/** A tag as it is named in a refusal. @param {Token} t */
+/** A tag as it is named in a non-word refusal. @param {Token} t */
 const tagName = (t) => (t.kind === "end" ? `</${t.name}>` : t.kind === "empty" ? `<${t.name}/>` : `<${t.name}>`);
 
 /** @type {WeakMap<Built, string>} */
 const drawnCache = new WeakMap();
-/**
- * What the view draws of a document, as one string: the characters outside
- * hidden ranges and what each widget shows. Two documents the view draws the
- * same give the same string, whatever their source; spacing of blocks and
- * marks of a passage are not part of it, so a change that only they would
- * show counts as unseen.
- * @param {Built} built @param {EditorState["doc"]} doc
- */
+/** What the view draws of a document, as one string. @param {Built} built @param {EditorState["doc"]} doc */
 function drawnText(built, doc) {
   let drawn = drawnCache.get(built);
   if (drawn === undefined) {
     const parts = [];
     let at = 0;
-    for (const h of built.hidden) {
-      parts.push(doc.sliceString(at, h.from), h.shows);
-      at = h.to;
+    for (const it = built.hiddenSet.iter(0); it.value; it.next()) {
+      if (it.from < at) continue;
+      parts.push(doc.sliceString(at, it.from), it.value.spec.data.shows);
+      at = it.to;
     }
     parts.push(doc.sliceString(at));
     drawn = parts.join("");
@@ -1129,118 +1713,155 @@ function drawnText(built, doc) {
 }
 
 /**
- * The source places drawn at the same spot as `p`: the run [a, b] that hidden
- * ranges drawn as nothing join, such as tags and source indentation.
- * @param {Built} built @param {number} p
+ * Whether what the view draws changed between `before` and `after`.
+ * When `after` came from an incremental update of `before`, compares only the
+ * rescanned regions in O(edit) instead of building two full-document strings.
+ * @param {Built} before @param {EditorState["doc"]} beforeDoc @param {Built} after @param {EditorState["doc"]} afterDoc
  */
+function drawnChanged(before, beforeDoc, after, afterDoc) {
+  if (after.prevId === before.id && after.regions) {
+    return after.regions.some((r) => drawnBetween(before, beforeDoc, r.oldFrom, r.oldTo) !== drawnBetween(after, afterDoc, r.newFrom, r.newTo));
+  }
+  return drawnText(before, beforeDoc) !== drawnText(after, afterDoc);
+}
+
+/** The source places drawn at the same spot as `p`. @param {Built} built @param {number} p */
 function spotAround(built, p) {
   let a = p;
   let b = p;
-  for (let h = endingAt(built.hidden, a); h && !h.shows; h = endingAt(built.hidden, a)) a = h.from;
-  for (let h = startingAt(built.hidden, b); h && !h.shows; h = startingAt(built.hidden, b)) b = h.to;
+  for (let h = endingHidden(built, a); h && !h.shows; h = endingHidden(built, a)) a = h.from;
+  for (let h = startingHidden(built, b); h && !h.shows; h = startingHidden(built, b)) b = h.to;
   return { a, b };
 }
 
 /** Whether a drawn line starts at `a`, behind a kept line break or a block break. @param {Built} built @param {EditorState["doc"]} doc @param {number} a */
 function opensLine(built, doc, a) {
-  const h = endingAt(built.hidden, a);
+  const h = endingHidden(built, a);
   return h ? h.shows === "\n" : doc.sliceString(a - 1, a) === "\n";
 }
 
 /** Whether `p` lies in the content of a cell, its tags excluded. @param {Built} built @param {number} p */
-const inCell = (built, p) => built.cells.some((c) => p >= c.from && p <= c.to);
+function inCell(built, p) {
+  let hit = false;
+  built.cellSet.between(p, p, (from, to) => {
+    if (p >= from && p <= to) {
+      hit = true;
+      return false;
+    }
+  });
+  return hit;
+}
 
-/** The drawn empty line that contains `p`, or null. @param {Built} built @param {number} p */
-const emptyLineAt = (built, p) => built.emptyLines.find((e) => p >= e.from && p <= e.to) ?? null;
+/** The drawn empty line that contains `p`, or null. @param {Built} built @param {number} p @returns {EmptyLine | null} */
+function emptyLineAt(built, p) {
+  /** @type {EmptyLine | null} */
+  let found = null;
+  built.emptyLineSet.between(p, p, (from, to, v) => {
+    if (p >= from && p <= to) {
+      found = { from, to, at: from + v.spec.data.atDelta };
+      return false;
+    }
+  });
+  return found;
+}
 
-/** The first place where text can stand: a leading empty line before the first visible text, else the first visible text. @param {Built} built @param {EditorState["doc"]} doc */
+/** First drawn empty line, or null. @param {Built} built @returns {EmptyLine | null} */
+function firstEmptyLine(built) {
+  const it = built.emptyLineSet.iter(0);
+  return it.value ? { from: it.from, to: it.to, at: it.from + it.value.spec.data.atDelta } : null;
+}
+
+/** Last drawn empty line, or null. @param {Built} built @returns {EmptyLine | null} */
+function lastEmptyLine(built) {
+  if (!built.emptyLineSet.size) return null;
+  /** @type {EmptyLine | null} */
+  let last = null;
+  built.emptyLineSet.between(0, 1e12, (from, to, v) => {
+    last = { from, to, at: from + v.spec.data.atDelta };
+  });
+  return last;
+}
+
+/** The first place where text can stand. @param {Built} built @param {EditorState["doc"]} doc */
 function startPos(built, doc) {
   const first = firstText(built, doc, /** @type {{ from: number, to: number }} */ (built.root).from);
-  // Without text the place in an empty block is the only one, where there is one.
-  if (first < 0) return built.emptyLines[0]?.at ?? -1;
-  const leading = built.emptyLines[0];
+  if (first < 0) return firstEmptyLine(built)?.at ?? -1;
+  const leading = firstEmptyLine(built);
   return leading && leading.at < first ? leading.at : first;
 }
 
-/** The last place where text can stand: the end of the last visible text, or a trailing empty line behind it. @param {Built} built @param {EditorState["doc"]} doc */
+/** The last place where text can stand. @param {Built} built @param {EditorState["doc"]} doc */
 function endPos(built, doc) {
   const last = lastText(built, doc);
-  const trailing = built.emptyLines.at(-1);
+  const trailing = lastEmptyLine(built);
   return trailing && trailing.at > last ? trailing.at : last;
 }
 
 /**
- * The one place the caret rests on for the spot of `p`: at the first visible
- * text anywhere before it and at the end of the last one anywhere behind it;
- * behind the hidden markup at the start of a drawn line, where typing starts
- * the line and Backspace takes its line break; in front of it everywhere
- * else, where Backspace takes the character drawn before. Inside a wall it
- * rests where text can stand (wallPlace), on a drawn empty line right behind
- * its line break, and before the box of an empty mark inside the mark.
- * @param {Built} built @param {EditorState["doc"]} doc @param {number} p @param {number} [dir]
+ * The one place the caret rests on for the spot of `p`.
+ * With `allowBeforeFirst` (under `config.words`), a position strictly before
+ * the first word (such as ArrowUp onto a page/column divider or Ctrl+Home)
+ * rests outside any word instead of clamping into the first word.
+ * @param {Built} built @param {EditorState["doc"]} doc @param {number} p @param {number} [dir] @param {boolean} [allowBeforeFirst]
  */
-function restPlace(built, doc, p, dir = 1) {
+function restPlace(built, doc, p, dir = 1, allowBeforeFirst = false) {
   const root = built.root;
   if (!root) return p;
   const first = startPos(built, doc);
   if (first < 0) return p;
   const empty = emptyLineAt(built, p);
   if (empty) return empty.at;
-  if (p <= first) return first;
+  if (p < first) {
+    if (allowBeforeFirst && spotAround(built, p).b < first) return p;
+    return first;
+  }
+  if (p === first) return first;
   const last = endPos(built, doc);
   if (p >= last) return last;
   const wall = wallPlace(built, doc, p, dir);
   if (wall >= 0) return wall;
-  const h = around(built.hidden, p);
+  const h = aroundHidden(built, p);
   const { a, b } = spotAround(built, h ? (h.shows ? h.to : h.from) : p);
-  if (startingAt(built.hidden, b)?.element) return b;
+  if (startingHidden(built, b)?.element) return b;
   if (a === b || !opensLine(built, doc, a)) return a;
-  // At the start of a line behind the markup, but in front of the delimiter of an open spot, so typed text stays outside it.
   let at = a;
-  for (let h = startingAt(built.hidden, at); h && at < b && h.kind === "markup"; h = startingAt(built.hidden, at)) at = h.to;
+  for (let cur = startingHidden(built, at); cur && at < b && cur.kind === "markup"; cur = startingHidden(built, at)) at = cur.to;
   return at;
 }
-
-/** @type {WeakMap<Built, import("./words.js").Model>} */
-const models = new WeakMap();
-/** The word model of the shown part, read from the tokens of the build. @param {Built} built @param {TextViewConfig} config @param {EditorState["doc"]} doc */
-function modelOf(built, config, doc) {
-  let model = models.get(built);
-  if (!model) {
-    model = wordModel(doc.toString(), built.tokens, /** @type {import("./words.js").WordsConfig} */ (config.words), { lineBreak: config.lineBreak, blocks: wordBlocks(config) });
-    models.set(built, model);
-  }
-  return model;
-}
-/** The tokens of a source string, as the word model reads the state after an edit. @param {string} text */
-const tokensOf = (text) => scan(text).tokens;
 
 /**
  * Where text typed at `p` goes under the word model: into the word or
  * punctuation mark whose content holds `p`, else into the one whose text
- * begins behind the hidden markup at `p`, as the caret before a word on
- * screen stands in front of its start tag.
- * @param {Built} built @param {TextViewConfig} config @param {EditorState["doc"]} doc @param {number} p
+ * begins behind the hidden markup at `p`.
+ * @param {Built} built @param {TextViewConfig} config @param {"lines" | "flow"} layout @param {EditorState["doc"]} doc @param {number} p
  */
-function wordPlace(built, config, doc, p) {
-  const model = modelOf(built, config, doc);
-  if (unitAt(model, p)) return p;
+function wordPlace(built, config, layout, doc, p) {
+  const view = wordView(config, layout);
+  const wc = /** @type {import("./words.js").WordsConfig} */ (config.words);
+  if (unitAround(doc, p, wc, view)) return p;
   const q = behindMarkup(built, p);
-  const u = unitAt(model, q);
+  const u = unitAround(doc, q, wc, view);
   return u && q <= u.textFrom ? q : p;
 }
 
 /**
  * An empty element as the view writes it: self-closing, or with `writeEmpty`
- * "as-file" in the form the shown part writes that element in, with an end
- * tag where its first occurrence has one.
+ * "as-file" in the form the shown part writes that element in.
  * @param {TextViewConfig} config @param {Built | null} built @param {string} name
  */
 function emptyElement(config, built, name) {
   if (config.writeEmpty === "as-file" && built) {
-    const i = built.tokens.findIndex((tok) => tok.name === name && (tok.kind === "start" || tok.kind === "empty"));
-    const next = built.tokens[i + 1];
-    if (i >= 0 && built.tokens[i].kind === "start" && next?.kind === "end" && next.name === name && next.from === built.tokens[i].to) return `<${name}></${name}>`;
+    for (const it = built.tokenSet.iter(0); it.value; it.next()) {
+      const d = it.value.spec.data;
+      if (d.name !== name || (d.kind !== "start" && d.kind !== "empty")) continue;
+      if (d.kind === "empty") break;
+      const openTo = it.to;
+      it.next();
+      if (it.value && it.value.spec.data.kind === "end" && it.value.spec.data.name === name && it.from === openTo) {
+        return `<${name}></${name}>`;
+      }
+      break;
+    }
   }
   return `<${name}/>`;
 }
@@ -1248,11 +1869,7 @@ function emptyElement(config, built, name) {
 /** Whether the units at `i - 1` and `i` are the two halves of one character. @param {EditorState["doc"]} doc @param {number} i */
 const pairAt = (doc, i) => /^[\uD800-\uDBFF][\uDC00-\uDFFF]$/.test(doc.sliceString(i - 1, i + 1));
 
-/**
- * The place an arrow key reaches from the spot of `pos` in direction `dir`:
- * past the one drawn thing beside the spot, or the end of the text it stands at.
- * @param {Built} built @param {EditorState["doc"]} doc @param {number} pos @param {number} dir
- */
+/** The place an arrow key reaches from the spot of `pos` in direction `dir`. @param {Built} built @param {EditorState["doc"]} doc @param {number} pos @param {number} dir */
 function beyond(built, doc, pos, dir) {
   const root = built.root;
   if (!root) return pos;
@@ -1265,73 +1882,53 @@ function beyond(built, doc, pos, dir) {
     const q = pairAt(doc, a - 1) ? a - 2 : a - 1;
     const empty = emptyLineAt(built, q);
     if (empty) return empty.at;
-    // A wall is passed in one step, from the text after it to the text before it.
-    const wall = around(built.gaps, q);
+    const wall = aroundGap(built, q);
     if (wall?.wall) return wall.from;
-    const h = around(built.hidden, q);
+    const h = aroundHidden(built, q);
     return restPlace(built, doc, h ? h.from : q, dir);
   }
   if (b >= last) return last;
   const q = pairAt(doc, b + 1) ? b + 2 : b + 1;
   const empty = emptyLineAt(built, q);
   if (empty) return empty.at;
-  const wall = around(built.gaps, q);
+  const wall = aroundGap(built, q);
   if (wall?.wall) return wall.end ? last : wall.to;
-  const h = around(built.hidden, q);
+  const h = aroundHidden(built, q);
   return restPlace(built, doc, h ? h.to : q, dir);
 }
 
 /** Whether the spot of `p` opens a paragraph, a block or a page on screen. @param {Built} built @param {number} p */
 function opensBlock(built, p) {
   const { a } = spotAround(built, p);
-  const { starts } = built;
-  let lo = 0;
-  let hi = starts.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    if (starts[mid] < a) lo = mid + 1;
-    else hi = mid;
-  }
-  return starts[lo] === a;
+  let hit = false;
+  built.startSet.between(a, a, (from) => {
+    if (from === a) {
+      hit = true;
+      return false;
+    }
+  });
+  return hit;
 }
 
-/**
- * The source of a drawn line break around [from, to): the line break elements
- * of the hidden run it stands in, each with the source line end and
- * indentation directly before it, or null where the run has none, as between
- * two blocks.
- * @param {Built} built @param {TextViewConfig} config @param {EditorState["doc"]} doc @param {number} from @param {number} to
- */
+/** The source of a drawn line break around [from, to), or null. @param {Built} built @param {TextViewConfig} config @param {EditorState["doc"]} doc @param {number} from @param {number} to */
 function lineBreakAt(built, config, doc, from, to) {
   const start = spotAround(built, from).a;
   const end = spotAround(built, to).b;
   const found = [];
-  for (let i = firstEndingAfter(built.tokens, start); i < built.tokens.length && built.tokens[i].from < end; i++) {
-    const t = built.tokens[i];
-    if (t.kind !== "empty" || t.name !== config.lineBreak || t.from < start || t.to > end) continue;
-    // With the source line end before it, so that no drawn space after it turns into indentation.
-    const before = /(?:\r?\n[ \t]*)+$/.exec(doc.sliceString(Math.max(start, t.from - 200), t.from))?.[0] ?? "";
-    found.push({ from: t.from - before.length, to: t.to });
+  for (const tok of tokensIn(built, start, end)) {
+    if (tok.kind !== "empty" || tok.name !== config.lineBreak || tok.from < start || tok.to > end) continue;
+    const before = /(?:\r?\n[ \t]*)+$/.exec(doc.sliceString(Math.max(start, tok.from - 200), tok.from))?.[0] ?? "";
+    found.push({ from: tok.from - before.length, to: tok.to });
   }
   return found.length ? found : null;
 }
 
-/**
- * The source a key removes for a space or a line drawn for the gap around
- * `x` between two pieces of text: its line ends, indentation and line break
- * elements, with any other tag in it kept, so that the two pieces join; in
- * the lines layout with several line breaks, the one beside the caret with
- * the white space before it. In a wall, where a paragraph or page starts,
- * only the line break beside the caret with the line end before it, and
- * null where it holds none there.
- * @param {Built} built @param {TextViewConfig} config @param {EditorState["doc"]} doc @param {number} x @param {number} head @param {boolean} back @param {"lines" | "flow"} layout
- */
+/** The source a key removes for a space or a line drawn for the gap around `x`. @param {Built} built @param {TextViewConfig} config @param {EditorState["doc"]} doc @param {number} x @param {number} head @param {boolean} back @param {"lines" | "flow"} layout */
 function breakSource(built, config, doc, x, head, back, layout) {
-  const g = built.gaps[firstEndingAfter(built.gaps, x)];
-  if (!g || g.from > x) return null;
+  const g = gapAt(built, x);
+  if (!g) return null;
   const breaks = g.tags.filter((t) => t.name === config.lineBreak && t.kind !== "end");
   if (g.wall) {
-    // Beside a paragraph or a page the line break next to the caret goes, with the source line end before it, never across a block or page tag.
     const t = back ? breaks.findLast((b) => b.to <= head) : breaks.find((b) => b.from >= head);
     if (!t) return null;
     const lo = back ? t.to : head;
@@ -1359,22 +1956,13 @@ function breakSource(built, config, doc, x, head, back, layout) {
   return ranges;
 }
 
-/**
- * The thing drawn beside the caret at `head` on the side Backspace (`back`)
- * or Delete works on, past the hidden source of its spot, and the source a
- * key removes for it: a character, a widget with its source, an empty mark
- * whole, or for a drawn line break or space the source it stands for
- * (breakSource), none where it has none.
- * @param {Built} built @param {TextViewConfig} config @param {EditorState["doc"]} doc @param {number} head @param {boolean} back @param {"lines" | "flow"} layout
- * @returns {{ lineBreak: boolean, ranges: { from: number, to: number }[] | null }}
- */
+/** The thing drawn beside the caret at `head` on the side Backspace or Delete works on. @param {Built} built @param {TextViewConfig} config @param {EditorState["doc"]} doc @param {number} head @param {boolean} back @param {"lines" | "flow"} layout */
 function drawnBeside(built, config, doc, head, back, layout) {
-  // In the box of an empty mark both keys remove the mark.
-  const box = startingAt(built.hidden, head);
+  const box = startingHidden(built, head);
   if (box?.element) return { lineBreak: true, ranges: [box.element] };
   const { a, b } = spotAround(built, head);
   const p = back ? a : b;
-  const h = back ? endingAt(built.hidden, p) : startingAt(built.hidden, p);
+  const h = back ? endingHidden(built, p) : startingHidden(built, p);
   if (h?.element) return { lineBreak: true, ranges: [h.element] };
   if (h && h.kind === "markup" && (h.shows === "\n" || h.shows === " ")) {
     return { lineBreak: true, ranges: breakSource(built, config, doc, h.from, head, back, layout) ?? (h.shows === "\n" ? lineBreakAt(built, config, doc, h.from, h.to) : [{ from: h.from, to: h.to }]) };
@@ -1386,28 +1974,30 @@ function drawnBeside(built, config, doc, head, back, layout) {
   return { lineBreak: false, ranges: [back ? { from: pairAt(doc, p - 1) ? p - 2 : p - 1, to: p } : { from: p, to: pairAt(doc, p + 1) ? p + 2 : p + 1 }] };
 }
 
-/** What a dragged passage [from, to) holds besides text, as a refusal names it. @param {Built} built @param {TextViewConfig} config @param {EditorState["doc"]} doc @param {number} from @param {number} to */
+/** What a dragged passage [from, to) holds besides text, in plain human labels (never raw tags). @param {Built} built @param {TextViewConfig} config @param {EditorState["doc"]} doc @param {number} from @param {number} to */
 function heldIn(built, config, doc, from, to) {
   /** @type {{ at: number, item: string }[]} */
   const found = [];
   /** @type {string[]} */
   const opened = [];
-  for (let i = firstEndingAfter(built.tokens, from); i < built.tokens.length && built.tokens[i].from < to; i++) {
-    const t = built.tokens[i];
-    if (t.kind === "end" && opened.includes(t.name)) continue;
-    if (t.kind === "start") opened.push(t.name);
+  for (const tok of tokensIn(built, from, to)) {
+    if (tok.kind === "end" && opened.includes(tok.name)) continue;
+    if (tok.kind === "start") opened.push(tok.name);
     const item =
-      t.kind === "comment" || t.kind === "cdata" || t.kind === "pi" ? quietName(t.kind)
-      : t.name === config.lineBreak ? say("textview.heldLineBreak", { tag: tagName(t) })
-      : t.name === config.pageBreak ? say("textview.heldPageBreak", { tag: tagName(t) })
-      : isDivider(config, t.name) ? say("textview.heldColumnBreak", { tag: tagName(t) })
-      : say("textview.heldMarkup", { tag: tagName(t) });
-    found.push({ at: t.from, item });
+      tok.kind === "comment" || tok.kind === "cdata" || tok.kind === "pi" ? quietName(tok.kind)
+      : tok.name === config.lineBreak ? say("textview.heldLineBreak")
+      : tok.name === config.pageBreak ? say("textview.heldPageBreak")
+      : isDivider(config, tok.name) ? say("textview.heldColumnBreak")
+      : isWordElement(config, tok.name) ? say("textview.heldWord")
+      : isMark(config, tok.name) && config.marks?.[tok.name] ? say("textview.heldMark", { label: markName(config, tok.name) })
+      : say("textview.heldMarkup");
+    found.push({ at: tok.from, item });
   }
-  for (let i = firstEndingAfter(built.hidden, from); i < built.hidden.length && built.hidden[i].from < to; i++) {
-    const h = built.hidden[i];
-    if (h.kind === "reference") found.push({ at: h.from, item: t("textview.heldReference", { reference: doc.sliceString(h.from, h.to) }) });
-  }
+  built.hiddenSet.between(from, to, (f, t, v) => {
+    if (t > from && f < to && v.spec.data.kind === "reference") {
+      found.push({ at: f, item: say("textview.heldReference", { reference: doc.sliceString(f, t) }) });
+    }
+  });
   return [...new Set(found.sort((x, y) => x.at - y.at).map((f) => f.item))];
 }
 
@@ -1416,25 +2006,15 @@ function removedSource(built, ranges) {
   /** @type {string[]} */
   const names = [];
   for (const { from, to } of ranges) {
-    for (let i = firstEndingAfter(built.tokens, from); i < built.tokens.length && built.tokens[i].from < to; i++) {
-      const t = built.tokens[i];
-      if (t.kind !== "end" && t.from >= from && t.to <= to && !names.includes(tagName(t))) names.push(tagName(t));
+    for (const tok of tokensIn(built, from, to)) {
+      if (tok.kind !== "end" && tok.from >= from && tok.to <= to && !names.includes(tagName(tok))) names.push(tagName(tok));
     }
   }
   if (!names.length) return t("textview.onlySpace");
   return names.length === 1 ? t("textview.theElement", { name: names[0] }) : t("textview.theElements", { names: listed(names) });
 }
 
-/**
- * Where the view writes an insertion asked for at `p`, or the reason it
- * writes none. Anywhere before the first visible text it goes to that text
- * and anywhere behind the last one to its end; at the start of a line it goes
- * behind the hidden markup, where the person sees the caret; at the visual
- * end of a line it goes before hidden markup that closes the line, to the
- * line it is seen on. The caller checks the place it gets.
- * @param {Built} built @param {EditorState["doc"]} doc @param {number} p
- * @returns {number | string}
- */
+/** Where the view writes an insertion asked for at `p`, or the reason it writes none. @param {Built} built @param {EditorState["doc"]} doc @param {number} p */
 function placeFor(built, doc, p) {
   const root = built.root;
   if (!root) return p;
@@ -1444,20 +2024,18 @@ function placeFor(built, doc, p) {
   const empty = emptyLineAt(built, p);
   if (empty) return empty.at;
   const last = endPos(built, doc);
-  // An insertion never goes into an element that holds no text of its own.
   const wall = wallPlace(built, doc, p, 1);
   if (wall >= 0) return wall;
   let at = p;
   if (doc.lineAt(p).from === p) at = behindMarkup(built, p);
   else if (doc.sliceString(p, p + 1) === "\n") {
-    const h = endingAt(built.hidden, p);
-    // Not on a line the hidden markup fills alone, such as an empty line of an <lb/>.
+    const h = endingHidden(built, p);
     if (h?.kind === "markup" && doc.lineAt(p).from < h.from) at = h.from;
   }
   return Math.min(Math.max(at, first), last);
 }
 
-/** Whether text can stand at `p`: between the first and last text and not inside a wall except on a drawn empty line. @param {Built} built @param {EditorState["doc"]} doc @param {number} p */
+/** Whether text can stand at `p`. @param {Built} built @param {EditorState["doc"]} doc @param {number} p */
 function canWriteAt(built, doc, p) {
   const root = built.root;
   if (!root) return false;
@@ -1468,55 +2046,36 @@ function canWriteAt(built, doc, p) {
   return wallPlace(built, doc, p, 1) < 0;
 }
 
-/**
- * Why nothing may be written at `p`, or "": the place lies outside the shown
- * part, inside a token of the scanner, inside a hidden range or inside an
- * "&" that starts no complete reference. The card wording stands only in the
- * tag of a mark, whose card can be opened.
- * @param {Built} built @param {TextViewConfig} config @param {number} p
- */
+/** Why nothing may be written at `p`, or "". @param {Built} built @param {TextViewConfig} config @param {number} p */
 function placeProblem(built, config, p) {
   const root = built.root;
   if (!root || p < root.from || p > root.to) return TEXT.REFUSED_OUTSIDE;
-  const t = around(built.tokens, p);
-  if (t) {
-    if (t.kind === "comment" || t.kind === "pi" || t.kind === "cdata") return inside(t.kind);
-    return isMark(config, t.name) ? TEXT.REFUSED : markupHere("written", tagName(t));
+  const tok = aroundToken(built, p);
+  if (tok) {
+    if (tok.kind === "comment" || tok.kind === "pi" || tok.kind === "cdata") return inside(tok.kind);
+    return isMark(config, tok.name) ? TEXT.REFUSED : markupHere("written", tagName(tok));
   }
-  // Between two cells, before the first or behind the last of a row, text would stand in the row and in no cell.
-  // Comments and processing instructions between the place and a tag do not count.
-  const quiet = (/** @type {Token | undefined} */ t) => t?.kind === "comment" || t?.kind === "pi";
-  let i = firstEndingAfter(built.tokens, p);
-  let k = i - 1;
-  while (quiet(built.tokens[k])) k--;
-  while (quiet(built.tokens[i])) i++;
-  const prev = built.tokens[k];
-  const next = built.tokens[i];
-  // The box of a cell written as an empty element is where the person meant to write.
+  const { prev, next } = neighborTokens(built, p);
   const closed = [prev, next].find((t) => t?.kind === "empty" && cellTag(config, t));
   if (closed) return closedCell(closed.name);
   if ((prev && cellTag(config, prev) && prev.kind !== "start") || (next && cellTag(config, next) && next.kind !== "end")) return cellBorder("written");
-  const h = around(built.hidden, p);
+  const h = aroundHidden(built, p);
   if (h) return h.kind === "markup" ? sourceHere("written") : inside(h.kind);
-  if (built.blocked.some((b) => b.from < p && (p < b.to || (p === b.to && !b.closed)))) return TEXT.UNWRITABLE;
+  let blockedHit = false;
+  built.blockedSet.between(p, p, (from, to, v) => {
+    if (from < p && (p < to || (p === to && !v.spec.data.closed))) {
+      blockedHit = true;
+      return false;
+    }
+  });
+  if (blockedHit) return TEXT.UNWRITABLE;
   return "";
 }
 
-/**
- * Why [from, to) may not be removed, or "". Nothing is removed that the
- * person cannot see go: an end inside a hidden range, a cut tag, a comment,
- * a CDATA section or a processing instruction, an element the view draws
- * nothing for, and a range of hidden source alone are refused. An element
- * the view draws may go: a line break, a page break, and an element with
- * visible text that is selected whole. `back` says on which side of the
- * caret a keystroke removes, and is null for a selection.
- * @param {Built} built @param {TextViewConfig} config @param {EditorState["doc"]} doc
- * @param {number} from @param {number} to @param {"deleted" | "written"} verb @param {boolean | null} back
- */
+/** Why [from, to) may not be removed, or "". @param {Built} built @param {TextViewConfig} config @param {EditorState["doc"]} doc @param {number} from @param {number} to @param {"deleted" | "written"} verb @param {boolean | null} back @param {boolean} [own] */
 function rangeProblem(built, config, doc, from, to, verb, back, own = false) {
   const root = built.root;
   if (!root || from < root.from || to > root.to) return TEXT.REFUSED_OUTSIDE;
-  // What a keystroke beside the caret says, and whether the arrow key passes it there.
   const passes = back ? firstText(built, doc, root.from) < from : lastText(built, doc) > to;
   const arrow = passes ? ` ${t(back ? "textview.arrowLeft" : "textview.arrowRight")}` : "";
   const beside = (/** @type {string} */ what) => `${nothing("deleted")}: ${t(back ? "textview.before" : "textview.after", { what })}${arrow}${TEXT.SOURCE}`;
@@ -1529,24 +2088,20 @@ function rangeProblem(built, config, doc, from, to, verb, back, own = false) {
   const elements = [];
   /** @type {Token[]} */
   const stack = [];
-  for (let i = firstEndingAfter(built.tokens, from); i < built.tokens.length && built.tokens[i].from < to; i++) {
-    const t = built.tokens[i];
-    if (t.kind === "comment" || t.kind === "cdata" || t.kind === "pi") quiet.push(t);
-    else if (t.from < from || t.to > to) unmatched.push(t);
-    else if (t.kind === "start") stack.push(t);
-    else if (t.kind === "empty") elements.push({ start: t, end: t });
-    else if (t.kind === "end") {
-      if (stack.at(-1)?.name === t.name) elements.push({ start: /** @type {Token} */ (stack.pop()), end: t });
-      else unmatched.push(t);
+  const insideTokens = tokensIn(built, from, to);
+  for (const tok of insideTokens) {
+    if (cellTag(config, tok)) return cellBorder(verb);
+    if (tok.kind === "comment" || tok.kind === "cdata" || tok.kind === "pi") quiet.push(tok);
+    else if (tok.from < from || tok.to > to) unmatched.push(tok);
+    else if (tok.kind === "start") stack.push(tok);
+    else if (tok.kind === "empty") elements.push({ start: tok, end: tok });
+    else if (tok.kind === "end") {
+      if (stack.at(-1)?.name === tok.name) elements.push({ start: /** @type {Token} */ (stack.pop()), end: tok });
+      else unmatched.push(tok);
     }
   }
   unmatched.push(...stack);
-  // The one nearest the caret is named.
-  const nearest = (/** @type {Token[]} */ list) => [...list].sort((a, b) => (back ? b.from - a.from : a.from - b.from))[0];
-  // A cell is neither cut nor removed here, so a row keeps its cells.
-  for (let i = firstEndingAfter(built.tokens, from); i < built.tokens.length && built.tokens[i].from < to; i++) {
-    if (cellTag(config, built.tokens[i])) return cellBorder(verb);
-  }
+  const nearest = (/** @type {Token[]} */ items) => [...items].sort((a, b) => (back ? b.from - a.from : a.from - b.from))[0];
   if (quiet.length) {
     if (back === null) {
       const names = [...new Set(quiet.map((q) => quietName(q.kind)))];
@@ -1559,10 +2114,7 @@ function rangeProblem(built, config, doc, from, to, verb, back, own = false) {
     if (isMark(config, near.name)) return TEXT.REFUSED;
     return back === null ? markupHere(verb, tagName(near)) : beside(t("textview.besideMarkup", { tag: tagName(near) }));
   }
-  // An end in hidden source that is no tag: indentation, a reference, a badge.
-  // The view's own reading of a key (`own`) ends where its white space ends
-  // and never cuts a reference or badge, so it is exempt.
-  if (!own && (around(built.hidden, from) || around(built.hidden, to))) {
+  if (!own && (aroundHidden(built, from) || aroundHidden(built, to))) {
     return back === null ? `${nothing(verb)}: ${t("textview.selectionEndsHidden")}${TEXT.SOURCE}` : sourceHere(verb);
   }
   const drawn = (/** @type {{ start: Token, end: Token }} */ e) =>
@@ -1577,7 +2129,7 @@ function rangeProblem(built, config, doc, from, to, verb, back, own = false) {
   return "";
 }
 
-/** The offset of the first character XML forbids that is not half of a pair; halves are judged on the text that results. @param {string} value */
+/** The offset of the first character XML forbids that is not half of a pair. @param {string} value */
 const forbiddenBesideHalves = (value) => forbiddenAt(value.replace(/[\uD800-\uDFFF]/g, "a"));
 
 /** The code point of a UTF-16 unit as "U+XXXX". @param {number} code */
@@ -1600,43 +2152,128 @@ function loneHalf(doc, i) {
 }
 
 /**
- * The state fields of the text views made so far, one per layout switch, so
- * that drawnQuote finds the one a state holds without a reference to it.
- * @type {Set<StateField<Built>>}
+ * The state fields of the text views made so far, so that drawnQuote finds the
+ * one a state holds without a reference to it.
+ * @type {Set<StateField<Value>>}
  */
 const fields = new Set();
 
 /**
  * What the text view of a state draws for [from, to), as the action menu
- * quotes a selection: text and the characters of references, without badges
- * and page labels, white space as one space; null where the state has no
- * text view, so the XML view quotes the source.
+ * quotes a selection; null where the state has no text view.
  * @param {EditorState} state @param {number} from @param {number} to
  */
 export function drawnQuote(state, from, to) {
   for (const f of fields) {
-    const built = state.field(f, false);
-    if (built) return drawnBetween(built, state.doc, from, to).replace(/\uE000[^\uE000]*\uE000/g, "").replace(/\s+/g, " ").trim();
+    const val = state.field(f, false);
+    if (val) return drawnBetween(val.built, state.doc, from, to).replace(/\uE000[^\uE000]*\uE000/g, "").replace(/\s+/g, " ").trim();
   }
   return null;
 }
 
 /**
- * The text view as an editor extension in one layout, with the functions the
- * application needs to work with it.
+ * The text view as an editor extension in one layout, with `prepare` and
+ * `follow` for caching across XML/text switches and O(edit) updates.
  * @param {TextViewConfig} config @param {TextViewHooks} hooks @param {"lines" | "flow"} layout
  */
 export function textView(config, hooks, layout) {
+  const numbered = layout === "lines" && !!config.lineNumbers;
+  /** @type {BuildContext} */
+  const ctx = {
+    config,
+    hooks,
+    layout,
+    numbered,
+    onPage: (pos) => hooks.onPage(pos),
+    restart: config.lineNumbers?.restartAt ?? [],
+    header: numbered ? config.headerLine : undefined,
+    headerLabel: config.headerLine?.label ?? t("textview.headerLine"),
+    joinMode: !!config.words?.join,
+  };
+  const viewCtx = wordView(config, layout);
+
+  /** Reads open spots without turning a large doc into a string unless `hooks.openWork` needs it. @param {EditorState["doc"]} doc @param {EditorState | null} state */
+  const getSpots = (doc, state) => {
+    if (hooks.refresh) return state ? hooks.openWork("", state) : [];
+    if (hooks.openWork.length === 0) return hooks.openWork("");
+    return hooks.openWork(doc.toString(), state ?? undefined);
+  };
+
+  /** Whether two open-spot lists match without stale decorations (same ref or both empty). @param {readonly any[]} a @param {readonly any[]} b */
+  const sameSpots = (a, b) => a === b || (a.length === 0 && b.length === 0);
+
+  /** Cached latest Value for `prepare`, `follow` and `StateField.create`. @type {Value | null} */
+  let kept = null;
+
+  /** Pre-builds the view for `doc` so switching views can reuse it immediately. @param {EditorState["doc"]} doc @param {EditorState | null} [state] */
+  const prepare = (doc, state = null) => {
+    const spots = hooks.refresh ? (state ? hooks.openWork("", state) : []) : hooks.openWork.length === 0 ? hooks.openWork("") : null;
+    if (kept && kept.doc === doc && (spots ? sameSpots(kept.spotsRef, spots) : true)) return kept;
+    kept = buildDoc(doc, ctx, spots ?? getSpots(doc, state));
+    return kept;
+  };
+
+  /** Incrementally advances a cached text view when edits happen in the XML view. @param {import("../vendor/codemirror/codemirror.js").ChangeSet} changes @param {EditorState["doc"]} beforeDoc @param {EditorState["doc"]} doc */
+  const follow = (changes, beforeDoc, doc) => {
+    if (!kept || kept.doc !== beforeDoc) {
+      kept = null;
+      return;
+    }
+    const next = updateDoc(kept, changes, beforeDoc, doc, ctx);
+    kept = next ?? null;
+  };
+
   const field = StateField.define({
-    create: (state) => build(state, config, hooks, layout),
-    update: (value, tr) => (tr.docChanged || hooks.refresh?.(tr) ? build(tr.state, config, hooks, layout) : value),
-    provide: (f) => [EditorView.decorations.from(f, (v) => v.deco), EditorView.atomicRanges.of((view) => view.state.field(f).atomic)],
+    create: (state) => {
+      const spots = hooks.refresh ? hooks.openWork("", state) : hooks.openWork.length === 0 ? hooks.openWork("") : null;
+      if (kept && kept.doc === state.doc && (spots ? sameSpots(kept.spotsRef, spots) : true)) return kept;
+      kept = buildDoc(state.doc, ctx, spots ?? getSpots(state.doc, state));
+      return kept;
+    },
+    update: (value, tr) => {
+      if (!tr.docChanged && !hooks.refresh?.(tr)) return value;
+      if (hooks.refresh?.(tr)) {
+        kept = buildDoc(tr.state.doc, ctx, hooks.openWork("", tr.state));
+        return kept;
+      }
+      const next = updateDoc(value, tr.changes, tr.startState.doc, tr.state.doc, ctx);
+      if (next) {
+        if (!hooks.refresh && hooks.openWork.length > 0 && next.built.regions?.some((r) => hooks.openWork(tr.state.doc.sliceString(r.newFrom, r.newTo), tr.state).length > 0)) {
+          kept = buildDoc(tr.state.doc, ctx, getSpots(tr.state.doc, tr.state));
+          return kept;
+        }
+        kept = next;
+        return kept;
+      }
+      kept = buildDoc(tr.state.doc, ctx, getSpots(tr.state.doc, tr.state));
+      return kept;
+    },
+    provide: (f) => [EditorView.decorations.from(f, (v) => v.built.deco), EditorView.atomicRanges.of((view) => view.state.field(f).built.atomic)],
   });
   fields.add(field);
 
-  const info = (/** @type {EditorState} */ state) => state.field(field, false) ?? null;
+  const info = (/** @type {EditorState} */ state) => state.field(field, false)?.built ?? null;
   /** Marks the line break Enter places beside a word, which the word model placed already. */
   const wordEnter = StateEffect.define();
+
+  // Throttle identical consecutive refusals within REFUSAL_PAUSE ms; cleared on any accepted edit.
+  let lastRefusal = { message: "", at: -Infinity };
+  let shownRefusal = "";
+  const sayRefusal = (/** @type {string} */ message) => {
+    const now = Date.now();
+    const stillShown = typeof document === "undefined" || (document.getElementById("xml-status")?.textContent?.trim() ?? "") === message;
+    if (message === lastRefusal.message && now - lastRefusal.at < REFUSAL_PAUSE && stillShown) return;
+    lastRefusal = { message, at: now };
+    shownRefusal = message;
+    hooks.onRefuse(message);
+  };
+  const clearRefusal = () => {
+    lastRefusal = { message: "", at: -Infinity };
+    if (!shownRefusal) return;
+    const message = shownRefusal;
+    shownRefusal = "";
+    hooks.onRefuseGone?.(message);
+  };
 
   /** The innermost marked passage around a position. @param {EditorState} state @param {number} pos */
   const markAt = (state, pos) => {
@@ -1651,8 +2288,6 @@ export function textView(config, hooks, layout) {
     return built.marks.filter((m) => m !== mark && m.openFrom <= mark.openFrom && mark.closeTo <= m.closeTo && !(m.openFrom === mark.openFrom && m.closeTo === mark.closeTo && m.openTo >= mark.openTo)).sort((a, b) => b.openTo - a.openTo)[0] ?? null;
   };
 
-  // The arrow keys of the editor, run so that the guard knows a move comes
-  // from one and has to show: a move that stays on the same spot goes on.
   let arrow = 0;
   /** @param {((view: EditorView) => boolean) | undefined} run @param {number} dir */
   const stepping = (run, dir) =>
@@ -1669,62 +2304,77 @@ export function textView(config, hooks, layout) {
   const arrows = defaultKeymap.filter((b) => b.key && Object.hasOwn(DIRECTION, b.key)).map((b) => ({ ...b, run: stepping(b.run, DIRECTION[/** @type {string} */ (b.key)]), shift: stepping(b.shift, DIRECTION[/** @type {string} */ (b.key)]) }));
 
   /**
-   * A selection by pointer or Shift and an arrow key covers whole words: each
-   * end that lies in a word moves to the edge of its element, outward where
-   * the selection holds part of the word's text and past it where it holds
-   * none, the head in the direction it moved, so the word under the pointer is
-   * covered however often a drag moves within it, and an action wraps a single
-   * selected word around its element as it wraps several.
-   * @param {import("../vendor/codemirror/codemirror.js").Transaction} tr @param {Built} built
-   * @param {import("../vendor/codemirror/codemirror.js").SelectionRange} sel @param {import("../vendor/codemirror/codemirror.js").SelectionRange} start
+   * Snaps pointer or keyboard selections to whole words under the word model.
+   * On backward pointer drags (`head < anchor`), snaps `anchor` inside
+   * `[u.from, u.to]` (including `u.textFrom`) to `u.to` and `head` to `u.from`,
+   * preserving backward direction across multi-step moves.
+   * @param {import("../vendor/codemirror/codemirror.js").Transaction} tr
+   * @param {import("../vendor/codemirror/codemirror.js").SelectionRange} sel
+   * @param {import("../vendor/codemirror/codemirror.js").SelectionRange} start
    */
-  const snapped = (tr, built, sel, start) => {
-    const model = modelOf(built, config, tr.startState.doc);
-    // A selection of the empty parts of a contraction beside the text of their word stays, so that their attributes can be reached.
-    const within = model.units.find((x) => x.from < sel.from && sel.to < x.to && x.textFrom >= 0);
-    if (within && ((sel.from >= within.textTo && sel.to <= within.endFrom) || (sel.from >= within.startTo && sel.to <= within.textFrom))) return tr;
+  const snapped = (tr, sel, start) => {
+    const { doc } = tr.startState;
+    const wc = /** @type {import("./words.js").WordsConfig} */ (config.words);
+    const within = unitAround(doc, sel.from, wc, viewCtx, { includeTags: true });
+    if (
+      within &&
+      within.from < sel.from &&
+      sel.to < within.to &&
+      within.textFrom >= 0 &&
+      ((sel.from >= within.textTo && sel.to <= within.endFrom) || (sel.from >= within.startTo && sel.to <= within.textFrom))
+    ) {
+      return tr;
+    }
     const { anchor, head } = sel;
     const forward = head > anchor;
-    const onward = tr.isUserEvent("select.pointer") || head === start.head ? forward : head > start.head;
-    /** The edge for an end of the selection that opens it (`opens`) or closes it. @param {number} pos @param {boolean} opens */
-    const edge = (pos, opens) => {
-      const u = unitAt(model, pos);
-      if (!u || u.textFrom < 0) return pos;
-      return opens ? (pos < u.textTo ? u.from : u.to) : pos > u.textFrom ? u.to : u.from;
-    };
-    // A key moves the head over the hidden tags into the next word, which it then covers whole.
-    const byKey = (/** @type {number} */ pos) => {
-      const u = model.units.find((x) => x.from < pos && pos < x.to);
-      return !u || u.textFrom < 0 ? pos : onward ? u.to : u.from;
-    };
-    const next = { anchor: edge(anchor, forward), head: tr.isUserEvent("select.pointer") ? edge(head, !onward) : byKey(head) };
-    if (next.anchor === anchor && next.head === head) return tr;
-    return [tr, { selection: EditorSelection.range(next.anchor, next.head), sequential: true }];
+    const pointer = tr.isUserEvent("select.pointer");
+    let nextAnchor = anchor;
+    let nextHead = head;
+    if (pointer && !forward) {
+      // Backward pointer drag: preserve an anchor already snapped to a word end on multi-step drags.
+      const continuing = !start.empty && start.head < start.anchor && anchor === start.anchor;
+      if (!continuing) {
+        const ua = unitAround(doc, anchor, wc, viewCtx, { includeTags: true });
+        if (ua && ua.textFrom >= 0 && anchor >= ua.from && anchor <= ua.to) nextAnchor = ua.to;
+      }
+      const uh = unitAround(doc, head, wc, viewCtx, { includeTags: true });
+      if (uh && uh.textFrom >= 0 && head >= uh.from && head < uh.to) nextHead = uh.from;
+    } else {
+      const onward = pointer || head === start.head ? forward : head > start.head;
+      const edge = (/** @type {number} */ pos, /** @type {boolean} */ opens) => {
+        const u = unitAround(doc, pos, wc, viewCtx, { includeTags: true });
+        if (!u || u.textFrom < 0) return pos;
+        return opens ? (pos < u.textTo ? u.from : u.to) : pos > u.textFrom ? u.to : u.from;
+      };
+      const byKey = (/** @type {number} */ pos) => {
+        const u = unitAround(doc, pos, wc, viewCtx, { includeTags: true });
+        return !u || u.textFrom < 0 || pos <= u.from || pos >= u.to ? pos : onward ? u.to : u.from;
+      };
+      nextAnchor = edge(anchor, forward);
+      nextHead = pointer ? edge(head, !onward) : byKey(head);
+    }
+    if (nextAnchor === anchor && nextHead === head) return tr;
+    return [tr, { selection: EditorSelection.range(nextAnchor, nextHead), sequential: true }];
   };
 
-  /** A selection that moves without changing the text: its head goes to the place of its spot, and on past the spot an arrow key started from. @param {import("../vendor/codemirror/codemirror.js").Transaction} tr @param {Built} built */
+  /** Places cursor/selection on non-document-changing transactions. @param {import("../vendor/codemirror/codemirror.js").Transaction} tr @param {Built} built */
   const placed = (tr, built) => {
     if (!tr.selection || tr.selection.ranges.length !== 1) return tr;
     const sel = tr.selection.main;
     const start = tr.startState.selection.main;
-    // A match of the search may lie inside a word, so only the pointer and the keys select whole words.
-    // The line of a manuscript, chosen by its number, may begin or end inside a word.
-    if (config.words && !sel.empty && tr.isUserEvent("select") && !tr.isUserEvent("select.search") && !tr.isUserEvent("select.line")) return snapped(tr, built, sel, start);
+    if (config.words && !sel.empty && tr.isUserEvent("select") && !tr.isUserEvent("select.search") && !tr.isUserEvent("select.line")) return snapped(tr, sel, start);
     if (!sel.empty && !arrow) return tr;
     const { doc } = tr.startState;
     const dir = arrow < 0 ? -1 : 1;
-    let head = restPlace(built, doc, sel.head, dir);
+    const allowOutside = !!config.words && !arrow;
+    let head = restPlace(built, doc, sel.head, dir, allowOutside);
     if (arrow && (start.empty || !sel.empty) && sel.head !== start.head && head === restPlace(built, doc, start.head, dir)) head = beyond(built, doc, start.head, arrow);
     if (head === sel.head) return tr;
     return [tr, { selection: sel.empty ? EditorSelection.cursor(head) : EditorSelection.range(sel.anchor, head), sequential: true }];
   };
 
   /**
-   * Whether a list of changes may be written, and as what. Each place written
-   * to is checked against the scanner's tokens after the view has moved it;
-   * a deletion or replacement passes only where what the view draws changes.
-   * `back` is the side of the caret a keystroke removes on, null otherwise;
-   * `caret` is set where the list is the view's own reading of a keystroke.
+   * Validates and rewrites a list of changes against scanner tokens and drawn output.
    * @param {import("../vendor/codemirror/codemirror.js").Transaction} tr @param {Built} built
    * @param {{ from: number, to: number, raw: string, moved?: boolean }[]} list @param {boolean | null} back @param {number | null} caret
    * @returns {{ refusal: string } | { out: any }}
@@ -1733,17 +2383,16 @@ export function textView(config, hooks, layout) {
     const { doc } = tr.startState;
     const given = GIVEN.find(([event]) => tr.isUserEvent(event))?.[1] ?? "typed";
     const insertions = list.filter((c) => c.raw).length;
-    /** Why a character at `index` of the `nth` insertion is refused. @param {string} raw @param {number} index @param {number} nth @param {string} code */
-    const forbidden = (raw, index, nth, code) =>
+    const forbidden = (/** @type {string} */ raw, /** @type {number} */ index, /** @type {number} */ nth, /** @type {string} */ code) =>
       `${nothing("written")}: ${t(insertions > 1 ? `textview.forbiddenAt.${given}` : `textview.forbidden.${given}`, { nth, insertions, position: [...raw.slice(0, index)].length + 1, code })}`;
     let refusal = "";
     /** @type {{ from: number, to: number, insert: string, raw: string, nth: number }[]} */
     const changes = [];
     let rewritten = caret !== null;
     let nth = 0;
+    const first = config.words && built.root ? startPos(built, doc) : -1;
     for (const { from: fromA, to: toA, raw, moved } of list) {
       if (raw) nth++;
-      // A character XML forbids would leave a document no parser reads; the whole edit is refused.
       const bad = forbiddenBesideHalves(raw);
       if (bad >= 0) {
         refusal = forbidden(raw, bad, nth, forbiddenCharacter(raw.slice(bad)));
@@ -1751,12 +2400,16 @@ export function textView(config, hooks, layout) {
       }
       let at = fromA;
       if (fromA === toA) {
+        if (config.words && first >= 0 && fromA < first && spotAround(built, fromA).b < first) {
+          refusal = t("words.noWord");
+          break;
+        }
         const place = placeFor(built, doc, fromA);
         if (typeof place === "string") {
           refusal = place;
           break;
         }
-        at = config.words ? wordPlace(built, config, doc, place) : place;
+        at = config.words ? wordPlace(built, config, layout, doc, place) : place;
       } else {
         if (raw && built.root && fromA >= built.root.from && toA <= built.root.to && !canWriteAt(built, doc, fromA)) {
           refusal = TEXT.BETWEEN;
@@ -1765,31 +2418,25 @@ export function textView(config, hooks, layout) {
         refusal = rangeProblem(built, config, doc, fromA, toA, raw ? "written" : "deleted", back, caret !== null);
         if (refusal) break;
       }
-      // Every place written to is checked after it was moved, against the tokens of the scanner.
       if (raw) refusal = placeProblem(built, config, at);
-      // White space written right behind a line end of the source would be its indentation, which is not drawn.
       if (!refusal && /^[ \t]/.test(raw) && !tr.isUserEvent("input.linebreak") && /\n[ \t]*$/.test(doc.sliceString(Math.max(0, at - 200), at))) refusal = TEXT.INDENTATION;
       if (refusal) break;
       let safe = tr.isUserEvent("input.linebreak") ? raw : escapeText(raw);
-      // A line break in pasted or dropped text is in the lines layout what Enter
-      // writes; in the flowing text it stays a line end of the source, a space.
       if (layout === "lines" && (tr.isUserEvent("input.paste") || tr.isUserEvent("input.drop")) && safe.includes("\n") && !inCell(built, at)) {
         const indent = /^[ \t]*/.exec(doc.lineAt(at).text)?.[0] ?? "";
         let lb = emptyElement(config, built, config.lineBreak);
-        // Inside a word a pasted line break is what Enter writes there, the break the edition marks, or none.
-        const model = config.words && config.enterWrites === "element" ? modelOf(built, config, doc) : null;
-        const place = model ? lineBreakPlace(model, at) : null;
+        const place = config.words && config.enterWrites === "element" ? windowedLineBreakPlace(doc, at, config.words, viewCtx) : null;
         if (place?.edge === "break") {
           refusal = t("words.enterBreak");
           break;
         }
         if (place?.edge === "inside") {
-          const inside = config.words?.breakInside;
-          if (!inside) {
+          const insideCfg = config.words?.breakInside;
+          if (!insideCfg) {
             refusal = t("words.enterInside");
             break;
           }
-          lb = insideBreak(lb, inside);
+          lb = insideBreak(lb, insideCfg);
         }
         safe = safe.replace(/\r?\n/g, config.enterWrites === "element" ? lb : `${tr.startState.lineBreak}${indent}${lb}`);
       }
@@ -1797,9 +2444,6 @@ export function textView(config, hooks, layout) {
       changes.push({ from: at, to: at === fromA ? toA : at, insert: safe, raw, nth });
     }
     if (!refusal) {
-      // The text that results around each change holds no half of a character
-      // and no "]]>", which character data may not hold; the inserted text is
-      // escaped, but such a run can form with the text beside it.
       changes.sort((a, b) => a.from - b.from);
       const next = tr.startState.changes(changes.map(({ from, to, insert }) => ({ from, to, insert }))).apply(doc);
       let shift = 0;
@@ -1811,11 +2455,9 @@ export function textView(config, hooks, layout) {
         for (let i = Math.max(0, a - 1); i < Math.min(next.length, b + 1) && !refusal; i++) {
           if (!loneHalf(next, i)) continue;
           const code = codeOf(next.sliceString(i, i + 1).charCodeAt(0));
-          // Inserted text is escaped only in &, < and >, so an offset inside it is an offset of the raw text.
           refusal = i >= a && i < b && c.insert === c.raw ? forbidden(c.raw, i - a, c.nth, code) : `${nothing(c.raw ? "written" : "deleted")}: ${t("textview.loneHalf", { code })}`;
         }
         if (refusal) break;
-        // Every change lies in character data, so a run that reaches into it stands there.
         const lo = Math.max(0, a - 2);
         const window = next.sliceString(lo, Math.min(next.length, Math.max(a, b) + 2));
         for (let k = window.indexOf("]]>"); k >= 0 && !refusal; k = window.indexOf("]]>", k + 1)) {
@@ -1827,30 +2469,21 @@ export function textView(config, hooks, layout) {
     }
     if (refusal) return { refusal };
     const specs = changes.map(({ from, to, insert }) => ({ from, to, insert }));
-    // A deletion or replacement passes only where what the view draws changes.
-    // The state the transaction leads to is the one the editor goes on with, so
-    // its build is not done twice.
     if (changes.some((c) => c.to > c.from)) {
       const next = rewritten ? tr.startState.update({ changes: specs, filter: false }).state : tr.state;
       const after = info(next);
-      if (after && !next.doc.eq(doc) && drawnText(after, next.doc) === drawnText(built, doc)) {
+      if (after && !next.doc.eq(doc) && !drawnChanged(built, doc, after, next.doc)) {
         return { refusal: unchanged(insertions ? "written" : "deleted", removedSource(built, changes)) };
       }
     }
     if (!rewritten) return { out: tr };
     const set = tr.startState.changes(specs);
     if (caret !== null) return { out: { changes: set, selection: EditorSelection.cursor(set.mapPos(caret, -1)), userEvent: back ? "delete.backward" : "delete.forward", scrollIntoView: true } };
-    // The caret goes after the last insertion, counted in the new document.
     const last = /** @type {{ from: number, to: number, insert: string }} */ (changes.at(-1));
-    return { out: { changes: set, selection: EditorSelection.cursor(set.mapPos(last.to, 1)), userEvent: "input.type", scrollIntoView: true } };
+    return { out: { changes: set, selection: EditorSelection.cursor(set.mapPos(last.to, 1)), userEvent: tr.isUserEvent("input.replace") ? "input.replace" : "input.type", scrollIntoView: true } };
   };
 
-  /**
-   * A word command as one transaction of its own, so that it is one undo
-   * step: its changes in offsets of the state before, and the caret placed
-   * by `caret` in those offsets, or the refusal.
-   * @param {EditorState} state @param {import("./words.js").Outcome} outcome @param {string} userEvent
-   */
+  /** Wraps a word command outcome as one transaction. @param {EditorState} state @param {import("./words.js").Outcome} outcome @param {string} userEvent */
   const wordSpec = (state, outcome, userEvent) => {
     if ("refused" in outcome) return outcome.refused;
     const set = state.changes(outcome.changes);
@@ -1859,113 +2492,123 @@ export function textView(config, hooks, layout) {
   };
 
   /**
-   * The commands of the word model, before the rules of the view: a space typed
-   * inside a word splits it, Backspace at the start of a word and Delete at its
-   * end join it with its neighbour, a deletion that empties a punctuation mark
-   * removes it, and a deletion of selected whole words removes them. Null where
-   * the edit is no word command and the rules of the view decide.
+   * Word model commands (split, join, delete, punctuation empty delete) using
+   * O(1) windowed helpers from js/words.js.
    * @param {import("../vendor/codemirror/codemirror.js").Transaction} tr @param {Built} built
    * @param {{ from: number, to: number, raw: string }[]} asked @param {boolean} atCaret @param {boolean} back
    */
   const wordCommand = (tr, built, asked, atCaret, back) => {
     const state = tr.startState;
     const { doc } = state;
-    const model = modelOf(built, config, doc);
+    const wc = /** @type {import("./words.js").WordsConfig} */ (config.words);
     const sel = state.selection.main;
     if (tr.isUserEvent("input.type") && asked.length === 1 && asked[0].raw === " " && asked[0].from === asked[0].to) {
+      const first = built.root ? startPos(built, doc) : -1;
+      if (first >= 0 && asked[0].from < first && spotAround(built, asked[0].from).b < first) return t("words.noWord");
       const place = placeFor(built, doc, asked[0].from);
       if (typeof place === "string") return null;
-      const at = wordPlace(built, config, doc, place);
-      const u = unitAt(model, at);
+      const at = wordPlace(built, config, layout, doc, place);
+      const u = unitAround(doc, at, wc, viewCtx);
       if (!u?.word) return null;
       const problem = placeProblem(built, config, at);
       if (problem) return problem;
-      // The new word stands as the file lays out its words: on a line of its own where the word stands alone on its line.
       const line = doc.lineAt(u.from);
       const indent = doc.sliceString(line.from, u.from);
       const separator = /^[ \t]*$/.test(indent) && line.from > 0 ? `${state.lineBreak}${indent}` : " ";
-      return wordSpec(state, splitWord(model, at, separator, tokensOf, config.reserved?.()), "edit.split");
+      return wordSpec(state, windowedSplit(doc, at, separator, wc, viewCtx, config.reserved?.()), "edit.split");
     }
     if (asked.length !== 1 || asked[0].raw) return null;
     const { from, to } = asked[0];
+    if (sel.empty && (tr.isUserEvent("delete.backward") || tr.isUserEvent("delete.forward"))) {
+      const head = sel.head;
+      const here = unitAround(doc, head, wc, viewCtx, { includeTags: true }) ?? unitAround(doc, behindMarkup(built, head), wc, viewCtx);
+      const other = back ? unitAround(doc, from, wc, viewCtx) : to > from ? unitAround(doc, to - 1, wc, viewCtx) : null;
+      const crossesWord = other && (!here || other.from !== here.from) && (back ? from < other.textTo : to > other.textFrom);
+      if (crossesWord) return t("words.groupDelete");
+    }
     if (atCaret) {
       const head = sel.head;
-      // Inside the text of a word the keys take a character; at its start Backspace and at its end Delete join.
-      const here = unitAt(model, head);
-      // The empty parts of a contraction stand between the text of their word and its end tag; a key beside them leaves them.
+      const here = unitAround(doc, head, wc, viewCtx);
       if (here && here.textTo >= 0 && (back ? head > here.textTo : head >= here.textTo) && head <= here.endFrom) {
-        const part = built.tokens.find((tok) => tok.name === config.words?.element && tok.kind !== "end" && tok.from >= here.textTo && tok.to <= here.endFrom && (back ? tok.from < head : tok.from >= head));
+        const part = tokensIn(built, here.textTo, here.endFrom).find((tok) => tok.name === wc.element && tok.kind !== "end" && (back ? tok.from < head : tok.from >= head));
         if (part) return t("words.partStays", { word: t("words.quoted", { word: doc.sliceString(here.textFrom, here.textTo) }) });
       }
       const within = here && (back ? head > here.textFrom : head < here.textTo);
-      const u = within ? null : back ? (here ?? unitAt(model, behindMarkup(built, head))) : here;
+      const u = within ? null : back ? (here ?? unitAround(doc, behindMarkup(built, head), wc, viewCtx)) : here;
       if (u?.word) {
-        const joined = joinWords(model, u, back, tokensOf);
+        const joined = windowedJoin(doc, u, back, wc, viewCtx);
         return joined ? wordSpec(state, joined, "edit.join") : null;
       }
-      // A deletion that would leave a punctuation mark without a character removes the mark.
-      const pc = unitAt(model, from);
+      const pc = unitAround(doc, from, wc, viewCtx);
       if (pc && !pc.word && to <= pc.endFrom && from <= pc.textFrom && to >= pc.textTo) {
-        return wordSpec(state, /** @type {import("./words.js").Outcome} */ (removeWords(model, pc.from, pc.to)), "edit.delete");
+        const res = windowedRemove(doc, pc.from, pc.to, wc, viewCtx);
+        return res ? wordSpec(state, res, "edit.delete") : null;
       }
       return null;
     }
     if (sel.empty || !(tr.isUserEvent("delete.selection") || tr.isUserEvent("delete.cut") || tr.isUserEvent("delete.backward") || tr.isUserEvent("delete.forward"))) return null;
-    // A deletion within the text of one word is typing in it; one of its whole text deletes the word.
-    const inside = unitAt(model, from);
-    if (inside && to <= inside.endFrom && (from > inside.textFrom || to < inside.textTo)) return null;
-    const removed = removeWords(model, from, to);
+    const insideUnit = unitAround(doc, from, wc, viewCtx);
+    if (insideUnit && to <= insideUnit.endFrom && (from > insideUnit.textFrom || to < insideUnit.textTo)) return null;
+    const removed = windowedRemove(doc, from, to, wc, viewCtx);
     return removed ? wordSpec(state, removed, "edit.delete") : null;
   };
 
-  /**
-   * The result of the rules of the view checked against the word model, with
-   * the changes that keep the readings in step added in the same transaction.
-   * @param {import("../vendor/codemirror/codemirror.js").Transaction} tr @param {Built} built @param {any} out
-   * @returns {string | any}
-   */
-  const settleWords = (tr, built, out) => {
+  /** Keeps reading attributes in step via windowed settle in the same transaction. @param {import("../vendor/codemirror/codemirror.js").Transaction} tr @param {any} out */
+  const settleWords = (tr, out) => {
     const state = tr.startState;
+    const wc = /** @type {import("./words.js").WordsConfig} */ (config.words);
     const set = out === tr ? tr.changes : out.changes;
     /** @type {{ from: number, to: number, insert: string }[]} */
     const edits = [];
     set.iterChanges((/** @type {number} */ fromA, /** @type {number} */ toA, /** @type {number} */ _fromB, /** @type {number} */ _toB, /** @type {any} */ inserted) => edits.push({ from: fromA, to: toA, insert: inserted.toString() }));
     if (tr.isUserEvent("input.linebreak")) return out;
-    const result = settle(modelOf(built, config, state.doc), edits, tokensOf);
+    const result = windowedSettle(state.doc, edits, wc, viewCtx);
     if ("refused" in result) return result.refused;
     if (!result.changes.length) return out;
-    // The attribute values stand in start tags, never where the edit writes, so they map through it unchanged.
     return [out, { changes: result.changes.map((c) => ({ from: set.mapPos(c.from, -1), to: set.mapPos(c.to, 1), insert: c.insert })), sequential: true }];
   };
 
-  // Only edits on an allow-list reach the document: the application's own
-  // edits (user event "app") pass unchanged, and undo and redo never come
-  // here, since the editor applies them without filters; typing, pasting,
-  // dropping, replacing and deleting are checked, so they insert text, never
-  // markup, cut no hidden markup and remove nothing unseen. Every other
-  // command, such as commenting out or copying a source line, is refused,
-  // because it works on source lines whose markup the view hides.
+  /** Whether a search replace-all change lies entirely inside hidden markup (tags, attributes or layout whitespace). @param {Built} built @param {number} from @param {number} to */
+  const isHiddenMarkupMatch = (built, from, to) => {
+    let hit = false;
+    built.hiddenSet.between(from, to, (f, t, v) => {
+      if (v.spec.data.kind === "markup" && f <= from && to <= t) {
+        hit = true;
+        return false;
+      }
+    });
+    return hit;
+  };
+
   const guard = EditorState.transactionFilter.of((tr) => {
     const built = info(tr.startState);
     if (!built) return tr;
     if (!tr.docChanged) return placed(tr, built);
-    if (tr.isUserEvent("app") || tr.effects.some((e) => e.is(wordEnter))) return tr;
+    if (tr.isUserEvent("app") || tr.effects.some((e) => e.is(wordEnter))) {
+      queueMicrotask(clearRefusal);
+      return tr;
+    }
     const { doc } = tr.startState;
     const refuse = (/** @type {string} */ message) => {
-      queueMicrotask(() => hooks.onRefuse(message));
+      queueMicrotask(() => sayRefusal(message));
       return [];
     };
     if (!CHECKED_EDITS.some((e) => tr.isUserEvent(e))) return refuse(TEXT.REFUSED_COMMAND);
     /** @type {{ from: number, to: number, raw: string, moved?: boolean }[]} */
-    const asked = [];
+    let asked = [];
     tr.changes.iterChanges((fromA, toA, _fromB, _toB, inserted) => asked.push({ from: fromA, to: toA, raw: inserted.toString() }));
     const root = built.root;
-    // Replace all is one step: with hits outside the main text it writes none.
+    let skippedHidden = 0;
     if (tr.isUserEvent("input.replace.all")) {
       const outside = asked.filter((c) => !root || c.from < root.from || c.to > root.to).length;
       if (outside) return refuse(hitsOutside(outside, asked.length));
+      const visibleHits = asked.filter((c) => !isHiddenMarkupMatch(built, c.from, c.to));
+      if (!visibleHits.length) return refuse(t("textview.replaceHiddenOnly"));
+      skippedHidden = asked.length - visibleHits.length;
+      if (skippedHidden > 0) {
+        asked = visibleHits.map((c, idx) => (idx === 0 ? { ...c, moved: true } : c));
+      }
     }
-    // A drag inside the editor carries the passage as plain text, so a passage with markup or references stays.
     if (tr.isUserEvent("move.drop")) {
       const gone = asked.find((c) => c.to > c.from);
       const held = gone ? heldIn(built, config, doc, gone.from, gone.to) : [];
@@ -1975,36 +2618,32 @@ export function textView(config, hooks, layout) {
     const back = tr.isUserEvent("delete.backward");
     const keyed = sel.ranges.length === 1 && sel.main.empty && (back || tr.isUserEvent("delete.forward"));
     const head = sel.main.head;
-    // A key that removes from the caret on, as Backspace, Delete and their variants do.
     const atCaret = keyed && asked.length === 1 && !asked[0].raw && (back ? asked[0].to === head : asked[0].from === head);
     if (atCaret && root) {
-      // At the two ends of the main text the keys do nothing, as in any editor.
       const first = startPos(built, doc);
       if (first >= 0 && (back ? head <= first : head >= endPos(built, doc))) return [];
     }
     if (config.words && root) {
       const command = wordCommand(tr, built, asked, atCaret, back);
       if (typeof command === "string") return refuse(command);
-      if (command) return command;
-      // Text typed over a selected word, which covers its element, replaces the text of the word.
-      const model = modelOf(built, config, doc);
+      if (command) {
+        queueMicrotask(clearRefusal);
+        return command;
+      }
+      const wc = config.words;
       for (const [k, c] of asked.entries()) {
-        const u = c.raw ? model.units.find((x) => x.from === c.from && x.to === c.to && x.textFrom >= 0 && x.end === x.start + 1) : null;
-        if (u) asked[k] = { from: u.textFrom, to: u.textTo, raw: c.raw, moved: true };
+        if (!c.raw) continue;
+        const u = unitAround(doc, c.from, wc, viewCtx, { includeTags: true });
+        if (u && u.from === c.from && u.to === c.to && u.textFrom >= 0 && tokensIn(built, u.startTo, u.endFrom).length === 0) {
+          asked[k] = { from: u.textFrom, to: u.textTo, raw: c.raw, moved: true };
+        }
       }
     }
-    // A key works on what is drawn beside the caret. Beside a drawn line break
-    // or space it removes the source that stands for it, line break elements and
-    // source line ends together (drawnBeside), so that the two sides join and no
-    // indentation turns into text; beside the box of an empty mark the mark.
-    // Elsewhere it removes what the editor chose, and where that is hidden
-    // source that may not go, the thing drawn beside the caret instead.
     const beside = atCaret ? drawnBeside(built, config, doc, head, back, layout) : null;
     const instead = beside?.ranges ? () => examine(tr, built, /** @type {{ from: number, to: number }[]} */ (beside.ranges).map((r) => ({ ...r, raw: "" })), back, head) : null;
     const asAsked = () => examine(tr, built, asked, keyed ? back : null, null);
     let result;
     if (beside?.lineBreak && instead) {
-      // Where the break may not go, the refusal names what the editor met first, such as the end tag of a paragraph.
       result = instead();
       if ("refusal" in result) {
         const plain = asAsked();
@@ -2019,31 +2658,105 @@ export function textView(config, hooks, layout) {
     }
     if ("refusal" in result) return atCaret && back && opensBlock(built, head) ? [] : refuse(result.refusal);
     if (config.words) {
-      const settled = settleWords(tr, built, result.out);
+      const settled = settleWords(tr, result.out);
       if (typeof settled === "string") return refuse(settled);
       result = { out: settled };
     }
-    // In the flowing text a line break is drawn as a space, so an Enter that
-    // changes nothing on screen says what it wrote and where it is seen.
+    queueMicrotask(() => {
+      clearRefusal();
+      if (skippedHidden > 0) (hooks.onNote ?? hooks.onRefuse)(t("textview.replaceHiddenLeft", { count: skippedHidden }));
+    });
     if (layout === "flow" && tr.isUserEvent("input.linebreak")) {
       const next = result.out === tr ? tr.state : tr.startState.update({ ...result.out, filter: false }).state;
       const after = info(next);
-      if (after && drawnText(after, next.doc) === drawnText(built, doc)) queueMicrotask(() => (hooks.onNote ?? hooks.onRefuse)(TEXT.FLOW_BREAK));
+      if (after && !drawnChanged(built, doc, after, next.doc)) queueMicrotask(() => (hooks.onNote ?? hooks.onRefuse)(TEXT.FLOW_BREAK));
     }
     return result.out;
   });
 
-  // Undo and redo stay possible in the view. One that changes only source the
-  // view does not show, such as an attribute added in the XML view, says so,
-  // so that nothing changes unnoticed.
+  // Clears standing refusal on any accepted doc change and notes invisible undo/redo.
   const unseen = EditorView.updateListener.of((u) => {
     if (!u.docChanged) return;
+    clearRefusal();
     const undo = u.transactions.some((tr) => tr.isUserEvent("undo"));
     if (!undo && !u.transactions.some((tr) => tr.isUserEvent("redo"))) return;
     const before = info(u.startState);
     const after = info(u.state);
-    if (before && after && drawnText(before, u.startState.doc) === drawnText(after, u.state.doc)) (hooks.onNote ?? hooks.onRefuse)(undo ? TEXT.UNDONE : TEXT.REDONE);
+    if (before && after && !drawnChanged(before, u.startState.doc, after, u.state.doc)) (hooks.onNote ?? hooks.onRefuse)(undo ? TEXT.UNDONE : TEXT.REDONE);
   });
+
+  /** Single-step Backspace/Delete keymap handler under the word model. @param {boolean} back */
+  const wordErase = (back) => (/** @type {EditorView} */ view) => {
+    if (!config.words) return false;
+    const { state } = view;
+    const sel = state.selection.main;
+    if (!sel.empty) return false;
+    const built = info(state);
+    if (!built?.root) return false;
+    const { doc } = state;
+    const head = sel.head;
+    const first = startPos(built, doc);
+    if (first >= 0 && (back ? head <= first : head >= endPos(built, doc))) return true;
+    const wc = config.words;
+    const here = unitAround(doc, head, wc, viewCtx);
+    const within = here && (back ? head > here.textFrom : head < here.textTo);
+    if (within) return false;
+    const u = back ? (here ?? unitAround(doc, behindMarkup(built, head), wc, viewCtx)) : here;
+    if (u?.word) {
+      if (u.textTo >= 0 && (back ? head > u.textTo : head >= u.textTo) && head <= u.endFrom) {
+        const part = tokensIn(built, u.textTo, u.endFrom).find((tok) => tok.name === wc.element && tok.kind !== "end" && (back ? tok.from < head : tok.from >= head));
+        if (part) {
+          sayRefusal(t("words.partStays", { word: t("words.quoted", { word: doc.sliceString(u.textFrom, u.textTo) }) }));
+          return true;
+        }
+      }
+      const joined = windowedJoin(doc, u, back, wc, viewCtx);
+      if (!joined) {
+        if (back && opensBlock(built, head)) return true;
+        return false;
+      }
+      const res = wordSpec(state, joined, "edit.join");
+      if (typeof res === "string") {
+        sayRefusal(res);
+        return true;
+      }
+      view.dispatch({ ...res, effects: wordEnter.of(null) });
+      return true;
+    }
+    return false;
+  };
+
+  /** Word-wise deletion (Mod-Backspace / Mod-Delete) under the word model. @param {boolean} back */
+  const wordGroupErase = (back) => (/** @type {EditorView} */ view) => {
+    if (!config.words) return false;
+    const { state } = view;
+    const sel = state.selection.main;
+    if (!sel.empty) return false;
+    const built = info(state);
+    if (!built?.root) return false;
+    const { doc } = state;
+    const head = sel.head;
+    const wc = config.words;
+    const u = unitAround(doc, head, wc, viewCtx);
+    if (!u || u.textFrom < 0) {
+      sayRefusal(t("words.groupDelete"));
+      return true;
+    }
+    if (back) {
+      if (head <= u.textFrom || head >= u.textTo || tokensIn(built, u.textFrom, head).length > 0) {
+        sayRefusal(t("words.groupDelete"));
+        return true;
+      }
+      view.dispatch({ changes: { from: u.textFrom, to: head }, selection: EditorSelection.cursor(u.textFrom), userEvent: "delete.backward", scrollIntoView: true });
+      return true;
+    }
+    if (head >= u.textTo || head <= u.textFrom || tokensIn(built, head, u.textTo).length > 0) {
+      sayRefusal(t("words.groupDelete"));
+      return true;
+    }
+    view.dispatch({ changes: { from: head, to: u.textTo }, selection: EditorSelection.cursor(head), userEvent: "delete.forward", scrollIntoView: true });
+    return true;
+  };
 
   /** Enter on a marked passage opens its card; elsewhere it starts a new line of the transcription. */
   const enter = (/** @type {EditorView} */ view) => {
@@ -2056,59 +2769,61 @@ export function textView(config, hooks, layout) {
     }
     const built = info(state);
     if (built && inCell(built, sel.from)) {
-      hooks.onRefuse(TEXT.CELL_LINE);
+      sayRefusal(TEXT.CELL_LINE);
       return true;
     }
     const element = emptyElement(config, built, config.lineBreak);
     if (config.words && built?.root) {
       if (!sel.empty) {
-        hooks.onRefuse(t("words.enterSelection"));
+        sayRefusal(t("words.enterSelection"));
         return true;
       }
-      const model = modelOf(built, config, state.doc);
-      const p = wordPlace(built, config, state.doc, sel.head);
-      const place = lineBreakPlace(model, p);
+      const wc = config.words;
+      const p = wordPlace(built, config, layout, state.doc, sel.head);
+      const place = windowedLineBreakPlace(state.doc, p, wc, viewCtx);
       if (place?.edge === "break") {
-        hooks.onRefuse(t("words.enterBreak"));
+        sayRefusal(t("words.enterBreak"));
         return true;
       }
       if (place?.edge === "inside") {
-        // Inside a word the line break carries the mark the edition names, or none where breakInside is true, and no source line break, which the word would read as a space.
-        const inside = config.words.breakInside;
-        if (!inside) {
-          hooks.onRefuse(t("words.enterInside"));
+        const insideCfg = wc.breakInside;
+        if (!insideCfg) {
+          sayRefusal(t("words.enterInside"));
           return true;
         }
         const problem = placeProblem(built, config, place.at);
         if (problem) {
-          hooks.onRefuse(problem);
+          sayRefusal(problem);
           return true;
         }
-        const marked = insideBreak(element, inside);
+        const marked = insideBreak(element, insideCfg);
         view.dispatch({ changes: { from: place.at, insert: marked }, selection: EditorSelection.cursor(place.at + marked.length), userEvent: "input.linebreak", effects: wordEnter.of(null), scrollIntoView: true });
         if (layout === "flow") (hooks.onNote ?? hooks.onRefuse)(TEXT.FLOW_BREAK);
         return true;
       }
       if (place) {
-        // Beside a word the line break goes between the elements, as the file places its line breaks.
-        const u = /** @type {import("./words.js").Unit} */ (unitAt(model, p));
+        const u = place.unit;
         const line = state.doc.lineAt(u.from);
         const indent = /^[ \t]*/.exec(line.text)?.[0] ?? "";
         const alone = place.edge === "before" && line.from + indent.length === u.from;
         const insert = config.enterWrites === "element" ? element : alone ? `${element}${state.lineBreak}${indent}` : `${state.lineBreak}${indent}${element}`;
-        // The space between two words on one source line goes, so neither line starts or ends with it.
-        const text = state.doc.toString();
         let from = place.at;
         let to = place.at;
-        if (place.edge === "before" && !alone) while (from > line.from && /[ \t]/.test(text[from - 1])) from--;
-        if (place.edge === "after") while (to < line.to && /[ \t]/.test(text[to])) to++;
-        if (to === line.to) to = place.at;
-        // Written as the element alone, the line break changes no other byte, and the space beside it stays.
+        if (place.edge === "before" && !alone) {
+          const prefix = state.doc.sliceString(line.from, from);
+          const trailing = /[ \t]+$/.exec(prefix)?.[0].length ?? 0;
+          from -= trailing;
+        }
+        if (place.edge === "after") {
+          const suffix = state.doc.sliceString(to, line.to);
+          const leading = /^[ \t]+/.exec(suffix)?.[0].length ?? 0;
+          if (to + leading < line.to) to += leading;
+        }
         if (config.enterWrites === "element") from = to = place.at;
         const set = state.changes({ from, to, insert: state.toText(insert) });
         view.dispatch({ changes: set, selection: EditorSelection.cursor(set.mapPos(place.edge === "before" ? p : place.at, 1)), userEvent: "input.linebreak", effects: wordEnter.of(null), scrollIntoView: true });
         const after = info(view.state);
-        if (layout === "flow" && built && after && drawnText(after, view.state.doc) === drawnText(built, state.doc)) (hooks.onNote ?? hooks.onRefuse)(TEXT.FLOW_BREAK);
+        if (layout === "flow" && built && after && !drawnChanged(built, state.doc, after, view.state.doc)) (hooks.onNote ?? hooks.onRefuse)(TEXT.FLOW_BREAK);
         return true;
       }
     }
@@ -2117,8 +2832,13 @@ export function textView(config, hooks, layout) {
     const one = config.enterWrites === "element" ? element : `${state.lineBreak}${indent}${element}`;
     let double = false;
     if (layout === "lines" && sel.empty && built && opensBlock(built, sel.from)) {
-      const prevWall = built.tokens.findLast((t) => (isDivider(config, t.name) || isBlock(config, t.name)) && t.to <= sel.from);
-      if (prevWall && !built.tokens.some((t) => t.name === config.lineBreak && t.kind !== "end" && t.from >= prevWall.to && t.to <= sel.from)) double = true;
+      /** @type {Token | null} */
+      let prevWall = null;
+      const wallStart = Math.max(built.root?.from ?? 0, sel.from - 4096);
+      for (const tok of tokensIn(built, wallStart, sel.from)) {
+        if ((isDivider(config, tok.name) || isBlock(config, tok.name)) && tok.to <= sel.from) prevWall = tok;
+      }
+      if (prevWall && !tokensIn(built, prevWall.to, sel.from).some((tok) => tok.name === config.lineBreak && tok.kind !== "end")) double = true;
     }
     const insert = double ? `${one}${one}` : one;
     const inserted = state.toText(insert);
@@ -2127,35 +2847,95 @@ export function textView(config, hooks, layout) {
   };
 
   /**
-   * The line of the manuscript from `from` on, as a click on its number and
-   * Shift+Home or Shift+End select it: up to the next line break, divider or
-   * end of a block, without the source line end and indentation before it.
+   * The end of the manuscript line starting at `from` for non-word-model
+   * documents, ignoring block boundaries when `numbered` is true.
    * @param {Built} built @param {EditorState} state @param {number} from
    */
   const lineFrom = (built, state, from) => {
-    const stop = built.tokens.find((tok) => tok.from >= from && ((tok.name === config.lineBreak && tok.kind !== "end") || isDivider(config, tok.name) || (isBlock(config, tok.name) && tok.kind === "end")));
-    let to = stop ? stop.from : (built.root?.to ?? from);
+    let to = built.root?.to ?? from;
+    for (const it = built.tokenSet.iter(from); it.value; it.next()) {
+      if (it.from < from) continue;
+      const d = it.value.spec.data;
+      if ((d.name === config.lineBreak && d.kind !== "end") || isDivider(config, d.name) || (!numbered && isBlock(config, d.name) && d.kind === "end")) {
+        to = it.from;
+        break;
+      }
+    }
     while (to > from && /\s/.test(state.doc.sliceString(to - 1, to))) to--;
     return to;
   };
+
   /**
-   * Shift+Home and Shift+End select the line of the manuscript the caret
-   * stands in, from the line break, divider or block start before it, where
-   * the view numbers its lines (TC-EDT-18).
+   * Shift+Home and Shift+End select the manuscript line the caret stands in.
+   * Under `config.words`, resolves the word at `head` first so a word spanning
+   * `<lb>` belongs to the line where it starts, and returns the token span.
    * @param {boolean} toEnd @returns {(view: EditorView) => boolean}
    */
   const selectLine = (toEnd) => (view) => {
     const built = layout === "lines" && config.lineNumbers ? info(view.state) : null;
     const head = view.state.selection.main.head;
     if (!built?.root || head < built.root.from || head > built.root.to) return false;
-    const before = built.tokens.findLast((tok) => tok.to <= head && ((tok.name === config.lineBreak && tok.kind !== "end") || isDivider(config, tok.name) || (isBlock(config, tok.name) && tok.kind === "start")));
-    let from = before ? before.to : built.root.from;
+    if (config.words) {
+      const lb = lineAtIn(view.state.doc, head, config.words, viewCtx);
+      if (!lb) return false;
+      const span = lineSpanIn(view.state.doc, lb.from, config.words, viewCtx);
+      if (!span || span.to <= span.from) return false;
+      view.dispatch({ selection: toEnd ? EditorSelection.range(span.from, span.to) : EditorSelection.range(span.to, span.from), userEvent: "select.line", scrollIntoView: true });
+      return true;
+    }
+    /** @type {Token | null} */
+    let before = null;
+    built.tokenSet.between(built.root.from, head, (from, to, v) => {
+      if (to > head) return;
+      const d = v.spec.data;
+      if ((d.name === config.lineBreak && d.kind !== "end") || isDivider(config, d.name) || (!numbered && isBlock(config, d.name) && d.kind === "start")) {
+        before = { kind: d.kind, name: d.name, from, to };
+      }
+    });
+    let from = before ? /** @type {Token} */ (before).to : built.root.from;
     while (from < head && /\s/.test(view.state.doc.sliceString(from, from + 1))) from++;
     const to = lineFrom(built, view.state, from);
     if (to <= from) return false;
     view.dispatch({ selection: toEnd ? EditorSelection.range(from, to) : EditorSelection.range(to, from), userEvent: "select.line", scrollIntoView: true });
     return true;
   };
+
+  /** Selects the line clicked on its `.tv-line` margin widget. @param {EditorView} view @param {number} from */
+  const selectLineFromWidget = (view, from) => {
+    const built = info(view.state);
+    if (!built) return;
+    if (config.words) {
+      const lb = lineBreakBeforeIn(view.state.doc, from, config.lineBreak);
+      if (!lb) return;
+      const span = lineSpanIn(view.state.doc, lb.from, config.words, viewCtx);
+      if (span && span.to > span.from) view.dispatch({ selection: EditorSelection.range(span.from, span.to), userEvent: "select.line", scrollIntoView: true });
+      return;
+    }
+    const to = lineFrom(built, view.state, from);
+    if (to > from) view.dispatch({ selection: EditorSelection.range(from, to), userEvent: "select.line", scrollIntoView: true });
+  };
+
+  const wordKeys = config.words
+    ? [
+        { key: "Backspace", run: wordErase(true) },
+        { key: "Delete", run: wordErase(false) },
+        { key: "Mod-Backspace", mac: "Alt-Backspace", run: wordGroupErase(true) },
+        { mac: "Mod-Backspace", run: wordGroupErase(true) },
+        { key: "Mod-Delete", mac: "Alt-Delete", run: wordGroupErase(false) },
+        { mac: "Mod-Delete", run: wordGroupErase(false) },
+        {
+          key: "Tab",
+          run: () => {
+            sayRefusal(t("words.tab"));
+            return true;
+          },
+          shift: () => {
+            sayRefusal(t("words.tab"));
+            return true;
+          },
+        },
+      ]
+    : [{ key: "Tab", run: () => true }];
 
   return {
     extension: [
@@ -2165,43 +2945,45 @@ export function textView(config, hooks, layout) {
       Prec.high(keymap.of([
         { key: "Shift-Home", run: selectLine(false) },
         { key: "Shift-End", run: selectLine(true) },
-        // Tab would indent source lines the view hides, so it does nothing here; Escape and then Tab leave the editor.
-        { key: "Tab", run: () => true },
+        ...wordKeys,
         { key: "Enter", run: enter },
         { key: "Shift-Enter", run: enter },
         ...arrows,
       ])),
       EditorView.lineWrapping,
-      // A click on a line number selects the line of the manuscript, from its line break to the next one or the end of its block.
       EditorView.domEventHandlers({
         mousedown(event, view) {
           const number = /** @type {HTMLElement | null} */ (event.target instanceof Element ? event.target.closest(".tv-line") : null);
           const built = number && info(view.state);
           if (!number || !built) return false;
           event.preventDefault();
-          const from = view.posAtDOM(number);
-          const to = lineFrom(built, view.state, from);
-          if (to > from) view.dispatch({ selection: EditorSelection.range(from, to), userEvent: "select.line", scrollIntoView: true });
+          selectLineFromWidget(view, view.posAtDOM(number));
           view.focus();
           return true;
         },
       }),
-      // Copying gives the text as read, without tags and source indentation.
       EditorView.clipboardOutputFilter.of((text) => plainText(text)),
-      EditorView.editorAttributes.of({ class: `cm-textview cm-textview-${layout}${layout === "lines" && config.lineNumbers ? " cm-textview-numbered" : ""}` }),
+      EditorView.editorAttributes.of({ class: `cm-textview cm-textview-${layout}${numbered ? " cm-textview-numbered" : ""}` }),
       EditorView.contentAttributes.of({ "aria-label": t("textview.label") }),
     ],
     info,
     markAt,
     outerMark,
-    /** What the view draws of a state as one string, as the guard compares it before and after a deletion. @param {EditorState} state */
+    prepare,
+    follow,
+    /** Releases the field registration and cached state when this view instance is discarded. */
+    dispose() {
+      fields.delete(field);
+      kept = null;
+    },
+    /** What the view draws of a state as one string. @param {EditorState} state */
     drawn(state) {
       const built = info(state);
       return built ? drawnText(built, state.doc) : state.doc.toString();
     },
-    /** The place the caret rests on for `pos`: the one place of its spot, within the visible text. @param {EditorState} state @param {number} pos */
+    /** The place the caret rests on for `pos`, within the visible text. @param {EditorState} state @param {number} pos */
     visiblePos(state, pos) {
-      const built = info(state);
+      const built = info(state) ?? (kept && kept.doc === state.doc ? kept.built : null);
       return built ? restPlace(built, state.doc, pos) : pos;
     },
   };
@@ -2209,9 +2991,7 @@ export function textView(config, hooks, layout) {
 
 /**
  * A source slice as plain text for the clipboard: markup dropped, the text
- * of CDATA sections kept, references resolved, source indentation gone. It
- * reads the slice with the scanner; what follows a construct the scanner
- * cannot read stays as written.
+ * of CDATA sections kept, references resolved, source indentation gone.
  * @param {string} text
  */
 export function plainText(text) {
@@ -2220,7 +3000,6 @@ export function plainText(text) {
   let at = 0;
   for (const t of tokens) {
     out += text.slice(at, t.from);
-    // The "&" of a CDATA section is text, so it is written as a reference that resolving gives back.
     if (t.kind === "cdata") out += text.slice(t.from + "<![CDATA[".length, t.to - "]]>".length).replaceAll("&", "&amp;");
     at = t.to;
   }

@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { checkEdition, withDefaults } from "../../docs/core/js/edition-check.js";
 import { textView } from "../../docs/core/js/textview.js";
-import { EditorSelection, EditorState } from "../../docs/core/vendor/codemirror/codemirror.js";
+import { EditorSelection, EditorState, keymap } from "../../docs/core/vendor/codemirror/codemirror.js";
 import manuscript from "../editions/manuscript/edition/edition.js";
 import images from "../editions/images/edition/edition.js";
 
@@ -186,4 +186,55 @@ test("a mark over a line break is drawn in pieces at the line number, so the num
   });
   assert.equal(marks.length, 2);
   assert.ok(number && marks.every(([from, to]) => !(from < number.at && number.at < to)));
+});
+
+test("mid-manuscript-line block tags under numbered lines do not inject spurious visual line breaks", () => {
+  const doc = withBody('<l><lb/>Erster Teil </l><l>zweiter Teil</l>\n<l><lb/>Nächste Zeile</l>');
+  const { state, tv } = stateWith({ ...manuscript, textView: { blocks: ["p", "l", "head"], lineNumbers: {} } }, "lines", doc);
+  const drawnLines = tv.drawn(state).trim().split("\n");
+  assert.equal(drawnLines.length, 2, "two manuscript lines, no mid-line break at </l><l>");
+  assert.ok(drawnLines[0].includes("Erster Teil") && drawnLines[0].includes("zweiter Teil"), drawnLines[0]);
+  assert.ok(drawnLines[1].includes("Nächste Zeile"), drawnLines[1]);
+});
+
+test("inside a word element, layout whitespace is hidden without inserting tv-space", () => {
+  const doc = withBody('<p><lb/><w>vor\n    her</w>\n  <w>wort</w></p>');
+  const cfg = { ...withDefaults(manuscript).textView, words: { element: "w", punctuation: "pc" } };
+  const tv = textView(cfg, hooks, "lines");
+  const state = EditorState.create({ doc, extensions: [tv.extension] });
+  assert.equal(tv.drawn(state).trim(), "vorher wort");
+});
+
+test("selectLine resolves the word at head first (word spanning lb) and excludes wrapper tags before the first token", () => {
+  const doc = withBody('<p><lb n="1"/><hi><w xml:id="w1">eins</w></hi> <w xml:id="w2">vor<lb n="2" break="no"/>her</w> <w xml:id="w3">zwei</w><lb n="3"/><w xml:id="w4">drei</w></p>');
+  const cfg = { ...withDefaults(manuscript).textView, lineNumbers: {}, words: { element: "w", punctuation: "pc" } };
+  const tv = textView(cfg, hooks, "lines");
+  const state = EditorState.create({ doc, extensions: [tv.extension] });
+  const her = doc.indexOf("her</w>") + 1;
+  // Find Shift-End keymap handler and run it on a minimal EditorView-like object.
+  let chosen = null;
+  const view = {
+    state: state.update({ selection: EditorSelection.cursor(her) }).state,
+    dispatch(/** @type {any} */ spec) {
+      chosen = spec.selection;
+    },
+  };
+  const shiftEnd = state.facet(keymap).flat().find((b) => b?.key === "Shift-End");
+  assert.ok(shiftEnd);
+  assert.equal(/** @type {any} */ (shiftEnd).run(view), true);
+  assert.ok(chosen);
+  assert.equal(doc.slice(chosen.from, chosen.to), '<w xml:id="w1">eins</w></hi> <w xml:id="w2">vor<lb n="2" break="no"/>her</w>');
+});
+
+test("editing <pb n=\"1r\"/> in flow layout updates subsequent column divider labels past checkpoints", () => {
+  const filler = Array.from({ length: 40 }, (_, i) => `<p>Absatz ${i + 1} mit weiterem Text zur Erzeugung von Checkpoints im Dokument.</p>`).join("\n");
+  const doc = withBody(`${filler}\n<pb n="1r"/>\n${filler}\n<cb/>\n<p>Spaltentext</p>`);
+  const { state, tv } = stateWith(manuscript, "flow", doc);
+  const colsBefore = widgets(state, tv).filter((w) => w.cls === "tv-column").map((w) => w.text);
+  assert.deepEqual(colsBefore, ["fol. 1r a"]);
+
+  const nPos = doc.indexOf('n="1r"') + 3;
+  const updated = state.update({ changes: { from: nPos, to: nPos + 2, insert: "2r" }, userEvent: "app" }).state;
+  const colsAfter = widgets(updated, tv).filter((w) => w.cls === "tv-column").map((w) => w.text);
+  assert.deepEqual(colsAfter, ["fol. 2r a"]);
 });

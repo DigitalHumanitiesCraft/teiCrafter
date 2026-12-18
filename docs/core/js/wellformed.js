@@ -17,15 +17,15 @@ const TEI = { t: "http://www.tei-c.org/ns/1.0" };
 const WARNING = 1;
 /**
  * Codes that only ever mean a limit of libxml2, as measured in the vendored
- * build: XML_ERR_NO_MEMORY (2), XML_ERR_RESOURCE_LIMIT (114: nesting depth,
- * a text node, an attribute value, the content of a processing instruction,
- * a CDATA section or a namespace name beyond 10 000 000 characters, the
- * nesting and the amplification of entities) and XML_ERR_NAME_TOO_LONG
- * (110: an element, attribute, entity or processing instruction name beyond
- * 50 000 characters).
+ * build under XML_PARSE_HUGE: XML_ERR_NO_MEMORY (2), XML_ERR_RESOURCE_LIMIT
+ * (114: nesting depth beyond 2048, a text node, attribute value, processing
+ * instruction, CDATA section or namespace name beyond 1 000 000 000
+ * characters, and entity nesting beyond 40 or amplification) and
+ * XML_ERR_NAME_TOO_LONG (110: an element, attribute, entity or processing
+ * instruction name beyond 10 000 000 characters).
  */
 const LIMIT_CODES = new Set([2, 110, 114]);
-/** A code that also names a real fault, a limit only with exactly this message: a comment beyond 10 000 000 characters. */
+/** A code that also names a real fault, a limit only with exactly this message: a comment beyond 1 000 000 000 characters. */
 const LIMIT_MESSAGES = new Map([[45, /^Comment too big found$/]]);
 /** A code of messages this module words itself, for texts it does not hand to libxml2. */
 const OWN = 0;
@@ -328,7 +328,12 @@ async function parse(text) {
     raw.xmlCtxtSetErrorHandler(ctxt, collect(messages), 0);
     // The text is a string, so an encoding its declaration names says nothing
     // about it; believed, it would turn letters into others or into errors.
-    ptr = raw.xmlReadString(ctxt, text, null, "utf-8", 0);
+    // XML_PARSE_SKIP_IDS keeps duplicate or non-NCName xml:id well-formed as
+    // DOMParser does (schema validation still checks ID uniqueness); HUGE lifts
+    // the nesting limit from 256 to 2048 and BIG_LINES keeps line numbers past 65535.
+    const { XML_PARSE_NONET, XML_PARSE_HUGE, XML_PARSE_BIG_LINES, XML_PARSE_SKIP_IDS } = lib.ParseOption;
+    const options = XML_PARSE_NONET | XML_PARSE_HUGE | XML_PARSE_BIG_LINES | XML_PARSE_SKIP_IDS;
+    ptr = raw.xmlReadString(ctxt, text, null, "utf-8", options);
   } finally {
     raw.xmlFreeParserCtxt(ctxt);
   }
@@ -453,8 +458,8 @@ function limitReason(m) {
   const rest = t("wellformed.rest");
   const depth = /^Excessive depth in document: (\d+),? use XML_PARSE_HUGE option$/.exec(m.message);
   if (depth) return `${t("wellformed.limitDepth", { depth: Number(depth[1]), at })} ${rest}`;
-  if (m.code === 110) return `${t("wellformed.limitName", { limit: 50000, at })} ${rest}`;
-  if (m.code === 45) return `${t("wellformed.limitComment", { limit: 10000000, at })} ${rest}`;
+  if (m.code === 110) return `${t("wellformed.limitName", { limit: 10000000, at })} ${rest}`;
+  if (m.code === 45) return `${t("wellformed.limitComment", { limit: 1000000000, at })} ${rest}`;
   if (m.code === 2) return `${t("wellformed.limitMemory", { at })} ${rest}`;
   return `${t("wellformed.limit", { at })} ${rest}`;
 }

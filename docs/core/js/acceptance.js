@@ -22,40 +22,69 @@ import { $ } from "./ui.js";
  *   report: (state: "ok" | "error" | "", message: string) => void,
  *   onState: () => void,
  *   others?: () => string,
+ *   othersDocs?: () => readonly { name: string, doc: any }[],
  *   othersOpen?: () => number,
  *   scope?: import("./scope.js").Scope,
  * }} options `editorRecord` declares the editor an acceptance names,
  *   `rulesLabel` the project rules, `onState` hears of every answer of a
  *   check, which passes the working state, `others` gives the texts of the
- *   companion documents as one string, which an acceptance covers as well,
- *   `othersOpen` counts the findings in them that stand against an
- *   acceptance, and `scope` is that of the working state, the whole document
- *   or each of its divisions
+ *   companion documents as one string, `othersDocs` their persistent Text
+ *   references for O(1) comparison, `othersOpen` counts the findings in them
+ *   that stand against an acceptance, and `scope` is that of the working state,
+ *   the whole document or each of its divisions
  */
-export function createAcceptance({ editor, checks, pseudonym, editorRecord, product, rulesLabel, schemaReady, report, onState, others = () => "", othersOpen = () => 0, scope = WHOLE }) {
-  /** @type {string | null} */
-  let accepted = null;
-  /** The companions as they were when the text was accepted. */
+export function createAcceptance({ editor, checks, pseudonym, editorRecord, product, rulesLabel, schemaReady, report, onState, others = () => "", othersDocs = () => [], othersOpen = () => 0, scope = WHOLE }) {
+  /** Persistent Text reference at acceptance, for O(1) dirty/acceptance checks. @type {any} */
+  let acceptedDoc = null;
+  /** Fallback accepted text when set via acceptedText string directly. @type {string | null} */
+  let acceptedTextFallback = null;
+  /** Companion Text references at acceptance. @type {readonly { name: string, doc: any }[]} */
+  let acceptedOthersDocs = [];
+  /** Fallback companions string when othersDocs is unused. */
   let acceptedOthers = "";
+  /** Cached withdrawalBlocked check for an edited approved doc. */
+  let withdrawalMemo = { doc: /** @type {any} */ (null), blocked: false };
+
+  /** Whether two companion doc lists hold the same documents. @param {readonly { name: string, doc: any }[]} a @param {readonly { name: string, doc: any }[]} b */
+  const sameOthers = (a, b) => a.length === b.length && a.every((c, i) => c.name === b[i].name && c.doc.eq(b[i].doc));
+
   const acceptance = {
+    /** Persistent Text reference at acceptance, for O(1) checks; setting it snapshots companions. */
+    get acceptedDoc() {
+      return acceptedDoc;
+    },
+    set acceptedDoc(doc) {
+      acceptedDoc = doc;
+      acceptedTextFallback = null;
+      acceptedOthersDocs = othersDocs();
+      acceptedOthers = acceptedOthersDocs.length ? "" : others();
+    },
     /** The text at acceptance, so a later edit shows as a change after acceptance; setting it records the companions with it. */
     get acceptedText() {
-      return accepted;
+      if (acceptedDoc) return acceptedDoc.sliceString(0, acceptedDoc.length, editor.state.lineBreak);
+      return acceptedTextFallback;
     },
     set acceptedText(text) {
-      accepted = text;
-      acceptedOthers = others();
+      acceptedDoc = null;
+      acceptedTextFallback = text;
+      acceptedOthersDocs = othersDocs();
+      acceptedOthers = acceptedOthersDocs.length ? "" : others();
     },
-    /** Whether the document and its companions are the texts accepted. */
-    covers: () => editor.text === accepted && others() === acceptedOthers,
+    /** Whether the document and its companions are the texts accepted; O(1) via Text.eq(). */
+    covers: () => {
+      const docMatch = acceptedDoc ? editor.state.doc.eq(acceptedDoc) : acceptedTextFallback !== null && editor.text === acceptedTextFallback;
+      if (!docMatch) return false;
+      const nowDocs = othersDocs();
+      return nowDocs.length || acceptedOthersDocs.length ? sameOthers(nowDocs, acceptedOthersDocs) : others() === acceptedOthers;
+    },
     /**
      * Whether the last save could not write the withdrawal of an acceptance, so
      * the file keeps it; the working state shows this until a save writes the
      * withdrawal, an acceptance is given or another document is opened.
      */
     withdrawalRefused: false,
-    /** The opened text and the status its file records as the scanner reads it, which the badge shows until the first check of that text answers. */
-    openedState: { text: /** @type {string | null} */ (null), status: "" },
+    /** The opened doc/text and the status its file records as the header reads it, which the badge shows until the first check of that doc answers. */
+    openedState: { doc: /** @type {any} */ (null), text: /** @type {string | null} */ (null), status: "" },
     updateDocState,
   };
 
@@ -66,7 +95,19 @@ export function createAcceptance({ editor, checks, pseudonym, editorRecord, prod
     const changedSinceAcceptance = checks.docStatus === "approved" && !acceptance.covers();
     // A check that runs is named as running, and a check that ended without a result as not checked; neither has a count.
     const spots = checks.spotState();
-    const text = editor.text;
+    const doc = editor.state.doc;
+    const sameOpened = acceptance.openedState.doc
+      ? doc.eq(acceptance.openedState.doc)
+      : acceptance.openedState.text !== null && editor.text === acceptance.openedState.text;
+    const parsedCurrent = checks.parsed?.doc ? doc.eq(checks.parsed.doc) : false;
+    let withdrawalBlocked = false;
+    if (changedSinceAcceptance) {
+      if (acceptance.withdrawalRefused) withdrawalBlocked = true;
+      else {
+        if (withdrawalMemo.doc !== doc) withdrawalMemo = { doc, blocked: !!scope.withdrawal(editor.docText(), { date: localDate(), note: "" }).reason };
+        withdrawalBlocked = withdrawalMemo.blocked;
+      }
+    }
     const facts = workingState({
       wellFormed: checks.wellFormedFact(),
       valid: checks.valid(),
@@ -74,10 +115,10 @@ export function createAcceptance({ editor, checks, pseudonym, editorRecord, prod
       open: spots === "ok" ? checks.currentSpots().length + checks.referenceProblems.filter((problem) => problem.severity === "error").length + othersOpen() : spots === "running" ? "checking" : null,
       status: checks.docStatus,
       // The opened file, unedited, keeps the state it records while its first check runs.
-      recorded: text === acceptance.openedState.text && checks.parsed?.text !== text ? acceptance.openedState.status : "",
+      recorded: sameOpened && !parsedCurrent ? acceptance.openedState.status : "",
       changedSinceAcceptance,
       // Saving would keep the acceptance, or a save already kept it, so the state shows what the file says.
-      withdrawalBlocked: changedSinceAcceptance && (acceptance.withdrawalRefused || !!scope.withdrawal(editor.docText(), { date: localDate(), note: "" }).reason),
+      withdrawalBlocked,
     });
     $("doc-state").dataset.state = facts.state;
     $("doc-state-label").textContent = facts.label;
@@ -117,7 +158,7 @@ export function createAcceptance({ editor, checks, pseudonym, editorRecord, prod
       return;
     }
     checks.check();
-    acceptance.acceptedText = editor.text;
+    acceptance.acceptedDoc = editor.state.doc;
     acceptance.withdrawalRefused = false;
     updateDocState();
     report("ok", t("accept.done"));

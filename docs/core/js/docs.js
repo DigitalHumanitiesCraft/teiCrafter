@@ -17,6 +17,9 @@ import { t } from "./labels.js";
  * while their check runs.
  */
 
+/** Whether two document snapshots (strings or CodeMirror Text references) hold the same text. @param {any} a @param {any} b */
+const sameDoc = (a, b) => a === b || (!!a && !!b && typeof a !== "string" && typeof b !== "string" && a.eq?.(b) === true);
+
 /**
  * The state of an entry as icon, full name and the words shown beside it. A
  * draft without open spots is the common case and stays quiet.
@@ -66,7 +69,7 @@ export function createDocumentList({ index, collections: configured, current, ch
    * What the checks of this session answered for the text each file holds, as
    * opened or last saved, by path, which the list shows once the document is
    * left; an answer for a text that was discarded never.
-   * @type {Map<string, { text: string, open?: number | null, status?: string }>}
+   * @type {Map<string, { text: string | { eq?: (other: any) => boolean }, open?: number | null, status?: string }>}
    */
   const answers = new Map();
 
@@ -269,11 +272,11 @@ export function createDocumentList({ index, collections: configured, current, ch
      * Records what the checks answered for the text the file of a document of
      * the list holds; an answer for another text of that file takes the place
      * of the earlier one.
-     * @param {string} path @param {string} text @param {{ open?: number | null, status?: string }} found
+     * @param {string} path @param {string | { eq?: (other: any) => boolean }} text @param {{ open?: number | null, status?: string }} found
      */
     remember(path, text, found) {
       let answer = answers.get(path);
-      if (answer?.text !== text) answers.set(path, (answer = { text }));
+      if (!answer || !sameDoc(answer.text, text)) answers.set(path, (answer = { text }));
       Object.assign(answer, found);
     },
     /** Drops the answer for a file, whose entry then shows the index. @param {string} path */

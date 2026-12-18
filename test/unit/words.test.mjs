@@ -10,7 +10,7 @@ import { withDefaults } from "../../docs/core/js/edition-check.js";
 import { textView } from "../../docs/core/js/textview.js";
 import { EditorSelection, EditorState, history, historyKeymap, keymap } from "../../docs/core/vendor/codemirror/codemirror.js";
 import { sameLineBreaks } from "../../docs/core/js/editor.js";
-import { readReserved, RESERVED_LIMIT } from "../../docs/core/js/words.js";
+import { asTextLike, hasPointerIn, lineBreakBeforeIn, readReserved, RESERVED_LIMIT, unitAround, unitsAround, windowedJoin, windowedRemove, windowedSettle } from "../../docs/core/js/words.js";
 import edition from "../editions/words/edition/edition.js";
 
 const DOC = readFileSync(new URL("../editions/words/data/words.tei.xml", import.meta.url), "utf8");
@@ -138,8 +138,10 @@ test("TC-EDT-18 selected whole words are deleted with the space before them, and
   const end = DOC.indexOf("ße</w>") + 2;
   assert.equal(select(gro, end).update({ changes: { from: gro, to: end }, userEvent: "delete.selection" }).state.sliceDoc(), DOC);
   const said = /** @type {string[]} */ (await reported());
-  assert.match(said[0], /einzige Wort in <hi>/);
-  assert.match(said[1], /enthält <lb>/);
+  assert.match(said[0], /einzige Wort in „Auszeichnung“/);
+  assert.ok(!/<hi>/.test(said[0]), "no raw tag in onlyWord refusal");
+  assert.match(said[1], /enthält einen Zeilenumbruch/);
+  assert.ok(!/<lb>/.test(said[1]), "no raw tag in keptBreak refusal");
 });
 
 test("TC-EDT-18 Enter at the edge of a word writes the line break between the elements, in the form the file writes it", () => {
@@ -292,7 +294,9 @@ test("TC-EDT-18 keys beside the empty parts of a contraction leave them, Shift a
   const end = SPEECH.indexOf("/>", second) + 2;
   assert.equal(edit(state, del, { from: first, to: SPEECH.indexOf("/>", first) + 2 }, "delete.forward").sliceDoc(), SPEECH);
   assert.match(String(await reported()), /leeren Teile des Wortes „del“/);
-  assert.equal(edit(state, end, { from: second, to: end }, "delete.backward").sliceDoc(), SPEECH);
+  // Identical refusal on Delete/Backspace beside contraction parts is throttled within REFUSAL_PAUSE on the same tv; fresh state reports it too.
+  const fresh = stateWith(SPEECH, WITH, "flow").state;
+  assert.equal(edit(fresh, end, { from: second, to: end }, "delete.backward").sliceDoc(), SPEECH);
   assert.match(String(await reported()), /leeren Teile/);
   const both = state.update({ selection: EditorSelection.range(first, end), userEvent: "select" }).state.selection.main;
   assert.deepEqual([both.from, both.to], [first, end]);
@@ -352,15 +356,20 @@ test("TC-EDT-18 Enter right before or after a line break inside a word is refuse
   const before = DOC.indexOf('gro<lb n="2"') + 3;
   const after = DOC.indexOf(">ße</w>") + 1;
   refusals.length = 0;
-  for (const at of [before, after]) assert.equal(press(state, "Enter", at).sliceDoc(), DOC);
+  for (const at of [before, after]) {
+    const s = stateWith().state;
+    assert.equal(press(s, "Enter", at).sliceDoc(), DOC);
+  }
   assert.deepEqual(await reported(), [LABELS["words.enterBreak"], LABELS["words.enterBreak"]]);
   const bare = stateWith(DOC, { ...WITH, enterWrites: "element" }).state;
   assert.equal(edit(bare, before, { from: before, insert: "\n" }, "input.paste").sliceDoc(), DOC);
   assert.deepEqual(await reported(), [LABELS["words.enterBreak"]]);
   // A line break written with an end tag is a break as well, before its start tag and after its end tag.
   const paired = DOC.replace('break="no"/>ße', 'break="no"></lb>ße');
-  const pairedState = stateWith(paired).state;
-  for (const at of [paired.indexOf('gro<lb n="2"') + 3, paired.indexOf("</lb>ße") + 5]) assert.equal(press(pairedState, "Enter", at).sliceDoc(), paired);
+  for (const at of [paired.indexOf('gro<lb n="2"') + 3, paired.indexOf("</lb>ße") + 5]) {
+    const pairedState = stateWith(paired).state;
+    assert.equal(press(pairedState, "Enter", at).sliceDoc(), paired);
+  }
   assert.deepEqual(await reported(), [LABELS["words.enterBreak"], LABELS["words.enterBreak"]]);
   // One character further in, the break the edition marks is written.
   assert.equal(press(state, "Enter", before - 1).sliceDoc(), DOC.replace('gro<lb n="2"', 'gr<lb break="no"/>o<lb n="2"'));
@@ -454,4 +463,269 @@ test("TC-EDT-18 words.splitReset resets diverging attributes to each split part,
   const s3 = diffPos.indexOf('<w xml:id="w2"');
   assert.equal(edit(dState, s3, { from: s3 - 1, to: s3 }, "delete.backward").sliceDoc(), diffPos);
   assert.match(String(await reported()), /pos=„V“/);
+});
+
+test("TC-EDT-18 per-unit remove preserves comments and line breaks standing between deleted units, and distinguishes onlyMark from onlyWord", async () => {
+  const doc = '<TEI xmlns="http://www.tei-c.org/ns/1.0"><teiHeader/><text><body><p><w xml:id="w1">eins</w><!-- note --><lb n="2"/><w xml:id="w2">zwei</w> <w xml:id="w3">drei</w></p></body></text></TEI>\n';
+  const { state } = stateWith(doc);
+  const from = doc.indexOf('<w xml:id="w1"');
+  const to = doc.indexOf("</w>", doc.indexOf("zwei")) + 4;
+  const removed = state.update({ selection: EditorSelection.range(from, to) }).state.update({ changes: { from, to }, userEvent: "delete.selection" }).state;
+  assert.ok(removed.sliceDoc().includes("<!-- note -->"), "comment between deleted units is preserved");
+  assert.ok(removed.sliceDoc().includes('<lb n="2"/>'), "line break between deleted units is preserved");
+  assert.ok(!removed.sliceDoc().includes(">eins<") && !removed.sliceDoc().includes(">zwei<"));
+  assert.ok(removed.sliceDoc().includes(">drei<"));
+
+  // Punctuation as the sole unit of a non-block mark refuses with words.onlyMark ("einzige Zeichen").
+  const markDoc = '<TEI xmlns="http://www.tei-c.org/ns/1.0"><teiHeader/><text><body><p><w xml:id="w1">eins</w><supplied><pc xml:id="p1">,</pc></supplied></p></body></text></TEI>\n';
+  const mState = stateWith(markDoc).state;
+  const pFrom = markDoc.indexOf('<pc xml:id="p1"');
+  const pTo = markDoc.indexOf("</pc>") + 5;
+  refusals.length = 0;
+  assert.equal(mState.update({ selection: EditorSelection.range(pFrom, pTo) }).state.update({ changes: { from: pFrom, to: pTo }, userEvent: "delete.selection" }).state.sliceDoc(), markDoc);
+  const msg = String((await reported())[0]);
+  assert.match(msg, /einzige Zeichen/);
+  assert.ok(!/<supplied>/.test(msg), "no raw tag syntax in onlyMark refusal");
+});
+
+test("TC-EDT-18 split right before a line break inside a word keeps the break between both words and reads the second part's line break for newId", () => {
+  const doc = '<TEI xmlns="http://www.tei-c.org/ns/1.0"><teiHeader/><text><body><p><lb n="1" facs="#z1"/><w xml:id="w1" lemma="große">gro<lb n="2" facs="#z2" break="no"/>ße</w></p></body></text></TEI>\n';
+  /** @type {Record<string, string> | null} */
+  let seenLb = null;
+  const cfg = {
+    ...WITH,
+    words: {
+      ...slots.words,
+      newId: (/** @type {any} */ ctx) => {
+        seenLb = ctx.lineBreak;
+        return "w2";
+      },
+    },
+  };
+  const { state } = stateWith(doc, cfg);
+  const at = doc.indexOf('<lb n="2"');
+  const split = edit(state, at, { from: at, insert: " " }, "input.type");
+  assert.equal(
+    split.sliceDoc(),
+    doc.replace(
+      '<w xml:id="w1" lemma="große">gro<lb n="2" facs="#z2" break="no"/>ße</w>',
+      '<w xml:id="w1" lemma="gro">gro</w><lb n="2" facs="#z2" break="no"/><w xml:id="w2" lemma="ße">ße</w>',
+    ),
+  );
+  assert.deepEqual(seenLb, { n: "2", facs: "#z2", break: "no" });
+});
+
+test("TC-EDT-18 nested word element is drawn once, typing updates outer readings, space inside is refused, and Delete removes outer and inner cleanly", async () => {
+  const doc = '<TEI xmlns="http://www.tei-c.org/ns/1.0"><teiHeader/><text><body><p><w xml:id="w1" lemma="ab">a<w xml:id="w2">b</w></w> <w xml:id="w3" lemma="c">c</w></p></body></text></TEI>\n';
+  const { tv, state } = stateWith(doc, WITH, "flow");
+  assert.equal(tv.drawn(state).trim(), "ab c");
+
+  // Typing inside outer or inner updates outer lemma in step.
+  const bPos = doc.indexOf(">b<") + 2;
+  const typed = edit(state, bPos, { from: bPos, insert: "x" }, "input.type");
+  assert.equal(typed.sliceDoc(), doc.replace('lemma="ab">a<w xml:id="w2">b</w>', 'lemma="abx">a<w xml:id="w2">bx</w>'));
+
+  // Space anywhere inside nested <w> is refused.
+  refusals.length = 0;
+  const aPos = doc.indexOf(">a<") + 2;
+  assert.equal(edit(state, aPos, { from: aPos, insert: " " }, "input.type").sliceDoc(), doc);
+  assert.equal((await reported()).length, 1);
+
+  // Delete removes outer and inner cleanly.
+  const from = doc.indexOf('<w xml:id="w1"');
+  const to = doc.indexOf("</w> </w>".slice(0, 4), doc.indexOf("</w>") + 4) + 4;
+  const removed = state.update({ selection: EditorSelection.range(from, to) }).state.update({ changes: { from, to }, userEvent: "delete.selection" }).state;
+  assert.equal(removed.sliceDoc(), doc.replace('<w xml:id="w1" lemma="ab">a<w xml:id="w2">b</w></w> ', ""));
+});
+
+test("TC-EDT-18 Mod-Backspace/Mod-Delete crossing a word boundary refuse with words.groupDelete and never join; Tab/Shift-Tab refuse with words.tab", async () => {
+  const { tv, state } = stateWith();
+  const karl = textOf("karl");
+  const der = textOf("der");
+  refusals.length = 0;
+  // Programmatic delete.backward crossing into karl refuses with words.groupDelete and never joins.
+  const crossed = edit(state, der, { from: karl, to: der }, "delete.backward");
+  assert.equal(crossed.sliceDoc(), DOC);
+  const msg = String((await reported())[0]);
+  assert.equal(msg, LABELS["words.groupDelete"]);
+  assert.ok(!/Auswahl|selection/i.test(msg), "groupDelete must not mention Auswahl/selection");
+
+  // Keymap bindings for Mod-Backspace, Mod-Delete, Tab, Shift-Tab under config.words.
+  const bindings = state.facet(keymap).flat();
+  const runKey = (/** @type {string} */ key, /** @type {number} */ pos, shift = false) => {
+    const b = bindings.find((x) => x?.key === key);
+    assert.ok(b, `missing keymap for ${key}`);
+    const s = state.update({ selection: EditorSelection.cursor(pos) }).state;
+    const view = { state: s, dispatch: () => {} };
+    return (shift ? /** @type {any} */ (b).shift : /** @type {any} */ (b).run)(view);
+  };
+  refusals.length = 0;
+  assert.equal(runKey("Tab", der), true);
+  assert.match(String(refusals[0]), /Escape, dann Tab/);
+  // Fresh tv for Shift-Tab so throttle doesn't hide identical message.
+  const fresh = stateWith();
+  const freshBindings = fresh.state.facet(keymap).flat();
+  refusals.length = 0;
+  assert.equal(/** @type {any} */ (freshBindings.find((x) => x?.key === "Tab")).shift({ state: fresh.state, dispatch: () => {} }), true);
+  assert.match(String(refusals[0]), /Escape, dann Tab/);
+  refusals.length = 0;
+  assert.equal(/** @type {any} */ (freshBindings.find((x) => x?.key === "Mod-Backspace")).run({ state: fresh.state.update({ selection: EditorSelection.cursor(der) }).state, dispatch: () => {} }), true);
+  assert.equal(refusals[0], LABELS["words.groupDelete"]);
+});
+
+test("TC-EDT-18 backward pointer drag from word textFrom snaps anchor to u.to and head to u.from across multi-step moves", () => {
+  const { state } = stateWith();
+  const da = textOf("Da");
+  const karl = textOf("karl");
+  const der = textOf("der");
+  const derEnd = DOC.indexOf("</w>", der) + 4;
+  const karlStart = DOC.indexOf('<w xml:id="w3"');
+  const daStart = DOC.indexOf('<w xml:id="w1"');
+
+  // Step 1: backward drag starting right at der.textFrom into karl.
+  const step1 = state.update({ selection: EditorSelection.range(der, karl + 2), userEvent: "select.pointer" }).state;
+  assert.deepEqual([step1.selection.main.anchor, step1.selection.main.head], [derEnd, karlStart]);
+  assert.ok(step1.selection.main.head < step1.selection.main.anchor, "preserves backward direction");
+
+  // Step 2: drag continues further left into Da; anchor stays at derEnd.
+  const step2 = step1.update({ selection: EditorSelection.range(step1.selection.main.anchor, da + 1), userEvent: "select.pointer" }).state;
+  assert.deepEqual([step2.selection.main.anchor, step2.selection.main.head], [derEnd, daStart]);
+  assert.ok(step2.selection.main.head < step2.selection.main.anchor, "still backward after multi-step drag");
+});
+
+test("TC-EDT-18 restPlace allows ArrowUp onto pb/cb and Ctrl+Home to rest outside any word, and typing there refuses with words.noWord", async () => {
+  const doc = '<TEI xmlns="http://www.tei-c.org/ns/1.0"><teiHeader/><text><body><pb n="1r"/>\n<p><lb/><w xml:id="w1" lemma="Erstes">Erstes</w></p></body></text></TEI>\n';
+  const { state } = stateWith(doc);
+  const pbPos = doc.indexOf('<pb n="1r"/>');
+  const atPb = state.update({ selection: EditorSelection.cursor(pbPos), userEvent: "select" }).state;
+  assert.equal(atPb.selection.main.head, pbPos, "ArrowUp onto pb rests outside first word");
+  const atStart = state.update({ selection: EditorSelection.cursor(0), userEvent: "select" }).state;
+  assert.equal(atStart.selection.main.head, 0, "Ctrl+Home rests at 0 outside first word");
+
+  refusals.length = 0;
+  assert.equal(atPb.update({ changes: { from: pbPos, to: pbPos, insert: "X" }, userEvent: "input.type" }).state.sliceDoc(), doc);
+  assert.equal((await reported())[0], LABELS["words.noWord"]);
+
+  const fresh = stateWith(doc).state;
+  refusals.length = 0;
+  assert.equal(fresh.update({ changes: { from: 0, to: 0, insert: "X" }, userEvent: "input.type" }).state.sliceDoc(), doc);
+  assert.equal((await reported())[0], LABELS["words.noWord"]);
+});
+
+test("TC-EDT-18 input.replace.all skips hidden attribute matches inside root, updates readings in one undo step, and reports unchanged hidden matches", async () => {
+  const doc = '<TEI xmlns="http://www.tei-c.org/ns/1.0"><teiHeader/><text><body><p><w xml:id="w1" lemma="got" norm="got">got</w> <w xml:id="w2" lemma="Herr" norm="got">Herr</w></p></body></text></TEI>\n';
+  /** @type {string[]} */
+  const notes = [];
+  const tv = textView(WITH, { openWork: () => [], onRefuse: (m) => refusals.push(m), onNote: (m) => notes.push(m), onPage: () => {}, onMarkKey: () => {} }, "flow");
+  const state = EditorState.create({ doc, extensions: [history(), tv.extension] });
+  const hits = [...doc.matchAll(/got/g)].map((m) => ({ from: m.index ?? 0, to: (m.index ?? 0) + 3, insert: "Got" }));
+  assert.equal(hits.length, 4, "3 hidden attribute matches + 1 visible word match");
+  const replaced = state.update({ changes: hits, userEvent: "input.replace.all" }).state;
+  await Promise.resolve();
+  // Visible word text updated AND lemma reading updated in step; @norm attributes stayed untouched.
+  assert.equal(
+    replaced.sliceDoc(),
+    doc.replace('<w xml:id="w1" lemma="got" norm="got">got</w>', '<w xml:id="w1" lemma="Got" norm="got">Got</w>'),
+  );
+  // Single undo step reverts both visible text and updated reading.
+  assert.equal(undo(replaced).sliceDoc(), doc);
+  assert.equal(notes.length, 1);
+  assert.match(notes[0], /unverändert/);
+});
+
+test("unitsAround finds a unit whose start tag straddles to, and windowedSettle refuses edits touching the start tag with words.across", () => {
+  const cfg = { element: "w", punctuation: "pc", readings: ["lemma"] };
+  const view = { lineBreak: "lb", blocks: ["p"], root: "body" };
+  const xml = '<TEI xmlns="http://www.tei-c.org/ns/1.0"><teiHeader/><text><body><p><w xml:id="w1" lemma="Haus">Haus</w> <w xml:id="w2" lemma="Hof">Hof</w></p></body></text></TEI>\n';
+  const doc = asTextLike(xml);
+  const u = unitAround(doc, xml.indexOf(">Haus<") + 1, cfg, view);
+  assert.ok(u);
+
+  const hitAtStart = unitsAround(doc, u.from, u.from + 2, cfg, view);
+  assert.equal(hitAtStart.length, 1);
+  assert.equal(hitAtStart[0].from, u.from);
+
+  const hitAcrossStart = unitsAround(doc, u.from - 1, u.from + 2, cfg, view);
+  assert.equal(hitAcrossStart.length, 1);
+  assert.equal(hitAcrossStart[0].from, u.from);
+
+  const res = windowedSettle(doc, [{ from: u.from, to: u.from + 2, insert: "" }], cfg, view);
+  assert.ok("refused" in res);
+  assert.equal(res.refused, LABELS["words.across"]);
+
+  // Also when a > 2 KiB start tag straddles `to` in a larger document (partial window must expand).
+  const bigPad = "a".repeat(3000);
+  const lead = "<p>padding</p>\n".repeat(300);
+  const bigXml = `<TEI><text><body>${lead}<p><w xml:id="wbig" data-pad="${bigPad}" lemma="Haus">Haus</w></p>${lead}</body></text></TEI>`;
+  const bigDoc = asTextLike(bigXml);
+  const bigFrom = bigXml.indexOf('<w xml:id="wbig"');
+  const bigHit = unitsAround(bigDoc, bigFrom - 1, bigFrom + 2, cfg, view);
+  assert.equal(bigHit.length, 1);
+  assert.equal(bigHit[0].from, bigFrom);
+  const bigRes = windowedSettle(bigDoc, [{ from: bigFrom, to: bigFrom + 2, insert: "" }], cfg, view);
+  assert.ok("refused" in bigRes);
+  assert.equal(bigRes.refused, LABELS["words.across"]);
+});
+
+test("hasPointerIn catches a > 400 B pointer tag crossing a 256 KiB chunk boundary and ignores #id inside a comment crossing that boundary", () => {
+  const cfg = { element: "w", punctuation: "pc", readings: ["lemma"] };
+  const view = { lineBreak: "lb", blocks: ["p"], root: "body" };
+  const prefix = '<TEI xmlns="http://www.tei-c.org/ns/1.0"><teiHeader/><text><body><p><w xml:id="w1" lemma="vor">vor</w> <w xml:id="w2" lemma="her">her</w></p><p>';
+  const boundary = 262144;
+
+  // Case 1: > 400 B pointer tag crossing the 256 KiB boundary (neither chunk's 256 B pad sees both `<anchor` and `#w2`) must refuse join.
+  const padToTag = "x".repeat(boundary - prefix.length - 270);
+  const longTag = `<anchor xml:id="a1" data-pad="${"p".repeat(520)}" corresp="#w2"/>`;
+  const docWithPointer = `${prefix}${padToTag}${longTag}</p></body></text></TEI>`;
+  assert.ok(docWithPointer.indexOf("<anchor") < boundary - 256 && docWithPointer.indexOf("#w2") > boundary + 256, "tag crosses 256 KiB boundary beyond old 256 B pad");
+  const ptrDoc = asTextLike(docWithPointer);
+  assert.equal(hasPointerIn(ptrDoc, "w2"), true);
+  const w2Ptr = unitAround(ptrDoc, docWithPointer.indexOf(">her<") + 1, cfg, view);
+  assert.ok(w2Ptr);
+  const refusedJoin = windowedJoin(ptrDoc, w2Ptr, true, cfg, view);
+  assert.ok(refusedJoin && "refused" in refusedJoin, "join must be refused when pointer tag crosses 256 KiB boundary");
+  assert.match(refusedJoin.refused, /w2/);
+
+  // Case 2: comment crossing the 256 KiB boundary containing #w2 must allow join.
+  const padToComment = "x".repeat(boundary - prefix.length - 5000);
+  const crossComment = `<!-- ${"c".repeat(5200)}<anchor corresp="#w2"/>${"c".repeat(500)} -->`;
+  const docWithComment = `${prefix}${padToComment}${crossComment}</p></body></text></TEI>`;
+  assert.ok(docWithComment.indexOf("<!--") < boundary && docWithComment.indexOf("#w2") > boundary, "comment crosses 256 KiB boundary");
+  const cmtDoc = asTextLike(docWithComment);
+  assert.equal(hasPointerIn(cmtDoc, "w2"), false);
+  const w2Cmt = unitAround(cmtDoc, docWithComment.indexOf(">her<") + 1, cfg, view);
+  assert.ok(w2Cmt);
+  const allowedJoin = windowedJoin(cmtDoc, w2Cmt, true, cfg, view);
+  assert.ok(allowedJoin && "changes" in allowedJoin, "join must be allowed when #w2 is only in a cross-boundary comment");
+});
+
+test("quiet.unsure expands past a > 64 KiB comment in enclosingParentIn, unitAround, and lineBreakBeforeIn", () => {
+  const cfg = { element: "w", punctuation: "pc", readings: ["lemma"] };
+  const view = { lineBreak: "lb", blocks: ["p"], root: "body", labels: { hi: "Auszeichnung" } };
+  const padSide = "<p>Fülltext.</p>\n".repeat(4000);
+  // Comment exceeding QUIET_REACH (65536) containing tag-like text near its end so backward walk hits at < quiet.unsure.
+  const hugeComment = `<!-- ${"x".repeat(70000)}<lb n="fake"/><w>fake</w> -->`;
+
+  // 1. enclosingParentIn / windowedRemove must still see <hi> across the > 64 KiB comment and refuse deleting the sole word.
+  const hiXml = `<TEI><text><body>${padSide}<p><hi>${hugeComment}<w xml:id="w1">eins</w></hi></p>${padSide}</body></text></TEI>`;
+  const hiDoc = asTextLike(hiXml);
+  const w1 = unitAround(hiDoc, hiXml.indexOf(">eins<") + 1, cfg, view);
+  assert.ok(w1);
+  const rem = windowedRemove(hiDoc, w1.from, w1.to, cfg, view);
+  assert.ok(rem && "refused" in rem, "deleting sole word of <hi> behind > 64 KiB comment must be refused");
+  assert.match(rem.refused, /einzige Wort/);
+
+  // 2. unitAround must find an outer <w> across a > 64 KiB comment.
+  const nestedXml = `<TEI><text><body>${padSide}<p><w xml:id="outer">vor${hugeComment}<w xml:id="inner">her</w></w></p>${padSide}</body></text></TEI>`;
+  const nestedDoc = asTextLike(nestedXml);
+  const foundOuter = unitAround(nestedDoc, nestedXml.indexOf(">her<") + 1, cfg, view);
+  assert.ok(foundOuter);
+  assert.equal(foundOuter.from, nestedXml.indexOf('<w xml:id="outer"'));
+
+  // 3. lineBreakBeforeIn must find <lb n="7"/> across a > 64 KiB comment.
+  const lbXml = `<TEI><text><body>${padSide}<p><lb n="7"/>${hugeComment}<w xml:id="w2">zwei</w></p>${padSide}</body></text></TEI>`;
+  const lbDoc = asTextLike(lbXml);
+  const lb = lineBreakBeforeIn(lbDoc, lbXml.indexOf(">zwei<"), "lb");
+  assert.ok(lb);
+  assert.equal(lb.attrs?.n, "7");
 });

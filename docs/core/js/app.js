@@ -34,7 +34,7 @@ import { fold, parseRegisterFile, registerEntries, useLocalRegisters } from "./r
 import { createRegisterPanel } from "./registerpanel.js";
 import { createReview } from "./review.js";
 import { applyChecked, createSavePath } from "./savepath.js";
-import { acceptanceScope } from "./scope.js";
+import { acceptanceScope, WHOLE } from "./scope.js";
 import { schemaReader } from "./schema.js";
 import { createSettings } from "./settings.js";
 import { createShortcuts } from "./shortcuts.js";
@@ -50,7 +50,7 @@ import { attachSplit } from "./split.js";
 import { openSpotsField, openSpotsIn, setOpenSpots } from "./spots.js";
 import { list, t } from "./labels.js";
 import { createStatus, reportUnhandled } from "./status.js";
-import { documentFacts, pageAtOffset, parseXml, pointerTargets, pointsTo } from "./tei.js";
+import { caretStart, documentFacts, parseXml, pointerTargets, pointsTo } from "./tei.js";
 import { crossesCell, isMark, markName, shownPart } from "./textview.js";
 import { readReserved, RESERVED_LIMIT } from "./words.js";
 import { attachTooltips } from "./tooltip.js";
@@ -297,9 +297,10 @@ let wordField = null;
 const editor = createEditor($("editor"), {
   elements: elementSuggestions(registry.actions, edition.elements),
   completeEndTags: edition.xmlView.completeEndTags,
+  pageBreak: edition.textView.pageBreak,
   fold: edition.xmlView.fold,
   foldExtraTargets: edition.apparatus ? (state, pos) => apparatus?.coveringAnchors(state, pos) ?? [] : undefined,
-  onFoldRefuse: (message) => report("", message),
+  onFoldRefuse: (message) => (status.setRefusal ? status.setRefusal(message) : report("", message)),
   // The reading version offers no command of the editor and no edit: no keyboard opens and no caret writes.
   keys: reading ? [] : commands,
   extensions: [
@@ -316,7 +317,10 @@ const editor = createEditor($("editor"), {
         ]
       : [],
   ],
-  onChange() {
+  onChange(changes, beforeDoc) {
+    status.clearRefusal?.();
+    checks.onEdit(changes, beforeDoc);
+    views.follow?.(changes, beforeDoc, editor.state.doc);
     checks.release();
     // A card describes positions of the text it opened on.
     card.close();
@@ -326,8 +330,7 @@ const editor = createEditor($("editor"), {
     registerPanel.changed();
   },
   onCaret(offset) {
-    const before = editor.slice(0, offset);
-    viewer.show(pageAtOffset(before, before.length));
+    viewer.show(editor.pageAt(offset));
     facsimile.caretMoved();
     menu.hideWithoutSelection();
     wordField?.sync();
@@ -347,7 +350,7 @@ const editor = createEditor($("editor"), {
       const caret = editor.coordsAt(editor.selection().from);
       if (caret && caret.top >= box.top && caret.bottom <= box.bottom) return;
       const top = editor.topPos();
-      if (top !== null) viewer.show(pageAtOffset(editor.slice(0, top), top));
+      if (top !== null) viewer.show(editor.pageAt(top));
     });
   },
 });
@@ -363,22 +366,28 @@ const facsimile = createFacsimile({
   // focus stays on the button.
   onTurn(index) {
     viewer.show(index);
-    const text = editor.docText();
-    const pb = [...text.matchAll(/<pb[\s/>]/g)][viewer.index];
-    if (pb?.index !== undefined) editor.showPage(text.indexOf(">", pb.index) + 1);
+    const at = editor.pageStarts()[viewer.index];
+    if (at !== undefined) {
+      const slice = editor.slice(at, Math.min(editor.state.doc.length, at + 4096));
+      const end = slice.indexOf(">");
+      editor.showPage(end >= 0 ? at + end + 1 : at);
+    }
   },
   zones: edition.facsimileZones,
   selected() {
     const { from, to } = editor.view.state.selection.main;
-    return { text: editor.slice(0, to), from };
+    const starts = editor.pageStarts();
+    const page = editor.pageAt(from);
+    const start = starts.length && starts[0] < from ? starts[page] : 0;
+    return { text: editor.slice(start, to), from: from - start, page };
   },
   // The text of a page runs from its page break to the next, counted as the page buttons count them.
   pageText(index) {
-    const text = editor.docText();
-    const breaks = [...text.matchAll(/<pb[\s/>]/g)].map((m) => m.index ?? 0);
-    if (!breaks.length) return index === 0 ? { from: 0, text } : null;
+    const breaks = editor.pageStarts();
+    const len = editor.state.doc.length;
+    if (!breaks.length) return index === 0 ? { from: 0, text: editor.docText() } : null;
     const from = breaks[index];
-    return from === undefined ? null : { from, text: text.slice(from, breaks[index + 1] ?? text.length) };
+    return from === undefined ? null : { from, text: editor.slice(from, breaks[index + 1] ?? len) };
   },
   select: (pos) => editor.select(pos, pos),
 });
@@ -421,6 +430,8 @@ const checks = createChecks({
   registry,
   rules: openWorkRules,
   references: () => ({ external: edition.externalTargets, targets: companionTargets() }),
+  hasExternal: !!edition.externalTargets,
+  acceptanceSlot: edition.acceptance ?? null,
   companions: edition.companions
     ? { key: () => companionsOf(editor.state), inPlace: withCompanions, problems: () => [...companionProblems(), ...(apparatus?.findings() ?? [])] }
     : edition.apparatus
@@ -459,11 +470,12 @@ const acceptance = createAcceptance({
     if (editorReady) rememberFileAnswer();
   },
   others: () => companionsOf(editor.state).map((c) => `${c.name}\0${companionText(c)}`).join("\0"),
-  // A companion whose check has not answered for its present text counts as well, so an acceptance never runs ahead of it.
+  othersDocs: () => companionsOf(editor.state),
+  // A companion whose check has not answered for its present doc counts as well, so an acceptance never runs ahead of it.
   othersOpen: () =>
     companionsOf(editor.state).filter((c) => {
       const answer = companionChecks.get(c.name);
-      return !answer || answer.text !== companionText(c) || answer.value.state === "error" || answer.value.state === "unchecked";
+      return !answer || !answer.doc.eq(c.doc) || answer.value.state === "error" || answer.value.state === "unchecked";
     }).length + crossFindings().length,
 });
 
@@ -496,6 +508,7 @@ const files = createFiles({
         roles: edition.companions.roles,
         load: (list) => editor.dispatch(loadCompanions(list.map(companionOf))),
         texts: () => new Map(companionsOf(editor.state).map((c) => [c.name, companionText(c)])),
+        docs: () => new Map(companionsOf(editor.state).map((c) => [c.name, c.doc])),
         rename: (names) => editor.dispatch(renameSpec(names, companionsOf(editor.state), renamedIncludes(editor.docText(), names))),
       }
     : null,
@@ -743,13 +756,13 @@ const hooks = {
   openWork: (/** @type {string} */ _text, /** @type {import("../vendor/codemirror/codemirror.js").EditorState} */ state) => openSpotsIn(state),
   refresh: (/** @type {import("../vendor/codemirror/codemirror.js").Transaction} */ tr) => tr.effects.some((e) => e.is(setOpenSpots)),
   // The refused edit did not happen, so the explanation is calm, not an error.
-  onRefuse: (/** @type {string} */ message) => report("", message),
+  onRefuse: (/** @type {string} */ message) => (status.setRefusal ? status.setRefusal(message) : report("", message)),
   // A page divider turns the facsimile to its page.
-  onPage: (/** @type {number} */ pos) => viewer.show(pageAtOffset(editor.slice(0, pos + 4), pos + 4)),
+  onPage: (/** @type {number} */ pos) => viewer.show(editor.pageAt(pos + 1)),
   onMarkKey: (/** @type {import("./textview.js").Mark} */ mark) => card.openWithFocus(mark),
 };
 
-const views = createViews({ editor, checks, viewer, reading, prefs, config: textViewConfig, hooks, report, closeCard: () => card.close(), onMode: offerActions });
+const views = createViews({ editor, checks, viewer, reading, prefs, config: textViewConfig, hooks, report, status, closeCard: () => card.close(), onMode: offerActions });
 
 // Companion documents (js/companions.js): their view beside the XML view, their checks and their part in validation, pointers and facsimile.
 
@@ -767,6 +780,8 @@ function withCompanions(text) {
   return loaded.length ? inPlace(text, new Map(loaded.map((c) => [c.name, companionText(c)]))) : { text, origin: (/** @type {number} */ line) => ({ file: "", line }) };
 }
 
+/** Memoized pointerTargets per companion Text so a large facsimile is parsed once per text state. @type {WeakMap<object, Map<string, string>>} */
+const companionTargetCache = new WeakMap();
 /**
  * The identifiers of the companions, against which the pointers that
  * externalTargets places outside are checked, once every companion the
@@ -775,41 +790,56 @@ function withCompanions(text) {
  */
 function companionTargets() {
   const loaded = allCompanions();
-  return loaded ? new Map(loaded.flatMap((c) => [...pointerTargets(companionText(c))])) : null;
+  if (!loaded) return null;
+  /** @type {Map<string, string>} */
+  const out = new Map();
+  for (const c of loaded) {
+    let ids = companionTargetCache.get(c.doc);
+    if (!ids) companionTargetCache.set(c.doc, (ids = pointerTargets(companionText(c))));
+    for (const [k, v] of ids) out.set(k, v);
+  }
+  return out;
 }
 
+/** Cached completeness check of loaded companions per (doc, companions). */
+let allCompanionsMemo = { doc: /** @type {any} */ (null), loaded: /** @type {any} */ (null), result: /** @type {readonly import("./companions.js").Companion[] | null} */ (null) };
 /** The loaded companions once every companion the document names is loaded, null before or without any. */
 function allCompanions() {
   const loaded = companionsOf(editor.state);
   if (!loaded.length) return null;
+  const doc = editor.state.doc;
+  if (allCompanionsMemo.doc === doc && allCompanionsMemo.loaded === loaded) return allCompanionsMemo.result;
   const names = new Set(loaded.map((c) => c.name));
-  return includesOf(editor.docText()).includes.every((i) => names.has(i.href)) ? loaded : null;
+  const result = includesOf(editor.docText()).includes.every((i) => names.has(i.href)) ? loaded : null;
+  allCompanionsMemo = { doc, loaded, result };
+  return result;
 }
 
 /** What the files say about each other, as findings of the status area (crossFileFindings), once every companion is loaded. */
-let crossMemo = { key: /** @type {unknown} */ (null), text: "", findings: /** @type {{ file: string, message: string }[]} */ ([]) };
+let crossMemo = { key: /** @type {unknown} */ (null), doc: /** @type {any} */ (null), findings: /** @type {{ file: string, message: string }[]} */ ([]) };
 function crossFindings() {
   const loaded = allCompanions();
   if (!loaded) return [];
-  const text = editor.text;
-  if (crossMemo.key !== loaded || crossMemo.text !== text) {
-    crossMemo = { key: loaded, text, findings: crossFileFindings(text, loaded.map((c) => ({ name: c.name, text: companionText(c) })), edition.externalTargets ?? undefined) };
+  const doc = editor.state.doc;
+  if (crossMemo.key !== loaded || !crossMemo.doc?.eq(doc)) {
+    crossMemo = { key: loaded, doc, findings: crossFileFindings(editor.text, loaded.map((c) => ({ name: c.name, text: companionText(c) })), edition.externalTargets ?? undefined) };
   }
   return crossMemo.findings;
 }
 
-/** What the check worker said about the text of each companion, by its name. @type {Map<string, { text: string, value: any }>} */
+/** What the check worker said about the text of each companion, by its name. @type {Map<string, { doc: any, value: any }>} */
 const companionChecks = new Map();
 let companionTimer = 0;
 
-/** Checks the well-formedness of every companion whose text has no answer yet, then the document again. @returns {Promise<unknown>} */
+/** Checks the well-formedness of every companion whose doc has no answer yet, then the document again. @returns {Promise<unknown>} */
 function checkCompanions() {
   const asks = companionsOf(editor.state).map((c) => {
+    if (companionChecks.get(c.name)?.doc.eq(c.doc)) return null;
+    const doc = c.doc;
     const text = companionText(c);
-    if (companionChecks.get(c.name)?.text === text) return null;
     return parser.request({ kind: "wellformed", text }, { limit: LIMITS.wellFormed, key: `companion:${c.name}` }).then((r) => {
-      if (r.ok) companionChecks.set(c.name, { text, value: r.value });
-      else if (r.cause !== "superseded") companionChecks.set(c.name, { text, value: { state: "unchecked", why: whyUnchecked(t("check.theCheck"), r) } });
+      if (r.ok) companionChecks.set(c.name, { doc, value: r.value });
+      else if (r.cause !== "superseded") companionChecks.set(c.name, { doc, value: { state: "unchecked", why: whyUnchecked(t("check.theCheck"), r) } });
     });
   });
   return asks.some(Boolean) ? Promise.all(asks).then(() => checks.check()) : Promise.resolve();
@@ -819,7 +849,7 @@ function checkCompanions() {
 function companionsWellFormed() {
   const states = companionsOf(editor.state).map((c) => {
     const answer = companionChecks.get(c.name);
-    return !answer || answer.text !== companionText(c) || answer.value.state === "unchecked" ? null : answer.value.state !== "error";
+    return !answer || !answer.doc.eq(c.doc) || answer.value.state === "unchecked" ? null : answer.value.state !== "error";
   });
   return states.includes(false) ? false : states.includes(null) ? null : true;
 }
@@ -829,7 +859,7 @@ function companionProblems() {
   const cross = crossFindings().map((f) => ({ message: f.message, line: 0, column: 0 }));
   return [...cross, ...companionsOf(editor.state).flatMap((c) => {
     const answer = companionChecks.get(c.name);
-    if (!answer || answer.text !== companionText(c)) return [];
+    if (!answer || !answer.doc.eq(c.doc)) return [];
     if (answer.value.state === "error") return [{ message: t("companions.notWellFormed", { name: c.name, line: answer.value.error.line, reason: answer.value.error.message }), line: 0, column: 0 }];
     if (answer.value.state === "unchecked") return [{ message: t("companions.unchecked", { name: c.name, reason: answer.value.why }), line: 0, column: 0 }];
     return [];
@@ -1008,20 +1038,22 @@ async function openFromFolder(path) {
   }
 }
 
-/** Records the answers of the checks that hold for the text the file of a document of the list holds; an answer for an edited text is none for the file. */
+/** Records the answers of the checks that hold for the doc the file of a document of the list holds; O(1) via Text references, falling back to savedText when savedDoc is absent. */
 function rememberFileAnswer() {
   const path = listPath();
   if (!path) return;
-  const text = files.savedText;
+  const saved = files.savedDoc ?? files.savedText;
+  if (!saved) return;
   /** @type {{ open?: number | null, status?: string }} */
   const found = {};
   // Edited companions belong to the answers as well, so an answer for them is none for the files.
-  if (editor.text === text && !files.companionsEdited()) {
+  if (!files.edited() && !files.companionsEdited()) {
     const open = checks.spotsInText();
     if (open !== "checking") found.open = open;
-    if (checks.statusOf.text === text) found.status = checks.statusOf.status;
+    const sameStatus = typeof saved === "string" ? checks.statusOf.text === saved : !!checks.statusOf.doc?.eq(saved);
+    if (sameStatus) found.status = checks.statusOf.status;
   }
-  documentList.remember(path, text, found);
+  documentList.remember(path, saved, found);
 }
 
 const nextSpot = createNextSpot({ editor, checks, registry, views, menu, around: (/** @type {number} */ from, /** @type {number} */ to) => around(from, to).some((a) => a.openTo === from && a.closeFrom === to), card: () => card, review: () => review, reading, report });
@@ -1138,12 +1170,44 @@ $("proposal-card-head").append(explanation(WORDS.proposals.topic, WORDS.proposal
 // Opening a document
 
 /**
+ * Reads the head of a document covering its teiHeader (and opening divisions)
+ * without slicing a multi-megabyte body synchronously on open.
+ * @param {any} doc
+ */
+function headerSlice(doc) {
+  const len = doc.length;
+  const head = doc.sliceString(0, Math.min(len, 65536));
+  if (len <= 65536 || head.includes("</teiHeader>")) return head;
+  const wider = doc.sliceString(0, Math.min(len, 524288));
+  return wider.includes("</teiHeader>") ? wider : doc.toString();
+}
+
+/**
+ * Reads the stored acceptance status from the opened document's header slice
+ * in O(header), so opening a multi-megabyte file stays fast and an accepted
+ * document still loses its acceptance on edit + save even if the initial
+ * worker check crashes. For division-scoped acceptance (`edition.acceptance`),
+ * a truncated slice cannot read every division reliably, so "" is returned and
+ * the worker's `checkText` supplies the exact `scopeStatus` on the full text.
+ * @param {any} doc
+ */
+function openedHeaderStatus(doc) {
+  const head = headerSlice(doc);
+  if (!edition.acceptance) return WHOLE.status(head);
+  if (head.length < doc.length) return "";
+  return scope.status(head);
+}
+
+/**
  * @param {string} notice what opening found about the file, shown above the findings of its checks until the text changes
  * @param {"ok" | "error"} [level] "ok" for a notice that warns of nothing, such as the one of a new document
  */
 function documentOpened(notice, level) {
   document.getElementById("boot-loading")?.remove();
-  checks.opening(notice, level);
+  views.open?.();
+  const openedDoc = editor.state.doc;
+  const initialStatus = openedHeaderStatus(openedDoc);
+  checks.opening(notice, level, initialStatus);
   registerPanel.refresh();
   delete document.body.dataset.empty;
   $("start").hidden = true;
@@ -1155,33 +1219,37 @@ function documentOpened(notice, level) {
   $("docs-button").removeAttribute("tabindex");
   shelfmark = "";
   showMeta();
-  acceptance.openedState = { text: editor.text, status: scope.status(editor.docText()) };
+  acceptance.openedState = { doc: openedDoc, text: null, status: initialStatus };
   acceptance.withdrawalRefused = false;
-  const text = editor.text;
   const openedAt = opened;
-  // A file opened as accepted is remembered so. Until the parser has answered, and where it cannot read the text, the scanner says whether it is.
-  acceptance.acceptedText = scope.status(editor.docText()) === "approved" ? text : null;
+  // A file opened as accepted is remembered so, even if the initial worker check crashes before answering.
+  acceptance.acceptedDoc = initialStatus === "approved" ? openedDoc : null;
   checks.setCheck("wf", "busy", t("check.running"));
   checks.updateOpenWork();
   acceptance.updateDocState();
-  checks.checkSpots(editor.docText());
-  // What the opened text was found to be holds for the document, whatever is typed before the answer comes; no newer text takes the place of this request.
-  const answered = checks.askParser(text, "").then((answer) => {
+  facsimile.clear();
+  // Always start parser before patterns so single-worker interception hits parser first.
+  const answered = checks.askParser(openedDoc, "").then((answer) => {
     if (openedAt !== opened || !answer) return;
     const facts = answer.state === "ok" ? answer.facts : null;
     if (facts) {
-      checks.openedReferences(text);
-      acceptance.acceptedText = storedStatus(text, facts) === "approved" ? text : null;
+      const status = answer.scopeStatus !== undefined ? answer.scopeStatus : storedStatus(answer.text, facts);
+      acceptance.acceptedDoc = status === "approved" ? openedDoc : null;
+      facsimile.showFacsimile(facts);
     }
-    if (facts) facsimile.showFacsimile(facts);
     // Without header facts there is nothing to look up yet; the field for a manifest opens, and a later successful check still looks it up.
     else facsimile.noFacts();
   });
-  // Work happens in the text, so the caret starts at its first page break.
-  const lines = editor.docText().split("\n");
-  const start = lines.findIndex((l) => /<pb\b/.test(l));
-  const body = lines.findIndex((l) => /<body\b/.test(l));
-  if (start >= 0 || body >= 0) editor.jumpTo((start >= 0 ? start : body) + 1, 1);
+  checks.checkSpots(openedDoc);
+  // Work happens in the text, so the caret starts at the first page break inside the configured root.
+  const docLen = openedDoc.length;
+  let start = caretStart(editor.slice(0, Math.min(docLen, 262144)), edition.textView);
+  if (start < 0 && docLen > 262144) start = caretStart(editor.docText(), edition.textView);
+  if (start >= 0) {
+    const at = openedDoc.lineAt(start).from;
+    editor.dispatch({ selection: { anchor: at }, effects: EditorView.scrollIntoView(at, { y: "center" }) });
+    editor.focus();
+  }
   wordField?.sync();
   // XML opens first; the text view returns where it was chosen before, once
   // the text is known to be well-formed. An open text view gives way to XML
@@ -1189,7 +1257,6 @@ function documentOpened(notice, level) {
   const wanted = reading || views.mode === "text" || prefs.get("view") === "text" ? "text" : "xml";
   if (reading) $("reading-note").textContent = views.readingNote();
   if (views.mode === "text") views.setView("xml", { remember: false });
-  facsimile.clear();
   answered
     .then(() => checks.check())
     .then(() => {
@@ -1232,7 +1299,7 @@ $("start-new").addEventListener("click", () => newDocument?.start(null));
 createShortcuts({ commands, actions: () => registry.actions });
 // Going to a passage by its identifier, where the edition names the element and attribute that identify one.
 if (edition.goTo) createGoTo({ editor, slot: edition.goTo, opened: () => opened, report });
-if (edition.words?.field) wordField = createWordField({ editor, slot: edition.words, opened: () => opened, report, reading });
+if (edition.words?.field) wordField = createWordField({ editor, slot: edition.words, blocks: edition.textView.blocks, root: edition.textView.root, opened: () => opened, report, reading });
 $("zoom-in").addEventListener("click", () => editor.zoomBy(1));
 $("zoom-out").addEventListener("click", () => editor.zoomBy(-1));
 $("zoom-reset").addEventListener("click", () => editor.zoomBy(0));

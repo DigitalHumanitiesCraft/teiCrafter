@@ -13,6 +13,7 @@ import "./german.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { covering, deleteEdits, findings, newEntryEdits, readApparatus, textEdit } from "../../docs/core/js/apparatus.js";
+import { hasInlineStandOff, scanCoverRanges } from "../../docs/core/js/apparatusdialog.js";
 import { checkEdition, withDefaults } from "../../docs/core/js/edition-check.js";
 import { readFileSync } from "node:fs";
 
@@ -356,4 +357,51 @@ test("TC-EDT-19 the slot is off by default, and an apparatus in a companion need
   assert.deepEqual(checkEdition({ name: "x", apparatus: { ...NOTES, ids: { start: "a{key}", end: "a{key}" } } }, SCHEMA).map((p) => p.slot), ["apparatus.ids"]);
   assert.deepEqual(checkEdition({ name: "x", companions: { roles: { standOff: "Apparat" } }, apparatus: PARITY }, SCHEMA), []);
   assert.deepEqual(checkEdition({ name: "x", apparatus: { ...NOTES, indent: "x" } }, SCHEMA).map((p) => p.slot), ["apparatus.indent"]);
+});
+
+test("TC-EDT-19 hasInlineStandOff and scanCoverRanges ignore commented, CDATA and PI markup", () => {
+  const onlyCommentedStandOff = '<TEI><text><body><p>Text</p></body></text><!-- <standOff><listApp><app from="#a" to="#b"/></listApp></standOff> --></TEI>';
+  const cdataStandOff = '<TEI><text><body><p><![CDATA[<standOff><listApp/></standOff>]]></p></body></text></TEI>';
+  const piStandOff = '<TEI><text><body><?pi <standOff><listApp/></standOff> ?></body></text></TEI>';
+  const commentedContainer = '<TEI><text><body><p>Text</p></body></text><standOff><!-- <listApp/> --></standOff></TEI>';
+  const realInline = '<TEI><text><body><p><anchor xml:id="a"/>Word<anchor xml:id="b"/></p></body></text><standOff><listApp><app from="#a" to="#b" type="textual"><note xml:lang="de">N</note></app></listApp></standOff></TEI>';
+
+  assert.equal(hasInlineStandOff(onlyCommentedStandOff, COMMENTS), false);
+  assert.equal(hasInlineStandOff(cdataStandOff, COMMENTS), false);
+  assert.equal(hasInlineStandOff(piStandOff, COMMENTS), false);
+  assert.equal(hasInlineStandOff(commentedContainer, COMMENTS), false);
+  assert.equal(hasInlineStandOff(realInline, COMMENTS), true);
+
+  // Commented anchors sharing an xml:id with a real anchor must not poison the real range,
+  // and commented apparatus entries must not produce phantom cover ranges.
+  const docWithComments = [
+    "<TEI><text><body>",
+    '<!-- <anchor xml:id="a"/> <anchor xml:id="ghost_s"/> -->',
+    '<p><anchor xml:id="a"></anchor>Text<anchor xml:id="b"></anchor></p>',
+    '<!-- <anchor xml:id="ghost_e"/> -->',
+    "</body></text></TEI>",
+  ].join("\n");
+  const appWithComments = [
+    "<standOff><listApp>",
+    '  <!-- <app from="#ghost_s" to="#ghost_e" type="textual"/> -->',
+    '  <!-- <app from="#a" to="#b" type="textual"/> -->',
+    '  <app from="#a" to="#b" type="textual"><note xml:lang="de">Real</note></app>',
+    "</listApp></standOff>",
+  ].join("\n");
+  const ranges = scanCoverRanges(COMMENTS, docWithComments, appWithComments);
+  assert.deepEqual(ranges, [
+    {
+      from: docWithComments.indexOf('<anchor xml:id="a"></anchor>'),
+      to: docWithComments.indexOf('<anchor xml:id="b"></anchor>') + '<anchor xml:id="b"></anchor>'.length,
+      start: "#a",
+      end: "#b",
+    },
+  ]);
+
+  // Entries outside the configured container (e.g. a body <note> when slot.entry is "note") are ignored.
+  const noteOutside = [
+    '<TEI><text><body><p><anchor xml:id="n1-s"/>text<anchor xml:id="n1-e"/><note target="#n1-s" targetEnd="#n1-e">body note</note></p></body>',
+    "<back><noteGrp></noteGrp></back></text></TEI>",
+  ].join("\n");
+  assert.deepEqual(scanCoverRanges(NOTES, noteOutside, noteOutside), []);
 });

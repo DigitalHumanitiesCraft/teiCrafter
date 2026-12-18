@@ -36,6 +36,7 @@ import {
 } from "../vendor/codemirror/codemirror.js";
 import { foldedIds } from "./folds.js";
 import { t } from "./labels.js";
+import { mapPageStarts, pageIndexAt, pageStarts } from "./tei.js";
 
 /** Ctrl+Shift+Z repeats as Ctrl+Y does, as many programs have it; on macOS the history binds it already. */
 export const redoAgain = { key: "Mod-Shift-z", run: /** @type {any} */ (historyKeymap.find((k) => k.key === "Mod-y")).run, preventDefault: true };
@@ -98,6 +99,12 @@ const chrome = EditorView.theme({
     background: "linear-gradient(var(--line), var(--line)) no-repeat 0 calc(50% + 0.35em) / 100% 1px",
   },
   ".tv-page": {
+    display: "inline-block",
+    boxSizing: "border-box",
+    minWidth: "24px",
+    minHeight: "24px",
+    lineHeight: "24px",
+    verticalAlign: "middle",
     paddingInline: "0.75em",
     fontFamily: "var(--font-ui)",
     fontSize: "0.78rem",
@@ -107,13 +114,27 @@ const chrome = EditorView.theme({
   },
   // A column break opens its column with a quiet label on a line of its own.
   ".tv-column-line": { paddingTop: "0.6em" },
-  ".tv-column": { fontFamily: "var(--font-ui)", fontSize: "0.78rem", fontStyle: "italic", color: "var(--muted)", cursor: "pointer" },
+  ".tv-column": {
+    display: "inline-block",
+    boxSizing: "border-box",
+    minWidth: "24px",
+    minHeight: "24px",
+    lineHeight: "24px",
+    fontFamily: "var(--font-ui)",
+    fontSize: "0.78rem",
+    fontStyle: "italic",
+    color: "var(--muted)",
+    cursor: "pointer",
+  },
   // Line numbers and the header label stand in a margin of the numbered lines layout, outside the text.
   "&.cm-textview-numbered .cm-content": { paddingLeft: "5.5rem" },
   ".tv-line": {
     display: "inline-block",
     boxSizing: "border-box",
     width: "5rem",
+    minWidth: "24px",
+    minHeight: "24px",
+    lineHeight: "24px",
     marginLeft: "-5.5rem",
     marginRight: "0.5rem",
     paddingRight: "0.25rem",
@@ -124,7 +145,9 @@ const chrome = EditorView.theme({
     color: "var(--muted)",
     userSelect: "none",
     cursor: "pointer",
+    borderRadius: "3px",
   },
+  ".tv-line:hover": { color: "var(--text)", backgroundColor: "color-mix(in oklch, var(--blue) 9%, transparent)" },
   ".tv-line-header": { fontStyle: "italic" },
   ".tv-head": { fontFamily: "var(--font-ui)", fontSize: "0.8rem", fontStyle: "italic", color: "var(--muted)" },
   ".tv-break": { display: "block" },
@@ -471,21 +494,26 @@ const endTags = [
   packageEndTags,
 ];
 
-/** What the XML view shows besides the text: gutters, the active line and the hanging indent. */
-const xmlGutters = [lineNumbers(), foldGutter(), lintGutter(), highlightActiveLineGutter(), highlightActiveLine(), hangingIndent];
+/** What the XML view shows besides the text: gutters, the active line, the hanging indent and syntax colours. */
+const xmlGutters = [lineNumbers(), foldGutter(), lintGutter(), highlightActiveLineGutter(), highlightActiveLine(), hangingIndent, syntaxHighlighting(highlight)];
 
 /**
  * @typedef {{ message: string, line: number, column: number, severity?: "error" | "warning" }} Problem
  * @param {HTMLElement} parent
- * @param {{ elements: any[], keys: { key: string, run: () => boolean }[], onChange: (text: string) => void, onCaret: (offset: number) => void, onZoom: (percent: number) => void, onScroll: () => void, onPointerSelect: () => void, completeEndTags?: boolean, fold?: string[] | null, onFoldRefuse?: (message: string) => void, extensions?: any[] }} options
+ * @param {{ elements: any[], keys: { key: string, run: () => boolean }[], onChange: (changes: import("../vendor/codemirror/codemirror.js").ChangeSet, before: import("../vendor/codemirror/codemirror.js").Text) => void, onCaret: (offset: number) => void, onZoom: (percent: number) => void, onScroll: () => void, onPointerSelect: () => void, completeEndTags?: boolean, fold?: string[] | null, foldExtraTargets?: any, onFoldRefuse?: (message: string) => void, pageBreak?: string, extensions?: any[] }} options
  *   `completeEndTags` false makes the XML view write exactly the typed characters, without the end tags of endTags;
  *   `fold` names the attributes the XML view folds into a marker on their element;
- *   `onFoldRefuse` hears why an edit that would remove a folded attribute was refused
+ *   `onFoldRefuse` hears why an edit that would remove a folded attribute was refused;
+ *   `pageBreak` names the page-break element tracked incrementally for page lookup
  */
-export function createEditor(parent, { elements, keys, onChange, onCaret, onZoom, onScroll, onPointerSelect, completeEndTags = true, fold = null, foldExtraTargets = undefined, onFoldRefuse = () => {}, extensions = [] }) {
+export function createEditor(parent, { elements, keys, onChange, onCaret, onZoom, onScroll, onPointerSelect, completeEndTags = true, fold = null, foldExtraTargets = undefined, onFoldRefuse = () => {}, pageBreak = "pb", extensions = [] }) {
   // What the XML view shows and does besides the text, set once by the edition.
   const folds = fold?.length ? foldedIds(fold, onFoldRefuse, t("view.idsRefused"), { extraTargets: foldExtraTargets }) : null;
   const xmlChrome = [...(completeEndTags ? [endTags] : []), xmlGutters, ...(folds ? [folds.extension] : [])];
+  const pages = StateField.define({
+    create: (state) => pageStarts(state.doc.toString(), pageBreak),
+    update: (starts, tr) => (tr.docChanged ? mapPageStarts(starts, tr.changes, tr.newDoc, pageBreak) : starts),
+  });
   const wrapping = new Compartment();
   const fontSize = new Compartment();
   // XML chrome or the text view; both work on the same state and history.
@@ -495,6 +523,10 @@ export function createEditor(parent, { elements, keys, onChange, onCaret, onZoom
   let zoom = 100;
   // Letters are prose, so long lines wrap by default and nothing hides at the right edge.
   let wrapped = true;
+  // Whether editor lines match XML lines 1:1 (no mixed endings and no bare CR).
+  let sameLines = true;
+  /** Number of underlined diagnostics currently displayed in the state. */
+  let underlined = 0;
 
   const sizeTheme = (/** @type {number} */ percent) =>
     EditorView.theme({ "&": { fontSize: `${(0.9 * percent) / 100}rem` } });
@@ -518,7 +550,7 @@ export function createEditor(parent, { elements, keys, onChange, onCaret, onZoom
         // so Enter stays a line break until the person picks one.
         autocompletion({ selectOnOpen: false }),
         highlightSelectionMatches(),
-        syntaxHighlighting(highlight),
+        pages,
         chrome,
         phrases(),
         xml({ elements, autoCloseTags: false }),
@@ -545,7 +577,7 @@ export function createEditor(parent, { elements, keys, onChange, onCaret, onZoom
         ]),
         EditorView.contentAttributes.of({ "aria-label": t("view.source"), spellcheck: "false" }),
         EditorView.updateListener.of((u) => {
-          if (u.docChanged) onChange(u.state.sliceDoc());
+          if (u.docChanged) onChange(u.changes, u.startState.doc);
           if (u.selectionSet || u.docChanged) onCaret(u.state.selection.main.head);
         }),
         // Ctrl + mouse wheel zooms the code only, not the page.
@@ -578,12 +610,17 @@ export function createEditor(parent, { elements, keys, onChange, onCaret, onZoom
    * counted in the text rather than taken from the editor.
    * @param {number} line @param {number} column @param {number[]} [starts] from lineStarts()
    */
-  const posOf = (line, column, starts = lineStarts()) => {
-    const i = Math.min(Math.max(line, 1), starts.length) - 1;
-    const end = i + 1 < starts.length ? starts[i + 1] : view.state.doc.length;
-    const text = view.state.doc.sliceString(starts[i], end);
+  const posOf = (line, column, starts) => {
+    if (sameLines && !starts) {
+      const l = view.state.doc.line(Math.min(Math.max(line, 1), view.state.doc.lines));
+      return Math.min(l.to, l.from + Math.max(column - 1, 0));
+    }
+    const list = starts ?? lineStarts();
+    const i = Math.min(Math.max(line, 1), list.length) - 1;
+    const end = i + 1 < list.length ? list[i + 1] : view.state.doc.length;
+    const text = view.state.doc.sliceString(list[i], end);
     const breakLength = /(\r\n|\r|\n)$/.exec(text)?.[0].length ?? 0;
-    return Math.min(end - breakLength, starts[i] + Math.max(column - 1, 0));
+    return Math.min(end - breakLength, list[i] + Math.max(column - 1, 0));
   };
   /** Document positions where each line begins, counted as XML counts lines. */
   const lineStarts = () => {
@@ -645,26 +682,29 @@ export function createEditor(parent, { elements, keys, onChange, onCaret, onZoom
      */
     setText(text) {
       const endings = lineEndings(text);
+      sameLines = !endings.mixed && !endings.cr;
       view.setState(stateFor(text, endings.separator));
+      underlined = 0;
       view.scrollDOM.scrollTop = 0;
       return endings;
     },
     /** @param {Problem[]} problems */
     setProblems(problems) {
-      const starts = lineStarts();
-      const diagnostics = problems
-        .filter((p) => p.line > 0)
-        .map((p) => {
-          const at = posOf(p.line, p.column, starts);
-          const line = view.state.doc.lineAt(at);
-          // A position after the last character of its line has nothing to
-          // underline there, so the mark takes that character.
-          const from = at === line.to && line.length ? at - 1 : at;
-          // Underline to the end of the line when the position is a point.
-          const to = from < line.to ? line.to : Math.min(from + 1, view.state.doc.length);
-          return { from, to, severity: p.severity ?? "error", message: p.message };
-        });
+      const placed = problems.filter((p) => p.line > 0);
+      if (!placed.length && !underlined) return;
+      const starts = placed.length && !sameLines ? lineStarts() : undefined;
+      const diagnostics = placed.map((p) => {
+        const at = posOf(p.line, p.column, starts);
+        const line = view.state.doc.lineAt(at);
+        // A position after the last character of its line has nothing to
+        // underline there, so the mark takes that character.
+        const from = at === line.to && line.length ? at - 1 : at;
+        // Underline to the end of the line when the position is a point.
+        const to = from < line.to ? line.to : Math.min(from + 1, view.state.doc.length);
+        return { from, to, severity: p.severity ?? "error", message: p.message };
+      });
       view.dispatch(setDiagnostics(view.state, diagnostics));
+      underlined = diagnostics.length;
     },
     /** @param {number} line @param {number} column */
     jumpTo(line, column) {
@@ -727,14 +767,38 @@ export function createEditor(parent, { elements, keys, onChange, onCaret, onZoom
     get state() {
       return view.state;
     },
+    get doc() {
+      return view.state.doc;
+    },
+    /** Page-break start offsets tracked incrementally in the state. */
+    pageStarts() {
+      return view.state.field(pages);
+    },
+    /** 0-based page index at a document offset. @param {number} offset */
+    pageAt(offset) {
+      return pageIndexAt(view.state.field(pages), offset);
+    },
     /**
      * Shows the XML chrome (null) or another presentation such as the text
-     * view, on the same state: text, selection and undo history stay.
+     * view, on the same state: text, selection and undo history stay. With
+     * `reveal`, scrolls (and optionally updates selection) in the same dispatch.
      * @param {any} extension
+     * @param {number | { pos?: number, selection?: { anchor: number, head?: number } }} [reveal]
      */
-    present(extension) {
+    present(extension, reveal) {
       shown = extension ?? xmlChrome;
-      view.dispatch({ effects: presentation.reconfigure(shown) });
+      /** @type {import("../vendor/codemirror/codemirror.js").StateEffect<any>[]} */
+      const effects = [presentation.reconfigure(shown)];
+      /** @type {import("../vendor/codemirror/codemirror.js").TransactionSpec} */
+      const spec = { effects };
+      if (typeof reveal === "number") {
+        effects.push(EditorView.scrollIntoView(reveal, { y: "center" }));
+      } else if (reveal && typeof reveal === "object") {
+        if (reveal.selection) spec.selection = reveal.selection;
+        const at = reveal.pos ?? reveal.selection?.head ?? reveal.selection?.anchor;
+        if (typeof at === "number") effects.push(EditorView.scrollIntoView(at, { y: "center" }));
+      }
+      view.dispatch(spec);
     },
     /**
      * A transaction of the application; one that changes the text counts as an

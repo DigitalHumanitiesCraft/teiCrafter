@@ -12,6 +12,8 @@ import { t } from "./labels.js";
 export function createStatus(area, jump, instead = () => null) {
   /** Counts the reports the status area was given, so a save can tell whether its report is still the one shown. */
   let shown = 0;
+  /** Whether the status area currently holds a standing refusal of the text view. */
+  let refusalStanding = false;
   /**
    * Every write into the status area passes here, and each replaces what is
    * shown and moves the mark. Nothing is appended to a report once it is
@@ -21,10 +23,23 @@ export function createStatus(area, jump, instead = () => null) {
    */
   function writeStatus(write) {
     shown++;
+    refusalStanding = false;
     write();
   }
   /** Writes one report into the status area. @param {"ok" | "error" | ""} state @param {string} message */
   const report = (state, message) => writeStatus(() => setStatus(instead() ?? area, state, message));
+
+  /** Writes a standing refusal into the status area until an accepted edit or another report replaces it. @param {string} message */
+  function setRefusal(message) {
+    writeStatus(() => setStatus(instead() ?? area, "", message));
+    refusalStanding = true;
+  }
+
+  /** Clears the status area if it still holds the standing refusal. */
+  function clearRefusal() {
+    if (!refusalStanding) return;
+    report("", "");
+  }
 
   /**
    * Lists messages below the editor; each one with a position jumps there. A
@@ -59,7 +74,7 @@ export function createStatus(area, jump, instead = () => null) {
     area.append(list);
   }
 
-  return { report, showMessages, mark: () => shown };
+  return { report, showMessages, setRefusal, clearRefusal, refusalStands: () => refusalStanding, mark: () => shown };
 }
 
 /**

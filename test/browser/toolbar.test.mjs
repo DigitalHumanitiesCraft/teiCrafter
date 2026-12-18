@@ -128,7 +128,11 @@ const unansweredSpots = async (/** @type {import("playwright").BrowserContext} *
     route.fulfill({ status: 200, contentType: "text/javascript", body: 'import "./drop-spots.js";\nimport "./check-worker.js?own";\n' }),
   );
   await context.route(`${origin}/core/js/drop-spots.js`, (route) =>
-    route.fulfill({ status: 200, contentType: "text/javascript", body: 'self.addEventListener("message", (e) => { if (e.data.kind === "spots" && e.data.text.includes("§§")) e.stopImmediatePropagation(); });\n' }),
+    route.fulfill({
+      status: 200,
+      contentType: "text/javascript",
+      body: 'let __t = ""; self.addEventListener("message", (e) => { const d = e.data; if (typeof d.text === "string") __t = d.text; else if (d.kind === "edit" && Array.isArray(d.changes)) { let out = "", pos = 0; for (const [f, t, i] of d.changes) { out += __t.slice(pos, f) + i; pos = t; } __t = out + __t.slice(pos); } if ((d.kind === "spots" || (d.kind === "open" && d.spots)) && __t.includes("§§")) e.stopImmediatePropagation(); });\n',
+    }),
   );
 };
 

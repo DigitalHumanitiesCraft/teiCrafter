@@ -10,13 +10,13 @@ import { sameLineBreaks } from "../../docs/core/js/editor.js";
 import { openWorkFor } from "../../docs/core/js/openwork.js";
 import source from "../editions/szd/edition/edition.js";
 import { openSpots } from "../../docs/core/js/state.js";
-import { drawnQuote, hasLineBreaks, plainText, textView } from "../../docs/core/js/textview.js";
+import { drawnQuote, hasLineBreaks, hasLineBreaksIn, plainText, textView } from "../../docs/core/js/textview.js";
 
 const REFUSED = "Hier liegt eine Auszeichnung; zum Entfernen die Markierung öffnen.";
 import { escapeText } from "../../docs/core/js/lib/escape.js";
 import { TEI_NS, wellFormed, withDocument } from "./parsers.mjs";
 import { referenceEnd } from "../../docs/core/js/lib/xmlscan.js";
-import { defaultKeymap, EditorSelection, EditorState, EditorView, history, historyKeymap, keymap } from "../../docs/core/vendor/codemirror/codemirror.js";
+import { defaultKeymap, EditorSelection, EditorState, EditorView, history, historyKeymap, keymap, StateEffect, StateField } from "../../docs/core/vendor/codemirror/codemirror.js";
 
 const LETTER = readFileSync(new URL("../editions/szd/data/o_szd.1222.tei.xml", import.meta.url), "utf8");
 const EVIDENCE = readFileSync(new URL("../evidence/review/o_szd.1222/o_szd.1222.geprueft.tei.xml", import.meta.url), "utf8");
@@ -177,7 +177,7 @@ test("TC-SEC-02 a <body> inside the document type declaration moves neither the 
   // Typing into the header title and into the declaration is refused, typing into the text passes.
   assert.equal(edited(state, doc.indexOf("Brief") + 2, doc.indexOf("Brief") + 2, "X"), doc, "typed into the header");
   assert.equal(edited(state, doc.indexOf("'>\">") + 1, doc.indexOf("'>\">") + 1, "X"), doc, "typed into the document type declaration");
-  assert.deepEqual(await reported(), [OUTSIDE, OUTSIDE]);
+  assert.deepEqual(await reported(), [OUTSIDE]);
   const out = edited(state, doc.indexOf("schreibt"), doc.indexOf("schreibt"), "X");
   assert.equal(string(out, "/t:TEI/t:text/t:body/t:p"), "Herr Reichner Xschreibt.");
   assert.equal(string(out, "/t:TEI/t:teiHeader"), string(doc, "/t:TEI/t:teiHeader"));
@@ -288,9 +288,9 @@ for (const [what, insert, userEvent, message] of [
     const at = LETTER.indexOf("Hotel Westminster");
     refusals.length = 0;
     assert.equal(edited(state, at, at, insert, userEvent), LETTER);
-    // Replacing a selection writes nothing either, not even the deletion.
+    // Replacing a selection writes nothing either, not even the deletion (identical refusal throttled within REFUSAL_PAUSE).
     assert.equal(edited(state, at, at + 5, insert, userEvent), LETTER);
-    assert.deepEqual(await reported(), [message, message]);
+    assert.deepEqual(await reported(), [message]);
   });
 }
 
@@ -420,7 +420,7 @@ test("TC-SEC-02 an & that starts no complete reference is a place where nothing 
   assert.equal(edited(state, bare + 1, bare + 1, "X"), doc, "behind a bare &");
   assert.equal(edited(state, open + 2, open + 2, ";"), doc, "behind &x, where a ; would complete a reference");
   assert.equal(edited(state, digit + 2, digit + 2, "X"), doc, "inside &1y;");
-  assert.deepEqual(await reported(), [UNWRITABLE, UNWRITABLE, UNWRITABLE]);
+  assert.deepEqual(await reported(), [UNWRITABLE]);
   assert.notEqual(edited(state, bare, bare, "X"), doc, "before the & text is written");
 });
 
@@ -476,7 +476,7 @@ test("TC-SEC-02 the shown part is the first <body> in <text>, outside the header
   boundsAgree(doc, /** @type {any} */ (tv.info(state)).root);
   refusals.length = 0;
   for (const word of ["Fremd", "Kopf", "Lose"]) assert.equal(edited(state, doc.indexOf(word), doc.indexOf(word), "X"), doc, word);
-  assert.deepEqual(await reported(), [OUTSIDE, OUTSIDE, OUTSIDE]);
+  assert.deepEqual(await reported(), [OUTSIDE]);
   // A document whose root element is in another namespace shows the <body> of that namespace.
   const other = `<TEI xmlns="urn:other"><teiHeader/><text><body><p>Anders</p></body></text></TEI>`;
   const o = stateWith(other);
@@ -526,7 +526,7 @@ test("TC-SEC-02 a line break inside a tag, a comment or a CDATA section is no li
     assert.ok(/** @type {any} */ (tv.info(state)).hidden.some((/** @type {any} */ h) => h.from <= nl && nl < h.to), "the line break inside the token is hidden");
     refusals.length = 0;
     for (const event of ["input.type", "input.drop", "input.paste"]) assert.equal(edited(state, nl + 1, nl + 1, "X", event), written ? teiDoc(written) : doc, event);
-    assert.deepEqual(await reported(), why ? [why, why, why] : []);
+    assert.deepEqual(await reported(), why ? [why] : []);
   }
   const doc = teiDoc("<p>Erste.</p><p><![CDATA[a\nb]]>Zweite</p>");
   const { state } = stateWith(doc);
@@ -543,7 +543,7 @@ test("TC-SEC-02 a deletion that ends inside a tag is refused", async () => {
   refusals.length = 0;
   assert.equal(edited(state, doc.indexOf("Herr"), doc.indexOf('ref="#a"'), "", "delete.selection"), doc);
   assert.equal(edited(state, doc.indexOf('ref="#a"'), doc.indexOf("schreibt"), "", "delete.selection"), doc);
-  assert.deepEqual(await reported(), [REFUSED, REFUSED]);
+  assert.deepEqual(await reported(), [REFUSED]);
 });
 
 test("TC-SEC-02 text typed after a badge at the end of a line lands after it", () => {
@@ -574,7 +574,7 @@ test("TC-SEC-02 no change leaves half of a character, and one that completes a p
   assert.equal(edited(state, at, at + 1, "", "delete.forward"), doc, "the high half deleted");
   assert.equal(edited(state, at + 1, at + 1, "x", "input.type"), doc, "typed between the halves");
   assert.equal(edited(state, at + 1, at + 2, "y", "input.paste"), doc, "the low half replaced");
-  assert.deepEqual(await reported(), [half("gelöscht", "U+D83D"), half("gelöscht", "U+DE00"), half("geschrieben", "U+D83D"), half("geschrieben", "U+D83D")]);
+  assert.deepEqual(await reported(), [half("gelöscht", "U+D83D"), half("gelöscht", "U+DE00"), half("geschrieben", "U+D83D")]);
   const completed = edited(state, at, at + 1, "\uD83E", "input.paste");
   assert.equal(completed, doc.slice(0, at) + "\u{1FA00}" + doc.slice(at + 2));
   assert.ok(wellFormed(completed), "libxml2 reads the completed pair");
@@ -609,7 +609,7 @@ test("TC-SEC-02 commands that work on source lines are refused in the text view 
   refusals.length = 0;
   const events = ["delete.dedent", "delete.line", "input.indent", "indent", "input.copyline", "move.line", "move.character", "input.complete", "input"];
   for (const userEvent of events) assert.equal(edited(state, line.from, line.from + 2, "", userEvent), doc, userEvent);
-  assert.deepEqual(await reported(), events.map(() => COMMAND));
+  assert.deepEqual(await reported(), [COMMAND]);
 });
 
 test("TC-SEC-02 a deletion or replacement whose end lies in hidden source indentation is refused, also by replace all", async () => {
@@ -877,7 +877,7 @@ test("TC-SEC-02 a passage dragged inside the editor that holds markup or a refer
   assert.equal(drag(doc.indexOf("Herrn"), doc.indexOf(" heute"), doc.indexOf("morgen")), doc, "a reference");
   assert.equal(drag(doc.indexOf("heute"), doc.indexOf(" <persName"), brief), doc, "a line break");
   assert.equal(drag(doc.indexOf("und <pers"), doc.indexOf(" morgen"), brief), doc, "a marked passage");
-  assert.deepEqual(await reported(), [dragged("einen Zeichenverweis (&amp;)"), dragged("einen Zeilenumbruch (<lb/>)"), dragged("Auszeichnung (<persName>)")]);
+  assert.deepEqual(await reported(), [dragged("einen Zeichenverweis (&amp;)"), dragged("einen Zeilenumbruch"), dragged("eine Auszeichnung („Person“)")]);
   const word = doc.indexOf("heute");
   const moved = drag(word, word + 5, brief);
   assert.equal(moved, doc.slice(0, brief) + "heute" + doc.slice(brief, word) + doc.slice(word + 5));
@@ -1341,7 +1341,7 @@ test("TC-SEC-02 a main text without visible text says so in the view, and typing
   assert.equal(labelOf(state, tv), EMPTY_NOTE);
   refusals.length = 0;
   for (const at of [0, doc.indexOf("<p/>"), doc.length]) assert.equal(edited(state, at, at, "W"), doc);
-  assert.deepEqual(await reported(), [NO_TEXT, NO_TEXT, NO_TEXT]);
+  assert.deepEqual(await reported(), [NO_TEXT]);
 });
 
 test("TC-SEC-02 no change leaves „]]>“ in character data, which no parser accepts there", async () => {
@@ -1356,7 +1356,7 @@ test("TC-SEC-02 no change leaves „]]>“ in character data, which no parser ac
   assert.equal(edited(state, bracket, bracket, "]"), doc, "a typed ]");
   assert.equal(edited(state, bracket + 1, bracket + 1, "]]", "input.paste"), doc, "a pasted ]] between ] and >");
   assert.equal(edited(state, x, x + 1, "", "delete.forward"), doc, "a deleted x between ]] and >");
-  assert.deepEqual(await reported(), [cdataEnd("geschrieben"), cdataEnd("geschrieben"), cdataEnd("gelöscht")]);
+  assert.deepEqual(await reported(), [cdataEnd("geschrieben"), cdataEnd("gelöscht")]);
   const fine = edited(state, bracket, bracket, "[");
   assert.ok(wellFormed(fine), "another character there is written");
   assert.notEqual(fine, doc);
@@ -1596,8 +1596,8 @@ test("TC-SEC-02 typing or pasting over a selection between blocks or pages is re
   const cases = [[paper, pb3, pb3End], [card, div, card.indexOf('<pb n="1"')], [card, last, card.indexOf('<pb n="3"')]];
   for (const [doc, from, to] of cases) {
     for (const layout of /** @type {const} */ (["lines", "flow"])) {
-      const { state } = stateWith(doc, layout);
       for (const userEvent of ["input.type", "input.paste"]) {
+        const { state } = stateWith(doc, layout);
         const out = state.update({ changes: { from, to, insert: "X" }, selection: EditorSelection.cursor(from + 1), userEvent }).state.sliceDoc();
         assert.equal(out, doc, `${layout} ${userEvent} over ${JSON.stringify(doc.slice(from, to))}`);
         assert.deepEqual(await reported(), [BETWEEN], `${layout} ${userEvent} over ${JSON.stringify(doc.slice(from, to))}`);
@@ -1939,4 +1939,171 @@ test("a mark carries the id of the registry entry that describes it as data-acti
     if (data?.["data-el"]) seen.push(`${data["data-el"]}:${data["data-action"] ?? "-"}:${c.value.spec.widget ? "empty" : state.sliceDoc(c.from, c.to)}`);
   }
   assert.deepEqual(seen, ["measure:bk:money:5 $", "measure:bk:commodity:Mehl", "measure:bk:money:empty", "hi:-:x"]);
+});
+
+test("incremental checkpoint updates handle single edits, multi-change mark removal, and prepare/follow equivalently to a full build", () => {
+  const paras = Array.from({ length: 40 }, (_, i) => `      <p><lb/>Absatz ${i + 1} mit <persName ref="#p${i}">Person ${i + 1}</persName> und weiterem Text im Dokument.</p>`).join("\n");
+  const doc = teiDoc(`\n${paras}\n    `);
+  const quietHooks = { openWork: () => [], onRefuse: () => {}, onPage: () => {}, onMarkKey: () => {} };
+  const tv = textView(source.textView, quietHooks, "lines");
+  let state = EditorState.create({ doc, extensions: [tv.extension] });
+
+  // Single character edit past the first checkpoint uses the incremental path (regions set) and matches a fresh build.
+  const target = doc.indexOf("Person 25") + 3;
+  state = state.update({ changes: { from: target, to: target, insert: "X" }, userEvent: "input.type" }).state;
+  const incBuilt = /** @type {any} */ (tv.info(state));
+  assert.ok(Array.isArray(incBuilt.regions) && incBuilt.regions.length === 1, "single edit ran incrementally");
+  const freshTv = textView(source.textView, quietHooks, "lines");
+  const freshState = EditorState.create({ doc: state.doc, extensions: [freshTv.extension] });
+  const freshBuilt = /** @type {any} */ (freshTv.info(freshState));
+  assert.equal(tv.drawn(state), freshTv.drawn(freshState));
+  assert.deepEqual(incBuilt.hidden, freshBuilt.hidden);
+  assert.deepEqual(incBuilt.marks, freshBuilt.marks);
+  assert.deepEqual(incBuilt.tokens, freshBuilt.tokens);
+
+  // Multi-change transaction (removing start and end tags of a mark, as #mark-card-remove does) updates incrementally.
+  const mark = incBuilt.marks.find((/** @type {any} */ m) => m.attrs.includes("#p24"));
+  assert.ok(mark);
+  const removed = state.update({
+    changes: [
+      { from: mark.openFrom, to: mark.openTo, insert: "" },
+      { from: mark.closeFrom, to: mark.closeTo, insert: "" },
+    ],
+    userEvent: "app",
+  }).state;
+  const multiBuilt = /** @type {any} */ (tv.info(removed));
+  assert.ok(Array.isArray(multiBuilt.regions) && multiBuilt.regions.length >= 1, "multi-change edit ran incrementally");
+  const freshRemovedTv = textView(source.textView, quietHooks, "lines");
+  const freshRemovedState = EditorState.create({ doc: removed.doc, extensions: [freshRemovedTv.extension] });
+  assert.equal(tv.drawn(removed), freshRemovedTv.drawn(freshRemovedState));
+  assert.deepEqual(multiBuilt.marks, /** @type {any} */ (freshRemovedTv.info(freshRemovedState)).marks);
+
+  // prepare(doc) + follow(changes, beforeDoc, doc) advances a cached textView on XML edits.
+  const cachedTv = textView(source.textView, quietHooks, "lines");
+  const xml0 = EditorState.create({ doc });
+  cachedTv.prepare(xml0.doc);
+  const xmlTr = xml0.update({ changes: { from: target, to: target, insert: "Y" } });
+  cachedTv.follow(xmlTr.changes, xml0.doc, xmlTr.state.doc);
+  const mounted = EditorState.create({ doc: xmlTr.state.doc, extensions: [cachedTv.extension] });
+  const mountedBuilt = /** @type {any} */ (cachedTv.info(mounted));
+  assert.ok(Array.isArray(mountedBuilt.regions) && mountedBuilt.regions.length === 1, "mounted state reused followed incremental build");
+  const freshFollowedTv = textView(source.textView, quietHooks, "lines");
+  const freshFollowed = EditorState.create({ doc: xmlTr.state.doc, extensions: [freshFollowedTv.extension] });
+  assert.equal(cachedTv.drawn(mounted), freshFollowedTv.drawn(freshFollowed));
+});
+
+test("hasLineBreaksIn detects line breaks via windowed scan without reading a whole large document", () => {
+  const pad = `<p>${"wort ".repeat(20000)}</p>`;
+  const withLb = teiDoc(`<p><lb/>Anfang</p>${pad}`);
+  const withoutLb = teiDoc(`<p>Anfang</p>${pad}`);
+  assert.equal(hasLineBreaksIn(EditorState.create({ doc: withLb }).doc, source.textView), true);
+  assert.equal(hasLineBreaksIn(EditorState.create({ doc: withoutLb }).doc, source.textView), false);
+});
+
+test("REFUSAL_PAUSE throttles identical consecutive refusals and clears on accepted edits via onRefuseGone", async () => {
+  const doc = teiDoc("<p>Hallo Welt</p>");
+  /** @type {string[]} */
+  const seen = [];
+  /** @type {string[]} */
+  const cleared = [];
+  const tv = textView(
+    source.textView,
+    {
+      openWork: () => [],
+      onRefuse: (m) => seen.push(m),
+      onRefuseGone: (m) => cleared.push(String(m ?? "")),
+      onPage: () => {},
+      onMarkKey: () => {},
+    },
+    "flow",
+  );
+  let state = EditorState.create({ doc, extensions: [tv.extension] });
+  const at = doc.indexOf("Hallo");
+  // Two identical consecutive refusals within 1000 ms report only once.
+  state.update({ changes: { from: 0, to: 0, insert: "X" }, userEvent: "input.type" });
+  state.update({ changes: { from: 0, to: 0, insert: "X" }, userEvent: "input.type" });
+  await Promise.resolve();
+  assert.equal(seen.length, 1);
+  assert.equal(cleared.length, 0);
+  // A different refusal reports immediately.
+  state.update({ changes: { from: at, to: at, insert: "\u0007" }, userEvent: "input.type" });
+  await Promise.resolve();
+  assert.equal(seen.length, 2);
+  // An accepted edit calls onRefuseGone and resets the throttle.
+  state = state.update({ changes: { from: at, to: at, insert: "!" }, userEvent: "input.type" }).state;
+  await Promise.resolve();
+  assert.equal(cleared.length, 1);
+  // Repeating the previous refusal now reports again immediately.
+  state.update({ changes: { from: at, to: at, insert: "\u0007" }, userEvent: "input.type" });
+  await Promise.resolve();
+  assert.equal(seen.length, 3);
+});
+
+test("prepare and field.create rebuild when open spots change without a doc edit", () => {
+  const docText = teiDoc("<p>Dr. H~~amb~~[?] und ~~beta~~ Ende</p>");
+  const setSpots = StateEffect.define();
+  const spotsField = StateField.define({
+    create: () => /** @type {{ from: number, to: number, key: string }[]} */ ([]),
+    update: (v, tr) => {
+      for (const e of tr.effects) if (e.is(setSpots)) return e.value;
+      return v;
+    },
+  });
+  const spot1 = { from: docText.indexOf("~~amb~~"), to: docText.indexOf("~~amb~~") + 7, key: "del" };
+  const spot2 = { from: docText.indexOf("~~beta~~"), to: docText.indexOf("~~beta~~") + 8, key: "del" };
+  const spotHooks = {
+    openWork: (/** @type {string} */ _t, /** @type {EditorState | undefined} */ st) => (st ? st.field(spotsField, false) ?? [] : []),
+    refresh: (/** @type {any} */ tr) => tr.effects.some((/** @type {any} */ e) => e.is(setSpots)),
+    onRefuse: () => {},
+    onPage: () => {},
+    onMarkKey: () => {},
+  };
+  const tv = textView(source.textView, spotHooks, "flow");
+
+  // 1. prepare while spots are empty, then spots arrive without a doc edit; field.create must not reuse stale empty decorations.
+  const base0 = EditorState.create({ doc: docText, extensions: [spotsField] });
+  tv.prepare(base0.doc, base0);
+  const withOne = base0.update({ effects: setSpots.of([spot1]) }).state;
+  assert.equal(withOne.doc, base0.doc, "doc reference is unchanged");
+  const mounted1 = EditorState.create({ doc: withOne.doc, extensions: [spotsField.init(() => withOne.field(spotsField)), tv.extension] });
+  assert.ok(/** @type {any} */ (tv.info(mounted1)).hidden.some((/** @type {any} */ h) => h.kind === "delimiter"), "new open spot delimiter is drawn");
+
+  // 2. prepare with [spot1], then spots change to [spot1, spot2] on the same doc.
+  const withTwo = withOne.update({ effects: setSpots.of([spot1, spot2]) }).state;
+  tv.prepare(withTwo.doc, withTwo);
+  const mounted2 = EditorState.create({ doc: withTwo.doc, extensions: [spotsField.init(() => withTwo.field(spotsField)), tv.extension] });
+  const delims2 = /** @type {any} */ (tv.info(mounted2)).hidden.filter((/** @type {any} */ h) => h.kind === "delimiter");
+  assert.equal(delims2.length, 4, "both open spots draw delimiters");
+
+  // 3. spots clear back to [] on the same doc without a doc edit; stale delimiters must disappear.
+  const cleared = withTwo.update({ effects: setSpots.of([]) }).state;
+  const mounted0 = EditorState.create({ doc: cleared.doc, extensions: [spotsField.init(() => cleared.field(spotsField)), tv.extension] });
+  const delims0 = /** @type {any} */ (tv.info(mounted0)).hidden.filter((/** @type {any} */ h) => h.kind === "delimiter");
+  assert.equal(delims0.length, 0, "cleared open spots remove stale delimiters");
+});
+
+test("incremental builds link via numeric prevId without retaining prevBuilt, and dispose() removes field and clears cached state", () => {
+  const paras = Array.from({ length: 40 }, (_, i) => `      <p><lb/>Absatz ${i + 1} mit Text im Dokument.</p>`).join("\n");
+  const doc = teiDoc(`\n${paras}\n    `);
+  const quietHooks = { openWork: () => [], onRefuse: () => {}, onPage: () => {}, onMarkKey: () => {} };
+  const tv = textView(source.textView, quietHooks, "lines");
+  const state0 = EditorState.create({ doc, extensions: [tv.extension] });
+  const built0 = /** @type {any} */ (tv.info(state0));
+  assert.equal(typeof built0.id, "number");
+
+  const target = doc.indexOf("Absatz 25") + 3;
+  const state1 = state0.update({ changes: { from: target, to: target, insert: "X" }, userEvent: "input.type" }).state;
+  const built1 = /** @type {any} */ (tv.info(state1));
+  assert.equal(built1.prevId, built0.id);
+  assert.equal("prevBuilt" in built1, false, "no strong prevBuilt chain retained");
+
+  // Before dispose: drawnQuote finds this text view's field and visiblePos uses cached kept state.
+  const quoteStart = doc.indexOf("Absatz 1 ");
+  assert.equal(drawnQuote(state1, quoteStart, quoteStart + 8), "Absatz 1");
+  const unmounted = EditorState.create({ doc: state1.doc });
+  assert.ok(tv.visiblePos(unmounted, 0) > 0, "visiblePos uses cached kept build before dispose");
+
+  tv.dispose();
+  assert.equal(drawnQuote(state1, quoteStart, quoteStart + 8), null, "dispose removes field from active fields set");
+  assert.equal(tv.visiblePos(unmounted, 0), 0, "dispose clears cached kept build");
 });

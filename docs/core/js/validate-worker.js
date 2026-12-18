@@ -31,7 +31,12 @@ function validatorFor(schemaUrl) {
         return r.text();
       }),
     ]);
-    return lib.RelaxNGValidator.fromDoc(lib.XmlDocument.fromString(text));
+    return lib.RelaxNGValidator.fromDoc(
+      lib.XmlDocument.fromString(text, {
+        encoding: "utf-8",
+        option: lib.ParseOption.XML_PARSE_NONET | lib.ParseOption.XML_PARSE_HUGE,
+      }),
+    );
   })();
   // A failed compile is tried again on the next request.
   ready.catch(() => compiled.delete(schemaUrl));
@@ -45,9 +50,11 @@ function validatorFor(schemaUrl) {
  */
 async function validate(xml, schemaUrl) {
   const validator = await validatorFor(schemaUrl);
-  const { XmlDocument } = await loadRuntime();
+  const { XmlDocument, ParseOption } = await loadRuntime();
   // The text is a string, so the encoding its declaration names says nothing about it, as in the check worker.
-  const doc = XmlDocument.fromString(xml, { encoding: "utf-8" });
+  // Match wellformed.js parse flags so deep nesting, >65535 lines and duplicate xml:id reach RelaxNG validation.
+  const option = ParseOption.XML_PARSE_NONET | ParseOption.XML_PARSE_HUGE | ParseOption.XML_PARSE_BIG_LINES | ParseOption.XML_PARSE_SKIP_IDS;
+  const doc = XmlDocument.fromString(xml, { encoding: "utf-8", option });
   try {
     validator.validate(doc);
     return [];

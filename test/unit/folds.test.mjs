@@ -96,3 +96,64 @@ test("TC-EDT-18 extraTargets accepts bare xml:id values alongside pointer target
   assert.ok(!hidden.includes("end_1"));
   assert.ok(hidden.includes("w1"));
 });
+
+test("TC-EDT-18 scrolling over a large document caches caretContext and reads strictly under 32 KiB per visible range", () => {
+  const body = Array.from({ length: 4000 }, (_, i) => `<w xml:id="w${i}" facs="#z${i}">word${i}</w>`).join("\n");
+  const large = `<TEI xmlns="http://www.tei-c.org/ns/1.0"><text><body>\n${body}\n</body></text></TEI>`;
+  assert.ok(large.length > 150_000, "fixture exceeds 150 KiB");
+
+  let extraCalls = 0;
+  const folds = foldedIds(["xml:id", "facs"], () => {}, "", {
+    extraTargets: () => {
+      extraCalls++;
+      return ["w1"];
+    },
+  });
+  const state = EditorState.create({ doc: large, selection: { anchor: 80 }, extensions: [folds.extension] });
+
+  // First read populates caretContext (1 extraTargets call).
+  folds.foldsFor(state, 50_000, 54_000);
+  assert.equal(extraCalls, 1);
+
+  // Instrument state.doc.sliceString to measure exact characters read during simulated viewport scrolls.
+  let slicedChars = 0;
+  const origSlice = state.doc.sliceString.bind(state.doc);
+  /** @type {any} */ (state.doc).sliceString = (/** @type {number} */ from, /** @type {number} */ to, /** @type {string} */ sep) => {
+    const out = origSlice(from, to, sep);
+    slicedChars += out.length;
+    return out;
+  };
+
+  for (const offset of [60_000, 90_000, 120_000]) {
+    slicedChars = 0;
+    const found = folds.foldsFor(state, offset, offset + 4000);
+    assert.ok(found.length > 0, "folds are computed in the visible range");
+    assert.equal(extraCalls, 1, "extraTargets is not re-run when doc, caret and companions stay unchanged");
+    assert.ok(slicedChars < 32_768, `scroll read ${slicedChars} chars (must stay < 32 KiB)`);
+    assert.ok(slicedChars <= 4000 + 2 * 2048, `scroll read ${slicedChars} chars (clamped to MARGIN = 2048)`);
+  }
+
+  // Moving the caret invalidates the cached caretContext.
+  const moved = state.update({ selection: { anchor: 60_020 } }).state;
+  folds.foldsFor(moved, 60_000, 64_000);
+  assert.equal(extraCalls, 2);
+});
+
+test("TC-EDT-18 foldsIn and guard catch a narrow deletion across a folded xml:id in a 4 KiB start tag", async () => {
+  const refusals = /** @type {string[]} */ ([]);
+  const padAttr = ` data-pad="${"x".repeat(4096)}"`;
+  const trailing = Array.from({ length: 120 }, (_, i) => `<w xml:id="t${i}">word${i}</w>`).join("\n");
+  const doc = `<TEI xmlns="http://www.tei-c.org/ns/1.0"><text><body><p><w xml:id="w0">Caret</w> <w xml:id="w_big"${padAttr}>Big</w></p><p>${trailing}</p></body></text></TEI>`;
+  const folds = foldedIds(["xml:id", "facs"], (m) => refusals.push(m), "refused");
+  const state = EditorState.create({ doc, selection: { anchor: doc.indexOf("Caret") + 1 }, extensions: [folds.extension] });
+
+  const idPos = doc.indexOf('xml:id="w_big"');
+  const found = folds.foldsFor(state, idPos, idPos + 6);
+  assert.equal(found.length, 1, "foldsIn extends forward to read the 4 KiB start tag");
+  assert.match(found[0].tip, /xml:id:\s*w_big/);
+
+  const blocked = state.update({ changes: { from: idPos, to: idPos + 6 }, userEvent: "delete.selection" }).state;
+  assert.equal(blocked.sliceDoc(), doc, "guard refuses narrow deletion across folded xml:id in 4 KiB start tag");
+  await new Promise((resolve) => queueMicrotask(resolve));
+  assert.deepEqual(refusals, ["refused"]);
+});

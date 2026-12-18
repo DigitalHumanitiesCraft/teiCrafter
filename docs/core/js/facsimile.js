@@ -22,7 +22,7 @@ const TEXT = {
  * @param {{
  *   opened: () => number, manifestFor: (idnos: Record<string, string>) => string, imageService: import("./pageimages.js").ImageService,
  *   source: () => { text: string, base: string | null }, onTurn: (index: number) => void,
- *   zones: import("./zones.js").ZoneOptions | null, selected: () => { text: string, from: number }, pageText: (index: number) => { from: number, text: string } | null, select: (pos: number) => void,
+ *   zones: import("./zones.js").ZoneOptions | null, selected: () => { text: string, from: number, page?: number }, pageText: (index: number) => { from: number, text: string } | null, select: (pos: number) => void,
  * }} options
  *   `opened` counts the opened documents, `manifestFor` gives the manifest
  *   the edition names for the identifiers of a header, `imageService` the
@@ -110,8 +110,14 @@ export function createFacsimile({ opened, manifestFor, imageService, source, onT
   function markCaret() {
     const page = shownZones;
     if (!zones || !page) return;
-    const { text, from } = selected();
-    // The page of the start of the selection is counted as tei.js pageAtOffset counts it.
+    const sel = selected();
+    if (typeof sel.page === "number") {
+      const onPage = sel.page === viewer.index;
+      viewer.markZones(onPage ? selectionZones(sel.text, sel.from, zones, (id) => page.zones.has(id)) : new Set());
+      return;
+    }
+    // Fallback when a caller passes the whole prefix without a precomputed page index.
+    const { text, from } = sel;
     let start = 0;
     let count = 0;
     for (const m of text.slice(0, from).matchAll(/<pb[\s/>]/g)) {

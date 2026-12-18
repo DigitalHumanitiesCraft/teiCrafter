@@ -146,3 +146,17 @@ test("the slot is checked against its rules: a phase the rules lack and a file t
   assert.deepEqual(rulesProblems({ automatic: { phase: "editing" } }, inspectRules(lib, FIXTURE)), []);
   assert.deepEqual(rulesProblems(slot, { error: "Status 404" }).map((p) => p.slot), ["projectRules.url"]);
 });
+
+test("evaluateRules evaluates documents with duplicate or non-NCName xml:id without failing XML parsing", () => {
+  const dupDoc = `<TEI xmlns="http://www.tei-c.org/ns/1.0">
+<text><body>
+<p xml:id="dup" n="1">first</p>
+<p xml:id="dup">second</p>
+<p xml:id="1bad" n="3">third</p>
+</body></text>
+</TEI>`;
+  const rules = SCH(`<sch:pattern id="p">
+    <sch:rule context="t:p"><sch:assert id="has-n" test="@n">missing n</sch:assert></sch:rule>
+  </sch:pattern>`);
+  assert.deepEqual(evaluateRules(lib, dupDoc, rules, "#ALL"), [{ rule: "has-n", severity: "error", message: "missing n", line: 4 }]);
+});

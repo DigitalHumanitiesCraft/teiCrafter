@@ -11,6 +11,7 @@
 // what it removes; showing the attributes lets it through.
 
 import { Decoration, EditorState, EditorView, RangeSetBuilder, StateEffect, ViewPlugin, WidgetType } from "../vendor/codemirror/codemirror.js";
+import { companionsOf } from "./companions.js";
 import { decodeValue } from "./lib/escape.js";
 import { readTag } from "./lib/xmlscan.js";
 
@@ -88,22 +89,8 @@ function elementAround(text, pos) {
   return open.at(-1) ?? null;
 }
 
-/**
- * Where the reading for a visible range starts: MARGIN before it, or further
- * back at the "<" of a start tag that crosses its start, within REACH. An
- * attribute value holds no "<", so the last "<" before the range begins the
- * tag that crosses it, if one does.
- * @param {import("../vendor/codemirror/codemirror.js").Text} doc @param {number} from
- */
-function readFrom(doc, from) {
-  const near = Math.max(0, from - MARGIN);
-  for (let end = from; end > 0 && from - end < REACH; end -= MARGIN) {
-    const start = Math.max(0, end - MARGIN);
-    const i = doc.sliceString(start, end).lastIndexOf("<");
-    if (i >= 0) return Math.min(near, start + i);
-  }
-  return near;
-}
+/** Whether two companion lists from companionsOf represent the same companion state. @param {readonly any[]} a @param {readonly any[]} b */
+const sameCompanions = (a, b) => a === b || (a.length === 0 && b.length === 0);
 
 /** The ids an attribute value points to: each "#id" among its white-space separated parts. @param {string} value */
 const pointers = (value) => value.split(/\s+/).filter((v) => v.startsWith("#")).map((v) => v.slice(1));
@@ -119,6 +106,12 @@ export function foldedIds(names, onRefuse = (/** @type {string} */ _message) => 
   let showAll = false;
   /** Start tags whose attributes a click on their marker showed, by offset, mapped through edits. */
   let opened = /** @type {number[]} */ ([]);
+  /**
+   * Cached caret context keyed by (doc, head, companionState) so viewportChanged
+   * scroll updates never re-read around the caret or re-run extraTargets.
+   * @type {{ doc: any, head: number, companions: readonly any[], value: { at: number, shown: Set<string> } } | null}
+   */
+  let cachedContext = null;
 
   /**
    * What stays in view around the caret: the start tag of its element, the
@@ -128,6 +121,10 @@ export function foldedIds(names, onRefuse = (/** @type {string} */ _message) => 
   function caretContext(state) {
     const { doc } = state;
     const head = state.selection.main.head;
+    const companions = companionsOf(state);
+    if (cachedContext && cachedContext.doc === doc && cachedContext.head === head && sameCompanions(cachedContext.companions, companions)) {
+      return cachedContext.value;
+    }
     const base = Math.max(0, head - REACH);
     const window = doc.sliceString(base, Math.min(doc.length, head + MARGIN));
     const caret = elementAround(window, head - base);
@@ -138,25 +135,55 @@ export function foldedIds(names, onRefuse = (/** @type {string} */ _message) => 
         if (clean) shown.add(clean);
       }
     }
-    return {
+    const value = {
       at: caret ? base + caret.from : -1,
       // The elements the caret's element points to, and extra targets at the caret, keep their identifiers in view.
       shown,
     };
+    cachedContext = { doc, head, companions, value };
+    return value;
   }
 
   /**
-   * The folds of the start tags that cross [from, to): for each tag its
-   * offset, the values of its folded attributes, the ranges the display
-   * hides, the first with the spaces it had, the others with the spaces
-   * before them, and the ranges of the attributes themselves.
+   * The folds of the start tags that cross [from, to): clamped to MARGIN
+   * around [from, to] so scrolling reads only the visible window plus a small
+   * margin (never +REACH).
    * @param {import("../vendor/codemirror/codemirror.js").Text} doc @param {number} from @param {number} to
    * @param {{ at: number, shown: Set<string> }} context @param {number} [done] tags that begin before it are already read
    */
   function* foldsIn(doc, from, to, context, done = 0) {
-    const start = readFrom(doc, from);
-    // Read up to REACH past the range, so a long tag that begins in it is read whole.
-    const text = doc.sliceString(start, Math.min(doc.length, to + REACH));
+    const near = Math.max(0, from - MARGIN);
+    const end = Math.min(doc.length, to + MARGIN);
+    let raw = doc.sliceString(near, end);
+    let lt = raw.lastIndexOf("<", from - near);
+    let start;
+    let text;
+    if (lt >= 0) {
+      start = near + lt;
+      text = lt > 0 ? raw.slice(lt) : raw;
+    } else if (near > 0) {
+      // Only when no `<` lies within MARGIN before `from` (e.g. a multi-kilobyte start tag crossing `from`),
+      // search further back up to REACH to find its opening `<`.
+      const far = Math.max(0, from - REACH);
+      const back = doc.sliceString(far, near);
+      const farLt = back.lastIndexOf("<");
+      if (farLt >= 0) {
+        start = far + farLt;
+        text = back.slice(farLt) + raw;
+      } else {
+        start = from;
+        text = raw.slice(from - near);
+      }
+    } else {
+      start = from;
+      text = raw.slice(from - near);
+    }
+    if (end < doc.length) {
+      const open = text.lastIndexOf("<", to - start);
+      if (open >= 0 && (text.indexOf(">", open + 1) < 0 || (/[A-Za-z_:]/.test(text[open + 1] ?? "") && /is not closed$/.test(readTag(text, open).error?.reason ?? "")))) {
+        text += doc.sliceString(end, Math.min(doc.length, to + REACH));
+      }
+    }
     for (const tag of tagsIn(text, 0, to - start)) {
       const at = start + tag.from;
       if (at < done || start + tag.to <= from) continue;
@@ -205,12 +232,10 @@ export function foldedIds(names, onRefuse = (/** @type {string} */ _message) => 
       update(u) {
         if (u.docChanged) opened = opened.map((at) => u.changes.mapPos(at, 1));
         for (const tr of u.transactions) for (const e of tr.effects) if (e.is(unfold)) opened = [...opened, e.value];
-        if (
-          u.docChanged ||
-          u.viewportChanged ||
-          u.selectionSet ||
-          u.transactions.some((tr) => (extraTargets ? tr.effects.length > 0 : tr.effects.some((e) => e.is(refold) || e.is(unfold))))
-        ) {
+        const hasOwnEffect = u.transactions.some((tr) => tr.effects.some((e) => e.is(refold) || e.is(unfold)));
+        const hasExternalEffect = Boolean(extraTargets) && u.transactions.some((tr) => tr.effects.some((e) => !e.is(refold) && !e.is(unfold)));
+        if (hasExternalEffect) cachedContext = null;
+        if (u.docChanged || u.viewportChanged || u.selectionSet || hasOwnEffect || hasExternalEffect) {
           this.decorations = decorations(u.view);
         }
       }

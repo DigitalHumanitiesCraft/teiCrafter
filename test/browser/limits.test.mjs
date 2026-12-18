@@ -260,7 +260,23 @@ test("TC-VAL-04 an action whose pattern is still running when the menu is closed
 // Stands in for js/check-worker.js: the editor's own worker, except that a
 // text holding two section signs is never answered.
 const HANGING_CHECK = `import "./hang-first.js";\nimport "./check-worker.js?own";\n`;
-const HANG_FIRST = `self.addEventListener("message", (e) => { if (e.data.kind === "wellformed" && e.data.text.includes("§§")) for (;;) {} });\n`;
+const APPLY_MIRROR = `let __txt = "";
+function __mirror(d) {
+  if (typeof d.text === "string") __txt = d.text;
+  else if (d.kind === "edit" && Array.isArray(d.changes)) {
+    let out = "", pos = 0;
+    for (const [from, to, ins] of d.changes) { out += __txt.slice(pos, from) + ins; pos = to; }
+    __txt = out + __txt.slice(pos);
+  }
+  return typeof d.text === "string" ? d.text : __txt;
+}
+function __isKind(d, want) {
+  if (d.kind === want) return true;
+  if (want === "wellformed") return d.kind === "check" || (d.kind === "open" && !!d.check);
+  if (want === "spots") return d.kind === "open" && !!d.spots;
+  return false;
+}\n`;
+const HANG_FIRST = `${APPLY_MIRROR}self.addEventListener("message", (e) => { const txt = __mirror(e.data); if (__isKind(e.data, "wellformed") && txt.includes("§§")) for (;;) {} });\n`;
 
 test("TC-VAL-01 TC-VAL-04 a well-formedness check that does not answer is shown as not checked, never as well-formed or malformed, and its worker is replaced", { timeout: 90000 }, async () => {
   const app = await openLetter(browser, server.origin, {
@@ -389,8 +405,8 @@ test("TC-VAL-01 a save inside the typing pause starts the check of the saved tex
     await page.keyboard.type("a");
     await page.keyboard.press("Control+s");
     const text = ORIGINAL.replace("Liebe Frau Meingast!", "Liebe Frau Meingast!a");
-    await page.waitForFunction((t) => /** @type {any} */ (window).__received.some((/** @type {any} */ r) => r.kind === "wellformed" && r.text === t), text, { timeout: 5000 }).catch(() => {});
-    const asked = await page.evaluate((t) => /** @type {any} */ (window).__received.find((/** @type {any} */ r) => r.kind === "wellformed" && r.text === t)?.at ?? 0, text);
+    await page.waitForFunction((t) => /** @type {any} */ (window).__received.some((/** @type {any} */ r) => (r.kind === "wellformed" || r.kind === "check" || (r.kind === "open" && r.check)) && r.text === t), text, { timeout: 5000 }).catch(() => {});
+    const asked = await page.evaluate((t) => /** @type {any} */ (window).__received.find((/** @type {any} */ r) => (r.kind === "wellformed" || r.kind === "check" || (r.kind === "open" && r.check)) && r.text === t)?.at ?? 0, text);
     assert.ok(asked > 0, "the saved text was never checked");
     // The typing pause is 300 ms after the last key; the save asked well before it ended.
     assert.ok(asked - typed < 250, `the check of the saved text was asked ${asked - typed} ms after typing`);
@@ -691,7 +707,7 @@ test("TC-VAL-01 the check in the worker agrees with the parser of the browser on
  */
 const slowCheck = (kind, ms) => async (/** @type {import("playwright").BrowserContext} */ context) => {
   await answered("core/js/check-worker.js", `import "./slow-first.js";\nimport "./check-worker.js?own";\n`, "text/javascript")(context);
-  await answered("core/js/slow-first.js", `self.addEventListener("message", (e) => { if (e.data.kind === ${JSON.stringify(kind)}) for (const until = Date.now() + ${ms}; Date.now() < until; ); });\n`, "text/javascript")(context);
+  await answered("core/js/slow-first.js", `${APPLY_MIRROR}self.addEventListener("message", (e) => { __mirror(e.data); if (__isKind(e.data, ${JSON.stringify(kind)})) for (const until = Date.now() + ${ms}; Date.now() < until; ); });\n`, "text/javascript")(context);
 };
 
 /**
@@ -706,13 +722,15 @@ const heldCheck = (kind) => async (/** @type {import("playwright").BrowserContex
   await answered("core/js/check-worker.js", `import "./held-first.js";\nimport "./check-worker.js?own";\n`, "text/javascript")(context);
   await answered(
     "core/js/held-first.js",
-    `const channel = new BroadcastChannel("held-check");
+    `${APPLY_MIRROR}const channel = new BroadcastChannel("held-check");
 const held = [];
 let passing = null;
 self.addEventListener("message", (e) => {
   if (e === passing) return;
-  channel.postMessage({ kind: e.data.kind, text: e.data.text, at: Date.now(), held: e.data.kind === ${JSON.stringify(kind)} });
-  if (e.data.kind !== ${JSON.stringify(kind)}) return;
+  const txt = __mirror(e.data);
+  const match = __isKind(e.data, ${JSON.stringify(kind)});
+  channel.postMessage({ kind: e.data.kind, check: !!e.data.check, spots: !!e.data.spots, text: txt, at: Date.now(), held: match });
+  if (!match) return;
   e.stopImmediatePropagation();
   held.push(e.data);
 });
@@ -1462,14 +1480,14 @@ test("TC-VAL-01 the verdict shown comes from libxml2 in the worker: a save insid
   } finally {
     await app.close();
   }
-  // Nesting deeper than libxml2 reads: not checked, with a reason that names the depth and no option of the library.
-  const deep = ORIGINAL.replace("Liebe Frau Meingast!", `Liebe Frau Meingast!${"<hi>".repeat(300)}x${"</hi>".repeat(300)}`);
+  // Nesting deeper than libxml2 reads under XML_PARSE_HUGE (2048): not checked, with a reason that names the depth and no option of the library.
+  const deep = ORIGINAL.replace("Liebe Frau Meingast!", `Liebe Frau Meingast!${"<hi>".repeat(2100)}x${"</hi>".repeat(2100)}`);
   app = await openLetter(browser, server.origin, { bytes: Buffer.from(deep, "utf8") });
   try {
     const { page } = app;
     await reads(page, "wf-label", "Nicht geprüft");
     assert.equal(await labelOf(page, "wf-label"), "Nicht geprüft");
-    assert.match((await status(page)).trim(), /^Wohlgeformtheit nicht geprüft: Die Prüfung liest Elemente nur bis zu einer Verschachtelungstiefe von 256 und hat in Zeile 39 aufgehört, wo das Dokument tiefer verschachtelt ist\. Was danach folgt, hat sie nicht gelesen\. Der Text gilt weder als wohlgeformt noch als fehlerhaft\.$/);
+    assert.match((await status(page)).trim(), /^Wohlgeformtheit nicht geprüft: Die Prüfung liest Elemente nur bis zu einer Verschachtelungstiefe von 2048 und hat in Zeile 39 aufgehört, wo das Dokument tiefer verschachtelt ist\. Was danach folgt, hat sie nicht gelesen\. Der Text gilt weder als wohlgeformt noch als fehlerhaft\.$/);
     assert.deepEqual(await docState(page), ["In Bearbeitung", "Wohlgeformtheit nicht geprüft"]);
     assert.ok(!(await page.locator("body").innerText()).includes("XML_PARSE_HUGE"));
     assert.deepEqual(app.errors, []);

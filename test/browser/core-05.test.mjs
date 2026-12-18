@@ -77,12 +77,15 @@ test("words.field enables on first opened document, edits on Enter, reverts on E
     assert.match((await page.locator("#xml-status").innerText()) ?? "", /Lemma auf „laufen“ gesetzt\./);
     assert.equal(await page.evaluate(() => !!document.activeElement?.closest(".cm-editor")), true);
 
-    // Escape reverts unsaved edits in the input without changing the document.
+    // First Escape reverts unsaved edits keeping focus in the field; second Escape returns focus to the editor.
     await page.focus("#word-field-input");
     await page.fill("#word-field-input", "verwerfen");
     await page.press("#word-field-input", "Escape");
     assert.equal(await page.inputValue("#word-field-input"), "laufen");
     assert.equal(await editorText(page), doc.replace('lemma="gehen"', 'lemma="laufen"'));
+    assert.equal(await page.evaluate(() => document.activeElement?.id), "word-field-input");
+    await page.press("#word-field-input", "Escape");
+    assert.equal(await page.evaluate(() => !!document.activeElement?.closest(".cm-editor")), true);
 
     // One undo restores the original attribute value and syncs the toolbar field.
     await page.keyboard.press("Control+z");

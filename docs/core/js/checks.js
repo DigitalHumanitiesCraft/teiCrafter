@@ -1,17 +1,19 @@
 // The checks of the open text off the main thread and what they show: the
-// well-formedness libxml2 reads in the check worker, the open spots the
-// patterns of the action registry find in a second instance of that worker,
-// the validation against the schema with the automatic phase of the project
-// rules of the edition after it, the check and work buttons, and the
-// findings in the status area.
+// well-formedness, conflict markers and reference scan in the check worker,
+// the open spots the patterns of the action registry find in a second instance
+// of that worker (only spawned when open-work detectors exist), the validation
+// against the schema with the automatic phase of the project rules of the
+// edition after it, the check and work buttons, and the findings in the status
+// area. Document text is kept in the workers via an O(edit) delta protocol and
+// compared on the main thread via CodeMirror Text references (.eq()).
 
 import { conflictMarkers } from "./diff.js";
+import { locate } from "./includes.js";
+import { t } from "./labels.js";
 import { proposalField } from "./proposals.js";
 import { openSpotsIn, setOpenSpots } from "./spots.js";
-import { labelReferenceProblems, parseXml, referenceProblems } from "./tei.js";
+import { labelReferenceProblems, parseXml, referenceProblems, resolveReferences } from "./tei.js";
 import { $ } from "./ui.js";
-import { t } from "./labels.js";
-import { locate } from "./includes.js";
 
 /**
  * @typedef {{
@@ -41,6 +43,65 @@ export function whyUnchecked(what, r) {
 }
 /** The pattern check as the subject of that sentence: the pattern the worker was running when it was ended, where it named one. @param {import("./lib/worker-client.js").Unchecked} r */
 export const patternCheck = (r) => (r.cause === "timeout" && r.step ? t("check.patternOf", { action: r.step }) : t("check.patterns"));
+
+/** Extracts document-A edits as Array<[fromA, toA, insert]> from a CodeMirror ChangeSet. @param {any} changeSet */
+function serializeChanges(changeSet) {
+  /** @type {[number, number, string][]} */
+  const out = [];
+  changeSet.iterChanges((/** @type {number} */ fromA, /** @type {number} */ toA, /** @type {number} */ _fromB, /** @type {number} */ _toB, /** @type {any} */ inserted) => {
+    out.push([fromA, toA, inserted.toString()]);
+  });
+  return out;
+}
+
+/** Tracks the version and un-sent ChangeSet deltas for one worker's copy of the open document. */
+function createDocSync() {
+  let synced = false;
+  let sentVersion = -1;
+  let currentVersion = 0;
+  /** @type {any} */
+  let pending = null;
+  return {
+    get synced() {
+      return synced;
+    },
+    get version() {
+      return currentVersion;
+    },
+    reset() {
+      currentVersion++;
+      synced = false;
+      sentVersion = -1;
+      pending = null;
+    },
+    /** @param {any} changes */
+    edit(changes) {
+      currentVersion++;
+      if (synced) pending = pending ? pending.compose(changes) : changes;
+    },
+    invalidate() {
+      synced = false;
+      sentVersion = -1;
+      pending = null;
+    },
+    takeOpen() {
+      const version = currentVersion;
+      synced = true;
+      sentVersion = version;
+      pending = null;
+      return version;
+    },
+    takeEdit() {
+      if (!pending || currentVersion === sentVersion) return { fromVersion: sentVersion, version: currentVersion, changes: null };
+      const fromVersion = sentVersion;
+      const version = currentVersion;
+      const changes = serializeChanges(pending);
+      sentVersion = version;
+      pending = null;
+      return { fromVersion, version, changes };
+    },
+  };
+}
 
 /**
  * The label of the check button shows at least its first three characters and
@@ -86,11 +147,19 @@ export function fitCheckLabels() {
 
 /**
  * @typedef {{ title: string, idnos: Record<string, string>, pageCount: number, status: string }} HeaderFacts
- * @typedef {{ text: string, state: "ok", facts: HeaderFacts } | { text: string, state: "error", error: import("./tei.js").XmlError } | { text: string, state: "unchecked", why: string, again: boolean }} Parsed
- *   What libxml2 in the check worker said about a text, with the exact text it
- *   was asked for. "unchecked" is a check that ended without a result or a text
- *   beyond what libxml2 reads, with the sentence that says why, and whether
- *   asking again may help; such a text is neither well-formed nor malformed.
+ * @typedef {{
+ *   doc: any,
+ *   readonly text: string,
+ *   state: "ok" | "error" | "unchecked" | "conflicts",
+ *   facts?: HeaderFacts,
+ *   scopeStatus?: string,
+ *   references?: ReturnType<typeof referenceProblems>,
+ *   refScan?: ReturnType<typeof import("./tei.js").scanReferences>,
+ *   conflicts?: { line: number, kind: "start" | "middle" | "end" }[],
+ *   error?: import("./tei.js").XmlError,
+ *   why?: string,
+ *   again?: boolean,
+ * }} Parsed
  */
 
 /**
@@ -104,29 +173,61 @@ export function fitCheckLabels() {
  *   registry: { data: any[], openWork: import("./state.js").Detector[] },
  *   rules: any,
  *   references: () => import("./tei.js").ReferenceOptions,
+ *   hasExternal?: boolean,
+ *   acceptanceSlot?: any,
  *   companions?: Companions,
  *   opened: () => number,
- *   status: { showMessages: (items: { message: string, line: number, column: number, severity?: string }[], summary?: string) => void },
+ *   status: {
+ *     showMessages: (items: { message: string, line: number, column: number, severity?: string }[], summary?: string) => void,
+ *     refusalStands?: () => boolean,
+ *     clearRefusal?: () => void,
+ *   },
  *   after: { updateDocState: () => unknown, updateViewSwitch: () => void, showMeta: () => void, showFacts: (facts: HeaderFacts) => void },
  *   projectRules?: { slot: { url: string, label: string, automatic?: { phase: string, label: string }, blocksAcceptance?: boolean }, checker: ReturnType<typeof import("./validate.js").createRulesChecker> } | null,
  *   storedStatus?: (text: string, facts: HeaderFacts) => string,
- * }} options `registry` is the action registry as the composition root keeps
- *   it, `rules` the open work of the edition as the pattern worker receives
- *   it, `references` what the reference check knows of pointers into other
- *   documents, `companions` the companion documents of the open one, `opened`
- *   counts the opened documents, `after` shows what follows from an answer
- *   elsewhere in the interface, `projectRules` the slot of the edition
- *   with the worker that evaluates it, null without one, and `storedStatus`
- *   the stored working state of a well-formed text in the scope of the
- *   edition, by default revisionDesc/@status as the worker read it
+ * }} options
  */
-export function createChecks({ editor, parser, patterns, validator, schemaReady, limits, registry, rules, references: referenceOptions = () => ({}), companions = ALONE, opened, status, after, projectRules = null, storedStatus = (_text, facts) => facts.status }) {
+export function createChecks({
+  editor,
+  parser,
+  patterns,
+  validator,
+  schemaReady,
+  limits,
+  registry,
+  rules,
+  references: referenceOptions = () => ({}),
+  hasExternal = false,
+  acceptanceSlot = null,
+  companions = ALONE,
+  opened,
+  status,
+  after,
+  projectRules = null,
+  storedStatus = (_text, facts) => facts.status,
+}) {
   /** The phase that runs after a result without schema findings, with its label, or null. */
   const automatic = projectRules?.slot.automatic ?? null;
   /** Whether the automatic phase decides the acceptance. */
   const blocking = projectRules?.slot.blocksAcceptance !== false;
   const checkButton = $("check-button");
   const workButton = $("work-button");
+
+  const parserSync = createDocSync();
+  const patternSync = createDocSync();
+
+  /** Wraps a worker answer with the Text reference it describes and a lazy `text` getter for compatibility. @param {any} doc @param {string} sep @param {any} data @returns {Parsed} */
+  function makeParsed(doc, sep, data) {
+    /** @type {string | null} */
+    let cachedText = null;
+    return {
+      ...data,
+      doc,
+      get text() {
+        return (cachedText ??= doc.sliceString(0, doc.length, sep));
+      },
+    };
+  }
 
   /** What a valid result says about the schema it was checked against. @param {Awaited<typeof schemaReady>} schema */
   function schemaNote(schema) {
@@ -135,111 +236,150 @@ export function createChecks({ editor, parser, patterns, validator, schemaReady,
     return `${t("check.validFallback", { schema: schema.label })} ${missing}`;
   }
 
-  /**
-   * The last answer of the pattern worker about the open spots, with the exact
-   * text and registry it was asked for and the document that was open. The
-   * spots themselves are in the editor state (js/spots.js), where they follow
-   * the edits until the next answer.
-   * @type {{ text: string | null, actions: any[] | null, ok: boolean, why: string, document: number }}
-   */
-  let spotCheck = { text: null, actions: null, ok: false, why: "", document: -1 };
-  /**
-   * The request for the open spots of a text, one per text, registry and
-   * document, with the answer it ends in: null when a newer text took its place
-   * before it was sent. The answer is kept, so a text that returns to the one
-   * asked, as after typing and deleting a letter, takes it up then.
-   * @typedef {{ text: string | null, actions: any[] | null, document: number, answer: Promise<import("./lib/worker-client.js").Answer<any> | null> }} SpotRequest
-   * @type {SpotRequest}
-   */
-  let askingSpots = { text: null, actions: null, document: -1, answer: Promise.resolve(null) };
+  /** @type {{ doc: any, actions: any[] | null, ok: boolean, why: string, document: number }} */
+  let spotCheck = { doc: null, actions: null, ok: false, why: "", document: -1 };
+  /** @typedef {{ doc: any, actions: any[] | null, document: number, answer: Promise<import("./lib/worker-client.js").Answer<any> | null> }} SpotRequest */
+  /** @type {SpotRequest} */
+  let askingSpots = { doc: null, actions: null, document: -1, answer: Promise.resolve(null) };
   /** Whether the status area names open spots that were not checked, so an answer that changes this shows the messages again. */
   let spotMessageShown = false;
 
   /** @type {Parsed | null} */
   let parsed = null;
-  /** The running or answered request for the well-formedness of a text, one per text. @type {{ text: string | null, promise: Promise<Parsed | null> }} */
-  let asking = { text: null, promise: Promise.resolve(null) };
+  /** The running or answered request for the well-formedness of a document. @type {{ doc: any, promise: Promise<Parsed | null> }} */
+  let asking = { doc: null, promise: Promise.resolve(null) };
   /**
-   * What the interface shows as the outcome of the last check, with the exact
-   * text it holds for: well-formed, not well-formed (a Git conflict included),
-   * or null for a check without a result. Any other text is not checked.
-   * @type {{ text: string | null, wellFormed: boolean | null }}
+   * What the interface shows as the outcome of the last check, with the Text
+   * reference it holds for: well-formed, not well-formed (a Git conflict
+   * included), or null for a check without a result.
+   * @type {{ doc: any, wellFormed: boolean | null }}
    */
-  let checked = { text: null, wellFormed: null };
-  /** Whether the text in the editor is well-formed: true or false as checked for exactly this text, else null. */
-  const wellFormedNow = () => (checked.text === editor.text ? checked.wellFormed : null);
+  let checked = { doc: null, wellFormed: null };
+  /** Whether the text in the editor is well-formed: true or false as checked for exactly this doc, else null. */
+  const wellFormedNow = () => (checked.doc && checked.doc.eq(editor.state.doc) ? checked.wellFormed : null);
   /** The error of the last check that found one, for the jump to it and the refusal of the text view. @type {import("./tei.js").XmlError | null} */
   let xmlError = null;
-  /** @type {{ text: string | null, key?: unknown, problems: ReturnType<typeof referenceProblems> }} */
-  let referenceCheck = { text: null, problems: [] };
+  /** @type {{ doc: any, key?: unknown, problems: ReturnType<typeof referenceProblems> }} */
+  let referenceCheck = { doc: null, problems: [] };
   /** @type {ReturnType<typeof referenceProblems>} */
   let openingReferenceProblems = [];
-  /** What opening found about the file, such as mixed line endings, with the opened text it holds for. @type {{ text: string | null, message: string }} */
-  let openingNotice = { text: /** @type {string | null} */ (null), message: "", calm: false };
+  /** Whether the reference problems of the opened document have been recorded. */
+  let openingReferencesSet = false;
+  /** The Text reference of the document as opened. @type {any} */
+  let openingDoc = null;
+  /** What opening found about the file, such as mixed line endings, with the opened doc it holds for. */
+  let openingNotice = { doc: /** @type {any} */ (null), message: "", calm: false };
   let checkTimer = 0;
   /**
-   * The text a save reported on; the outcome of a check of the same text does
+   * The doc a save reported on; the outcome of a check of the same doc does
    * not replace that report. The first change of the text ends the hold for
    * good, so undoing back to the saved text shows what holds for it.
-   * @type {string | null}
+   * @type {any}
    */
-  let heldFor = null;
+  let heldForDoc = null;
 
   /**
-   * The last schema validation with the exact text it ran on, and the answer
-   * of the automatic phase of the project rules for that text: null where the
-   * phase did not run, because the edition has none or the schema found
-   * something, else its findings or why it has none.
+   * The last schema validation with the Text reference it ran on, and the
+   * answer of the automatic phase of the project rules for that text.
    * @typedef {{ ok: true, findings: import("./schematron.js").Finding[] } | { ok: false, why: string } | null} RulesAnswer
-   * @type {{ text: string, key?: unknown, problems: { message: string, line: number, column: number }[], rules: RulesAnswer } | null}
+   * @type {{ doc: any, key?: unknown, problems: { message: string, line: number, column: number }[], rules: RulesAnswer } | null}
    */
   let validation = null;
-  /** How many validations run; while one does, the other checks leave its button alone. An acceptance validates on its own, also beside one the person started. */
+  /** How many validations run; while one does, the other checks leave its button alone. */
   let validating = 0;
   /** The sentence a valid result shows, set once the schema is chosen. */
   let validSummary = t("check.validSentence");
   schemaReady.then((schema) => (validSummary = schemaNote(schema))).catch(() => {});
-  /** revisionDesc/@status of the last well-formed parse. */
+  /** revisionDesc/@status (or scope status) of the last well-formed parse, or header status on open. */
   let docStatus = "";
   /** Whether a check has read the status of the open document, so `docStatus` is an answer and not the reset of opening. */
   let statusRead = false;
-  /** The status of the last well-formed parse with the text it was read from. */
-  let statusOf = { text: /** @type {string | null} */ (null), status: "" };
+  /** The status of the last well-formed parse with the doc it was read from. */
+  let statusOf = {
+    doc: /** @type {any} */ (null),
+    status: "",
+    get text() {
+      return this.doc ? this.doc.sliceString(0, this.doc.length, editor.state.lineBreak) : null;
+    },
+  };
+
+  /** Whether open-work detectors exist for the current edition and action registry. */
+  const hasDetectors = () => registry.openWork.length > 0;
 
   /**
    * What is known about the open spots of the text in the editor: "ok" when
-   * the worker answered for exactly this text, "unchecked" when its check
-   * ended without a result, else "running", since every text is checked after
-   * the typing pause. The spots of an earlier text that followed the edits are
-   * no count of this one.
+   * no open-work detectors exist or the worker answered for exactly this doc,
+   * "unchecked" when its check ended without a result, else "running".
    */
   function spotState() {
-    if (spotCheck.text === editor.docText() && spotCheck.actions === registry.data) return spotCheck.ok ? "ok" : "unchecked";
+    if (!hasDetectors()) return "ok";
+    if (spotCheck.doc && spotCheck.doc.eq(editor.state.doc) && spotCheck.actions === registry.data) return spotCheck.ok ? "ok" : "unchecked";
     return "running";
   }
 
   /**
-   * Asks the pattern worker for the open spots of a text, unless exactly this
-   * text is asked or answered in this document, and applies the answer when
-   * the text in the editor is the one asked, also when it returns to it later.
-   * @param {string} text the text as the editor addresses it, since the spots are positions in it
+   * Sends a spots request to the pattern worker via the delta protocol,
+   * retrying once with a full open if the worker restarted and lost state.
+   * @param {any} doc @param {any[]} sent @param {boolean} [retried]
+   * @returns {Promise<import("./lib/worker-client.js").Answer<any> | null>}
+   */
+  function requestSpots(doc, sent, retried = false) {
+    /** @type {Promise<import("./lib/worker-client.js").Answer<any>>} */
+    let req;
+    if (!patternSync.synced) {
+      const version = patternSync.takeOpen();
+      req = patterns.request({ kind: "open", version, text: doc.toString(), spots: true, actions: sent, rules }, { limit: limits.patterns, key: "spots" });
+    } else {
+      const { fromVersion, version, changes } = patternSync.takeEdit();
+      if (changes) patterns.request({ kind: "edit", fromVersion, version, changes }, { limit: limits.patterns, key: "" });
+      req = patterns.request({ kind: "spots", version, actions: sent, rules }, { limit: limits.patterns, key: "spots" });
+    }
+    return req.then((r) => {
+      if (!r.ok) {
+        if (r.cause === "superseded") return null;
+        patternSync.invalidate();
+        return r;
+      }
+      if (!Array.isArray(r.value) && r.value?.stale) {
+        patternSync.invalidate();
+        if (!retried && editor.state.doc.eq(doc)) return requestSpots(doc, sent, true);
+        return null;
+      }
+      return r;
+    });
+  }
+
+  /**
+   * Asks the pattern worker for the open spots of a doc, unless no detectors
+   * exist or exactly this doc is asked or answered in this document.
+   * @param {any} [doc]
    * @returns {Promise<void>}
    */
-  function checkSpots(text) {
-    if (askingSpots.text !== text || askingSpots.actions !== registry.data || askingSpots.document !== opened()) {
+  function checkSpots(doc = editor.state.doc) {
+    if (!hasDetectors()) {
+      spotCheck = { doc, actions: registry.data, ok: true, why: "", document: opened() };
+      if (openSpotsIn(editor.state).length) editor.dispatch({ effects: setOpenSpots.of([]) });
+      updateOpenWork();
+      return Promise.resolve();
+    }
+    if (!askingSpots.doc?.eq(doc) || askingSpots.actions !== registry.data || askingSpots.document !== opened()) {
       const sent = registry.data;
       /** @type {SpotRequest} */
       const request = {
-        text,
+        doc,
         actions: sent,
         document: opened(),
-        answer: patterns.request({ kind: "spots", text, actions: sent, rules }, { limit: limits.patterns, key: "spots" }).then((r) => (!r.ok && r.cause === "superseded" ? null : r)),
+        answer: Promise.resolve(null),
       };
-      // A request is superseded only by a newer one, which has taken its place here by then, so a text that returns is asked again.
+      request.answer = requestSpots(doc, sent).then((r) => {
+        if (r === null && askingSpots === request) {
+          askingSpots = { doc: null, actions: null, document: -1, answer: Promise.resolve(null) };
+        }
+        return r;
+      });
       askingSpots = request;
-      // The button keeps the outcome of the earlier text through a short check, as the one of well-formedness does.
       setTimeout(() => {
-        if (askingSpots !== request || editor.docText() !== text || spotState() !== "running") return;
+        if (askingSpots !== request || !editor.state.doc.eq(doc) || spotState() !== "running") return;
         updateOpenWork();
         after.updateDocState();
       }, BUSY_AFTER);
@@ -250,13 +390,12 @@ export function createChecks({ editor, parser, patterns, validator, schemaReady,
 
   /**
    * Shows the answer of a request for the open spots, only while the editor
-   * holds the text, registry and document it was asked for: the spots are
-   * positions in that text and would land elsewhere in another.
+   * holds the doc, registry and document it was asked for.
    * @param {SpotRequest} request @param {import("./lib/worker-client.js").Answer<any> | null} r
    */
   function applySpots(request, r) {
-    if (!r || request.document !== opened() || request.actions !== registry.data || editor.docText() !== request.text) return;
-    spotCheck = { text: request.text, actions: request.actions, ok: r.ok, why: r.ok ? "" : whyUnchecked(patternCheck(r), r), document: request.document };
+    if (!r || request.document !== opened() || request.actions !== registry.data || !editor.state.doc.eq(request.doc)) return;
+    spotCheck = { doc: request.doc, actions: request.actions, ok: r.ok, why: r.ok ? "" : whyUnchecked(patternCheck(r), r), document: request.document };
     if (r.ok) {
       const now = openSpotsIn(editor.state);
       /** @type {import("./spots.js").Spot[]} */
@@ -265,7 +404,7 @@ export function createChecks({ editor, parser, patterns, validator, schemaReady,
       if (found.length !== now.length || found.some((s, i) => s.from !== now[i].from || s.to !== now[i].to || s.key !== now[i].key)) editor.dispatch({ effects: setOpenSpots.of(found) });
     }
     updateOpenWork();
-    if (parsed?.text !== editor.text) {
+    if (!parsed?.doc.eq(editor.state.doc)) {
       after.updateDocState();
       return;
     }
@@ -288,6 +427,7 @@ export function createChecks({ editor, parser, patterns, validator, schemaReady,
    * @returns {number | null | "checking"}
    */
   function spotsInText() {
+    if (!hasDetectors()) return 0;
     const state = spotState();
     return state === "unchecked" ? null : state === "running" ? "checking" : openSpotsIn(editor.state).length;
   }
@@ -372,8 +512,8 @@ export function createChecks({ editor, parser, patterns, validator, schemaReady,
     setOpenWork("stale", t("work.count", { count: spots.length }), t("work.number", { count: spots.length }), kinds.join(", "));
   }
 
-  /** Whether the last validation ran on exactly the text in the editor. */
-  const validated = () => validation !== null && validation.text === editor.text && validation.key === companions.key();
+  /** Whether the last validation ran on exactly the doc in the editor and its companions. */
+  const validated = () => validation !== null && validation.doc.eq(editor.state.doc) && validation.key === companions.key();
   /**
    * What the automatic phase of the project rules says about the text in the
    * editor, once the schema found nothing: "failed" with an error among its
@@ -407,35 +547,89 @@ export function createChecks({ editor, parser, patterns, validator, schemaReady,
   const passed = () => validated() && !validation?.problems.length && (!blocking || rulesState() === "");
 
   /**
-   * Asks the check worker about the well-formedness of a text, unless exactly
-   * this text is asked or answered.
-   * @param {string} text @param {string} [key] empty for a request no newer text may take the place of
+   * Sends a check request to the parser worker via the delta protocol,
+   * retrying once with a full open if the worker restarted and lost state.
+   * @param {any} doc @param {string} sep @param {string} key @param {boolean} [retried]
+   * @returns {Promise<Parsed | null>}
+   */
+  function requestCheck(doc, sep, key, retried = false) {
+    /** @type {Promise<import("./lib/worker-client.js").Answer<any>>} */
+    let req;
+    if (!parserSync.synced) {
+      const version = parserSync.takeOpen();
+      req = parser.request(
+        { kind: "open", version, text: doc.toString(), check: true, hasExternal, acceptance: acceptanceSlot },
+        { limit: limits.wellFormed, key },
+      );
+    } else {
+      const { fromVersion, version, changes } = parserSync.takeEdit();
+      if (changes) parser.request({ kind: "edit", fromVersion, version, changes }, { limit: limits.wellFormed, key: "" });
+      req = parser.request(
+        { kind: "check", version, hasExternal, acceptance: acceptanceSlot },
+        { limit: limits.wellFormed, key },
+      );
+    }
+    return req.then((r) => {
+      if (!r.ok) {
+        if (r.cause === "superseded") return null;
+        parserSync.invalidate();
+        return makeParsed(doc, sep, { state: "unchecked", why: whyUnchecked(t("check.theCheck"), r), again: true });
+      }
+      if (r.value?.stale) {
+        parserSync.invalidate();
+        if (!retried && editor.state.doc.eq(doc)) return requestCheck(doc, sep, key, true);
+        return null;
+      }
+      const data = r.value.state === "unchecked" ? { ...r.value, again: false } : r.value;
+      const result = makeParsed(doc, sep, data);
+      if (result.state === "ok" && !openingReferencesSet && openingDoc?.eq(doc)) {
+        openingReferenceProblems = resolveRefProblems(result, doc);
+        openingReferencesSet = true;
+      }
+      return result;
+    });
+  }
+
+  /**
+   * Asks the check worker about the well-formedness, conflicts and references
+   * of a document, unless exactly this doc is already asked or answered.
+   * @param {any} [doc] CodeMirror Text (or string for legacy callers)
+   * @param {string} [key] empty for a request no newer text may take the place of
    * @returns {Promise<Parsed | null>} null when a newer text took its place before it was sent
    */
-  function askParser(text, key = "text") {
-    if (asking.text === text) return asking.promise;
-    const promise = parser.request({ kind: "wellformed", text }, { limit: limits.wellFormed, key }).then((r) => {
-      // js/wellformed.js decides from the codes of libxml2 which answers are a limit of the check rather than a fault of the text.
-      if (r.ok) return /** @type {Parsed} */ (r.value.state === "unchecked" ? { text, ...r.value, again: false } : { text, ...r.value });
-      return r.cause === "superseded" ? null : /** @type {Parsed} */ ({ text, state: "unchecked", why: whyUnchecked(t("check.theCheck"), r), again: true });
+  function askParser(doc = editor.state.doc, key = "text") {
+    if (typeof doc === "string") {
+      const text = doc;
+      return parser.request({ kind: "wellformed", text }, { limit: limits.wellFormed, key }).then((r) => {
+        if (r.ok) return /** @type {Parsed} */ ({ doc: null, text, ...(r.value.state === "unchecked" ? { ...r.value, again: false } : r.value) });
+        return r.cause === "superseded" ? null : /** @type {Parsed} */ ({ doc: null, text, state: "unchecked", why: whyUnchecked(t("check.theCheck"), r), again: true });
+      });
+    }
+    if (asking.doc && asking.doc.eq(doc)) return asking.promise;
+    const sep = editor.state.lineBreak;
+    const promise = requestCheck(doc, sep, key).then((result) => {
+      if (result === null && asking.promise === promise) {
+        asking = { doc: null, promise: Promise.resolve(null) };
+      }
+      return result;
     });
-    asking = { text, promise };
+    asking = { doc, promise };
     return promise;
   }
 
   /**
    * Checks the text in the editor after an edit, in the workers, and shows the
-   * outcome when they have answered and the text is still the same. Until then
-   * the interface shows the outcome of the earlier text, as during the typing
-   * pause, and decides nothing on it.
-   * @returns {Promise<void>} settled when the outcome for this text is shown, a
-   *   newer text has taken its place, or the time limits have passed
+   * outcome when they have answered and the doc is still the same. Always
+   * starts the parser worker before the patterns worker so single-worker
+   * interception hits the parser first.
+   * @returns {Promise<void>}
    */
   function check() {
     clearTimeout(checkTimer);
-    const text = editor.text;
-    const spots = checkSpots(editor.docText());
-    return Promise.all([checkWellFormed(text, spots), spots]).then(() => {});
+    const doc = editor.state.doc;
+    const finishWf = startWellFormed(doc);
+    const spots = checkSpots(doc);
+    return Promise.all([finishWf(spots), spots]).then(() => {});
   }
 
   /** Checks the text after the typing pause, in place of a check an earlier edit scheduled. */
@@ -444,45 +638,50 @@ export function createChecks({ editor, parser, patterns, validator, schemaReady,
     checkTimer = window.setTimeout(check, 300);
   }
 
-  /** @param {string} text @param {Promise<void>} spots the request for the open spots of the same text */
-  async function checkWellFormed(text, spots) {
-    // A text already read is shown again, as after an undo back to it.
-    if (parsed?.text === text) {
-      render();
-      return;
+  /**
+   * Synchronously starts the parser request for `doc` and returns an async
+   * function that awaits it alongside `spots` and renders the result.
+   * @param {any} doc
+   */
+  function startWellFormed(doc) {
+    if (parsed?.doc.eq(doc)) {
+      return async () => {
+        render();
+      };
     }
     const busy = setTimeout(() => {
-      if (editor.text !== text || parsed?.text === text) return;
+      if (!editor.state.doc.eq(doc) || parsed?.doc.eq(doc)) return;
       setCheck("wf", "busy", t("check.running"));
       after.updateDocState();
     }, BUSY_AFTER);
-    const answer = await askParser(text);
-    clearTimeout(busy);
-    // Another request for this text, such as the one of opening, answered first; what it showed stays.
-    if (!answer || editor.text !== text || parsed?.text === text) return;
-    parsed = answer;
-    // The open spots usually answer in the same moment; one picture of both is shown, unless the patterns take longer.
-    await Promise.race([spots, new Promise((resolve) => setTimeout(resolve, BUSY_AFTER))]);
-    if (editor.text === text && parsed === answer) render();
+    const pending = askParser(doc);
+    return async (/** @type {Promise<void>} */ spots) => {
+      const answer = await pending;
+      clearTimeout(busy);
+      if (!answer || !editor.state.doc.eq(doc) || parsed?.doc.eq(doc)) return;
+      parsed = answer;
+      // The open spots usually answer in the same moment; one picture of both is shown, unless the patterns take longer.
+      await Promise.race([spots, new Promise((resolve) => setTimeout(resolve, BUSY_AFTER))]);
+      if (editor.state.doc.eq(doc) && parsed === answer) render();
+    };
   }
 
   /**
    * Whether a step that cannot wait for the worker, the save and the acceptance
    * of a proposal, may take the text in the editor as well-formed: the verdict
-   * shown where the worker gave one for exactly this text, else what the parser
-   * of the browser reads. That reading guards this step alone. It is never
-   * shown, never opens the text view and never makes a document acceptable,
-   * since only libxml2 in the worker decides what is shown. The check of this
-   * text starts now, without waiting for the typing pause. `ended` says that
-   * the worker's check of this text ended without a result, rather than that it
-   * has not answered yet.
+   * shown where the worker gave one for exactly this doc, else what the parser
+   * of the browser reads.
    * @returns {{ wellFormed: boolean, byBrowser: boolean, ended: boolean }}
    */
   function guardWellFormed() {
     check();
     const shown = wellFormedNow();
     if (shown !== null) return { wellFormed: shown, byBrowser: false, ended: false };
-    return { wellFormed: !!parseXml(editor.text).doc, byBrowser: true, ended: parsed?.text === editor.text && parsed.state === "unchecked" };
+    return {
+      wellFormed: !!parseXml(editor.text).doc,
+      byBrowser: true,
+      ended: !!parsed?.doc.eq(editor.state.doc) && parsed.state === "unchecked",
+    };
   }
 
   /** The message for open spots that were not checked, if that is so for the text in the editor. */
@@ -491,26 +690,42 @@ export function createChecks({ editor, parser, patterns, validator, schemaReady,
     return spotMessageShown ? [{ message: t("work.uncheckedWhy", { reason: spotCheck.why }), line: 0, column: 0 }] : [];
   }
 
-  /** The notice of opening, for as long as the text is the opened one. @param {string} text */
-  const noticeMessages = (text) => (openingNotice.text === text && !openingNotice.calm ? [{ message: openingNotice.message, line: 0, column: 0 }] : []);
+  /** The notice of opening, for as long as the doc is the opened one. @param {any} doc */
+  const noticeMessages = (doc) => (openingNotice.doc && openingNotice.doc.eq(doc) && !openingNotice.calm ? [{ message: openingNotice.message, line: 0, column: 0 }] : []);
+
+  /**
+   * Resolves reference problems from the worker result without parsing the
+   * document again on the main thread.
+   * @param {Parsed} known @param {any} doc
+   */
+  function resolveRefProblems(known, doc) {
+    if (known.state !== "ok") return [];
+    if (known.references) return known.references;
+    if (known.refScan) return resolveReferences(known.refScan, referenceOptions());
+    return referenceProblems(doc.toString(), referenceOptions());
+  }
 
   /**
    * Shows what is known about the text in the editor, which `parsed` describes;
-   * facts update only while well-formed. A validation result applies to the
-   * exact text it ran on: an edit makes it stale, and undoing back to that text
-   * brings it back.
+   * facts update only while well-formed.
    */
   function render() {
-    const text = editor.text;
-    if (parsed?.text !== text) return;
-    // What a save reported about this text stays until the text changes or the person asks a check again.
-    // A calm notice, such as what making a new document found, leads the summary instead of the list of problems.
+    const doc = editor.state.doc;
+    if (!parsed || !parsed.doc.eq(doc)) return;
+    const isHeld = heldForDoc ? doc.eq(heldForDoc) : false;
     const showStatus = (/** @type {Parameters<typeof status.showMessages>[0]} */ items, summary = "") => {
-      const calm = openingNotice.text === text && openingNotice.calm ? openingNotice.message : "";
-      if (heldFor !== text) status.showMessages(items, [calm, summary].filter(Boolean).join(" "));
+      const calm = openingNotice.doc && openingNotice.doc.eq(doc) && openingNotice.calm ? openingNotice.message : "";
+      if (!isHeld) status.showMessages(items, [calm, summary].filter(Boolean).join(" "));
     };
     const known = parsed;
-    if (referenceCheck.text !== text || referenceCheck.key !== companions.key()) referenceCheck = { text, key: companions.key(), problems: known.state === "ok" ? referenceProblems(text, referenceOptions()) : [] };
+    if (!referenceCheck.doc?.eq(doc) || referenceCheck.key !== companions.key()) {
+      const problems = resolveRefProblems(known, doc);
+      referenceCheck = { doc, key: companions.key(), problems };
+      if (known.state === "ok" && !openingReferencesSet && openingDoc?.eq(doc)) {
+        openingReferenceProblems = problems;
+        openingReferencesSet = true;
+      }
+    }
     // A running validation keeps its button.
     if (!validating) {
       if (validation && validated()) {
@@ -526,23 +741,23 @@ export function createChecks({ editor, parser, patterns, validator, schemaReady,
     }
     updateOpenWork();
     after.showMeta();
-    const conflicts = conflictMarkers(text);
-    if (conflicts.length) {
-      checked = { text, wellFormed: false };
-      showConflicts(conflicts);
+    const conflicts = known.conflicts ?? [];
+    if (known.state === "conflicts" || conflicts.length) {
+      checked = { doc, wellFormed: false };
+      showConflicts(conflicts, isHeld);
       after.updateDocState();
       after.updateViewSwitch();
       return;
     }
     if (known.state === "unchecked") {
       // Not checked is neither well-formed nor malformed: no error is marked in the text.
-      checked = { text, wellFormed: null };
+      checked = { doc, wellFormed: null };
       xmlError = null;
       setCheck("wf", "unchecked", t("check.notChecked"));
       const again = known.again ? ` ${t("check.againNote")}` : "";
       showStatus([
-        ...noticeMessages(text),
-        { message: `${t("check.wellFormedUnchecked", { reason: known.why })}${again}`, line: 0, column: 0 },
+        ...noticeMessages(doc),
+        { message: `${t("check.wellFormedUnchecked", { reason: known.why ?? "" })}${again}`, line: 0, column: 0 },
         ...spotMessages(),
       ]);
       editor.setProblems([]);
@@ -551,18 +766,19 @@ export function createChecks({ editor, parser, patterns, validator, schemaReady,
       return;
     }
     if (known.state === "error") {
-      const { error } = known;
-      checked = { text, wellFormed: false };
+      const error = /** @type {import("./tei.js").XmlError} */ (known.error);
+      checked = { doc, wellFormed: false };
       xmlError = error;
       setCheck("wf", "error", error.line ? t("check.errorLine", { line: error.line }) : t("check.notWellFormed"));
       const problem = { message: t("check.notWellFormedWhy", { reason: error.message }), line: error.line, column: error.column };
-      showStatus([...noticeMessages(text), problem, ...companions.problems(), ...spotMessages()]);
+      showStatus([...noticeMessages(doc), problem, ...companions.problems(), ...spotMessages()]);
       editor.setProblems([problem]);
       after.updateDocState();
       after.updateViewSwitch();
       return;
     }
-    checked = { text, wellFormed: true };
+    const facts = /** @type {HeaderFacts} */ (known.facts);
+    checked = { doc, wellFormed: true };
     xmlError = null;
     setCheck("wf", "ok", t("check.wellFormed"));
     const ruleItems = ruleMessages();
@@ -571,16 +787,28 @@ export function createChecks({ editor, parser, patterns, validator, schemaReady,
     const unchecked = referenceCheck.problems.filter((problem) => problem.severity === "info").map((problem) => problem.message);
     const references = labelReferenceProblems(referenceCheck.problems.filter((problem) => problem.severity !== "info"), openingReferenceProblems);
     const problems = [...references.filter((problem) => !problem.inherited), ...schemaProblems, ...references.filter((problem) => problem.inherited), ...companions.problems()];
-    // A text the schema finds nothing in keeps its sentence beside warnings of the rules and beside findings the edition does not require for acceptance.
     const schemaValid = validated() && !validation?.problems.length && (!blocking || !ruleItems.some((m) => m.severity === "error"));
     const rulesNote = !automatic || !schemaValid ? "" : !ruleItems.length ? t("rules.passed", { rules: projectRules?.slot.label ?? "" }) : rulesState() === "failed" ? t("rules.foundOpen", { rules: projectRules?.slot.label ?? "" }) : "";
-    const passed = schemaValid ? [validSummary, rulesNote].filter(Boolean).join(" ") : "";
-    showStatus([...noticeMessages(text), ...problems, ...spotMessages()], [passed, ...unchecked].filter(Boolean).join(" "));
+    const passedNote = schemaValid ? [validSummary, rulesNote].filter(Boolean).join(" ") : "";
+    const statusItems = [...noticeMessages(doc), ...problems, ...spotMessages()];
+    const statusSummary = [passedNote, ...unchecked].filter(Boolean).join(" ");
+    // When the check is clean and a refusal message still stands, keep the refusal visible in #xml-status.
+    if (!statusItems.length && !passedNote && status.refusalStands?.()) {
+      // Check indicator, diagnostics and facts still update below.
+    } else {
+      showStatus(statusItems, statusSummary);
+    }
     editor.setProblems(problems);
-    docStatus = storedStatus(text, known.facts);
+    docStatus = known.scopeStatus !== undefined ? known.scopeStatus : storedStatus(known.text, facts);
     statusRead = true;
-    statusOf = { text, status: docStatus };
-    after.showFacts(known.facts);
+    statusOf = {
+      doc,
+      status: docStatus,
+      get text() {
+        return doc.sliceString(0, doc.length, editor.state.lineBreak);
+      },
+    };
+    after.showFacts(facts);
     after.updateDocState();
     after.updateViewSwitch();
   }
@@ -591,32 +819,31 @@ export function createChecks({ editor, parser, patterns, validator, schemaReady,
   /**
    * Git conflict markers make the document malformed, but the parser would name
    * them as a cryptic syntax error, so they are explained as two versions instead.
-   * @param {{ line: number, kind: "start" | "middle" | "end" }[]} conflicts
+   * @param {{ line: number, kind: "start" | "middle" | "end" }[]} conflicts @param {boolean} isHeld
    */
-  function showConflicts(conflicts) {
+  function showConflicts(conflicts, isHeld) {
     const first = conflicts[0].line;
     xmlError = { message: t("conflict.name"), line: first, column: 1 };
     setCheck("wf", "error", t("conflict.line", { line: first }));
     const problems = conflicts.map((c) => ({ message: t(CONFLICT_PARTS[c.kind]), line: c.line, column: 1 }));
     // The report of a save of this text stays and already names the conflict.
-    if (heldFor !== editor.text) status.showMessages(problems, conflictNote(first));
+    if (!isHeld) status.showMessages(problems, conflictNote(first));
     editor.setProblems(problems);
   }
 
   /** @param {number} first the line of the first conflict marker */
-  const conflictNote = (first) =>
-    t("conflict.note", { line: first });
+  const conflictNote = (first) => t("conflict.note", { line: first });
 
   checkButton.addEventListener("click", async () => {
     if (facets.wf.state === "ok") {
       runValidation();
       return;
     }
-    heldFor = null;
+    heldForDoc = null;
     // A check that ended without a result is asked again; a result is shown again.
-    if (parsed?.text === editor.text && parsed.state === "unchecked") {
+    if (parsed?.doc.eq(editor.state.doc) && parsed.state === "unchecked") {
       parsed = null;
-      asking = { text: null, promise: Promise.resolve(null) };
+      asking = { doc: null, promise: Promise.resolve(null) };
       setCheck("wf", "busy", t("check.running"));
     }
     await check();
@@ -624,12 +851,13 @@ export function createChecks({ editor, parser, patterns, validator, schemaReady,
   });
 
   /**
-   * Validates the text against the schema of the source and records the result with the exact
-   * text it ran on, so render can show it for as long as the text is that.
+   * Validates the text against the schema of the source and records the result
+   * with the exact doc it ran on, so render can show it for as long as the doc is that.
    * @returns {Promise<boolean>} whether the editor text is now known to be valid
    */
   async function runValidation() {
-    heldFor = null;
+    heldForDoc = null;
+    status.clearRefusal?.();
     validating++;
     setCheck("valid", "busy", t("check.running"));
     try {
@@ -639,6 +867,7 @@ export function createChecks({ editor, parser, patterns, validator, schemaReady,
         setCheck("valid", "error", t("check.notCheckable"));
         return false;
       }
+      const doc = editor.state.doc;
       const text = editor.text;
       const key = companions.key();
       const openedAt = opened();
@@ -648,25 +877,30 @@ export function createChecks({ editor, parser, patterns, validator, schemaReady,
       const placed = companions.inPlace(text);
       const r = await validator.validate(placed.text, schema.url);
       if (!r.ok) {
-        // Not validated is not invalid: the document keeps counting as not validated.
         setCheck("valid", "unchecked", t("check.notChecked"));
-        // The validation may have waited behind the preparation of the schema in the same worker, each step under its own limit, so the time named is the one that passed.
         const waited = Math.round((performance.now() - started) / 100) / 10;
         const what = t("check.against", { schema: schema.label });
         const why = r.cause === "timeout" ? t("check.waited", { what, seconds: waited }) : whyUnchecked(what, r);
         status.showMessages([{ message: t("check.notValidated", { reason: why }), line: 0, column: 0 }]);
         return false;
       }
-      // The automatic phase of the project rules belongs to the same text and runs only where the schema found nothing.
       /** @type {RulesAnswer} */
-      let rules = null;
+      let rulesAnswer = null;
       if (projectRules && automatic && !r.value.length) {
-        // The rules read the document with its companions in place, as the schema does, so a rule can relate the files.
         const answer = await projectRules.checker.run(placed.text, new URL(projectRules.slot.url, document.baseURI).href, automatic.phase);
-        rules = answer.ok ? { ok: true, findings: answer.value.map((f) => locate(f, placed.origin)) } : { ok: false, why: whyUnchecked(t("rules.phase", { rules: projectRules.slot.label, phase: automatic.label }), answer) };
+        rulesAnswer = answer.ok
+          ? { ok: true, findings: answer.value.map((f) => locate(f, placed.origin)) }
+          : { ok: false, why: whyUnchecked(t("rules.phase", { rules: projectRules.slot.label, phase: automatic.label }), answer) };
       }
       // A result for a document opened meanwhile would only coincide by text.
-      if (openedAt === opened()) validation = { text, key, problems: r.value.map((/** @type {{ message: string, line: number, column: number }} */ p) => locate(p, placed.origin)), rules };
+      if (openedAt === opened()) {
+        validation = {
+          doc,
+          key,
+          problems: r.value.map((/** @type {{ message: string, line: number, column: number }} */ p) => locate(p, placed.origin)),
+          rules: rulesAnswer,
+        };
+      }
     } catch (err) {
       setCheck("valid", "error", t("check.checkFailed"));
       status.showMessages([{ message: err instanceof Error ? err.message : String(err), line: 0, column: 0 }]);
@@ -675,7 +909,7 @@ export function createChecks({ editor, parser, patterns, validator, schemaReady,
       validating--;
       checkButton.disabled = validating > 0 && facets.wf.state === "ok";
     }
-    // Shows the result where the text is still the one validated; another text is checked first.
+    // Shows the result where the doc is still the one validated; another doc is checked first.
     check();
     return passed();
   }
@@ -693,14 +927,20 @@ export function createChecks({ editor, parser, patterns, validator, schemaReady,
     spotState,
     currentSpots,
     spotsInText,
-    /** Whether the last validation ran on exactly the text in the editor and found nothing that blocks an acceptance. */
+    /** Records a CodeMirror ChangeSet edit for the worker delta protocol in O(edit). @param {any} changes @param {any} [_beforeDoc] */
+    onEdit(changes, _beforeDoc) {
+      if (!changes) return;
+      parserSync.edit(changes);
+      patternSync.edit(changes);
+    },
+    /** Whether the last validation ran on exactly the doc in the editor and found nothing that blocks an acceptance. */
     valid: passed,
     /** What the automatic phase of the project rules says about the text in the editor, for the working state. */
     rulesState,
     /** Whether the text in the editor is well-formed for the working state: as checked, null where its check ended without a result, else "checking". */
     wellFormedFact: () => {
-      const text = editor.text;
-      return checked.text === text ? checked.wellFormed : parsed?.text === text && parsed.state === "unchecked" ? null : "checking";
+      const doc = editor.state.doc;
+      return checked.doc?.eq(doc) ? checked.wellFormed : parsed?.doc.eq(doc) && parsed.state === "unchecked" ? null : "checking";
     },
     /** Why the open spots of the text in the editor were not checked. */
     get spotWhy() {
@@ -727,45 +967,53 @@ export function createChecks({ editor, parser, patterns, validator, schemaReady,
     },
     /** The first change of the text ends the hold of a save's report. */
     release() {
-      heldFor = null;
+      heldForDoc = null;
     },
     /**
-     * Holds the report of a save for the text it is about. A report about a
-     * text the editor no longer holds is never held, also not when an undo
-     * returns to that text. Git conflict markers hold for the saved text as
-     * well, so the report of its save names them, as part of its message.
+     * Holds the report of a save for the text it is about.
      * @param {string} text @returns {string} the note on conflict markers, or ""
      */
     holdStatus(text) {
-      heldFor = editor.text === text ? text : null;
-      const conflicts = heldFor === null ? [] : conflictMarkers(text);
+      const same = editor.text === text;
+      heldForDoc = same ? editor.state.doc : null;
+      const conflicts = !same ? [] : parsed?.doc.eq(editor.state.doc) && parsed.conflicts ? parsed.conflicts : conflictMarkers(text);
       return conflicts.length ? conflictNote(conflicts[0].line) : "";
     },
     /**
      * Forgets what the checks knew of the previous document.
      * @param {string} notice what opening found about the file, shown above the findings of its checks until the text changes
      * @param {"ok" | "error"} [level] "ok" for a notice that reports and warns of nothing
+     * @param {string} [initialStatus] stored status read from the opened document header before the worker answers
      */
-    opening(notice, level = "error") {
-      openingNotice = { text: notice ? editor.text : null, message: notice, calm: level === "ok" };
-      heldFor = null;
-      // The check of the new text follows; the one the edit scheduled is redundant.
+    opening(notice, level = "error", initialStatus = "") {
+      parserSync.reset();
+      patternSync.reset();
+      const doc = editor.state.doc;
+      openingDoc = doc;
+      openingNotice = { doc: notice ? doc : null, message: notice, calm: level === "ok" };
+      heldForDoc = null;
+      status.clearRefusal?.();
       clearTimeout(checkTimer);
       validation = null;
-      // Title and state of the previous document must not survive a new one that
-      // is not well-formed; the parse below sets them when it can.
-      docStatus = "";
+      parsed = null;
+      asking = { doc: null, promise: Promise.resolve(null) };
+      checked = { doc: null, wellFormed: null };
+      xmlError = null;
+      docStatus = initialStatus;
       statusRead = false;
+      statusOf = { doc: null, status: "", get text() { return null; } };
+      referenceCheck = { doc: null, problems: [] };
       openingReferenceProblems = [];
-      // Nothing is known about this text yet, and the buttons say so. The open
-      // spots of an earlier document are positions in another text, also where
-      // the two texts are equal.
-      spotCheck = { text: null, actions: null, ok: false, why: "", document: -1 };
+      openingReferencesSet = false;
+      spotCheck = { doc: null, actions: null, ok: false, why: "", document: -1 };
+      askingSpots = { doc: null, actions: null, document: -1, answer: Promise.resolve(null) };
     },
-    /** Reads the references of the opened text, which later findings are compared with. @param {string} text */
+    /** Records the initial references of an opened text when already computed (legacy fallback). @param {string} text */
     openedReferences(text) {
-      referenceCheck = { text, key: companions.key(), problems: referenceProblems(text, referenceOptions()) };
-      openingReferenceProblems = referenceCheck.problems;
+      const problems = referenceProblems(text, referenceOptions());
+      referenceCheck = { doc: editor.state.doc, key: companions.key(), problems };
+      openingReferenceProblems = problems;
+      openingReferencesSet = true;
     },
   };
 }

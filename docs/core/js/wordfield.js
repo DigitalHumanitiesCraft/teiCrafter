@@ -1,14 +1,15 @@
 // Toolbar editor for one attribute of the active word (words.field): reads the
-// word around the caret or selection through the scanner and word model, shows
-// its decoded attribute value in the toolbar field, applies a point change on
-// Enter in one undo step (preserving quotes and layout, removing the attribute
-// when cleared), and reverts on Escape.
+// word around the caret or selection through windowed scanner lookup, shows its
+// decoded attribute value in the toolbar field, applies a point change on Enter
+// in one undo step (preserving quotes and layout, removing the attribute when
+// cleared), keeps the input keyboard-focusable with aria-disabled and a status
+// reason outside a word, and uses two-step Escape (revert, then return focus).
 
 import { decodeValue, escapeAttribute, forbiddenCharacter } from "./lib/escape.js";
 import { attributeChange, readAttribute, scan } from "./lib/xmlscan.js";
 import { t } from "./labels.js";
 import { $ } from "./ui.js";
-import { elementText, unitAt, unitsIn, wordModel } from "./words.js";
+import { elementText, emptyWordAt, unitAround, unitAt, unitsAround, unitsIn, wordModel } from "./words.js";
 
 /**
  * @typedef {{ element: string, attribute: string, label: string, punctuation?: string }} WordFieldConfig
@@ -17,12 +18,9 @@ import { elementText, unitAt, unitsIn, wordModel } from "./words.js";
  */
 
 /**
- * Reads the active word at [from, to] and the decoded value of `attribute` on
- * its start tag, or null where no single readable word stands there. A
- * collapsed caret matches the word holding it, right before its start tag (as
- * the text view places the caret before a word) or inside its tags; a
- * non-empty selection matches when it touches exactly one word or selects a
- * single empty word element.
+ * Reads the active word at [from, to] from a whole document string and returns
+ * the decoded value of `attribute` on its start tag, or null where no single
+ * readable word stands there.
  * @param {string} text @param {number} from @param {number} to
  * @param {{ element: string, attribute: string, punctuation?: string }} config
  * @returns {ActiveWord | null}
@@ -75,6 +73,62 @@ export function readWordAttribute(text, from, to, config) {
 }
 
 /**
+ * Windowed O(1) lookup of the active word at [from, to] in `doc`, reading only
+ * a local slice around the caret or selection instead of the whole document.
+ * @param {import("./words.js").TextLike} doc @param {number} from @param {number} to
+ * @param {{ element: string, attribute: string, punctuation?: string, blocks?: string[], root?: string }} config
+ * @returns {ActiveWord | null}
+ */
+export function readWordAttributeIn(doc, from, to, config) {
+  const lo = Math.min(from, to);
+  const hi = Math.max(from, to);
+  const { element, attribute, punctuation, blocks = [], root = "body" } = config;
+  const wordsConfig = punctuation ? { element, punctuation } : { element };
+  const view = { lineBreak: "", blocks, root };
+  const empty = emptyWordAt(doc, lo, hi, wordsConfig);
+  if (empty) {
+    const tag = doc.sliceString(empty.from, empty.to);
+    const { attribute: found, reason } = readAttribute(tag, 0, attribute);
+    if (reason) return null;
+    return {
+      from: empty.from,
+      startTo: empty.to,
+      to: empty.to,
+      tag,
+      word: "",
+      value: found ? decodeValue(tag.slice(found.valueFrom, found.valueTo)) : "",
+      present: !!found,
+    };
+  }
+  /** @type {import("./words.js").Unit | null} */
+  let unit = null;
+  if (lo < hi) {
+    const hits = unitsAround(doc, lo, hi, wordsConfig, view).filter((u) => u.word);
+    if (hits.length !== 1) return null;
+    unit = hits[0];
+  } else {
+    const found = unitAround(doc, lo, wordsConfig, view, { includeTags: true });
+    unit = found?.word ? found : null;
+  }
+  if (!unit) return null;
+  const tag = doc.sliceString(unit.from, unit.startTo);
+  const { attribute: found, reason } = readAttribute(tag, 0, attribute);
+  if (reason) return null;
+  const slice = doc.sliceString(unit.from, unit.to);
+  const tokens = scan(slice).tokens;
+  const word = tokens.length >= 2 ? elementText(slice, tokens, 0, tokens.length - 1, wordsConfig).text : "";
+  return {
+    from: unit.from,
+    startTo: unit.startTo,
+    to: unit.to,
+    tag,
+    word,
+    value: found ? decodeValue(tag.slice(found.valueFrom, found.valueTo)) : "",
+    present: !!found,
+  };
+}
+
+/**
  * Plans the minimal point change that sets `attribute` on the tag at `tagFrom`
  * to `nextValue` (trimmed), or removes it when cleared. Preserves existing
  * quotes and leaves unchanged decoded values untouched so references stay
@@ -108,26 +162,38 @@ export function planWordAttributeEdit(text, tagFrom, attribute, nextValue) {
  *   opened: () => number,
  *   report: (state: "ok" | "error" | "", message: string) => void,
  *   reading?: boolean,
+ *   blocks?: string[],
+ *   root?: string,
  * }} options
  */
-export function createWordField({ editor, slot, opened, report, reading = false }) {
+export function createWordField({ editor, slot, opened, report, reading = false, blocks, root }) {
   const form = /** @type {HTMLFormElement} */ ($("word-field"));
   const input = /** @type {HTMLInputElement} */ ($("word-field-input"));
   const element = slot.element;
   const attribute = slot.attribute ?? slot.field?.attribute ?? "";
   const label = slot.label ?? slot.field?.label ?? attribute;
-  const config = { element, attribute, ...(slot.punctuation ? { punctuation: slot.punctuation } : {}) };
+  const config = {
+    element,
+    attribute,
+    ...(slot.punctuation ? { punctuation: slot.punctuation } : {}),
+    ...(blocks ? { blocks } : {}),
+    ...(root ? { root } : {}),
+  };
   const caption = document.getElementById("word-field-label");
   if (caption) caption.textContent = label;
   input.placeholder = label;
   input.setAttribute("aria-label", t("wordfield.field", { label }));
   input.dataset.tip = reading ? t("wordfield.field", { label }) : t("wordfield.tip", { label, attribute });
-  input.readOnly = reading;
-  input.disabled = true;
+  // Keep the input keyboard-focusable (readOnly + aria-disabled instead of disabled) so its reason is reachable.
+  input.disabled = false;
+  input.readOnly = true;
+  input.setAttribute("aria-disabled", "true");
+  input.title = t("wordfield.noWord");
   form.hidden = false;
 
   /** @type {ActiveWord | null} */
   let active = null;
+  let inactiveReason = t("wordfield.noWord");
 
   /** Whether a companion XML editor is shown in place of the main document. */
   const companionActive = () => {
@@ -135,24 +201,41 @@ export function createWordField({ editor, slot, opened, report, reading = false 
     return !!el && !el.hidden;
   };
 
+  /** TextLike view backed by editor.slice so no full-document copy is allocated. */
+  const editorDoc = () => ({
+    length: editor.state.doc.length,
+    sliceString: (/** @type {number} */ a, /** @type {number} */ b) => editor.slice(a, b),
+  });
+
+  /** Marks the field inactive while keeping it focusable and naming the reason. @param {string} reason */
+  function setInactive(reason) {
+    active = null;
+    inactiveReason = reason;
+    input.value = "";
+    input.disabled = false;
+    input.readOnly = true;
+    input.setAttribute("aria-disabled", "true");
+    input.title = reason;
+  }
+
   /** Updates the field from the editor's current selection and document. */
   function sync() {
     if (!opened() || companionActive()) {
-      active = null;
-      input.value = "";
-      input.disabled = true;
+      setInactive(companionActive() ? t("wordfield.companion") : t("wordfield.noWord"));
       return;
     }
     const { from, to } = editor.selection();
-    const next = readWordAttribute(editor.docText(), from, to, config);
+    const next = readWordAttributeIn(editorDoc(), from, to, config);
     if (!next) {
-      active = null;
-      input.value = "";
-      input.disabled = true;
+      setInactive(t("wordfield.noWord"));
       return;
     }
+    inactiveReason = "";
     input.disabled = false;
     input.readOnly = reading;
+    if (reading) input.setAttribute("aria-disabled", "true");
+    else input.removeAttribute("aria-disabled");
+    input.title = "";
     if (document.activeElement !== input || !active || active.from !== next.from || active.tag !== next.tag) {
       input.value = next.value;
     }
@@ -161,13 +244,17 @@ export function createWordField({ editor, slot, opened, report, reading = false 
 
   form.addEventListener("submit", (e) => {
     e.preventDefault();
-    if (reading || !opened() || companionActive() || !active) return;
-    if (editor.slice(active.from, active.startTo) !== active.tag) {
+    if (input.readOnly || reading || !opened() || companionActive() || !active) {
+      if (!active && inactiveReason) report("", inactiveReason);
+      return;
+    }
+    const tag = editor.slice(active.from, active.startTo);
+    if (tag !== active.tag) {
       sync();
       report("error", t("wordfield.changed"));
       return;
     }
-    const plan = planWordAttributeEdit(editor.docText(), active.from, attribute, input.value);
+    const plan = planWordAttributeEdit(tag, 0, attribute, input.value);
     if (plan.reason) {
       report("error", t("wordfield.notChanged", { label, reason: plan.reason }));
       return;
@@ -177,17 +264,26 @@ export function createWordField({ editor, slot, opened, report, reading = false 
       editor.focus();
       return;
     }
-    editor.dispatch({ changes: plan.change });
+    const change = { from: active.from + plan.change.from, to: active.from + plan.change.to, insert: plan.change.insert };
+    editor.dispatch({ changes: change });
     sync();
     report("", plan.removed ? t("wordfield.removed", { label, attribute }) : t("wordfield.updated", { label, value: active?.value ?? input.value.trim() }));
     editor.focus();
   });
 
+  // Report why the field is read-only when focused outside a word.
+  input.addEventListener("focus", () => {
+    if (!active && inactiveReason) report("", inactiveReason);
+  });
+
+  // Two-step Escape: first press reverts unapplied edits and keeps focus; second returns focus to the editor.
   input.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
     e.preventDefault();
-    input.value = active?.value ?? "";
-    editor.focus();
+    e.stopPropagation();
+    const shown = active?.value ?? "";
+    if (input.value !== shown) input.value = shown;
+    else editor.focus();
   });
 
   input.addEventListener("blur", () => {

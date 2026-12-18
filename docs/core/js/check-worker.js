@@ -1,33 +1,87 @@
 // The checks that follow the text off the main thread, reached through
 // js/lib/worker-client.js, which ends this worker when a request exceeds its
 // time limit. Requests, each answered with { id, value } or { id, error }:
-//   { id, kind: "wellformed", text }       well-formedness and header facts, read by libxml2 (js/wellformed.js)
-//   { id, kind: "spots", text, actions, rules }   the open spots the markers of the actions and the open-work rules of the edition find
-//   { id, kind: "match", text, actions }   what the patterns of the actions say about a selection
-// The page runs two instances, one for libxml2 and one for the patterns, so a
-// pattern caught in backtracking does not cost the compiled parser and does
-// not hold up the well-formedness check. libxml2 is loaded with the first
-// request that needs it, so the instance for the patterns never loads it.
-//
-// The patterns of the action registry are data a person edits under
-// "Aktionen", and the open-work rules of the edition arrive as data in the
-// request, so this worker never loads the edition.
+//   { id, kind: "open", version, text, check?, spots?, ... }  sets the worker copy of the open document (and optionally runs check or spots)
+//   { id, kind: "edit", fromVersion?, version, changes }      applies Array<[fromA, toA, insert]> to the worker copy
+//   { id, kind: "check", version?, hasExternal?, acceptance? } checks conflict markers, well-formedness, scope status and TEI references on the worker copy
+//   { id, kind: "wellformed", text }                          direct well-formedness and header facts for a supplied text (companions, tests)
+//   { id, kind: "spots", version?, text?, actions, rules }    the open spots the markers of the actions and the open-work rules find
+//   { id, kind: "match", text, actions }                      what the patterns of the actions say about a selection
+// The page runs two instances, one for libxml2 and one for the patterns (only
+// spawned when open-work detectors exist), so a pattern caught in backtracking
+// does not cost the compiled parser and does not hold up the well-formedness
+// check. libxml2 is loaded with the first request that needs it, so the
+// instance for the patterns never loads it.
 
 import { keptRange, suggests } from "./actions.js";
-import { openWorkFor } from "./openwork.js";
-import { openSpots } from "./state.js";
-import { readXml, verdictOf } from "./wellformed.js";
+import { conflictMarkers } from "./diff.js";
 import { t, takeLabels } from "./labels.js";
+import { openWorkFor } from "./openwork.js";
+import { acceptanceScope } from "./scope.js";
+import { openSpots } from "./state.js";
+import { referenceProblems, scanReferences } from "./tei.js";
+import { readXml, verdictOf } from "./wellformed.js";
 
 /** The detectors of the registry and rules last sent, since most requests repeat them. */
 let registry = { key: "", detectors: /** @type {import("./state.js").Detector[]} */ ([]) };
+/** Cached acceptance scope for the edition slot, since most requests repeat it. */
+let scopeCache = { key: "", scope: /** @type {import("./scope.js").Scope | null} */ (null) };
+/** Persistent copy of the open document maintained via open/edit messages. @type {string | null} */
+let current = null;
+/** Version counter matching the main thread's sync state. */
+let currentVersion = -1;
+
+/**
+ * Applies sorted, non-overlapping document-A edits `Array<[fromA, toA, insert]>`
+ * to `text` in a single pass.
+ * @param {string} text
+ * @param {[number, number, string][]} changes
+ * @returns {string}
+ */
+export function applyChanges(text, changes) {
+  if (!changes.length) return text;
+  let out = "";
+  let pos = 0;
+  for (const [fromA, toA, insert] of changes) {
+    out += text.slice(pos, fromA) + insert;
+    pos = toA;
+  }
+  return out + text.slice(pos);
+}
+
+/** @param {number} id @param {string} step */
+function reportStep(id, step) {
+  if (typeof self !== "undefined" && typeof self.postMessage === "function") self.postMessage({ id, step });
+}
+
+/**
+ * Full check of a document off the main thread: Git conflict markers,
+ * libxml2 well-formedness and header facts, acceptance scope status and TEI
+ * reference scan.
+ * @param {string} text
+ * @param {{ hasExternal?: boolean, acceptance?: any }} [options]
+ */
+export async function checkText(text, { hasExternal = false, acceptance = null } = {}) {
+  const conflicts = conflictMarkers(text);
+  if (conflicts.length) return { state: "conflicts", conflicts };
+  const verdict = verdictOf(await readXml(text));
+  if (verdict.state !== "ok") return { ...verdict, conflicts: [] };
+  let scopeStatus = verdict.facts.status;
+  if (acceptance) {
+    const key = JSON.stringify(acceptance);
+    if (key !== scopeCache.key) scopeCache = { key, scope: acceptanceScope(acceptance) };
+    if (scopeCache.scope && scopeCache.scope.divided(text)) scopeStatus = scopeCache.scope.status(text);
+  }
+  if (hasExternal) return { ...verdict, conflicts: [], scopeStatus, refScan: scanReferences(text) };
+  return { ...verdict, conflicts: [], scopeStatus, references: referenceProblems(text) };
+}
 
 /** @param {number} id @param {string} text @param {import("./actions.js").LoadedAction[]} actions @param {import("./openwork.js").OpenWorkRules} rules */
 function spots(id, text, actions, rules) {
   const key = JSON.stringify([actions, rules]);
   if (key !== registry.key) registry = { key, detectors: openWorkFor(actions, rules) };
   // Each detector is named before it runs, so a time-out can say which one it was.
-  return openSpots(text, registry.detectors, (d) => self.postMessage({ id, step: d.label }));
+  return openSpots(text, registry.detectors, (d) => reportStep(id, d.label));
 }
 
 /**
@@ -42,26 +96,57 @@ function match(id, text, actions) {
   /** @type {string | null} */
   let suggested = null;
   for (const a of actions.filter((x) => x.resolves)) {
-    self.postMessage({ id, step: a.label });
+    reportStep(id, a.label);
     kept[a.id] = keptRange(a, text);
     if (suggested === null && (kept[a.id][0] !== 0 || kept[a.id][1] !== text.length)) suggested = a.id;
   }
   for (const a of actions.filter((x) => !x.resolves && x.suggest)) {
     if (suggested !== null) break;
-    self.postMessage({ id, step: a.label });
+    reportStep(id, a.label);
     if (suggests(a, text)) suggested = a.id;
   }
   return { suggested, kept };
 }
 
-self.addEventListener("message", async (/** @type {MessageEvent} */ event) => {
-  const { id, kind, text, actions, rules } = event.data;
-  takeLabels(event.data.labels);
-  try {
-    const value = kind === "wellformed" ? verdictOf(await readXml(text)) : kind === "spots" ? spots(id, text, actions, rules) : kind === "match" ? match(id, text, actions) : null;
-    if (value === null) throw new Error(t("worker.unknown", { kind }));
-    self.postMessage({ id, value });
-  } catch (err) {
-    self.postMessage({ id, error: err instanceof Error ? err.message : String(err) });
+/** Handles one worker request; exported so unit tests can exercise the delta protocol directly. @param {any} data */
+export async function handleRequest(data) {
+  const { id, kind, text, actions, rules, version, fromVersion, changes, hasExternal, acceptance } = data;
+  takeLabels(data.labels);
+  if (kind === "open") {
+    current = text;
+    currentVersion = version ?? 0;
+    if (data.check) return checkText(current, { hasExternal, acceptance });
+    if (data.spots) return spots(id, current, actions, rules);
+    return true;
   }
-});
+  if (kind === "edit") {
+    if (current === null || (fromVersion !== undefined && currentVersion !== fromVersion)) return false;
+    current = applyChanges(current, changes);
+    currentVersion = version ?? currentVersion + 1;
+    return true;
+  }
+  if (kind === "check") {
+    if (current === null || (version !== undefined && version !== currentVersion)) return { stale: true };
+    return checkText(current, { hasExternal, acceptance });
+  }
+  if (kind === "wellformed") return verdictOf(await readXml(text));
+  if (kind === "spots") {
+    if (text !== undefined) return spots(id, text, actions, rules);
+    if (current === null || (version !== undefined && version !== currentVersion)) return { stale: true };
+    return spots(id, current, actions, rules);
+  }
+  if (kind === "match") return match(id, text, actions);
+  throw new Error(t("worker.unknown", { kind }));
+}
+
+if (typeof self !== "undefined" && typeof self.addEventListener === "function") {
+  self.addEventListener("message", async (/** @type {MessageEvent} */ event) => {
+    const { id } = event.data;
+    try {
+      const value = await handleRequest(event.data);
+      self.postMessage({ id, value });
+    } catch (err) {
+      self.postMessage({ id, error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+}
