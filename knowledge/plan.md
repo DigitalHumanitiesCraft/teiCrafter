@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/plan
 status: active
 created: 2026-10-10
-updated: 2026-12-17
+updated: 2026-12-18
 language: en
 topics: ["[[Planning]]", "[[TEI XML]]", "[[Promptotyping]]"]
 related: [project, specification, architecture, testing, derivation, journal, INDEX]
@@ -24,18 +24,16 @@ This plan leads from the present state to version 1.0 of the editor core, whose 
 
 ## State
 
-Versions 0.2.0, 0.3.0 and 0.4.0 are built on main, and their delivered abilities and review status are recorded in [CHANGELOG.md](../CHANGELOG.md). `npm run check` passed on main after the version 0.4.0 packages landed on 2026-12-17.
+Versions 0.2.0, 0.3.0 and 0.4.0 are built on main, and their delivered abilities and review status are recorded in [CHANGELOG.md](../CHANGELOG.md). `npm run check` passed on main after the version 0.4.0 packages landed on 2026-12-17. Version `0.5.0-dev` (Unreleased) adds declarative extensions for words, registers, folds, `goTo` and `front`/`back`, followed by the large-document incremental performance architecture, unified libxml2 parse flags, configurable root and page-break tracking, and word-model, text-view and accessibility refinements on `feat/core-perf-and-parity`.
 
 Since version 0.3.0 nothing is built into the core in advance. Work proceeds when an edition needs an ability, and the language corpus trial and the remaining steps to version 1.0 follow that rule. The check `predecessor` is not yet built, and which requirements the code meets beyond its tests is not established as a whole ([known deviations](specification.md#known-deviations)).
 
 ## Next
 
 1. Publish version 0.4.0, with the operator setting the tags and releases for 0.3.0 and 0.4.0 ([rules](../AGENTS.md#versions-issues-and-commits)).
-2. Complete version 0.5.0-dev follow-ups surfaced by migrating a multi-megabyte word-level manuscript edition onto the unchanged core:
-   - Large-document performance (TC-NFR-04): avoid full-document main-thread reads and full-text worker reposts after every typing pause or caret move on 2 to 5 MB documents.
-   - Well-formedness parser flags: evaluate enabling `XML_PARSE_SKIP_IDS` and `XML_PARSE_HUGE` in `wellformed.js` so duplicate `xml:id` values defer to schema validation and deep nesting stays checkable.
-   - Configurable root and page-break elements for initial caret placement and facsimile following instead of hardcoded `<pb` / `<body` lookups.
-   - Text-view accessibility and word-model refinements (minimum line target height and contrast, hiding raw tag names in user refusal messages, indented `<choice>`/`<supplied>` whitespace inside `<w>`, and nested word-element edge cases).
+2. Finish and review version 0.5.0-dev follow-ups before release:
+   - Measure and record large-document performance limits under `npm run size` (TC-NFR-04) on multi-megabyte documents now that the incremental `textview.js`, worker delta protocol, logarithmic page tracking, clamped folding and windowed word-model paths are in place.
+   - Evaluate remaining edge cases surfaced by word-level manuscript editions, namely indented `<choice>` and `<supplied>` whitespace inside word elements and any remaining nested word-element edge cases.
 
 ## Remaining for 1.0
 

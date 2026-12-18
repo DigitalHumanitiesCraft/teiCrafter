@@ -30,6 +30,14 @@ Nothing open.
 
 Entries older than the five newest substantive entries are condensed below into phase summaries. Full texts of entries up to 2026-12-15 stand in the [journal archive](https://github.com/DigitalHumanitiesCraft/teiCrafter/blob/73332944b5f3c9667bf0bb8184d2cc16572ac273/knowledge/journal-archive.md) at commit `7333294`.
 
+### 2026-12-18 | Built | Large-document incremental architecture, parse flags and text-view parity for 0.5.0-dev
+
+Working on multi-megabyte word-level TEI editions exposed whole-document string copies and rescans on every keystroke, scroll and caret move, parser depth and `xml:id` limits in libxml2, hardcoded `body` and `pb` lookups, and word-model, text-view and accessibility gaps.
+
+To preserve a single shared editor state and undo history without splitting large documents, `0.5.0-dev` on branch `feat/core-perf-and-parity` moved hot paths to edit-bounded or windowed work. The text view now updates incrementally from scan checkpoints with per-layout caching and overlapped pre-scanning, check workers maintain a persistent document copy updated by incremental deltas while handling conflict, reference and acceptance-scope checks off the main thread, page breaks track incrementally for logarithmic lookups using configured root and page-break elements, XML attribute folding clamps reads to a local margin with a fallback for multi-kilobyte tags, word-model and toolbar field helpers read bounded local windows, and dirty, acceptance and check-currency comparisons use constant-time `Text` equality. Well-formedness and RELAX NG validation now share libxml2 parse flags that lift depth and size limits, keep line numbers past 65,535, and defer duplicate `xml:id` findings to schema validation. Word-model and text-view parity added unit-by-unit deletion preserving intervening comments and line breaks, backward pointer drag snapping, word-model handling for `Mod-Backspace`, `Mod-Delete`, `Tab` and `Shift-Tab`, caret resting before the first word on leading dividers or `Ctrl+Home`, `Replace All` skipping hidden markup inside the shown root, a keyboard-focusable inactive word field with tooltip and two-step `Escape`, 24 by 24 CSS pixel line and divider targets with 4.5:1 muted contrast, plain-language refusal messages and throttled standing refusals that survive clean background checks.
+
+Evidence: unit and browser suites on branch `feat/core-perf-and-parity` covering incremental text-view updates, the worker delta protocol, incremental page tracking, clamped attribute folding, windowed word and word-field helpers, libxml2 parse flags and text-view accessibility and parity.
+
 ### 2026-12-18 | Built | 0.5.0-dev core extensions for words, registers, folds, goto and front/back
 
 Moving an edition onto the core exposed gaps in word-level editing, register maintenance, attribute folding, passage navigation and structural text sections, which were resolved as general core extensions.

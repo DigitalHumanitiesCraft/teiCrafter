@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/design
 status: active
 created: 2026-12-16
-updated: 2026-12-17
+updated: 2026-12-18
 language: en
 topics: ["[[Interface Design]]", "[[TEI XML]]"]
 related: [project, specification, architecture, testing]
@@ -47,9 +47,9 @@ Of the principles of the frozen application, these hold for the core.
 ## Interface of the core
 
 - The start page and every edition share the same TEI blue header bar and footer. On a narrow screen, the wordmark yields space to the open document title. Without an open document, a switcher title that repeats the wordmark is hidden visually, kept for screen readers, and removed from Tab order because the start page already offers the document list.
-- Unsaved work is indicated by a yellow edge and a yellow dot in the header. Only an error breaks the blue header bar with a white background and red text. Header text keeps at least 4.5:1 contrast, and control borders, the unsaved dot, and the focus ring keep at least 3:1 in both colour schemes, measured by a browser test.
+- Unsaved work is indicated by a yellow edge and a yellow dot in the header. Only an error breaks the blue header bar with a white background and red text. Header text and `--muted` labels (including text-view line numbers, dividers, running heads and fold markers) keep at least 4.5:1 contrast, interactive text-view line, page and column targets keep at least 24 by 24 CSS pixels, and control borders, the unsaved dot and the focus ring keep at least 3:1 in both colour schemes, measured by a browser test.
 - One status line below the editor carries operational messages while a document is open. Without a document, messages such as a refused file appear on the start page.
-- An edit that would cut hidden markup is refused in place with a reason. A selection across several table cells, whether by keyboard or pointer, is answered immediately in the status line because a mark stands wholly inside one cell.
+- An edit that would cut hidden markup is refused in place with a plain-language reason without raw tags. Identical consecutive refusals are throttled, and a standing refusal stays visible across clean background checks until an accepted edit or another report replaces it. A selection across several table cells, whether by keyboard or pointer, is answered immediately in the status line because a mark stands wholly inside one cell.
 - Selecting text, or pressing `Ctrl+.` or `F8`, opens the action menu below the selection with the suggested action first. When opened from the keyboard, the menu holds focus on itself until pattern suggestions arrive so `Enter` cannot apply an unsuggested action, then moves focus to the suggestion or the first enabled entry.
 - An open action menu closes any open mark card and keeps it closed. Action key letters stay out of the menu body, appear in tooltips and the actions dialog, and remain active while the menu has focus. Paragraph-replacing elements form their own group only when the selection covers such a paragraph. Enclosing elements form a separate group and open from the caret only via `Ctrl+.`, never from a plain click while reading.
 - In the text view, marks for persons, places, organisations, dates, deletions, additions, and uncertain readings differ in line style as well as colour, and every other mark carries a grey dotted line. A mark missing a required attribute adds a grey wavy line over its kind's style. Each mark carries its element and registry identifier so an edition can style a kind independently. Inside nested marks, the innermost mark card links to its enclosing mark. Under manuscript layout, line numbers and column breaks stay excluded from screen-reader output. Under the word model, an empty word element renders as a small box whose tooltip lists its attributes.
@@ -60,7 +60,7 @@ Of the principles of the frozen application, these hold for the core.
 - Wherever the editor proposes or computes a value (dates, register and authority searches, menu suggestions, open spots, checks, and proposals), an `(i)` control explains how it was derived (TC-NFR-06).
 - Reference search results show one quiet line of facts per hit that expands on hover, focus, or selection. Empty searches and queries reduced to ignored words state plainly why nothing matched or was searched.
 - The editor code is requested on the first save or acceptance rather than on opening.
-- Leaving the editor by keyboard uses `Escape` followed by `Tab` (documented in the shortcuts overview in the footer), because `Tab` indents in the XML view and does nothing in the text view.
+- Leaving the editor by keyboard uses `Escape` followed by `Tab` (documented in the shortcuts overview in the footer), because `Tab` indents in the XML view and in the text view either does nothing or, under the word model, explains that indentation belongs to the XML view. Where `words.field` is enabled, the inactive toolbar field stays keyboard-focusable with `aria-disabled`, a tooltip and a status reason, and `Escape` works in two steps (reverts unapplied input first, then returns focus to the editor).
 - On small touch screens, a document opens read-only because saving in place requires a desktop browser.
 - Dialogs that protect work, including opening another document over unsaved work and overwriting a file changed on disk, place the safe choice first with initial focus on it.
 

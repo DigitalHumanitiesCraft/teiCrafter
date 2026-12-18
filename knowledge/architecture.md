@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/architecture
 status: active
 created: 2026-02-05
-updated: 2026-12-17
+updated: 2026-12-18
 language: en
 topics: ["[[Software Architecture]]", "[[TEI XML]]"]
 related: [specification, data, design, testing, derivation, plan]
@@ -49,7 +49,8 @@ The editor core under `docs/core/` is a static browser application built around 
 |  +-------------------------------+                                     |
 |  | Web Workers (off main thread) |                                     |
 |  |  check-worker.js   (libxml2   |                                     |
-|  |    well-formedness, spots)    |                                     |
+|  |    well-formedness, conflicts,|                                     |
+|  |    references, spots)         |                                     |
 |  |  validate-worker.js (RELAX NG,|                                     |
 |  |    Schematron XPath 1.0)      |                                     |
 |  +-------------------------------+                                     |
@@ -142,6 +143,8 @@ A way of showing the one document, in version 1.0 the XML view and the text view
 - A block takes its direction from `xml:lang` or `dir` and the Unicode bidirectional algorithm, and arrow keys move the caret visually.
 - The edition sets the roles, the mark styles, which child of a `choice` is shown and whether elements are joined by their `@join` value. The hidden child of a `choice` is protected like any hidden markup.
 
+To stay responsive on multi-megabyte documents without splitting the editor state, `textview.js` records scan checkpoints across the shown part and updates decorations incrementally per edit, rescanning only from the checkpoint before the earliest change until converging on a mapped checkpoint in the same state. `views.js` caches one text-view instance per layout for the open document, keeps inactive cached views current through `follow()` on edits, and overlaps `prepare()` with the worker well-formedness check when switching into the text view.
+
 ### Passage
 
 A range that an action may wrap because every element inside it is complete. Empty elements, comments, processing instructions and CDATA sections count as complete, a passage holds character data, and tags of blocks, cells, page breaks and column breaks of the text view do not belong in it. A passage holding markup lies within the shown part of the text view, and one holding markup other than the line-break element is written only once the schema allows the new element around it, using the same schema check as for an element outside the registry. A boundary with only tags between it and the text snaps over the tags of an element the selection would otherwise cut, inward when such a tag stands immediately inside the boundary and outward otherwise, so several word elements selected from first to last character form one passage. Boundaries inside a character or entity reference are refused. Date parts offered by the date editor, text kept inside a resolved marker and placed proposals follow the same passage rules. Wrapping a passage keeps the document well-formed and its text unchanged. The core owns the test, and an edition may further restrict passages to named elements through the `passages` slot.
@@ -189,7 +192,7 @@ The working state summarises findings and the recorded status of the document, a
 
 ### Page and page image
 
-A page is the stretch of the shown part from one `pb` to the next. Page images are resolved in a fixed precedence order, starting with an address entered by the person editing, then a IIIF manifest from `manifestFor`, and then the TEI facsimile (`facsimile/surface` tied to `pb` through `pb/@facs`, `surface/@start`, or surface order). Pages are counted by `pb` in the same way as the caret, so page turning and caret following share one rule.
+A page is the stretch of the shown part from one configured page-break element (`pb` by default) to the next. Page images are resolved in a fixed precedence order, starting with an address entered by the person editing, then a IIIF manifest from `manifestFor`, and then the TEI facsimile (`facsimile/surface` tied to `pb` through `pb/@facs`, `surface/@start`, or surface order). Pages are counted by the configured page-break element in the same way as the caret, so page turning and caret following share one rule.
 
 Local images are read only from a directory opened by the person editing (via a read-only directory file input that persists across documents), resolved by the longest matching path suffix. Ambiguous or missing images, and paths escaping the document folder with `..`, are reported. For documents from the document list, relative addresses resolve against the document URL. Where the edition declares `imageService`, the core queries it for each page image unless a local image from the opened folder takes precedence. All document-supplied URLs are untrusted, so only `http` and `https` are loaded, and object URLs for local files are revoked whenever pages are rebuilt or another source takes over.
 
@@ -303,6 +306,13 @@ The raw XML string is canonical, and the editor syntax tree is an index over it.
 
 Both coordinate systems count UTF-16 code units of the decoded string, not byte offsets. Decoding and encoding bytes happen only at the file boundary. Currently each caller converts between parser offsets and editor positions itself, and the target centralises this in one conversion pair.
 
+Several hot paths avoid whole-document string copies and linear scans on every edit, scroll or caret move.
+
+- Page-break start offsets are maintained incrementally in a CodeMirror `StateField` (`pageStarts`, `mapPageStarts` and `pageIndexAt` in `tei.js` and `editor.js`) for logarithmic page lookups using `textView.pageBreak`, while `caretStart()` places the initial caret inside the configured `textView.root` and `textView.pageBreak`.
+- Dirty tracking, acceptance baselines and check-result currency compare immutable CodeMirror `Text` references in constant time via `Text.eq()` (`savedDoc` in `files.js`, `acceptedDoc` in `acceptance.js`, and check snapshots in `checks.js`).
+- Word-model operations and the toolbar word field (`words.js`, `wordfield.js`) read bounded local windows around the edit, caret or selection (`unitAround`, `unitsAround`, `emptyWordAt`, `lineAtIn`, `lineSpanIn`, `windowedSettle`, `windowedSplit`, `windowedJoin`, `windowedRemove`, `readWordAttributeIn`).
+- XML attribute folding (`folds.js`) clamps reads to a local `MARGIN` around each visible range, falling back to `REACH` (64 KB) only when no `<` lies within `MARGIN` (such as a multi-kilobyte start tag), and caches the caret context across viewport scroll updates.
+
 Companions live in a state field of the main editor state, each as a CodeMirror `Text` keeping its own line separator. Companion edits are dispatched as invertible state effects in that companion's positions so the main document's undo history tracks them, keyed by a stable companion key that survives renames. The companion view is a second editor view without its own history whose transactions become such effects and which coalesces consecutive keystrokes within the history delay into one undo step. Text leaves a companion only through a helper that preserves its own line separator. Validation, checks and project rules read the document with its companions composed in place and map findings back to each companion's file and line. A cross-file check inspects the separate files for problems that in-place composition hides, namely duplicate includes, identifiers declared in two files and companion pointers targeting nothing in any file.
 
 ## Operations and the save path
@@ -355,11 +365,11 @@ The entire save path runs inside one error handler, and a global handler surface
 
 ## Workers
 
-`check-worker.js` keeps a copy of the open text, runs well-formedness after a typing pause, reads header facts and evaluates open-work patterns. `validate-worker.js` owns the libxml2 WebAssembly runtime. Both communicate through `lib/worker-client.js`.
+`check-worker.js` and `checks.js` maintain a persistent worker copy of the open document through a versioned delta protocol (`open`, `edit`, `check`, `spots`), sending only composed `ChangeSet` deltas after edits instead of reposting the full text. The check worker runs Git conflict-marker scanning, libxml2 well-formedness and header reading, acceptance-scope status and TEI reference scanning off the main thread. A second worker instance evaluates open-work patterns and spawns only when open-work detectors exist. `validate-worker.js` owns the libxml2 WebAssembly RELAX NG runtime. All workers communicate through `lib/worker-client.js`.
 
 Edition project rules run in dedicated validation-worker instances, one for the automatic phase and one for the on-request dialog, each under its own time limit so a timed-out rule run never discards the compiled RELAX NG schema and a dialog run never delays or supersedes the automatic phase. Closing the dialog cancels its worker request. Schematron rules are evaluated directly with libxml2's XPath 1.0 without XSLT compilation (TC-VAL-02), restricted to an allow-list of Schematron elements and attributes. Because libxml2 XPath takes no variables, scalar `let` values are substituted as literals and node-set `let` bindings are refused, and unreadable expressions are reported by expression text. First-match rule selection within a pattern reads the libxml2 node identity directly from the vendored wrapper, a deliberate shortcut pinned by unit tests. Automatic project rules run after schema validation succeeds without findings, and both automatic and on-request runs evaluate the document with its companions in place.
 
-Well-formedness calls low-level libxml2 functions because the wrapper converts every diagnostic into an exception and discards level and error code. Level and code are read from the error structure at fixed offsets, a deliberate shortcut pinned by unit tests until the library exposes them. Parser limits are recognised strictly by error code, never by message text that a document could spoof. Lone surrogates and empty text are caught before calling libxml2. Under a declared XML 1.1, the core evaluates the 1.1 character and line-end rules that libxml2's 1.0 parser lacks (TC-VAL-01), using a second pass with equal-length placeholder characters to isolate 1.0-only rejections. Entity expansion is deliberately omitted, so a failed XML 1.1 check on a document declaring entities reports as not checked. The browser's native XML parser never produces displayed diagnostics and acts only as a guard when saving or accepting before the worker has answered.
+Well-formedness (`wellformed.js`) calls low-level libxml2 functions because the wrapper converts every diagnostic into an exception and discards level and error code. Both `wellformed.js` and `validate-worker.js` parse documents with `XML_PARSE_NONET | XML_PARSE_HUGE | XML_PARSE_BIG_LINES | XML_PARSE_SKIP_IDS` (and `validate-worker.js` compiles schemas with `XML_PARSE_NONET | XML_PARSE_HUGE`), disabling network fetches, lifting nesting depth and token size limits, keeping line numbers accurate past 65,535, and letting duplicate or non-NCName `xml:id` values pass well-formedness so schema validation reports them. Level and code are read from the error structure at fixed offsets, a deliberate shortcut pinned by unit tests until the library exposes them. Parser limits are recognised strictly by error code, never by message text that a document could spoof. Lone surrogates and empty text are caught before calling libxml2. Under a declared XML 1.1, the core evaluates the 1.1 character and line-end rules that libxml2's 1.0 parser lacks (TC-VAL-01), using a second pass with equal-length placeholder characters to isolate 1.0-only rejections. Entity expansion is deliberately omitted, so a failed XML 1.1 check on a document declaring entities reports as not checked. The browser's native XML parser never produces displayed diagnostics and acts only as a guard when saving or accepting before the worker has answered.
 
 Currently the validation worker runs only the first schema that loads, and text-view badge patterns run on the main thread without a time limit ([known deviations](specification.md#known-deviations)).
 
