@@ -377,3 +377,81 @@ test("TC-EDT-18 a document of an opened folder is opened with the file of reserv
   assert.deepEqual(await Promise.all(picked.map(async (p) => [p.file.name, await p.file.text(), !!p.handle])), [["a.xml", "<TEI/>", true], ["reserved.json", '{"tokens":{"w":40}}', false]]);
   assert.equal((await filesToOpen(folder, "buch/a.xml", false)).length, 1);
 });
+
+test("TC-EDT-18 words.breakInside: true inserts a bare line break inside a word honouring writeEmpty, and false refuses", async () => {
+  const bareWords = { ...slots.words, breakInside: true };
+  const { state } = stateWith(DOC, { ...WITH, words: bareWords });
+  const at = textOf("Januar") + 3;
+  assert.equal(press(state, "Enter", at).sliceDoc(), DOC.replace(">Januar<", ">Jan<lb/>uar<"));
+  // With writeEmpty: "as-file" on a file using <lb></lb>, Enter inserts <lb></lb>.
+  const paired = DOC.replace(/<lb([^>]*)\/>/g, "<lb$1></lb>");
+  const pairedState = stateWith(paired, { ...WITH, writeEmpty: "as-file", words: bareWords }).state;
+  const atPaired = textOf("Januar", paired) + 3;
+  assert.equal(press(pairedState, "Enter", atPaired).sliceDoc(), paired.replace(">Januar<", ">Jan<lb></lb>uar<"));
+  // Pasted newline inside a word under enterWrites: "element" inserts a bare break too.
+  const pasteState = stateWith(DOC, { ...WITH, enterWrites: "element", words: bareWords }).state;
+  refusals.length = 0;
+  assert.equal(edit(pasteState, at, { from: at, insert: "\n" }, "input.paste").sliceDoc(), DOC.replace(">Januar<", ">Jan<lb/>uar<"));
+  assert.deepEqual(await reported(), []);
+  // Adjacent to an existing in-word break, Enter is still refused.
+  const beforeExisting = DOC.indexOf('gro<lb n="2"') + 3;
+  assert.equal(press(state, "Enter", beforeExisting).sliceDoc(), DOC);
+  assert.deepEqual(await reported(), [LABELS["words.enterBreak"]]);
+  // breakInside: false refuses Enter inside a word.
+  const offState = stateWith(DOC, { ...WITH, words: { ...slots.words, breakInside: false } }).state;
+  assert.equal(press(offState, "Enter", at).sliceDoc(), DOC);
+  assert.deepEqual(await reported(), [LABELS["words.enterInside"]]);
+});
+
+test("TC-EDT-18 words.splitReset resets diverging attributes to each split part, keeps readings strict, and joins cleanly", async () => {
+  // Attribute in both readings and splitReset: diverging value resets to each part's text while other attributes copy in order.
+  const resetLemma = { ...slots.words, splitReset: ["lemma"] };
+  const { state } = stateWith(SPEECH, { ...WITH, words: resetLemma }, "flow");
+  const vino = textOf("vino", SPEECH) + 2;
+  const splitVino = edit(state, vino, { from: vino, insert: " " }, "input.type");
+  assert.match(splitVino.sliceDoc(), /<w xml:id="s3" lemma="vi" pos="VERB" msd="Mood=Ind\|Tense=Past">vi<\/w>\n {8}<w xml:id="w1" lemma="no" pos="VERB" msd="Mood=Ind\|Tense=Past">no<\/w>/);
+  assert.equal(undo(splitVino).sliceDoc(), SPEECH);
+
+  // Separate readings (strict) and splitReset (resets on split): diverging splitReset passes, diverging reading still refuses.
+  const doc = '<TEI xmlns="http://www.tei-c.org/ns/1.0"><teiHeader/><text><body><p><w xml:id="w1" orig=\'hauß\' norm="Haus" pos="N">hauß</w> <w xml:id="w2" orig="alt" norm="Alt" pos="A">neu</w></p></body></text></TEI>\n';
+  const mixed = { ...slots.words, readings: ["orig"], splitReset: ["norm"] };
+  const mixedState = stateWith(doc, { ...WITH, words: mixed }, "flow").state;
+  const hauss = textOf("hauß", doc) + 2;
+  const splitHauss = edit(mixedState, hauss, { from: hauss, insert: " " }, "input.type");
+  assert.equal(
+    splitHauss.sliceDoc(),
+    doc.replace(
+      '<w xml:id="w1" orig=\'hauß\' norm="Haus" pos="N">hauß</w>',
+      '<w xml:id="w1" orig=\'ha\' norm="ha" pos="N">ha</w> <w xml:id="w3" orig=\'uß\' norm="uß" pos="N">uß</w>',
+    ),
+  );
+  // Diverging reading (orig="alt" vs "neu") is still refused even though norm is in splitReset.
+  refusals.length = 0;
+  const neu = textOf("neu", doc) + 1;
+  assert.equal(edit(mixedState, neu, { from: neu, insert: " " }, "input.type").sliceDoc(), doc);
+  assert.match(String(await reported()), /orig „alt“/);
+
+  // Joining two words that share a splitReset attribute (not in readings) joins them cleanly.
+  const pairDoc = '<TEI xmlns="http://www.tei-c.org/ns/1.0"><teiHeader/><text><body><p><w xml:id="w1" norm="ha" pos="N">ha</w> <w xml:id="w2" norm="uß" pos="N">uß</w></p></body></text></TEI>\n';
+  const onlyReset = { ...slots.words, readings: [], splitReset: ["norm"] };
+  const pairState = stateWith(pairDoc, { ...WITH, words: onlyReset }, "flow").state;
+  const second = pairDoc.indexOf('<w xml:id="w2"');
+  const joined = edit(pairState, second, { from: second - 1, to: second }, "delete.backward");
+  assert.equal(joined.sliceDoc(), pairDoc.replace('<w xml:id="w1" norm="ha" pos="N">ha</w> <w xml:id="w2" norm="uß" pos="N">uß</w>', '<w xml:id="w1" norm="hauß" pos="N">hauß</w>'));
+  assert.equal(undo(joined).sliceDoc(), pairDoc);
+
+  // Joining is still refused when only the second word carries the splitReset attribute, or on unshared other attributes.
+  const missingFirst = pairDoc.replace(' norm="ha"', "");
+  const mState = stateWith(missingFirst, { ...WITH, words: onlyReset }, "flow").state;
+  refusals.length = 0;
+  const s2 = missingFirst.indexOf('<w xml:id="w2"');
+  assert.equal(edit(mState, s2, { from: s2 - 1, to: s2 }, "delete.backward").sliceDoc(), missingFirst);
+  assert.match(String(await reported()), /norm/);
+
+  const diffPos = pairDoc.replace('pos="N">uß<', 'pos="V">uß<');
+  const dState = stateWith(diffPos, { ...WITH, words: onlyReset }, "flow").state;
+  refusals.length = 0;
+  const s3 = diffPos.indexOf('<w xml:id="w2"');
+  assert.equal(edit(dState, s3, { from: s3 - 1, to: s3 }, "delete.backward").sliceDoc(), diffPos);
+  assert.match(String(await reported()), /pos=„V“/);
+});

@@ -11,7 +11,22 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { loadActions } from "../../docs/core/js/actions.js";
 import { checkEdition } from "../../docs/core/js/edition-check.js";
-import { entryKey, idOfRef, insertEntry, parseRegisterFile, refOf, referenceForms, referencesIn, withEntry } from "../../docs/core/js/register.js";
+import {
+  canonicalKind,
+  editLocalEntry,
+  entryKey,
+  idOfRef,
+  insertEntry,
+  parseRegisterFile,
+  refOf,
+  referenceForms,
+  referencesIn,
+  registerEntries,
+  registerEntry,
+  updateEntry,
+  useLocalRegisters,
+  withEntry,
+} from "../../docs/core/js/register.js";
 
 const REGISTER = readFileSync(new URL("../editions/register/data/register.json", import.meta.url), "utf8");
 const LETTER = readFileSync(new URL("../editions/register/data/brief.xml", import.meta.url), "utf8");
@@ -95,4 +110,124 @@ test("TC-REG-04 a register file reads bare identifiers and a register of the doc
   assert.equal(idOfRef({ local: "r.json", prefix: "#" }, "a"), "");
   assert.equal(idOfRef(names, "https://example.org/a"), "");
   assert.equal(idOfRef(names, "#note1"), "");
+});
+
+test("updateEntry replaces only the matching entry name string in the raw JSON and preserves all untouched bytes", () => {
+  const { text, entry } = updateEntry(REGISTER, names, "person", "Musterstadt", "Johann von Musterstadt");
+  assert.equal(text, REGISTER.replace('"Hans von Musterstadt"', '"Johann von Musterstadt"'));
+  assert.deepEqual([entry.id, entry.name, entry.kind], ["Musterstadt", "Johann von Musterstadt", "person"]);
+  // The place with the same identifier stays untouched.
+  assert.match(text, /"label": "Musterstadt an der Probe"/);
+
+  // CRLF line endings stay intact across the whole file.
+  const crlf = REGISTER.replace(/\n/g, "\r\n");
+  const updatedCrlf = updateEntry(crlf, names, "place", "Musterstadt", "Musterstadt am Fluss");
+  assert.equal(updatedCrlf.text, crlf.replace('"Musterstadt an der Probe"', '"Musterstadt am Fluss"'));
+  assert.equal(updatedCrlf.text.includes("\r\n"), true);
+  assert.equal(updatedCrlf.text.replace(/\r\n/g, "").includes("\n"), false);
+
+  // Escaped characters in both the existing value and the replacement are handled without disturbing other bytes.
+  const escaped = '{\r\n  "entries": [\r\n    {"type": "person", "target": "A", "label": "Anna \\"Alt\\" \\\\ \\u00dcber [1]", "meta": {"label": "nested"}}\r\n  ]\r\n}\r\n';
+  const nextName = 'Anna "Neu" \\ Pfad\t[2]';
+  const updatedEscaped = updateEntry(escaped, names, "person", "A", nextName);
+  assert.equal(
+    updatedEscaped.text,
+    `{\r\n  "entries": [\r\n    {"type": "person", "target": "A", "label": ${JSON.stringify(nextName)}, "meta": {"label": "nested"}}\r\n  ]\r\n}\r\n`,
+  );
+  assert.equal(updatedEscaped.entry.name, nextName);
+
+  // Nested objects with the same property name before the entry's own name field do not confuse the span lookup.
+  const nestedBefore = '{"persons":[{"meta":{"name":"nested"},"id":"p1","name":"Old Name","extra":[1,true,null]}]}';
+  const simple = { label: "Persons", local: "persons.json" };
+  const updatedNested = updateEntry(nestedBefore, simple, undefined, "p1", "New Name");
+  assert.equal(updatedNested.text, '{"persons":[{"meta":{"name":"nested"},"id":"p1","name":"New Name","extra":[1,true,null]}]}');
+
+  // An unchanged name returns the exact original string untouched.
+  assert.equal(updateEntry(REGISTER, names, "person", "Anna_Muster", "Anna Muster").text, REGISTER);
+});
+
+test("updateEntry refuses empty or whitespace-only names, outer spaces and missing entries with a reason", () => {
+  assert.throws(() => updateEntry(REGISTER, names, "person", "Anna_Muster", ""), /Bezeichnung/);
+  assert.throws(() => updateEntry(REGISTER, names, "person", "Anna_Muster", "   \t "), /Bezeichnung/);
+  assert.throws(() => updateEntry(REGISTER, names, "person", "Anna_Muster", " Anna Muster "), /Leerzeichen/);
+  assert.throws(() => updateEntry(REGISTER, names, "person", "Unbekannt", "Neu"), /register\.notFound|Unbekannt/);
+  // Existing id under another kind is refused as missing.
+  assert.throws(() => updateEntry(REGISTER, names, "place", "Anna_Muster", "Neu"), /register\.notFound|Anna_Muster/);
+  assert.throws(() => updateEntry("{", names, "person", "Anna_Muster", "Neu"), /JSON/);
+});
+
+test("editLocalEntry updates an open local register through the registered store and refreshes registerEntries", async () => {
+  /** @type {Record<string, string>} */
+  const store = { "register.json": REGISTER };
+  try {
+    useLocalRegisters(
+      (name) => store[name] ?? null,
+      (name, text) => {
+        store[name] = text;
+      },
+    );
+    const { text, entry } = editLocalEntry(names, "person", "Anna_Muster", "Anna Muster-Neu");
+    assert.equal(store["register.json"], text);
+    assert.equal(entry.name, "Anna Muster-Neu");
+    const entries = await registerEntries(names);
+    assert.equal(entries.find((e) => e.id === "Anna_Muster")?.name, "Anna Muster-Neu");
+  } finally {
+    useLocalRegisters(() => null);
+  }
+});
+
+test("kinds.caseInsensitive resolves mixed-case kinds to the canonical value while strict matching stays default", async () => {
+  const ci = { ...names, kinds: { ...names.kinds, caseInsensitive: true } };
+  assert.equal(canonicalKind(names, "Person"), "Person");
+  assert.equal(canonicalKind(ci, "Person"), "person");
+  assert.equal(canonicalKind(ci, "PLACE"), "place");
+  assert.equal(canonicalKind(ci, "other"), "other");
+  assert.equal(canonicalKind(ci, undefined), undefined);
+
+  const forms = referenceForms(loadActions(ACTIONS), "names");
+  const mixedLetter = LETTER
+    .replace('<rs type="person" ref="Anna_Muster">', '<rs type="Person" ref="Anna_Muster">')
+    .replace('<rs type="place" ref="Musterstadt">', '<rs type="PLACE" ref="Musterstadt">');
+
+  // Strict default: mixed-case @type does not match canonical lowercase kind keys.
+  const strictFound = referencesIn(mixedLetter, names, forms);
+  assert.equal(strictFound.get(entryKey("person", "Anna_Muster"))?.length ?? 0, 1);
+  assert.equal(strictFound.get(entryKey("Person", "Anna_Muster"))?.length ?? 0, 1);
+  assert.equal(strictFound.get(entryKey("place", "Musterstadt"))?.length ?? 0, 1);
+  assert.equal(strictFound.get(entryKey("PLACE", "Musterstadt"))?.length ?? 0, 1);
+
+  // Case-insensitive: mixed-case @type resolves to canonical keys.
+  const ciFound = referencesIn(mixedLetter, ci, forms);
+  assert.equal(ciFound.get(entryKey("person", "Anna_Muster"))?.length ?? 0, 2);
+  assert.equal(ciFound.get(entryKey("place", "Musterstadt"))?.length ?? 0, 2);
+  assert.equal(ciFound.has(entryKey("Person", "Anna_Muster")), false);
+
+  // Fixed-attribute forms also match case-insensitively on the kind attribute when enabled.
+  const fixedForm = [{ element: "rs", fixed: { type: "person" }, attribute: "ref" }];
+  assert.equal(referencesIn('<TEI><rs type="Person" ref="Anna_Muster">Anna</rs></TEI>', names, fixedForm).size, 0);
+  assert.equal(referencesIn('<TEI><rs type="Person" ref="Anna_Muster">Anna</rs></TEI>', ci, fixedForm).get(entryKey("person", "Anna_Muster"))?.length, 1);
+
+  // Local register entries, lookup and newly written entries: mixed-case accepted only when enabled, written canonically.
+  const mixedReg = REGISTER.replace('"type": "person"', '"type": "Person"');
+  assert.throws(() => parseRegisterFile(mixedReg, names), /Person/);
+  assert.equal(parseRegisterFile(mixedReg, ci).list.length, 3);
+  const dupMixed = mixedReg.replace('"target": "Musterstadt",\n      "label": "Hans', '"target": "Anna_Muster",\n      "label": "Hans');
+  assert.throws(() => parseRegisterFile(dupMixed, ci), /Anna_Muster/);
+
+  const added = withEntry(ci, REGISTER, { type: "Person", target: "Clara_Neu", label: "Clara Neu" });
+  assert.match(added.text, /"type": "person",\n\s+"target": "Clara_Neu"/);
+  assert.equal(added.entry.kind, "person");
+  assert.throws(() => withEntry(names, REGISTER, { type: "Person", target: "Clara_Neu", label: "Clara Neu" }), /type|Art/);
+
+  // registerEntry and updateEntry resolve mixed-case kinds when caseInsensitive is true.
+  try {
+    useLocalRegisters((name) => (name === "register.json" ? mixedReg : null));
+    assert.equal((await registerEntry(ci, "Anna_Muster", "PERSON"))?.name, "Anna Muster");
+    assert.equal((await registerEntry(ci, "Anna_Muster", "person"))?.kind, "person");
+  } finally {
+    useLocalRegisters(() => null);
+  }
+  const ciUpdated = updateEntry(mixedReg, ci, "PERSON", "Anna_Muster", "Anna Geändert");
+  assert.equal(ciUpdated.text, mixedReg.replace('"Anna Muster"', '"Anna Geändert"'));
+  assert.equal(ciUpdated.entry.kind, "person");
 });

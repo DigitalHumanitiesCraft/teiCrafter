@@ -482,9 +482,9 @@ const xmlGutters = [lineNumbers(), foldGutter(), lintGutter(), highlightActiveLi
  *   `fold` names the attributes the XML view folds into a marker on their element;
  *   `onFoldRefuse` hears why an edit that would remove a folded attribute was refused
  */
-export function createEditor(parent, { elements, keys, onChange, onCaret, onZoom, onScroll, onPointerSelect, completeEndTags = true, fold = null, onFoldRefuse = () => {}, extensions = [] }) {
+export function createEditor(parent, { elements, keys, onChange, onCaret, onZoom, onScroll, onPointerSelect, completeEndTags = true, fold = null, foldExtraTargets = undefined, onFoldRefuse = () => {}, extensions = [] }) {
   // What the XML view shows and does besides the text, set once by the edition.
-  const folds = fold?.length ? foldedIds(fold, onFoldRefuse, t("view.idsRefused")) : null;
+  const folds = fold?.length ? foldedIds(fold, onFoldRefuse, t("view.idsRefused"), { extraTargets: foldExtraTargets }) : null;
   const xmlChrome = [...(completeEndTags ? [endTags] : []), xmlGutters, ...(folds ? [folds.extension] : [])];
   const wrapping = new Compartment();
   const fontSize = new Compartment();

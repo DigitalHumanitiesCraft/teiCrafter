@@ -7,7 +7,7 @@
 // text. A register file of the computer is opened here, and the panel says
 // which file it reads and whether new entries wait for the next save.
 
-import { entryKey, fold, isFileRegister, referenceForms, referencesIn, registerEntries } from "./register.js";
+import { canonicalKind, editLocalEntry, entryKey, fold, isFileRegister, referenceForms, referencesIn, registerEntries, updateEntry } from "./register.js";
 import { $ } from "./ui.js";
 import { t } from "./labels.js";
 
@@ -21,7 +21,13 @@ const SHOWN = 200;
  *   actions: () => { element: string, fixed?: Record<string, string>, fields: { name: string, registers?: string[] }[] }[],
  *   docText: () => string,
  *   select: (from: number, to: number) => void,
- *   files: { open: (r: Register) => Promise<string | null>, edited: (name: string) => boolean, isOpen: (name: string) => boolean } | null,
+ *   files: {
+ *     open: (r: Register) => Promise<string | null>,
+ *     edited: (name: string) => boolean,
+ *     isOpen: (name: string) => boolean,
+ *     text?: (name: string) => string | null,
+ *     write?: (name: string, text: string) => void,
+ *   } | null,
  *   prefs: { get: (key: string) => string | null, set: (key: string, value: string) => void },
  * }} options `actions` gives the action registry, whose rules say which
  *   attributes point into a register; `select` selects a range of the text
@@ -42,6 +48,8 @@ export function createRegisterPanel({ registers, actions, docText, select, files
   const openButton = $("register-open");
   /** Where each key was last led to, so choosing a row again leads to its next reference. @type {Map<string, number>} */
   const visited = new Map();
+  /** The entry key currently open for inline name editing, or "". */
+  let editingKey = "";
   let timer = 0;
   /** Counts the renderings, so a late answer of a register file is dropped. */
   let rendering = 0;
@@ -77,29 +85,122 @@ export function createRegisterPanel({ registers, actions, docText, select, files
     kind.hidden = !r.kinds;
   }
   which.addEventListener("change", () => {
+    editingKey = "";
     fillKinds();
     render();
   });
-  kind.addEventListener("change", render);
+  kind.addEventListener("change", () => {
+    editingKey = "";
+    render();
+  });
   search.addEventListener("input", () => {
+    editingKey = "";
     clearTimeout(timer);
     timer = window.setTimeout(render, 150);
   });
 
   openButton.addEventListener("click", async () => {
     try {
-      if (files && (await files.open(current()[1])) !== null) render();
+      if (files && (await files.open(current()[1])) !== null) {
+        editingKey = "";
+        render();
+      }
     } catch (err) {
       status.textContent = err instanceof Error ? err.message : String(err);
     }
   });
 
+  /** Returns focus to the edit control of `key`, or to the search field when the entry is filtered out. @param {string} key */
+  function focusEdit(key) {
+    const target = [...list.querySelectorAll(".register-edit")].find((el) => /** @type {HTMLElement} */ (el).dataset.key === key);
+    (/** @type {HTMLElement | undefined} */ (target) ?? search).focus();
+  }
+
+  /**
+   * Applies a renamed entry to the open local register file for the next guarded save.
+   * @param {Register} r @param {import("./register.js").RegisterPerson} entry @param {string} nextName
+   */
+  function saveName(r, entry, nextName) {
+    if (!r.local || !files?.write) throw new Error(t("data.notOpen", { name: r.local ?? "" }));
+    if (files.text) {
+      const currentText = files.text(r.local);
+      if (currentText === null) throw new Error(t("data.notOpen", { name: r.local }));
+      const updated = updateEntry(currentText, r, entry.kind, entry.id, nextName);
+      if (updated.text !== currentText) files.write(r.local, updated.text);
+      return updated;
+    }
+    return editLocalEntry(r, entry.kind, entry.id, nextName, files.write);
+  }
+
+  /**
+   * Inline editor for the name/label of one entry of an open local register.
+   * Enter applies the change to the in-memory register file; Escape cancels.
+   * @param {string} key @param {Register} r @param {import("./register.js").RegisterPerson} entry @param {string} meta
+   */
+  function editRow(key, r, entry, meta) {
+    const li = Object.assign(document.createElement("li"), { className: "register-row register-editing" });
+    const form = Object.assign(document.createElement("div"), { className: "register-edit-form" });
+    form.setAttribute("role", "group");
+    form.setAttribute("aria-label", t("registerPanel.editName", { name: entry.name }));
+    const label = Object.assign(document.createElement("label"), { className: "register-edit-field" });
+    const caption = Object.assign(document.createElement("span"), { className: "visually-hidden", textContent: t("registerPanel.nameLabel") });
+    const input = Object.assign(document.createElement("input"), { type: "text", className: "register-edit-input", autocomplete: "off", value: entry.name });
+    label.append(caption, input);
+    const metaEl = Object.assign(document.createElement("span"), { className: "register-meta", textContent: meta });
+    const message = Object.assign(document.createElement("p"), { className: "field-message register-edit-message" });
+    message.setAttribute("role", "status");
+    const apply = Object.assign(document.createElement("button"), { type: "button", className: "register-edit-save", textContent: t("registerPanel.saveName") });
+    const cancel = Object.assign(document.createElement("button"), { type: "button", className: "register-edit-cancel", textContent: t("common.cancel") });
+    const actionsBar = Object.assign(document.createElement("div"), { className: "toolbar register-edit-actions" });
+    actionsBar.append(apply, cancel);
+    form.append(label, metaEl, message, actionsBar);
+    li.append(form);
+
+    const rawName = String(entry[r.fields?.name ?? "name"] ?? "");
+    const close = async () => {
+      editingKey = "";
+      await render();
+      focusEdit(key);
+    };
+    const commit = async () => {
+      message.textContent = "";
+      const nextName = input.value.trim();
+      if (nextName === rawName) {
+        await close();
+        return;
+      }
+      try {
+        saveName(r, entry, nextName);
+        await close();
+      } catch (err) {
+        message.textContent = err instanceof Error ? err.message : String(err);
+        input.focus();
+      }
+    };
+    apply.addEventListener("click", commit);
+    cancel.addEventListener("click", close);
+    form.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && e.target instanceof HTMLInputElement) {
+        e.preventDefault();
+        commit();
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        close();
+      }
+    });
+    return li;
+  }
+
   /**
    * One row of the list: a button that leads to the next reference, with the
-   * name, the kind and the identifier, and the number of references.
+   * name, the kind and the identifier, and the number of references, plus an
+   * unobtrusive edit control when the entry comes from an open local register.
    * @param {string} key @param {string} title @param {string} meta @param {{ from: number, to: number }[]} refs
+   * @param {{ r: Register, entry: import("./register.js").RegisterPerson }} [editTarget]
    */
-  function row(key, title, meta, refs) {
+  function row(key, title, meta, refs, editTarget) {
+    if (editTarget && editingKey === key) return editRow(key, editTarget.r, editTarget.entry, meta);
     const b = Object.assign(document.createElement("button"), { type: "button", className: "register-entry" });
     b.dataset.key = key;
     b.disabled = !refs.length;
@@ -112,7 +213,18 @@ export function createRegisterPanel({ registers, actions, docText, select, files
       select(refs[next].from, refs[next].to);
     });
     const li = document.createElement("li");
-    li.append(b);
+    if (editTarget) {
+      li.className = "register-row";
+      const editButton = Object.assign(document.createElement("button"), { type: "button", className: "link register-edit", textContent: t("registerPanel.edit") });
+      editButton.dataset.key = key;
+      editButton.setAttribute("aria-label", t("registerPanel.editName", { name: title }));
+      editButton.dataset.tip = t("registerPanel.editTip");
+      editButton.addEventListener("click", () => {
+        editingKey = key;
+        render();
+      });
+      li.append(b, editButton);
+    } else li.append(b);
     return li;
   }
 
@@ -136,10 +248,13 @@ export function createRegisterPanel({ registers, actions, docText, select, files
     }
     if (mine !== rendering) return;
     const found = referencesIn(docText(), r, referenceForms(actions(), key));
-    const kindLabel = (/** @type {string | undefined} */ k) => r.kinds?.values.find((v) => v.value === k)?.label ?? k ?? "";
+    const kindLabel = (/** @type {string | undefined} */ k) => {
+      const canon = canonicalKind(r, k);
+      return r.kinds?.values.find((v) => v.value === canon)?.label ?? k ?? "";
+    };
     const words = fold(search.value).split(/[^a-z0-9-]+/).filter(Boolean);
-    const fits = (/** @type {string} */ text, /** @type {string | undefined} */ k) => (!kind.value || k === kind.value) && words.every((w) => text.includes(w));
-    const known = new Set(entries.map((e) => entryKey(e.kind, e.id)));
+    const fits = (/** @type {string} */ text, /** @type {string | undefined} */ k) => (!kind.value || canonicalKind(r, k) === kind.value) && words.every((w) => text.includes(w));
+    const known = new Set(entries.map((e) => entryKey(canonicalKind(r, e.kind), e.id)));
     // The references that name no entry come first, since they are what the person has to resolve.
     const missing = [...found.entries()]
       .filter(([k]) => !known.has(k))
@@ -150,14 +265,25 @@ export function createRegisterPanel({ registers, actions, docText, select, files
       .filter((m) => fits(fold(m.id), r.kinds ? m.kind : undefined))
       .sort((a, b) => a.id.localeCompare(b.id));
     const listed = entries.filter((e) => fits(e.search, e.kind)).sort((a, b) => a.name.localeCompare(b.name));
+    const editable = local && typeof files?.write === "function";
     const rows = [];
     if (missing.length) {
       rows.push(Object.assign(document.createElement("li"), { className: "register-heading", textContent: t("registerPanel.missing", { count: missing.length }) }));
       for (const m of missing) rows.push(row(m.k, m.id, [r.kinds ? kindLabel(m.kind) : "", t("registerPanel.noEntry")].filter(Boolean).join(", "), m.refs));
       if (listed.length) rows.push(Object.assign(document.createElement("li"), { className: "register-heading", textContent: t("registerPanel.entries", { count: listed.length }) }));
     }
-    for (const e of listed.slice(0, SHOWN)) rows.push(row(entryKey(e.kind, e.id), e.name, [r.kinds ? kindLabel(e.kind) : "", e.id].filter(Boolean).join(", "), found.get(entryKey(e.kind, e.id)) ?? []));
+    for (const e of listed.slice(0, SHOWN)) {
+      const k = entryKey(e.kind, e.id);
+      rows.push(row(k, e.name, [r.kinds ? kindLabel(e.kind) : "", e.id].filter(Boolean).join(", "), found.get(k) ?? [], editable ? { r, entry: e } : undefined));
+    }
     list.replaceChildren(...rows);
+    if (editingKey) {
+      const input = /** @type {HTMLInputElement | null} */ (list.querySelector(".register-edit-input"));
+      if (input) {
+        input.focus();
+        input.select();
+      } else editingKey = "";
+    }
     const source = local ? t(files?.edited(/** @type {string} */ (r.local)) ? "registerPanel.fromLocalUnsaved" : "registerPanel.fromLocal", { file: r.local ?? "" }) : r.file && !problem ? t("registerPanel.fromSite", { file: r.file }) : "";
     const none = !listed.length && !missing.length ? t(entries.length || found.size ? "registerPanel.noMatch" : "registerPanel.empty") : "";
     const more = listed.length > SHOWN ? t("registerPanel.more", { shown: SHOWN, count: listed.length }) : "";
@@ -172,12 +298,13 @@ export function createRegisterPanel({ registers, actions, docText, select, files
   return {
     /** The document changed: the counts follow after a pause. */
     changed() {
-      if ($("register-panel").hidden) return;
+      if ($("register-panel").hidden || editingKey) return;
       clearTimeout(timer);
       timer = window.setTimeout(render, 300);
     },
     /** The register or the document was replaced: read both anew, and lead from the first reference again. */
     refresh() {
+      editingKey = "";
       visited.clear();
       render();
     },

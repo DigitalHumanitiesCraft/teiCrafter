@@ -4,6 +4,14 @@ Each version has a section with its number, its date and its review state. The r
 
 ## Unreleased
 
+### Edition contract
+
+- `words.breakInside` also accepts `true` to insert a bare line-break element inside a word without a required attribute.
+- `words.splitReset` names word attributes reset to each split part's own text on split even when diverging before the split, and combined on join like readings.
+- `words.field` adds an optional toolbar input that edits one configured attribute of the active word in one undoable step.
+- `registers.<key>.kinds.caseInsensitive` optionally matches kind attributes and register entries without regard to letter case while resolving to canonical values.
+- `goTo.includeUnidentified` optionally includes passage elements lacking the identifying attribute by their source line number.
+
 ### Changes
 
 - Opening the editor shows a loading indicator while the edition, interface shell and an initial `?doc=` document load, and removes it once ready or on error.
@@ -11,6 +19,9 @@ Each version has a section with its number, its date and its review state. The r
 - Tooltips for toolbar controls below the header bar no longer overlap the header or the document title button.
 - Creating a new document or opening a local or dropped file clears a stale `?doc=` query parameter from the browser address.
 - Label wording in German and English is aligned (consistent informal address in German and English quotation marks in English).
+- Local writable JSON registers support inline renaming of existing entry names through the register panel while preserving all other bytes.
+- Folded XML attributes automatically unfold covering stand-off apparatus anchors around the caret.
+- `textView.root: "text"` renders and edits `front`, `body` and `back` as structural sections (TC-EDT-10).
 
 ## 0.4.0
 

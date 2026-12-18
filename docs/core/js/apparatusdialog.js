@@ -227,6 +227,12 @@ export function createApparatusDialog({ slot, editor, shown, name, report, readi
   });
 
   return {
+    /** Anchor xml:ids of apparatus entries covering `pos` in `state`, so folded XML attributes stay visible around the caret. */
+    coveringAnchors(state, pos) {
+      const { model } = memo && sameFiles(memo.src.state, state) ? memo : current();
+      if (model.problem) return [];
+      return covering(model, slot, pos, pos).flatMap((item) => [item.entry.start, item.entry.end].filter(Boolean));
+    },
     /** The findings of the apparatus for the status area, without a line to jump to. */
     findings() {
       const memoized = current();

@@ -11,6 +11,8 @@ import { test } from "node:test";
 import { companionEdit, companionOf, companionsExtension, companionsOf, companionText, loadCompanions } from "../../docs/core/js/companions.js";
 import { crossFileFindings, derivedNames, includesOf, inPlace, isBareName, locate, renamedIncludes, rootOf } from "../../docs/core/js/includes.js";
 import { mainOf, matchCompanions } from "../../docs/core/js/files.js";
+import { workingState } from "../../docs/core/js/state.js";
+import { pointerTargets, referenceProblems } from "../../docs/core/js/tei.js";
 import { EditorState, history, undo, redo } from "../../docs/core/vendor/codemirror/codemirror.js";
 
 const XI = 'xmlns:xi="http://www.w3.org/2001/XInclude"';
@@ -142,4 +144,45 @@ test("a finding in a companion names its file and line, and one in the document 
   const origin = inPlace(BOOK, new Map([["b.facs.xml", FACS]])).origin;
   assert.deepEqual(locate({ message: "m", line: 4, rule: "r" }, origin), { message: "b.facs.xml, Zeile 3: m", line: 0, rule: "r" });
   assert.deepEqual(locate({ message: "m", line: 7 }, origin), { message: "m", line: 4 });
+});
+
+test("TC-VAL-07 unresolved @facs pointers in the main document with companions and externalTargets are reported as errors and block acceptance", () => {
+  const mainWithMissing = [
+    `<TEI xmlns="http://www.tei-c.org/ns/1.0" ${XI}>`,
+    "<teiHeader/>",
+    '<xi:include href="b.facs.xml"/>',
+    '<text><body><pb facs="#page_1"/><p><lb facs="#line_1"/>a<lb facs="#line_missing"/>b</p><pb facs="#page_missing"/></body></text>',
+    "</TEI>",
+  ].join("\n");
+  const facs = '<facsimile xmlns="http://www.tei-c.org/ns/1.0"><surface xml:id="page_1"><zone xml:id="line_1"/></surface></facsimile>';
+  const external = (/** @type {string} */ pointer, /** @type {{ element: string }} */ { element }) =>
+    (element === "lb" && /^#line_/.test(pointer)) || (element === "pb" && /^#page_/.test(pointer));
+
+  // crossFileFindings checks companion-side pointers (files.slice(1)), leaving main-document @facs/@resp pointers to referenceProblems.
+  assert.deepEqual(crossFileFindings(mainWithMissing, [{ name: "b.facs.xml", text: facs }], external), []);
+
+  // referenceProblems with companion pointerTargets catches both unresolved lb/@facs and pb/@facs in the main document as severity "error".
+  const targets = pointerTargets(facs);
+  const problems = referenceProblems(mainWithMissing, { external, targets });
+  assert.deepEqual(
+    problems.map((p) => [p.severity, p.line]),
+    [
+      ["error", 4],
+      ["error", 4],
+    ],
+  );
+  assert.match(problems[0].message, /#line_missing/);
+  assert.match(problems[1].message, /#page_missing/);
+
+  // As acceptance.js wires open = spots + referenceProblems(error) + othersOpen, these errors keep workingState in "draft" and block acceptance.
+  const open = problems.filter((p) => p.severity === "error").length;
+  const blocked = workingState({ wellFormed: true, valid: true, open, status: "", changedSinceAcceptance: false });
+  assert.equal(blocked.state, "draft");
+
+  // Once the companion declares both targets with the right kinds, referenceProblems is empty and workingState becomes "ready".
+  const completeFacs = '<facsimile xmlns="http://www.tei-c.org/ns/1.0"><surface xml:id="page_1"><zone xml:id="line_1"/><zone xml:id="line_missing"/></surface><surface xml:id="page_missing"/></facsimile>';
+  const resolved = referenceProblems(mainWithMissing, { external, targets: pointerTargets(completeFacs) });
+  assert.deepEqual(resolved, []);
+  const ready = workingState({ wellFormed: true, valid: true, open: 0, status: "", changedSinceAcceptance: false });
+  assert.equal(ready.state, "ready");
 });

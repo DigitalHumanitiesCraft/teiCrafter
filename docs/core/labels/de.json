@@ -1179,5 +1179,20 @@
   "edition.rulesUnreadable": "lässt sich nicht als Projektregeln lesen: {error}",
   "edition.rulesHint": "Erwartet wird eine Schematron-Datei der Edition in dem Teil, den der Editor auswertet.",
   "edition.noSuchPhase": "nennt die Phase {phase}, die die Projektregeln nicht haben",
-  "edition.knownPhases": "Die Projektregeln haben die Phasen {phases}."
+  "edition.knownPhases": "Die Projektregeln haben die Phasen {phases}.",
+  "register.notFound": "Das Register enthält keinen Eintrag „{id}“.",
+  "register.notUpdated": "Der Eintrag ließ sich nicht ändern, ohne den Rest der Registerdatei zu ändern.",
+  "registerPanel.edit": "Bearbeiten",
+  "registerPanel.editName": "Bezeichnung von {name} bearbeiten",
+  "registerPanel.editTip": "Bezeichnung im Register bearbeiten",
+  "registerPanel.nameLabel": "Bezeichnung",
+  "registerPanel.saveName": "Übernehmen",
+  "wordfield.field": "{label} des Wortes",
+  "wordfield.tip": "{label} (@{attribute}) des Wortes an der Einfügemarke\nEnter übernimmt, Esc verwirft; leer entfernt das Attribut",
+  "wordfield.forbidden": "der Wert enthält {character}, das XML 1.0 nicht erlaubt",
+  "wordfield.unreadable": "der Tag des Wortes lässt sich nicht lesen ({reason})",
+  "wordfield.changed": "Das Wort hat sich verändert; bitte erneut wählen.",
+  "wordfield.notChanged": "{label} nicht geändert: {reason}.",
+  "wordfield.updated": "{label} auf „{value}“ gesetzt.",
+  "wordfield.removed": "{label} (@{attribute}) entfernt."
 }

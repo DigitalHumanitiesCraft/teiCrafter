@@ -30,7 +30,7 @@ export function fold(/** @type {string} */ s) {
  * @typedef {{
  *   label?: string, file?: string, local?: string, element?: string, name?: string, prefix?: string,
  *   fields?: { id?: string, name?: string },
- *   kinds?: { field: string, attribute: string, values: { value: string, label: string }[] },
+ *   kinds?: { field: string, attribute: string, values: { value: string, label: string }[], caseInsensitive?: boolean },
  *   newEntry?: { field: string, label: string, pattern?: string, required?: boolean }[],
  *   ref?: (id: string) => string, idOf?: (ref: string) => string, isId?: (value: string) => boolean,
  * }} RegisterSource a register as the edition declares it (edition.schema.json),
@@ -45,10 +45,18 @@ const arrived = new Map();
 const made = new WeakMap();
 /** The text of a register file of the computer by its file name, or null while none is open (useLocalRegisters). */
 let localText = (/** @type {string} */ _name) => /** @type {string | null} */ (null);
+/** Writes an updated text of a register file of the computer, or null when not wired (useLocalRegisters). */
+let writeLocalText = /** @type {((name: string, text: string) => void) | null} */ (null);
 
-/** Lets the registers read the register files of the computer, which the save path holds. @param {(name: string) => string | null} read */
-export function useLocalRegisters(read) {
+/**
+ * Lets the registers read (and optionally write) the register files of the
+ * computer, which the save path holds.
+ * @param {(name: string) => string | null} read
+ * @param {((name: string, text: string) => void) | null} [write]
+ */
+export function useLocalRegisters(read, write = null) {
   localText = read;
+  writeLocalText = write;
 }
 
 /** A register named by the address of its file alone, as the older callers give it. @param {RegisterSource | string} r */
@@ -83,6 +91,19 @@ const listOf = (json) => {
 const fieldsOf = (r) => ({ id: r.fields?.id ?? "id", name: r.fields?.name ?? "name", kind: r.kinds?.field ?? "" });
 
 /**
+ * Resolves a kind value to the canonical configured kind value of the register.
+ * When `kinds.caseInsensitive` is true, compares case-insensitively against
+ * configured values; otherwise returns the value unchanged.
+ * @param {RegisterSource} r @param {string | undefined} value
+ * @returns {string | undefined}
+ */
+export function canonicalKind(r, value) {
+  if (value === undefined || !r.kinds?.caseInsensitive) return value;
+  const lowered = value.toLowerCase();
+  return r.kinds.values.find((v) => v.value.toLowerCase() === lowered)?.value ?? value;
+}
+
+/**
  * The entries of a list of a register file, read with its field names: the
  * identifier and the name as text, the kind where the register has kinds,
  * and the folded words of the search, which a prebuilt file may carry.
@@ -90,7 +111,7 @@ const fieldsOf = (r) => ({ id: r.fields?.id ?? "id", name: r.fields?.name ?? "na
  */
 function entriesOf(list, r) {
   const f = fieldsOf(r);
-  const key = JSON.stringify(f);
+  const key = JSON.stringify({ ...f, ci: !!r.kinds?.caseInsensitive, ...(r.kinds?.caseInsensitive ? { values: r.kinds.values.map((v) => v.value) } : {}) });
   let byFields = made.get(list);
   if (!byFields) made.set(list, (byFields = new Map()));
   let entries = byFields.get(key);
@@ -100,7 +121,7 @@ function entriesOf(list, r) {
       .map((x) => {
         const id = String(x[f.id] ?? "");
         const name = String(x[f.name] ?? "") || id;
-        const kind = f.kind ? String(x[f.kind] ?? "") : undefined;
+        const kind = f.kind ? canonicalKind(r, String(x[f.kind] ?? "")) : undefined;
         return { ...x, id, name, ...(f.kind ? { kind } : {}), search: typeof x.search === "string" && f.id === "id" ? x.search : fold(`${name} ${id}`) };
       });
     byFields.set(key, entries);
@@ -108,7 +129,7 @@ function entriesOf(list, r) {
   return entries;
 }
 
-/** The parsed register files of the computer by their text, so a search does not parse the file again. @type {Map<string, any[]>} */
+/** The parsed register files of the computer by their text and register shape, so a search does not parse the file again. @type {Map<string, any[]>} */
 const parsedLocal = new Map();
 
 /** The list of the register file of the computer, or null while none is open. @param {RegisterSource} r */
@@ -116,11 +137,12 @@ function localList(r) {
   if (!r.local) return null;
   const text = localText(r.local);
   if (text === null) return null;
-  let list = parsedLocal.get(text);
+  const cacheKey = `${JSON.stringify({ ...fieldsOf(r), ci: !!r.kinds?.caseInsensitive, kinds: r.kinds?.values.map((v) => v.value) ?? null })}\0${text}`;
+  let list = parsedLocal.get(cacheKey);
   if (!list) {
     list = parseRegisterFile(text, r).list;
     parsedLocal.clear();
-    parsedLocal.set(text, list);
+    parsedLocal.set(cacheKey, list);
   }
   return list;
 }
@@ -208,7 +230,9 @@ export async function searchRegister(r, query, ignore = []) {
  * @returns {Promise<RegisterPerson | null>}
  */
 export async function registerEntry(r, id, kind) {
-  return (await registerEntries(r)).find((p) => p.id === id && (kind === undefined || p.kind === undefined || p.kind === kind)) ?? null;
+  const src = sourceOf(r);
+  const wanted = canonicalKind(src, kind);
+  return (await registerEntries(src)).find((p) => p.id === id && (wanted === undefined || p.kind === undefined || p.kind === wanted)) ?? null;
 }
 
 /** The query without ignored words, for handing on to another search. */
@@ -311,8 +335,10 @@ export function parseRegisterFile(text, r) {
   for (const [i, x] of list.entries()) {
     const id = x?.[f.id];
     if (!x || typeof x !== "object" || typeof id !== "string" || !id || typeof x[f.name] !== "string") throw new Error(t("register.badEntry", { number: i + 1, id: f.id, name: f.name }));
-    if (kinds && !kinds.has(x[f.kind])) throw new Error(t("register.badKind", { number: i + 1, kind: String(x[f.kind] ?? ""), field: f.kind }));
-    const key = entryKey(kinds ? x[f.kind] : "", id);
+    const rawKind = kinds ? x[f.kind] : "";
+    const kind = kinds && typeof rawKind === "string" ? canonicalKind(r, rawKind) : rawKind;
+    if (kinds && !kinds.has(kind)) throw new Error(t("register.badKind", { number: i + 1, kind: String(rawKind ?? ""), field: f.kind }));
+    const key = entryKey(kinds ? kind : "", id);
     if (seen.has(key)) throw new Error(t("register.twice", { id }));
     seen.add(key);
   }
@@ -340,9 +366,9 @@ export function newEntryProblem(r, values, entries) {
   if (!values[f.id]) return t("register.fieldRequired", { label: f.id });
   // A reference holds its pointers apart by white space, so an identifier with a space could never be named.
   if (/\s/.test(values[f.id])) return t("register.idSpace", { id: values[f.id] });
-  if (r.kinds && !r.kinds.values.some((v) => v.value === values[f.kind])) return t("register.fieldRequired", { label: f.kind });
-  const kind = r.kinds ? values[f.kind] : undefined;
-  if (entries.some((e) => e.id === values[f.id] && (kind === undefined || e.kind === kind))) return t("register.exists", { id: values[f.id] });
+  const kind = r.kinds ? canonicalKind(r, values[f.kind]) : undefined;
+  if (r.kinds && !r.kinds.values.some((v) => v.value === kind)) return t("register.fieldRequired", { label: f.kind });
+  if (entries.some((e) => e.id === values[f.id] && (kind === undefined || canonicalKind(r, e.kind) === kind))) return t("register.exists", { id: values[f.id] });
   return "";
 }
 
@@ -450,13 +476,193 @@ export function withEntry(r, text, values) {
   // Every field of the form in its order, an optional one left empty as "", so each new entry has the fields of the others.
   /** @type {Record<string, string>} */
   const raw = {};
-  for (const field of r.newEntry ?? []) raw[field.field] = values[field.field] ?? "";
+  for (const field of r.newEntry ?? []) {
+    const value = values[field.field] ?? "";
+    raw[field.field] = r.kinds && field.field === r.kinds.field ? (canonicalKind(r, value) ?? value) : value;
+  }
   const next = insertEntry(text, raw);
   // The new text must hold the list as it was with the entry after it, and nothing else.
   const read = listOf(JSON.parse(next));
   if (!read || JSON.stringify(read) !== JSON.stringify([...list, raw]) || JSON.stringify({ ...JSON.parse(next), entries: 0, persons: 0 }) !== JSON.stringify({ ...JSON.parse(text), entries: 0, persons: 0 })) throw new Error(t("register.notInserted"));
   const entry = entriesOf([raw], r)[0];
   return { text: next, entry };
+}
+
+/** Advances past JSON whitespace starting at `i`. @param {string} text @param {number} i */
+function skipWs(text, i) {
+  while (i < text.length && (text[i] === " " || text[i] === "\t" || text[i] === "\r" || text[i] === "\n")) i++;
+  return i;
+}
+
+/** Advances past a JSON string starting at its opening quote `i`, returning the index after the closing quote, or -1. @param {string} text @param {number} i */
+function skipString(text, i) {
+  let j = i + 1;
+  while (j < text.length) {
+    if (text[j] === "\\") j += 2;
+    else if (text[j] === '"') return j + 1;
+    else j++;
+  }
+  return -1;
+}
+
+/** Advances past any valid JSON value starting at `i`, returning the index after it, or -1. @param {string} text @param {number} i */
+function skipValue(text, i) {
+  i = skipWs(text, i);
+  if (i >= text.length) return -1;
+  const c = text[i];
+  if (c === '"') return skipString(text, i);
+  if (c === "{") {
+    i = skipWs(text, i + 1);
+    if (text[i] === "}") return i + 1;
+    while (i < text.length) {
+      if (text[i] !== '"') return -1;
+      i = skipString(text, i);
+      if (i < 0) return -1;
+      i = skipWs(text, i);
+      if (text[i] !== ":") return -1;
+      i = skipValue(text, i + 1);
+      if (i < 0) return -1;
+      i = skipWs(text, i);
+      if (text[i] === "}") return i + 1;
+      if (text[i] !== ",") return -1;
+      i = skipWs(text, i + 1);
+    }
+    return -1;
+  }
+  if (c === "[") {
+    i = skipWs(text, i + 1);
+    if (text[i] === "]") return i + 1;
+    while (i < text.length) {
+      i = skipValue(text, i);
+      if (i < 0) return -1;
+      i = skipWs(text, i);
+      if (text[i] === "]") return i + 1;
+      if (text[i] !== ",") return -1;
+      i = skipWs(text, i + 1);
+    }
+    return -1;
+  }
+  let j = i;
+  while (j < text.length && !/[\s,}\]]/.test(text[j])) j++;
+  return j > i ? j : -1;
+}
+
+/**
+ * Finds the raw JSON string token span `[from, to)` (including quotes) of
+ * direct property `fieldName` on element `targetIndex` of top-level array
+ * `listKey`, or null.
+ * @param {string} text @param {string} listKey @param {number} targetIndex @param {string} fieldName
+ * @returns {{ from: number, to: number } | null}
+ */
+function fieldValueSpan(text, listKey, targetIndex, fieldName) {
+  let i = skipWs(text, 0);
+  if (text[i] !== "{") return null;
+  i = skipWs(text, i + 1);
+  let listStart = -1;
+  while (i < text.length && text[i] !== "}") {
+    if (text[i] !== '"') return null;
+    const keyEnd = skipString(text, i);
+    if (keyEnd < 0) return null;
+    const key = JSON.parse(text.slice(i, keyEnd));
+    i = skipWs(text, keyEnd);
+    if (text[i] !== ":") return null;
+    const valStart = skipWs(text, i + 1);
+    const valEnd = skipValue(text, valStart);
+    if (valEnd < 0) return null;
+    if (key === listKey && text[valStart] === "[") listStart = valStart;
+    i = skipWs(text, valEnd);
+    if (text[i] === ",") i = skipWs(text, i + 1);
+    else if (text[i] !== "}") return null;
+  }
+  if (listStart < 0) return null;
+  i = skipWs(text, listStart + 1);
+  let idx = 0;
+  let entryStart = -1;
+  while (i < text.length && text[i] !== "]") {
+    const valStart = i;
+    const valEnd = skipValue(text, valStart);
+    if (valEnd < 0) return null;
+    if (idx === targetIndex) {
+      entryStart = valStart;
+      break;
+    }
+    idx++;
+    i = skipWs(text, valEnd);
+    if (text[i] === ",") i = skipWs(text, i + 1);
+    else if (text[i] !== "]") return null;
+  }
+  if (entryStart < 0 || text[entryStart] !== "{") return null;
+  i = skipWs(text, entryStart + 1);
+  /** @type {{ from: number, to: number } | null} */
+  let found = null;
+  while (i < text.length && text[i] !== "}") {
+    if (text[i] !== '"') return null;
+    const keyEnd = skipString(text, i);
+    if (keyEnd < 0) return null;
+    const key = JSON.parse(text.slice(i, keyEnd));
+    i = skipWs(text, keyEnd);
+    if (text[i] !== ":") return null;
+    const valStart = skipWs(text, i + 1);
+    const valEnd = skipValue(text, valStart);
+    if (valEnd < 0) return null;
+    if (key === fieldName && text[valStart] === '"') found = { from: valStart, to: valEnd };
+    i = skipWs(text, valEnd);
+    if (text[i] === ",") i = skipWs(text, i + 1);
+    else if (text[i] !== "}") return null;
+  }
+  return found;
+}
+
+/**
+ * Replaces only the name/label JSON string token of the entry matching `(kind, id)`
+ * in a raw register JSON file, preserving indentation, line endings, key order,
+ * all other fields and all untouched bytes. Read back and verified against the
+ * parsed structure before returning.
+ * @param {string} text @param {RegisterSource} r @param {string | undefined} kind @param {string} id @param {string} nextName
+ * @returns {{ text: string, entry: RegisterPerson }}
+ * @throws {Error} with the reason the entry could not be updated
+ */
+export function updateEntry(text, r, kind, id, nextName) {
+  const f = fieldsOf(r);
+  const nameSpec = r.newEntry?.find((x) => x.field === f.name);
+  const nameLabel = nameSpec?.label ?? f.name;
+  if (typeof nextName !== "string" || !nextName.trim()) throw new Error(t("register.fieldRequired", { label: nameLabel }));
+  if (nextName !== nextName.trim()) throw new Error(t("register.fieldSpace", { label: nameLabel }));
+  if (nameSpec?.pattern && !new RegExp(`^(?:${nameSpec.pattern})$`, "u").test(nextName)) throw new Error(t("register.fieldPattern", { label: nameLabel, value: nextName }));
+  const { json, list } = parseRegisterFile(text, r);
+  const wantedKind = r.kinds ? canonicalKind(r, kind) : undefined;
+  const index = list.findIndex((x) => String(x[f.id] ?? "") === id && (!r.kinds || canonicalKind(r, String(x[f.kind] ?? "")) === wantedKind));
+  if (index < 0) throw new Error(t("register.notFound", { id }));
+  if (list[index][f.name] === nextName) return { text, entry: entriesOf([list[index]], r)[0] };
+  const listKey = Array.isArray(json?.persons) ? "persons" : "entries";
+  const span = fieldValueSpan(text, listKey, index, f.name);
+  if (!span) throw new Error(t("register.notUpdated"));
+  const next = text.slice(0, span.from) + JSON.stringify(nextName) + text.slice(span.to);
+  const nextJson = JSON.parse(next);
+  const read = listOf(nextJson);
+  const expectedList = list.map((item, i) => (i === index ? { ...item, [f.name]: nextName } : item));
+  if (!read || JSON.stringify(read) !== JSON.stringify(expectedList) || JSON.stringify({ ...nextJson, entries: 0, persons: 0 }) !== JSON.stringify({ ...json, entries: 0, persons: 0 })) {
+    throw new Error(t("register.notUpdated"));
+  }
+  return { text: next, entry: entriesOf([read[index]], r)[0] };
+}
+
+/**
+ * Updates the name of an existing entry in an open local register file and hands
+ * the byte-preserving updated text to the writer for the next guarded save.
+ * @param {RegisterSource} r @param {string | undefined} kind @param {string} id @param {string} nextName
+ * @param {(name: string, text: string) => void} [write]
+ * @returns {{ text: string, entry: RegisterPerson }}
+ */
+export function editLocalEntry(r, kind, id, nextName, write) {
+  if (!r.local) throw new Error(t("data.notOpen", { name: "" }));
+  const text = localText(r.local);
+  if (text === null) throw new Error(t("data.notOpen", { name: r.local }));
+  const writer = write ?? writeLocalText;
+  if (!writer) throw new Error(t("data.notOpen", { name: r.local }));
+  const updated = updateEntry(text, r, kind, id, nextName);
+  if (updated.text !== text) writer(r.local, updated.text);
+  return updated;
 }
 
 /**
@@ -526,11 +732,16 @@ export function referencesIn(text, r, forms) {
     };
     /** @type {string[]} */
     const keys = [];
+    const matchesFixed = (/** @type {string} */ n, /** @type {string} */ v) => {
+      const actual = value(n);
+      if (actual === null) return false;
+      return n === r.kinds?.attribute ? canonicalKind(r, actual) === canonicalKind(r, v) : actual === v;
+    };
     for (const form of forms) {
-      if (form.element !== token.name || Object.entries(form.fixed).some(([n, v]) => value(n) !== v)) continue;
+      if (form.element !== token.name || Object.entries(form.fixed).some(([n, v]) => !matchesFixed(n, v))) continue;
       const pointers = value(form.attribute);
       if (pointers === null) continue;
-      const kind = r.kinds ? (value(r.kinds.attribute) ?? form.fixed[r.kinds.attribute] ?? "") : undefined;
+      const kind = r.kinds ? canonicalKind(r, value(r.kinds.attribute) ?? form.fixed[r.kinds.attribute] ?? "") : undefined;
       for (const ref of pointers.split(/\s+/).filter(Boolean)) {
         const id = idOfRef(r, ref);
         const key = id ? entryKey(kind, id) : "";

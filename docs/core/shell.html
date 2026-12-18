@@ -129,6 +129,9 @@
           <input id="goto-input" type="search" list="goto-list" autocomplete="off" spellcheck="false">
           <datalist id="goto-list"></datalist>
         </form>
+        <form id="word-field" class="word-field" hidden>
+          <input id="word-field-input" type="text" autocomplete="off" spellcheck="false" disabled>
+        </form>
         <span class="toolbar-gap"></span>
         <button id="diff-button" class="word-button" type="button" aria-haspopup="dialog" aria-label="{{changes.sinceOpening}}" data-tip="{{changes.tip}}">
           <svg class="icon" aria-hidden="true"><use href="#i-diff"/></svg><span>{{changes.button}}</span>

@@ -1,0 +1,182 @@
+// Pure logic and editor integration for the toolbar word-attribute editor
+// (js/wordfield.js): reading the active word at the caret or selection,
+// planning minimal quote-preserving point changes, removing cleared attributes,
+// refusing forbidden XML characters, and applying in one undo step.
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { EditorSelection, EditorState, history, historyKeymap } from "../../docs/core/vendor/codemirror/codemirror.js";
+import { APP_EDIT, sameLineBreaks } from "../../docs/core/js/editor.js";
+import { withDefaults } from "../../docs/core/js/edition-check.js";
+import { textView } from "../../docs/core/js/textview.js";
+import { planWordAttributeEdit, readWordAttribute } from "../../docs/core/js/wordfield.js";
+import { wellFormed } from "./parsers.mjs";
+
+const DOC = `<TEI xmlns="http://www.tei-c.org/ns/1.0">
+  <teiHeader><fileDesc><titleStmt><title>Probe</title></titleStmt></fileDesc></teiHeader>
+  <text><body>
+    <p><!-- <w lemma="fake">fake</w> -->
+      <w xml:id="w1" lemma="gehen" pos="V">ging</w>
+      <w xml:id="w2" lemma='a&amp;b'>a&amp;b</w>
+      <w xml:id="w3">ohne</w><pc>,</pc>
+      <w xml:id="w4">del<w lemma="de"/><w lemma="el"/></w>
+    </p>
+  </body></text>
+</TEI>
+`;
+
+const CFG = { element: "w", attribute: "lemma", punctuation: "pc" };
+
+/** Applies a single Change to a string. @param {string} text @param {{ from: number, to: number, insert: string }} change */
+const apply = (text, change) => text.slice(0, change.from) + change.insert + text.slice(change.to);
+
+test("readWordAttribute locates the active word from caret inside text, at start tag, inside tags, or over a single selected word", () => {
+  const ging = DOC.indexOf(">ging<") + 1;
+  const w1From = DOC.indexOf('<w xml:id="w1"');
+  const w1To = DOC.indexOf("</w>", ging) + 4;
+
+  // Inside word text
+  const mid = readWordAttribute(DOC, ging + 2, ging + 2, CFG);
+  assert.equal(mid?.from, w1From);
+  assert.equal(mid?.value, "gehen");
+  assert.equal(mid?.present, true);
+  assert.equal(mid?.word, "ging");
+
+  // Right before start tag (where text view rests caret before a word)
+  assert.equal(readWordAttribute(DOC, w1From, w1From, CFG)?.value, "gehen");
+
+  // Inside start tag (XML view)
+  assert.equal(readWordAttribute(DOC, w1From + 5, w1From + 5, CFG)?.value, "gehen");
+
+  // Single selected word element [w1From, w1To]
+  assert.equal(readWordAttribute(DOC, w1From, w1To, CFG)?.value, "gehen");
+  // Reversed selection [w1To, w1From]
+  assert.equal(readWordAttribute(DOC, w1To, w1From, CFG)?.value, "gehen");
+
+  // Single quotes and entity references decoded
+  const ab = DOC.indexOf(">a&amp;b<") + 1;
+  assert.equal(readWordAttribute(DOC, ab, ab, CFG)?.value, "a&b");
+
+  // Word without the attribute
+  const ohne = DOC.indexOf(">ohne<") + 1;
+  const absent = readWordAttribute(DOC, ohne, ohne, CFG);
+  assert.equal(absent?.value, "");
+  assert.equal(absent?.present, false);
+
+  // Empty contraction part selected exactly
+  const deFrom = DOC.indexOf('<w lemma="de"/>');
+  const deTo = deFrom + '<w lemma="de"/>'.length;
+  const part = readWordAttribute(DOC, deFrom, deTo, CFG);
+  assert.equal(part?.from, deFrom);
+  assert.equal(part?.value, "de");
+  assert.equal(part?.present, true);
+});
+
+test("readWordAttribute returns null outside words, on punctuation, across multiple words, in comments, or after unreadable markup", () => {
+  // Comment containing a fake <w>
+  const fake = DOC.indexOf(">fake<") + 1;
+  assert.equal(readWordAttribute(DOC, fake, fake, CFG), null);
+
+  // Punctuation <pc>,</pc>
+  const comma = DOC.indexOf(">,<") + 1;
+  assert.equal(readWordAttribute(DOC, comma, comma, CFG), null);
+
+  // Selection spanning two words
+  const ging = DOC.indexOf(">ging<") + 1;
+  const ab = DOC.indexOf(">a&amp;b<") + 1;
+  assert.equal(readWordAttribute(DOC, ging, ab + 2, CFG), null);
+
+  // Outside any word (in header)
+  const title = DOC.indexOf("Probe");
+  assert.equal(readWordAttribute(DOC, title, title, CFG), null);
+
+  // Unreadable markup before caret
+  const broken = '<TEI><text><body><p><bad attr="unclosed><w lemma="x">x</w></p></body></text></TEI>';
+  const x = broken.indexOf(">x<") + 1;
+  assert.equal(readWordAttribute(broken, x, x, CFG), null);
+});
+
+test("planWordAttributeEdit updates, adds, removes, preserves quotes and leaves unchanged values byte-identical", () => {
+  const w1 = DOC.indexOf('<w xml:id="w1"');
+  const w2 = DOC.indexOf('<w xml:id="w2"');
+  const w3 = DOC.indexOf('<w xml:id="w3"');
+
+  // Update existing double-quoted attribute
+  const upd = planWordAttributeEdit(DOC, w1, "lemma", "  laufen  ");
+  assert.equal(upd.reason, "");
+  assert.equal(upd.removed, false);
+  assert.ok(upd.change);
+  const afterUpd = apply(DOC, upd.change);
+  assert.equal(afterUpd, DOC.replace('lemma="gehen"', 'lemma="laufen"'));
+  assert.ok(wellFormed(afterUpd));
+
+  // Update existing single-quoted attribute, escaping & and '
+  const updSingle = planWordAttributeEdit(DOC, w2, "lemma", "x'&<y");
+  assert.equal(updSingle.reason, "");
+  assert.ok(updSingle.change);
+  const afterSingle = apply(DOC, updSingle.change);
+  assert.equal(afterSingle, DOC.replace("lemma='a&amp;b'", "lemma='x&apos;&amp;&lt;y'"));
+  assert.ok(wellFormed(afterSingle));
+
+  // Unchanged decoded value produces no edit (preserves existing entity encoding)
+  const same = planWordAttributeEdit(DOC, w2, "lemma", "a&b");
+  assert.equal(same.change, null);
+  assert.equal(same.reason, "");
+  assert.equal(same.removed, false);
+
+  // Add absent attribute
+  const add = planWordAttributeEdit(DOC, w3, "lemma", "ohne");
+  assert.equal(add.reason, "");
+  assert.equal(add.removed, false);
+  assert.ok(add.change);
+  const afterAdd = apply(DOC, add.change);
+  assert.equal(afterAdd, DOC.replace('<w xml:id="w3">ohne</w>', '<w xml:id="w3" lemma="ohne">ohne</w>'));
+  assert.ok(wellFormed(afterAdd));
+
+  // Remove existing attribute when cleared (or whitespace-only)
+  const rem = planWordAttributeEdit(DOC, w1, "lemma", "   ");
+  assert.equal(rem.reason, "");
+  assert.equal(rem.removed, true);
+  assert.ok(rem.change);
+  const afterRem = apply(DOC, rem.change);
+  assert.equal(afterRem, DOC.replace('<w xml:id="w1" lemma="gehen" pos="V">', '<w xml:id="w1" pos="V">'));
+  assert.ok(wellFormed(afterRem));
+
+  // Clearing an already-absent attribute is a no-op
+  const remNone = planWordAttributeEdit(DOC, w3, "lemma", "");
+  assert.equal(remNone.change, null);
+  assert.equal(remNone.removed, false);
+  assert.equal(remNone.reason, "");
+});
+
+test("planWordAttributeEdit refuses XML 1.0 forbidden characters and unreadable tags", () => {
+  const w1 = DOC.indexOf('<w xml:id="w1"');
+  for (const bad of ["a\u0000b", "a\u0007b", "a\uD800b"]) {
+    const plan = planWordAttributeEdit(DOC, w1, "lemma", bad);
+    assert.equal(plan.change, null);
+    assert.ok(plan.reason.length > 0);
+  }
+  const badTag = planWordAttributeEdit(DOC, DOC.indexOf("ging"), "lemma", "x");
+  assert.equal(badTag.change, null);
+  assert.ok(badTag.reason.length > 0);
+});
+
+test("applying a planned wordfield edit through the text view passes as one undo step and keeps the caret in the word", () => {
+  const slots = withDefaults({ name: "Test", words: { element: "w", punctuation: "pc", readings: ["lemma"] } });
+  const tv = textView({ ...slots.textView, words: slots.words }, { openWork: () => [], onRefuse: () => {}, onPage: () => {}, onMarkKey: () => {} }, "flow");
+  const ging = DOC.indexOf(">ging<") + 2;
+  const state = EditorState.create({ doc: DOC, selection: EditorSelection.cursor(ging), extensions: [sameLineBreaks, history(), tv.extension] });
+  const active = readWordAttribute(state.doc.toString(), ging, ging, CFG);
+  assert.ok(active);
+  const plan = planWordAttributeEdit(state.doc.toString(), active.from, "lemma", "schreiten");
+  assert.ok(plan.change);
+  const updated = state.update({ changes: plan.change, userEvent: APP_EDIT }).state;
+  assert.equal(updated.sliceDoc(), DOC.replace('lemma="gehen"', 'lemma="schreiten"'));
+  // Caret remains between "g" and "ing" in "ging"
+  assert.equal(updated.sliceDoc(updated.selection.main.head, updated.selection.main.head + 3), "ing");
+  // One undo restores exact starting bytes
+  const UNDO = /** @type {(view: any) => boolean} */ (historyKeymap.find((b) => b.key === "Mod-z")?.run);
+  let undone = updated;
+  UNDO({ state: updated, dispatch: (/** @type {any} */ tr) => { undone = tr.state; } });
+  assert.equal(undone.sliceDoc(), DOC);
+});

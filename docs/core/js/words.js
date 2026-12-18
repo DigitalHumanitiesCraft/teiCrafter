@@ -14,10 +14,11 @@ import { t } from "./labels.js";
 
 /**
  * @typedef {{
- *   element: string, punctuation?: string, readings?: string[], firstChild?: string[],
+ *   element: string, punctuation?: string, readings?: string[], splitReset?: string[], firstChild?: string[],
  *   keep?: string[], join?: boolean,
  *   newId?: (context: { id: string, lineBreak: Record<string, string> | null, ids: string[], text: string, reserved: Reserved | null }) => string | null | false,
- *   breakInside?: { attribute: string, value: string },
+ *   breakInside?: boolean | { attribute: string, value: string },
+ *   field?: { attribute: string, label: string },
  *   reserved?: { file: string, path: string[] },
  * }} WordsConfig the slot words of the edition
  * @typedef {Readonly<Record<string, number | readonly number[]>>} Reserved
@@ -389,21 +390,27 @@ export function split(model, at, separator, tokensOf, reserved = { value: null, 
   const second = readingOfSource(secondSource, config, tokensOf) ?? "";
   if (!first || !second) return { refused: t("words.edge") };
   const readings = config.readings ?? [];
-  // A reading that differs from the word cannot be divided with it, so the person decides it first.
+  const splitReset = config.splitReset ?? [];
+  // A reading that differs from the word cannot be divided with it, unless splitReset resets it to each part's text.
   const whole = elementText(text, model.tokens, u.start, u.end, config).reading;
-  const apart = attrs.find((a) => readings.includes(a.name) && a.value !== whole);
+  const apart = attrs.find((a) => readings.includes(a.name) && !splitReset.includes(a.name) && a.value !== whole);
   if (apart) return { refused: t("words.splitApart", { word: quoted(model, u), name: apart.name, value: apart.value }) };
   const id = attrs.find((a) => a.name === "xml:id");
   const newId = id && config.newId ? config.newId({ id: id.value, lineBreak: lineBreakBefore(model, at), ids: idsOf(text, tokensOf), text, reserved: reserved.value }) : null;
   if (newId === false) return { refused: [t("words.noFreeId", { word: quoted(model, u) }), reserved.value ? "" : reserved.why].filter(Boolean).join(" ") };
   const kept = attrs.flatMap((a) => {
-    if (readings.includes(a.name)) return [` ${a.name}=${a.quote}${escapeAttribute(second, a.quote)}${a.quote}`];
+    if (readings.includes(a.name) || splitReset.includes(a.name)) return [` ${a.name}=${a.quote}${escapeAttribute(second, a.quote)}${a.quote}`];
     if (a.name === "xml:id") return newId ? [` ${a.name}=${a.quote}${escapeAttribute(newId, a.quote)}${a.quote}`] : [];
     return [` ${text.slice(a.nameFrom, a.valueTo + 1)}`];
   });
+  const firstChanges = attrs.flatMap((a) => {
+    if (splitReset.includes(a.name)) return a.value !== first ? [{ from: a.valueFrom, to: a.valueTo, insert: escapeAttribute(first, a.quote) }] : [];
+    if (readings.includes(a.name) && a.value === whole && first !== whole) return [{ from: a.valueFrom, to: a.valueTo, insert: escapeAttribute(first, a.quote) }];
+    return [];
+  });
   const element = text.slice(u.from + 1, u.from + 1 + model.tokens[u.start].name.length);
   const insert = `</${element}>${separator}<${element}${kept.join("")}>`;
-  return { changes: [{ from: at, to: at, insert }, ...inStep(model, u, [{ from: at, to: u.endFrom, insert: "" }], tokensOf)], caret: at };
+  return { changes: [{ from: at, to: at, insert }, ...firstChanges], caret: at };
 }
 
 /**
@@ -451,13 +458,14 @@ export function join(model, unit, back, tokensOf) {
   const bAttrs = attributesAt(text, b.from);
   if (!aAttrs || !bAttrs) return { refused: t("words.unreadable", { word: quoted(model, aAttrs ? b : a) }) };
   const readings = config.readings ?? [];
-  const lost = readings.filter((r) => !aAttrs.some((x) => x.name === r) && bAttrs.some((x) => x.name === r));
+  const joinedAttrs = [...new Set([...readings, ...(config.splitReset ?? [])])];
+  const lost = joinedAttrs.filter((r) => !aAttrs.some((x) => x.name === r) && bAttrs.some((x) => x.name === r));
   if (lost.length) return refuse(t("words.whyLost", { b: quoted(model, b), names: lost.join(", ") }));
   // The identifier of the second word goes with it, so a word the document points to stays.
   const bId = bAttrs.find((x) => x.name === "xml:id")?.value;
   if (bId && pointedTo(model, bId)) return refuse(t("words.whyPointed", { b: quoted(model, b), id: bId }));
   // Any other attribute of the second word would be lost unless the first carries the same value.
-  const unshared = bAttrs.find((y) => y.name !== "xml:id" && !readings.includes(y.name) && aAttrs.find((x) => x.name === y.name)?.value !== y.value);
+  const unshared = bAttrs.find((y) => y.name !== "xml:id" && !joinedAttrs.includes(y.name) && aAttrs.find((x) => x.name === y.name)?.value !== y.value);
   if (unshared) return refuse(t("words.whyAttribute", { b: quoted(model, b), name: unshared.name, value: unshared.value }));
   const aReading = elementText(text, tokens, a.start, a.end, config).reading;
   const bReading = elementText(text, tokens, b.start, b.end, config).reading;
@@ -465,7 +473,7 @@ export function join(model, unit, back, tokensOf) {
   /** @type {Change[]} */
   const changes = [{ from: a.endFrom, to: b.startTo, insert: between }];
   for (const x of aAttrs) {
-    if (!readings.includes(x.name)) continue;
+    if (!joinedAttrs.includes(x.name)) continue;
     const own = bAttrs.find((y) => y.name === x.name)?.value ?? bReading;
     // In step on both sides the reading is the joined text, which a line break inside the word does not split.
     const value = x.value === aReading && own === bReading ? joined : x.value + own;

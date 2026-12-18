@@ -278,6 +278,28 @@
     & li + li { border-block-start: 1px solid var(--line); }
   }
   .register-heading { padding-block: var(--space-2) var(--space-1); font-size: 0.85rem; font-weight: 600; color: var(--muted); }
+  .register-row {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: var(--space-1);
+  }
+  .register-edit {
+    padding: var(--space-1) var(--space-2);
+    font-size: 0.8rem;
+    color: var(--muted);
+    opacity: 0;
+    transition: opacity 0.12s ease;
+  }
+  .register-row:hover .register-edit,
+  .register-row:focus-within .register-edit,
+  .register-edit:focus-visible { opacity: 1; }
+  @media (hover: none) { .register-edit { opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { .register-edit { transition: none; } }
+  .register-editing { display: block; padding-block: var(--space-2); }
+  .register-edit-form { display: grid; gap: var(--space-1); padding-inline-start: var(--space-2); border-inline-start: 2px solid var(--line); }
+  .register-edit-field { display: block; & input { inline-size: 100%; } }
+  .register-edit-actions { gap: var(--space-2); }
   /* Name, then kind and identifier, with the number of references at the end of the line. */
   .register-entry {
     display: grid;
@@ -477,7 +499,8 @@
   .iiif-field { flex: 1 1 12rem; display: flex; }
   .iiif-field input { background: var(--surface); }
   /* The field that goes to a passage by its identifier stays narrow in the toolbar. */
-  .goto input {
+  .goto input,
+  .word-field input {
     inline-size: 9rem;
     min-block-size: 2.25rem;
     padding-inline: var(--space-2);

@@ -38,6 +38,7 @@ import { acceptanceScope } from "./scope.js";
 import { schemaReader } from "./schema.js";
 import { createSettings } from "./settings.js";
 import { createShortcuts } from "./shortcuts.js";
+import { createWordField } from "./wordfield.js";
 import { escapeText } from "./lib/escape.js";
 import { scan } from "./lib/xmlscan.js";
 import { createWorkerClient } from "./lib/worker-client.js";
@@ -275,7 +276,7 @@ const textViewConfig = {
 /** @type {import("./menu.js").PassageRules} */
 const passageRules = {
   only: edition.passages?.elements ?? null,
-  blocks: [...edition.textView.blocks, ...(edition.textView.cells ?? []), edition.textView.pageBreak, edition.textView.columnBreak].filter(Boolean),
+  blocks: [...edition.textView.blocks, ...(edition.textView.root === (edition.textView.container ?? "text") ? ["front", "body", "back"] : []), ...(edition.textView.cells ?? []), edition.textView.pageBreak, edition.textView.columnBreak].filter(Boolean),
   lineBreak: edition.textView.lineBreak,
   root: { name: edition.textView.root, shown: (s) => shownPart(s, textViewConfig) },
 };
@@ -288,10 +289,16 @@ const commands = [
   { key: "Mod-.", run: () => menu.open(true), label: t("keys.menu") },
 ];
 
+/** The dialog of the stand-off apparatus where the edition names one, set once the text view is known; its findings join those of the files. @type {ReturnType<typeof createApparatusDialog> | null} */
+let apparatus = null;
+/** Optional toolbar field editing one attribute of the active word. @type {ReturnType<typeof createWordField> | null} */
+let wordField = null;
+
 const editor = createEditor($("editor"), {
   elements: elementSuggestions(registry.actions, edition.elements),
   completeEndTags: edition.xmlView.completeEndTags,
   fold: edition.xmlView.fold,
+  foldExtraTargets: edition.apparatus ? (state, pos) => apparatus?.coveringAnchors(state, pos) ?? [] : undefined,
   onFoldRefuse: (message) => report("", message),
   // The reading version offers no command of the editor and no edit: no keyboard opens and no caret writes.
   keys: reading ? [] : commands,
@@ -323,6 +330,7 @@ const editor = createEditor($("editor"), {
     viewer.show(pageAtOffset(before, before.length));
     facsimile.caretMoved();
     menu.hideWithoutSelection();
+    wordField?.sync();
   },
   onPointerSelect: () => reading || menu.open(false),
   onZoom(percent) {
@@ -402,8 +410,6 @@ function showMeta() {
 const scope = acceptanceScope(edition.acceptance);
 /** The stored state of a text the worker read as well-formed: revisionDesc/@status as it read it, or per division as the scanner reads it. @param {string} text @param {{ status: string }} facts */
 const storedStatus = (text, facts) => (scope.divided(text) ? scope.status(text) : facts.status);
-/** The dialog of the stand-off apparatus where the edition names one, set once the text view is known; its findings join those of the files. @type {ReturnType<typeof createApparatusDialog> | null} */
-let apparatus = null;
 
 const checks = createChecks({
   editor,
@@ -522,6 +528,8 @@ const registerPanel = createRegisterPanel({
         open: openRegisterFile,
         edited: (name) => files.dataEdited(name),
         isOpen: (name) => files.dataText(name) !== null,
+        text: (name) => files.dataText(name),
+        write: (name, text) => files.setData(name, text),
       },
   prefs,
 });
@@ -1136,6 +1144,7 @@ function documentOpened(notice, level) {
   document.getElementById("boot-loading")?.remove();
   checks.opening(notice, level);
   registerPanel.refresh();
+  wordField?.sync();
   delete document.body.dataset.empty;
   $("start").hidden = true;
   review.reset();
@@ -1222,6 +1231,7 @@ $("start-new").addEventListener("click", () => newDocument?.start(null));
 createShortcuts({ commands, actions: () => registry.actions });
 // Going to a passage by its identifier, where the edition names the element and attribute that identify one.
 if (edition.goTo) createGoTo({ editor, slot: edition.goTo, opened: () => opened, report });
+if (edition.words?.field) wordField = createWordField({ editor, slot: edition.words, opened: () => opened, report, reading });
 $("zoom-in").addEventListener("click", () => editor.zoomBy(1));
 $("zoom-out").addEventListener("click", () => editor.zoomBy(-1));
 $("zoom-reset").addEventListener("click", () => editor.zoomBy(0));

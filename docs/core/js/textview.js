@@ -28,6 +28,17 @@ import { readAttribute, readTag, referenceEnd, scan } from "./lib/xmlscan.js";
 import { list, t } from "./labels.js";
 import { join as joinWords, joins, lineBreakPlace, remove as removeWords, settle, split as splitWord, unitAt, wordModel } from "./words.js";
 
+/** The structural parts of TEI <text>, treated as blocks and never as marks when the text view shows the container. */
+const SECTIONS = ["front", "body", "back"];
+/** Whether an element is a structural part (front, body, back) of the shown container. @param {TextViewConfig} config @param {string} name */
+const isSection = (config, name) => config.root === (config.container ?? "text") && SECTIONS.includes(name);
+/** Whether an element stands as a block of the text view, including front, body and back when root is the container. @param {TextViewConfig} config @param {string} name */
+const isBlock = (config, name) => config.blocks.includes(name) || isSection(config, name);
+/** The block elements for the word model, including cells and any structural parts of the shown container. @param {TextViewConfig} config */
+const wordBlocks = (config) => [...config.blocks, ...(config.cells ?? []), ...(config.root === (config.container ?? "text") ? SECTIONS : [])];
+/** The line break element inside a word: bare where breakInside is true, else with its configured attribute. @param {string} element @param {true | { attribute: string, value: string }} inside */
+const insideBreak = (element, inside) => (typeof inside === "object" ? element.replace(/\/?>/, (end) => ` ${inside.attribute}="${escapeAttribute(inside.value, '"')}"${end}`) : element);
+
 /**
  * Whether an element is drawn as a mark. With `otherMarks` an element the
  * configuration names neither as a mark nor as structure is one as well, as
@@ -35,7 +46,7 @@ import { join as joinWords, joins, lineBreakPlace, remove as removeWords, settle
  * @param {TextViewConfig} config @param {string} name
  */
 export const isMark = (config, name) =>
-  config.marks && !config.otherMarks ? Object.hasOwn(config.marks, name) : name !== config.lineBreak && !isDivider(config, name) && !config.blocks.includes(name) && !isCell(config, name) && name !== config.root && !isWordElement(config, name);
+  config.marks && !config.otherMarks ? Object.hasOwn(config.marks, name) : name !== config.lineBreak && !isDivider(config, name) && !isBlock(config, name) && !isCell(config, name) && name !== config.root && !isWordElement(config, name);
 /** Whether an element is the word or punctuation element of the word model, which the view draws as text and never as a mark. @param {TextViewConfig} config @param {string} name */
 const isWordElement = (config, name) => !!config.words && (name === config.words.element || name === config.words.punctuation);
 /** Whether an element is a page or column break, drawn as a divider on a line of its own. @param {TextViewConfig} config @param {string} name */
@@ -394,11 +405,15 @@ export function shownPart(s, config) {
     if (found < 0 && (t.name === root || t.name.endsWith(`:${root}`))) {
       const names = open.map((o) => o.name);
       const parent = names.at(-1);
-      const placed = parent === container && (names.length === 2 || (names.length === 3 && names[0] === corpus && names[1] === member));
+      const isContainer = root === container;
+      const placed = isContainer
+        ? names.length === 1 || (names.length === 2 && names[0] === corpus && names[1] === member)
+        : parent === container && (names.length === 2 || (names.length === 3 && names[0] === corpus && names[1] === member));
       const why =
         t.name !== root ? say("textview.whyPrefixed")
         : names.includes(header) ? say("textview.whyInHeader", { name: header })
-        : !names.includes(container) ? say("textview.whyOutside", { name: container })
+        : !isContainer && !names.includes(container) ? say("textview.whyOutside", { name: container })
+        : isContainer && !names.length ? say("textview.whyOutside", { name: member })
         : !placed ? say("textview.whyIn", { name: parent === container ? (names.at(-2) ?? "") : (parent ?? "") })
         : ns !== rootNs ? (ns ? say("textview.whyNamespace", { ns }) : say("textview.whyNoNamespace"))
         : "";
@@ -543,7 +558,7 @@ function build(state, config, hooks, layout) {
   const numbered = layout === "lines" && !!config.lineNumbers;
   // The word model of the shown part, built once per state and kept with the build for the edits (modelOf);
   // with its join, the matching tags let an end tag find the @join of its element.
-  const model = config.words?.join ? wordModel(text, tokens, config.words, { lineBreak: config.lineBreak, blocks: [...config.blocks, ...(config.cells ?? [])] }) : null;
+  const model = config.words?.join ? wordModel(text, tokens, config.words, { lineBreak: config.lineBreak, blocks: wordBlocks(config) }) : null;
   const match = config.words?.join && model ? model.match : null;
   // Whether a gap lies between elements that @join joins: an element closed in it joins what follows, or one opened in it what precedes.
   const indexOf = match ? new Map(tokens.map((tok, i) => [tok, i])) : null;
@@ -576,10 +591,10 @@ function build(state, config, hooks, layout) {
     const lay = openCells.length || border ? "flow" : layout;
     // Page and column breaks, each a divider on a line of its own.
     const pages = g.tags.filter((t) => isDivider(config, t.name) && t.kind !== "end");
-    const block = !atEnd && (atStart || g.tags.some((t) => config.blocks.includes(t.name)));
+    const block = !atEnd && (atStart || g.tags.some((t) => isBlock(config, t.name)));
     // A gap that closes two blocks, as the last verse line and its stanza, also starts a new group and
     // draws more space above it; only the class of the line changes, never what the view shows.
-    const blockStart = g.tags.filter((t) => t.kind === "end" && config.blocks.includes(t.name)).length > 1 ? "tv-block-start tv-group-start" : "tv-block-start";
+    const blockStart = g.tags.filter((t) => t.kind === "end" && isBlock(config, t.name)).length > 1 ? "tv-block-start tv-group-start" : "tv-block-start";
     const lb = g.tags.some((t) => t.name === config.lineBreak && t.kind !== "end");
     /** @type {{ at: number, line: string }[]} kept line breaks with the class of the line after them */
     const keep = [];
@@ -599,7 +614,7 @@ function build(state, config, hooks, layout) {
         cursor = t.to;
       }
     };
-    const lastBlock = g.tags.findLast((t) => config.blocks.includes(t.name));
+    const lastBlock = g.tags.findLast((t) => isBlock(config, t.name));
     const beforeBlock = lastBlock && !pages.length ? breaks.filter((t) => t.from < lastBlock.from) : [];
     if (pages.length) {
       for (const pb of pages) {
@@ -657,18 +672,18 @@ function build(state, config, hooks, layout) {
     }
     // Hide everything in the gap except the kept breaks, with widgets in their place.
     const cuts = [...keep.map((k) => ({ from: k.at, to: k.at + 1, widget: null })), ...widgets].sort((a, b) => a.from - b.from);
-    const wall = pages.length > 0 || g.tags.some((t) => config.blocks.includes(t.name));
+    const wall = pages.length > 0 || g.tags.some((t) => isBlock(config, t.name));
     /** @type {Token[]} */
     const editable = [];
     if (lay === "lines" && (atStart || atEnd || wall)) {
       let inBlock = !atStart;
       for (const t of g.tags) {
-        if (config.blocks.includes(t.name)) inBlock = t.kind === "start";
+        if (isBlock(config, t.name)) inBlock = t.kind === "start";
         else if (inBlock && t.name === config.lineBreak && t.kind !== "end") editable.push(t);
       }
       // The last line break before visible text without a block or page tag after it starts that text's line, not an empty one.
       const last = editable.at(-1);
-      if (!atEnd && last && !g.tags.some((t) => (isDivider(config, t.name) || config.blocks.includes(t.name)) && t.from > last.from)) editable.pop();
+      if (!atEnd && last && !g.tags.some((t) => (isDivider(config, t.name) || isBlock(config, t.name)) && t.from > last.from)) editable.pop();
       for (const t of editable) {
         const prevCut = cuts.findLast((c) => (!c.widget || c.widget.cls === "tv-break") && c.to <= t.to) ?? (atStart ? { to: g.from } : null);
         const nextCut = cuts.find((c) => c.from >= t.to);
@@ -678,7 +693,7 @@ function build(state, config, hooks, layout) {
       // The flowing text draws no line break that ends a block, a page or the
       // text, but the place behind it stays, so that text typed after Enter
       // stands behind the break it wrote.
-      const closing = g.tags.find((t) => isDivider(config, t.name) || config.blocks.includes(t.name));
+      const closing = g.tags.find((t) => isDivider(config, t.name) || isBlock(config, t.name));
       const last = g.tags.findLast((t) => t.name === config.lineBreak && t.kind === "empty" && (!closing || t.from < closing.from));
       if (last) {
         editable.push(last);
@@ -692,7 +707,7 @@ function build(state, config, hooks, layout) {
     // Beside a cell the gap is drawn as flowing text, but its line breaks outside the cell are numbered lines still.
     const numberedBreaks = labels && numbered ? g.tags.filter((t) => t.name === config.lineBreak && t.kind !== "end" && labels.lines.has(t.from)) : [];
     const lastBreak = numberedBreaks.at(-1);
-    const textLine = !atEnd && lastBreak && !g.tags.some((t) => (isDivider(config, t.name) || config.blocks.includes(t.name)) && t.from > lastBreak.from) ? lastBreak : null;
+    const textLine = !atEnd && lastBreak && !g.tags.some((t) => (isDivider(config, t.name) || isBlock(config, t.name)) && t.from > lastBreak.from) ? lastBreak : null;
     const points = numberedBreaks.map((t) => (t === textLine ? g.to : t.to));
     /** Hidden source as one range for the caret and the guard, drawn in pieces where a number stands inside it. @param {number} from @param {number} to */
     const hideAround = (from, to) => {
@@ -1191,7 +1206,7 @@ const models = new WeakMap();
 function modelOf(built, config, doc) {
   let model = models.get(built);
   if (!model) {
-    model = wordModel(doc.toString(), built.tokens, /** @type {import("./words.js").WordsConfig} */ (config.words), { lineBreak: config.lineBreak, blocks: [...config.blocks, ...(config.cells ?? [])] });
+    model = wordModel(doc.toString(), built.tokens, /** @type {import("./words.js").WordsConfig} */ (config.words), { lineBreak: config.lineBreak, blocks: wordBlocks(config) });
     models.set(built, model);
   }
   return model;
@@ -1320,7 +1335,7 @@ function breakSource(built, config, doc, x, head, back, layout) {
     if (!t) return null;
     const lo = back ? t.to : head;
     const hi = back ? head : t.from;
-    if (g.tags.some((tag) => (isDivider(config, tag.name) || config.blocks.includes(tag.name)) && tag.from >= lo && tag.to <= hi)) return null;
+    if (g.tags.some((tag) => (isDivider(config, tag.name) || isBlock(config, tag.name)) && tag.from >= lo && tag.to <= hi)) return null;
     const before = /(?:\r?\n[ \t]*)+$/.exec(doc.sliceString(Math.max(g.from, t.from - 200), t.from))?.[0] ?? "";
     return [{ from: t.from - before.length, to: t.to }];
   }
@@ -1773,7 +1788,7 @@ export function textView(config, hooks, layout) {
             refusal = t("words.enterInside");
             break;
           }
-          lb = lb.replace(/\/?>/, (end) => ` ${inside.attribute}="${escapeAttribute(inside.value, '"')}"${end}`);
+          lb = insideBreak(lb, inside);
         }
         safe = safe.replace(/\r?\n/g, config.enterWrites === "element" ? lb : `${tr.startState.lineBreak}${indent}${lb}`);
       }
@@ -2057,7 +2072,7 @@ export function textView(config, hooks, layout) {
         return true;
       }
       if (place?.edge === "inside") {
-        // Inside a word the line break carries the mark the edition names, and no source line break, which the word would read as a space.
+        // Inside a word the line break carries the mark the edition names, or none where breakInside is true, and no source line break, which the word would read as a space.
         const inside = config.words.breakInside;
         if (!inside) {
           hooks.onRefuse(t("words.enterInside"));
@@ -2068,7 +2083,7 @@ export function textView(config, hooks, layout) {
           hooks.onRefuse(problem);
           return true;
         }
-        const marked = element.replace(/\/?>/, (end) => ` ${inside.attribute}="${escapeAttribute(inside.value, '"')}"${end}`);
+        const marked = insideBreak(element, inside);
         view.dispatch({ changes: { from: place.at, insert: marked }, selection: EditorSelection.cursor(place.at + marked.length), userEvent: "input.linebreak", effects: wordEnter.of(null), scrollIntoView: true });
         if (layout === "flow") (hooks.onNote ?? hooks.onRefuse)(TEXT.FLOW_BREAK);
         return true;
@@ -2101,7 +2116,7 @@ export function textView(config, hooks, layout) {
     const one = config.enterWrites === "element" ? element : `${state.lineBreak}${indent}${element}`;
     let double = false;
     if (layout === "lines" && sel.empty && built && opensBlock(built, sel.from)) {
-      const prevWall = built.tokens.findLast((t) => (isDivider(config, t.name) || config.blocks.includes(t.name)) && t.to <= sel.from);
+      const prevWall = built.tokens.findLast((t) => (isDivider(config, t.name) || isBlock(config, t.name)) && t.to <= sel.from);
       if (prevWall && !built.tokens.some((t) => t.name === config.lineBreak && t.kind !== "end" && t.from >= prevWall.to && t.to <= sel.from)) double = true;
     }
     const insert = double ? `${one}${one}` : one;
@@ -2117,7 +2132,7 @@ export function textView(config, hooks, layout) {
    * @param {Built} built @param {EditorState} state @param {number} from
    */
   const lineFrom = (built, state, from) => {
-    const stop = built.tokens.find((tok) => tok.from >= from && ((tok.name === config.lineBreak && tok.kind !== "end") || isDivider(config, tok.name) || (config.blocks.includes(tok.name) && tok.kind === "end")));
+    const stop = built.tokens.find((tok) => tok.from >= from && ((tok.name === config.lineBreak && tok.kind !== "end") || isDivider(config, tok.name) || (isBlock(config, tok.name) && tok.kind === "end")));
     let to = stop ? stop.from : (built.root?.to ?? from);
     while (to > from && /\s/.test(state.doc.sliceString(to - 1, to))) to--;
     return to;
@@ -2132,7 +2147,7 @@ export function textView(config, hooks, layout) {
     const built = layout === "lines" && config.lineNumbers ? info(view.state) : null;
     const head = view.state.selection.main.head;
     if (!built?.root || head < built.root.from || head > built.root.to) return false;
-    const before = built.tokens.findLast((tok) => tok.to <= head && ((tok.name === config.lineBreak && tok.kind !== "end") || isDivider(config, tok.name) || (config.blocks.includes(tok.name) && tok.kind === "start")));
+    const before = built.tokens.findLast((tok) => tok.to <= head && ((tok.name === config.lineBreak && tok.kind !== "end") || isDivider(config, tok.name) || (isBlock(config, tok.name) && tok.kind === "start")));
     let from = before ? before.to : built.root.from;
     while (from < head && /\s/.test(view.state.doc.sliceString(from, from + 1))) from++;
     const to = lineFrom(built, view.state, from);

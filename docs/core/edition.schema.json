@@ -358,7 +358,8 @@
         "element": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9._:-]*$", "description": "The element of a passage as written in the document, such as l." },
         "attribute": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9._:-]*$", "description": "The attribute whose value identifies the passage, such as xml:id or n." },
         "label": { "type": "string", "minLength": 1, "description": "What a passage is called, the placeholder of the field and the word of its messages, such as Vers." },
-        "identifier": { "x-function": "(typed: string) => string | null", "description": "Turns a typed reference into the value of the attribute, such as a citation of a verse into its xml:id; null or an empty string looks up the typed text as it is. Absent, the typed text is looked up." }
+        "identifier": { "x-function": "(typed: string) => string | null", "description": "Turns a typed reference into the value of the attribute, such as a citation of a verse into its xml:id; null or an empty string looks up the typed text as it is. Absent, the typed text is looked up." },
+        "includeUnidentified": { "type": "boolean", "description": "Whether elements of the passage element that lack the identifying attribute are offered as well, by their source line number, so they can be jumped to. Absent or false, only elements carrying the attribute are offered." }
       }
     },
     "review": {
@@ -473,11 +474,13 @@
         "element": { "type": "string", "minLength": 1, "description": "The word element, such as w. A word element inside another is a part of the word around it." },
         "punctuation": { "type": "string", "minLength": 1, "description": "The punctuation element outside words, such as pc." },
         "readings": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "The attributes of a word that hold its reading and are kept in step with its text where they equalled it before an edit, such as orig in a project schema or lemma." },
+        "splitReset": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Attributes of a word that a split resets to each part's own text even when their value differed from the word before splitting, and that a join combines like readings." },
         "firstChild": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Elements of which only the first child counts for the reading, such as choice, whose abbreviation counts and whose expansion does not." },
         "keep": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Elements a deleted word may not take with it, such as the line break, a comment anchor or a milestone. Absent, the line-break element of the text view." },
         "join": { "type": "boolean", "description": "Whether the text view draws no space between two elements where the first has join right, both or overlap, or the second join left, both or overlap." },
         "newId": { "x-function": "(context: { id: string, lineBreak: Record<string, string> | null, ids: string[], text: string, reserved: Record<string, number | number[]> | null }) => string | null | false", "description": "The xml:id of the second part of a divided word that has one, from the identifier of the word, the attributes of the line break before the new part, every xml:id of the document as the scanner reads it, the whole text and the indices other files reserve (reserved), null where none were read. Absent, or returning null, the second part receives no identifier; returning false refuses the split, for an identifier the function cannot prove free." },
-        "breakInside": { "type": "object", "additionalProperties": false, "required": ["attribute", "value"], "description": "The attribute and value of a line break that Enter writes inside a word, such as break=\"no\". Absent, Enter inside a word is refused.", "properties": { "attribute": { "type": "string", "minLength": 1 }, "value": { "type": "string" } } },
+        "breakInside": { "type": ["boolean", "object"], "additionalProperties": false, "required": ["attribute", "value"], "description": "Whether Enter writes a line break inside a word: true writes the bare line-break element, an object with attribute and value marks it such as break=\"no\", and false or absent refuses Enter inside a word.", "properties": { "attribute": { "type": "string", "minLength": 1 }, "value": { "type": "string" } } },
+        "field": { "type": "object", "additionalProperties": false, "required": ["attribute", "label"], "description": "A field in the toolbar of the text pane that shows and edits one attribute of the active word (Enter applies, Escape reverts, clearing removes the attribute). Absent, no field is shown.", "properties": { "attribute": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9._:-]*$", "description": "The attribute edited on the word element, such as lemma or norm." }, "label": { "type": "string", "minLength": 1, "description": "The label and placeholder of the field." } } },
         "reserved": { "type": "object", "additionalProperties": false, "required": ["file", "path"], "description": "A JSON file beside the document that reserves indices other files of the project use, and the path of keys to an object of names to whole numbers or lists of them, which newId receives as reserved; what a number or a list means, such as the next free index or the indices in use, is the function's to decide. A document of the site fetches it from its folder, a document of an opened folder reads it beside it there, and a document opened or dropped from the computer reads it when it is chosen with it. A file that is missing, larger than 4 MiB, not JSON or of another shape gives null, with the reason a refused split names. Absent, newId always receives null.", "properties": { "file": { "type": "string", "pattern": "^[^/\\\\?#%:]+\\.json$", "description": "The bare file name, such as books.json." }, "path": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "The keys from the top of the file to the object, such as [\"tokens\"]." } } }
       }
     },
@@ -652,6 +655,10 @@
               "type": "array",
               "minItems": 1,
               "items": { "type": "object", "additionalProperties": false, "required": ["value", "label"], "properties": { "value": { "type": "string", "minLength": 1 }, "label": { "type": "string", "minLength": 1 } } }
+            },
+            "caseInsensitive": {
+              "type": "boolean",
+              "description": "Whether kind values in document attributes and register entries are matched without regard to letter case and resolved to the canonical value from values; newly written attributes and entries still use the canonical value. Absent or false, kind values match by exact case."
             }
           }
         },

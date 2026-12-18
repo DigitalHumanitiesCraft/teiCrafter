@@ -8,7 +8,7 @@
 
 import { dateContext, isBareDay, isIsoDate, parseDate, unreadPart } from "./dates.js";
 import { explanation, WORDS } from "./explain.js";
-import { cleanQuery, documentEntries, idOfRef, isFileRegister, isIdOf, refOf, registerEntry, searchEntries, searchRegister, withEntry } from "./register.js";
+import { canonicalKind, cleanQuery, documentEntries, idOfRef, isFileRegister, isIdOf, refOf, registerEntry, searchEntries, searchRegister, withEntry } from "./register.js";
 import { elementEnd, passageRange, readAttribute, scan } from "./lib/xmlscan.js";
 import { arrowNavigation, renderResults, setStatus } from "./ui.js";
 import { list, t } from "./labels.js";
@@ -575,7 +575,7 @@ function newEntryForm(r, f, ctx, { query, pick, done, status }) {
     message.textContent = "";
     // The name as searched, and the kind the mark has where it has one.
     if (inputs[nameField] && !inputs[nameField].value) inputs[nameField].value = query.value.trim();
-    if (r.kinds && inputs[r.kinds.field] && !inputs[r.kinds.field].value) inputs[r.kinds.field].value = ctx.current?.[r.kinds.attribute] ?? "";
+    if (r.kinds && inputs[r.kinds.field] && !inputs[r.kinds.field].value) inputs[r.kinds.field].value = canonicalKind(r, ctx.current?.[r.kinds.attribute] ?? "");
     (fields.map((x) => inputs[x.field]).find((i) => !i.value) ?? inputs[fields[0].field])?.focus();
   });
   const close = () => {

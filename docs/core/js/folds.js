@@ -111,15 +111,18 @@ const pointers = (value) => value.split(/\s+/).filter((v) => v.startsWith("#")).
 /**
  * The folding of the attributes `names` in the XML view.
  * @param {string[]} names
+ * @param {(message: string) => void} [onRefuse]
+ * @param {string} [refusal]
+ * @param {{ extraTargets?: (state: EditorState, pos: number) => Iterable<string> }} [options]
  */
-export function foldedIds(names, onRefuse = (/** @type {string} */ _message) => {}, refusal = "") {
+export function foldedIds(names, onRefuse = (/** @type {string} */ _message) => {}, refusal = "", { extraTargets } = {}) {
   let showAll = false;
   /** Start tags whose attributes a click on their marker showed, by offset, mapped through edits. */
   let opened = /** @type {number[]} */ ([]);
 
   /**
-   * What stays in view around the caret: the start tag of its element and the
-   * ids that element points to.
+   * What stays in view around the caret: the start tag of its element, the
+   * ids that element points to, and any extra targets for the caret position.
    * @param {EditorState} state
    */
   function caretContext(state) {
@@ -128,10 +131,17 @@ export function foldedIds(names, onRefuse = (/** @type {string} */ _message) => 
     const base = Math.max(0, head - REACH);
     const window = doc.sliceString(base, Math.min(doc.length, head + MARGIN));
     const caret = elementAround(window, head - base);
+    const shown = new Set(caret ? caret.attributes.flatMap((a) => pointers(decodeValue(window.slice(a.valueFrom, a.valueTo)))) : []);
+    if (extraTargets) {
+      for (const id of extraTargets(state, head) ?? []) {
+        const clean = id.startsWith("#") ? id.slice(1) : id;
+        if (clean) shown.add(clean);
+      }
+    }
     return {
       at: caret ? base + caret.from : -1,
-      // The elements the caret's element points to keep their identifiers in view.
-      shown: new Set(caret ? caret.attributes.flatMap((a) => pointers(decodeValue(window.slice(a.valueFrom, a.valueTo)))) : []),
+      // The elements the caret's element points to, and extra targets at the caret, keep their identifiers in view.
+      shown,
     };
   }
 
@@ -262,6 +272,11 @@ export function foldedIds(names, onRefuse = (/** @type {string} */ _message) => 
       showAll = on;
       opened = [];
       view.dispatch({ effects: refold.of(null) });
+    },
+    /** The folded tags in [from, to) under `state`, empty when every folded attribute shows. @param {EditorState} state @param {number} [from] @param {number} [to] */
+    foldsFor(state, from = 0, to = state.doc.length) {
+      if (showAll) return [];
+      return [...foldsIn(state.doc, from, to, caretContext(state))];
     },
   };
 }
