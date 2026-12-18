@@ -1392,7 +1392,8 @@ function updateDoc(prev, changes, oldDoc, doc, ctx) {
       sc.restart(1, cps[at]);
       const scannedSlice = scan(slice);
       if (scannedSlice.error) {
-        if (!sc.tail) continue;
+        const truncated = !sc.tail && (/is not closed$/.test(scannedSlice.error.reason) || scannedSlice.error.at >= slice.length - 1);
+        if (truncated) continue;
         return null;
       }
       let k = passed;
@@ -2574,9 +2575,12 @@ export function textView(config, hooks, layout) {
       return null;
     }
     if (sel.empty || !(tr.isUserEvent("delete.selection") || tr.isUserEvent("delete.cut") || tr.isUserEvent("delete.backward") || tr.isUserEvent("delete.forward"))) return null;
-    const insideUnit = unitAround(doc, from, wc, viewCtx);
-    if (insideUnit && to <= insideUnit.endFrom && (from > insideUnit.textFrom || to < insideUnit.textTo)) return null;
-    const removed = windowedRemove(doc, from, to, wc, viewCtx);
+    // CodeMirror expands selection deletions across adjacent atomic tv-space ranges; keep the actual word selection bounds when contained in the change.
+    const delFrom = from <= sel.from && sel.to <= to ? sel.from : from;
+    const delTo = from <= sel.from && sel.to <= to ? sel.to : to;
+    const insideUnit = unitAround(doc, delFrom, wc, viewCtx);
+    if (insideUnit && delTo <= insideUnit.endFrom && (delFrom > insideUnit.textFrom || delTo < insideUnit.textTo)) return null;
+    const removed = windowedRemove(doc, delFrom, delTo, wc, viewCtx);
     return removed ? wordSpec(state, removed, "edit.delete") : null;
   };
 

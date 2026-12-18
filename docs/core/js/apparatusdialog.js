@@ -324,14 +324,18 @@ export function createApparatusDialog({ slot, editor, shown, name, report, readi
       }
     }
     const result = entriesText !== null ? scanCoverRangesWithStatus(slot, readDoc, entriesText, docScan) : { ranges: [], mappable: false };
-    coverMemo = { doc: state.doc, companions, ranges: result.ranges, fromCompanion, mappable: fromCompanion && result.mappable };
+    coverMemo = { doc: state.doc, companions, ranges: result.ranges, fromCompanion, mappable: result.mappable };
     return result.ranges;
   }
+
+  /** @type {{ doc: any, companions: readonly import("./companions.js").Companion[], items: { message: string, line: number, column: number }[] } | null} */
+  let findingsMemo = null;
 
   /** Resets document-scoped caches when a new document opens. @param {any} doc */
   function onOpen(doc) {
     memo = null;
     coverMemo = null;
+    findingsMemo = null;
     if (slot.in !== "standOff") {
       inlineState = { doc, present: false, uncertain: false };
     } else if (inlineState?.doc !== doc) {
@@ -341,28 +345,31 @@ export function createApparatusDialog({ slot, editor, shown, name, report, readi
   }
 
   /**
-   * Advances `inlineState` and companion-backed `coverMemo` in O(edit + ranges)
-   * when an edit touches neither stand-off tags nor anchor markup.
+   * Advances `inlineState`, `coverMemo` and `findingsMemo` in O(edit + ranges)
+   * when a prose edit touches no stand-off, apparatus or anchor markup.
    * @param {any} changes @param {any} beforeDoc @param {any} doc
    */
   function onChange(changes, beforeDoc, doc) {
     if (!changes || beforeDoc === doc) return;
     const needInline = slot.in === "standOff" && inlineState?.doc === beforeDoc;
-    const needCover = !!(coverMemo && coverMemo.doc === beforeDoc && coverMemo.fromCompanion && coverMemo.mappable);
+    const needCover = !!(coverMemo && coverMemo.doc === beforeDoc && coverMemo.mappable);
+    const needFindings = !!(findingsMemo && findingsMemo.doc === beforeDoc);
     if (!needCover && coverMemo && coverMemo.doc === beforeDoc) coverMemo = null;
-    if (!needInline && !needCover) return;
-    const inlineMargin = Math.max((slot.in?.length ?? 0) + 2, slot.container.length + 2, 10);
+    if (!needInline && !needCover && !needFindings) return;
+    const inlineMargin = Math.max((slot.in?.length ?? 0) + 2, slot.container.length + 2, slot.entry.length + 2, 10);
     const anchorOpen = `<${slot.anchor}`;
     const anchorClose = `</${slot.anchor}`;
-    const coverMargin = Math.max(anchorClose.length, 10);
-    const inlineTags = [/** @type {string} */ (slot.in), slot.container];
-    const anchorTags = [slot.anchor];
+    const coverMargin = Math.max(anchorClose.length, inlineMargin);
+    const inlineTags = [/** @type {string} */ (slot.in), slot.container, slot.entry].filter(Boolean);
+    const anchorTags = [slot.anchor, ...inlineTags];
     let inlineDirty = !!(needInline && inlineState?.uncertain);
     let coverDirty = false;
+    let findingsDirty = false;
     changes.iterChangedRanges((/** @type {number} */ fromA, /** @type {number} */ toA, /** @type {number} */ fromB, /** @type {number} */ toB) => {
       if (toA - fromA > 4096 || toB - fromB > 4096) {
         inlineDirty = true;
         coverDirty = true;
+        findingsDirty = true;
         return;
       }
       if (needInline && !inlineDirty) {
@@ -377,17 +384,26 @@ export function createApparatusDialog({ slot, editor, shown, name, report, readi
           inlineDirty = true;
         }
       }
-      if (needCover && !coverDirty) {
+      if ((needCover || needFindings) && (!coverDirty || !findingsDirty)) {
+        const removed = beforeDoc.sliceString(fromA, toA);
+        const inserted = doc.sliceString(fromB, toB);
         const before = beforeDoc.sliceString(Math.max(0, fromA - coverMargin), Math.min(beforeDoc.length, toA + coverMargin));
         const after = doc.sliceString(Math.max(0, fromB - coverMargin), Math.min(doc.length, toB + coverMargin));
-        if (
+        const touchesMarkup =
+          removed.includes("<") || inserted.includes("<") ||
+          removed.includes(">") || inserted.includes(">") ||
+          removed.includes("#") || inserted.includes("#") ||
           before.includes(anchorOpen) || after.includes(anchorOpen) ||
           before.includes(anchorClose) || after.includes(anchorClose) ||
           before.includes("xml:id") || after.includes("xml:id") ||
+          (!!slot.in && (before.includes(slot.in) || after.includes(slot.in))) ||
+          before.includes(slot.container) || after.includes(slot.container) ||
+          before.includes(slot.entry) || after.includes(slot.entry) ||
           QUIET_DELIMITERS.test(before) || QUIET_DELIMITERS.test(after) ||
-          insideTagNamed(beforeDoc, fromA, anchorTags) || insideTagNamed(doc, fromB, anchorTags)
-        ) {
+          insideTagNamed(beforeDoc, fromA, anchorTags) || insideTagNamed(doc, fromB, anchorTags);
+        if (touchesMarkup) {
           coverDirty = true;
+          findingsDirty = true;
         }
       }
     });
@@ -403,9 +419,17 @@ export function createApparatusDialog({ slot, editor, shown, name, report, readi
           doc,
           companions: prev.companions,
           ranges: prev.ranges.map((r) => ({ ...r, from: changes.mapPos(r.from, 1), to: changes.mapPos(r.to, -1) })),
-          fromCompanion: true,
+          fromCompanion: prev.fromCompanion,
           mappable: true,
         };
+      }
+    }
+    if (needFindings) {
+      if (findingsDirty) {
+        findingsMemo = null;
+      } else {
+        const prev = /** @type {NonNullable<typeof findingsMemo>} */ (findingsMemo);
+        findingsMemo = { doc, companions: prev.companions, items: prev.items };
       }
     }
   }
@@ -562,17 +586,29 @@ export function createApparatusDialog({ slot, editor, shown, name, report, readi
     },
     /** The findings of the apparatus for the status area, without a line to jump to. */
     findings() {
-      const memoized = current();
-      if (memoized.findings) return memoized.findings;
+      const state = editor.state;
+      const companions = companionsOf(state);
+      if (findingsMemo && sameSnapshot(findingsMemo.doc, findingsMemo.companions, state.doc, companions)) return findingsMemo.items;
+      const memoized = current(state);
+      if (memoized.findings) {
+        findingsMemo = { doc: state.doc, companions, items: memoized.findings };
+        return memoized.findings;
+      }
       const { model, src } = memoized;
       // A missing companion is said when the document opens, and an unreadable file by the checks of the files; what only the apparatus knows is said here.
       const own = [t("apparatus.notUnique", { container: slot.container }), t("apparatus.severalFiles", { root: slot.in ?? "" })];
-      if (model.problem) return (memoized.findings = own.includes(model.problem) ? [{ message: `${slot.label}: ${model.problem}`, line: 0, column: 0 }] : []);
+      if (model.problem) {
+        const items = own.includes(model.problem) ? [{ message: `${slot.label}: ${model.problem}`, line: 0, column: 0 }] : [];
+        findingsMemo = { doc: state.doc, companions, items };
+        return (memoized.findings = items);
+      }
       // A pointer of a companion in an attribute the check of the files reads, and that names nothing in any file, is reported there.
       const declared = slot.in ? new Set([src.doc, ...companionsOf(src.state).map((c) => c.doc.toString())].flatMap((text) => [...declaredIds(text)])) : null;
       const local = (/** @type {string} */ name) => name.slice(name.indexOf(":") + 1);
       const elsewhere = declared ? (/** @type {string} */ id, /** @type {string} */ attribute) => !declared.has(id) && POINTING.has(local(attribute)) : undefined;
-      return (memoized.findings = findings(model, slot, src.file, elsewhere).map((f) => ({ message: f.message, line: 0, column: 0 })));
+      const items = findings(model, slot, src.file, elsewhere).map((f) => ({ message: f.message, line: 0, column: 0 }));
+      findingsMemo = { doc: state.doc, companions, items };
+      return (memoized.findings = items);
     },
   };
 }

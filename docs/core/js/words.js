@@ -708,6 +708,7 @@ export function settle(model, edits, tokensOf) {
     // Typed text arrives escaped, so a "<" in an insertion opens markup the view writes, such as a line break, whose white space is no space of the word.
     const typed = e.insert.replace(/<[^>]*>/g, "");
     if (u && e.to <= u.endFrom) {
+      if (!u.word && typed) return { refused: t("words.noWord") };
       if (/[ \t\r\n]/.test(typed)) return { refused: t("words.space") };
       byUnit.set(u, [...(byUnit.get(u) ?? []), e]);
       continue;
@@ -1216,6 +1217,7 @@ export function windowedSettle(doc, edits, config, view) {
     const typed = e.insert.replace(/<[^>]*>/g, "");
     const u = unitAround(doc, e.from, config, view);
     if (u && e.to <= u.endFrom) {
+      if (!u.word && typed) return { refused: t("words.noWord") };
       if (/[ \t\r\n]/.test(typed)) return { refused: t("words.space") };
       const key = `${u.from}:${u.to}`;
       const entry = groups.get(key);
