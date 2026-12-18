@@ -125,9 +125,15 @@ export function foldedIds(names, onRefuse = (/** @type {string} */ _message) => 
     if (cachedContext && cachedContext.doc === doc && cachedContext.head === head && sameCompanions(cachedContext.companions, companions)) {
       return cachedContext.value;
     }
-    const base = Math.max(0, head - REACH);
-    const window = doc.sliceString(base, Math.min(doc.length, head + MARGIN));
-    const caret = elementAround(window, head - base);
+    const end = Math.min(doc.length, head + MARGIN);
+    let base = Math.max(0, head - MARGIN);
+    let window = doc.sliceString(base, end);
+    let caret = elementAround(window, head - base);
+    if (!caret && base > 0) {
+      base = Math.max(0, head - REACH);
+      window = doc.sliceString(base, end);
+      caret = elementAround(window, head - base);
+    }
     const shown = new Set(caret ? caret.attributes.flatMap((a) => pointers(decodeValue(window.slice(a.valueFrom, a.valueTo)))) : []);
     if (extraTargets) {
       for (const id of extraTargets(state, head) ?? []) {
@@ -233,9 +239,9 @@ export function foldedIds(names, onRefuse = (/** @type {string} */ _message) => 
         if (u.docChanged) opened = opened.map((at) => u.changes.mapPos(at, 1));
         for (const tr of u.transactions) for (const e of tr.effects) if (e.is(unfold)) opened = [...opened, e.value];
         const hasOwnEffect = u.transactions.some((tr) => tr.effects.some((e) => e.is(refold) || e.is(unfold)));
-        const hasExternalEffect = Boolean(extraTargets) && u.transactions.some((tr) => tr.effects.some((e) => !e.is(refold) && !e.is(unfold)));
-        if (hasExternalEffect) cachedContext = null;
-        if (u.docChanged || u.viewportChanged || u.selectionSet || hasOwnEffect || hasExternalEffect) {
+        const companionsChanged = Boolean(extraTargets) && !sameCompanions(companionsOf(u.startState), companionsOf(u.state));
+        if (companionsChanged) cachedContext = null;
+        if (u.docChanged || u.viewportChanged || u.selectionSet || hasOwnEffect || companionsChanged) {
           this.decorations = decorations(u.view);
         }
       }

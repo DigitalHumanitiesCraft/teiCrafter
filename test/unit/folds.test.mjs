@@ -157,3 +157,29 @@ test("TC-EDT-18 foldsIn and guard catch a narrow deletion across a folded xml:id
   await new Promise((resolve) => queueMicrotask(resolve));
   assert.deepEqual(refusals, ["refused"]);
 });
+
+test("TC-EDT-18 caretContext reads within MARGIN when caret is inside a nearby tag and falls back to REACH for wide containers", () => {
+  const words = Array.from({ length: 1500 }, (_, i) => `<w xml:id="w${i}" facs="#z${i}">word${i}</w>`).join("\n");
+  const wide = `<div xml:id="wide_div">${" ".repeat(4000)}<w xml:id="in_wide">inner</w></div>`;
+  const large = `<TEI xmlns="http://www.tei-c.org/ns/1.0"><text><body>\n${words}\n${wide}\n</body></text></TEI>`;
+  const folds = foldedIds(["xml:id", "facs"], () => {}, "");
+
+  const nearPos = large.indexOf(">word1200<") + 2;
+  const nearState = EditorState.create({ doc: large, selection: { anchor: nearPos }, extensions: [folds.extension] });
+  let sliced = 0;
+  const origNear = nearState.doc.sliceString.bind(nearState.doc);
+  /** @type {any} */ (nearState.doc).sliceString = (/** @type {number} */ a, /** @type {number} */ b, /** @type {string} */ sep) => {
+    const out = origNear(a, b, sep);
+    sliced += out.length;
+    return out;
+  };
+  folds.foldsFor(nearState, nearPos - 100, nearPos + 100);
+  assert.ok(sliced < 12_000, `nearby caretContext + foldsIn read ${sliced} chars (must stay within MARGIN, not 64 KiB REACH)`);
+
+  // Caret in the 4000-space gap inside wide_div (after MARGIN from <div) must still unfold wide_div via REACH fallback.
+  const wideGap = large.indexOf('xml:id="wide_div"') + 3000;
+  const wideState = EditorState.create({ doc: large, selection: { anchor: wideGap }, extensions: [folds.extension] });
+  const divPos = large.indexOf('<div xml:id="wide_div"');
+  const foldedInDiv = folds.foldsFor(wideState, divPos, divPos + 30);
+  assert.equal(foldedInDiv.length, 0, "wide_div stays unfolded when caret is 3000 chars inside it");
+});

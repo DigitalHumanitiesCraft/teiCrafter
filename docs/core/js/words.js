@@ -156,7 +156,10 @@ function* scanRange(text, start, limit) {
         return;
       }
     }
-    pos = errAt + 1;
+    // Advance past the opening `<` of the broken construct rather than `errAt`
+    // (which can sit on the next tag's `<`, such as `</w>` after `<lkkes</w>`).
+    const bad = text.indexOf("<", textFrom);
+    pos = bad >= 0 && bad <= errAt ? bad + 1 : errAt + 1;
   }
   if (limit > textFrom) yield { kind: "text", from: textFrom, to: limit, name: "" };
 }
@@ -1124,8 +1127,18 @@ export function remove(model, from, to, opts = {}) {
     while (a > prevTo && /[ \t\r\n]/.test(text[a - 1])) a--;
     let c = b;
     while (c < text.length && /[ \t]/.test(text[c])) c++;
-    // A word that starts its source line (or follows an already-removed space) takes the space after it.
-    if (a === u.from || (/\n/.test(text.slice(a, u.from)) && c > b && c < text.length && !/[\r\n]/.test(text[c]))) {
+    // A word that starts its source line (or follows an already-removed space) takes the space after it,
+    // unless what follows on the same line is a comment, PI or CDATA (keeping the space before it intact).
+    if (
+      a === u.from ||
+      (/\n/.test(text.slice(a, u.from)) &&
+        c > b &&
+        c < text.length &&
+        !/[\r\n]/.test(text[c]) &&
+        !text.startsWith("<!--", c) &&
+        !text.startsWith("<?", c) &&
+        !text.startsWith("<![CDATA[", c))
+    ) {
       a = u.from;
       b = c;
     }

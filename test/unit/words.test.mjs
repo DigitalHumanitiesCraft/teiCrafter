@@ -825,3 +825,40 @@ test("TC-EDT-18 remove and windowedRemove delete an outer <w> holding a nested <
   assert.ok(hiRes && "refused" in hiRes, "deleting all outer <w> units in <hi> must refuse rather than counting nested <w> as remaining");
   assert.match(hiRes.refused, /einzige Wort/);
 });
+
+test("TC-EDT-18 unitAround on a word containing a stray '<' stays local and finds the closing </w>", () => {
+  const cfg = { element: "w", punctuation: "pc" };
+  const view = { lineBreak: "lb", blocks: ["p"], root: "body" };
+  const pad = Array.from({ length: 1500 }, (_, i) => `<p><w xml:id="p${i}">wort${i}</w></p>`).join("\n");
+  const xml = `<TEI><text><body>\n${pad}\n<p><w xml:id="w_bad">vo<lkkes</w></p>\n${pad}\n</body></text></TEI>`;
+  let readChars = 0;
+  const doc = {
+    length: xml.length,
+    sliceString(/** @type {number} */ a, /** @type {number} */ b) {
+      readChars += b - a;
+      return xml.slice(a, b);
+    },
+  };
+  const pos = xml.indexOf("vo<lkkes") + 3;
+  const u = unitAround(doc, pos, cfg, view, { includeTags: true });
+  assert.ok(u, "unitAround still finds the enclosing <w> despite stray '<'");
+  assert.equal(u.from, xml.indexOf('<w xml:id="w_bad"'));
+  assert.equal(u.to, xml.indexOf("</w>", u.from) + 4);
+  assert.ok(readChars < 32_768, `unitAround read ${readChars} chars (must stay local, not whole document)`);
+});
+
+test("TC-EDT-18 remove on a line-leading word followed by a comment keeps the space before the comment", () => {
+  const cfg = { element: "w", punctuation: "pc" };
+  const view = { lineBreak: "lb", blocks: ["p"], root: "body" };
+  const xml = '<TEI><text><body><p><hi>\n  <w xml:id="w1">eins</w> <!-- note -->\n  <w xml:id="w2">zwei</w>\n  <w xml:id="w3">drei</w></hi></p></body></text></TEI>';
+  const from = xml.indexOf('<w xml:id="w1"');
+  const to = xml.indexOf("</w>", xml.indexOf("zwei")) + 4;
+  const res = windowedRemove(asTextLike(xml), from, to, cfg, view);
+  assert.ok(res && "changes" in res);
+  let out = xml;
+  for (let i = res.changes.length - 1; i >= 0; i--) {
+    const ch = res.changes[i];
+    out = out.slice(0, ch.from) + ch.insert + out.slice(ch.to);
+  }
+  assert.equal(out, '<TEI><text><body><p><hi> <!-- note -->\n  <w xml:id="w3">drei</w></hi></p></body></text></TEI>');
+});
