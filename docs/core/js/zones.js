@@ -134,7 +134,7 @@ export function selectionZones(text, from, { lineBreak, attribute }, has) {
     if (t.kind !== "start" && t.kind !== "empty") continue;
     const named = pointers(text, t.from, attribute).filter(has);
     if (t.kind === "start") open.push(named);
-    else if (t.name === lineBreak && named.length) line = named;
+    if (t.name === lineBreak && named.length) line = named;
   }
   const first = open.findLast((named) => named.length) ?? line;
   return new Set([...first, ...inside]);

@@ -31,7 +31,11 @@ Since version 0.3.0 nothing is built into the core in advance. Work proceeds whe
 ## Next
 
 1. Publish version 0.4.0, with the operator setting the tags and releases for 0.3.0 and 0.4.0 ([rules](../AGENTS.md#versions-issues-and-commits)).
-2. Move the Wenzelsbibel onto the core in `wenzelsbibel-teiCrafter` using an unchanged copy of `docs/core/` and accept it by the byte comparison that [derivation](derivation.md#wenzelsbibel) describes. Whatever the move shows the core lacks becomes an issue for version 0.5.0, stated without details of the edition.
+2. Complete version 0.5.0-dev follow-ups surfaced by migrating a multi-megabyte word-level manuscript edition onto the unchanged core:
+   - Large-document performance (TC-NFR-04): avoid full-document main-thread reads and full-text worker reposts after every typing pause or caret move on 2 to 5 MB documents.
+   - Well-formedness parser flags: evaluate enabling `XML_PARSE_SKIP_IDS` and `XML_PARSE_HUGE` in `wellformed.js` so duplicate `xml:id` values defer to schema validation and deep nesting stays checkable.
+   - Configurable root and page-break elements for initial caret placement and facsimile following instead of hardcoded `<pb` / `<body` lookups.
+   - Text-view accessibility and word-model refinements (minimum line target height and contrast, hiding raw tag names in user refusal messages, indented `<choice>`/`<supplied>` whitespace inside `<w>`, and nested word-element edge cases).
 
 ## Remaining for 1.0
 

@@ -54,6 +54,10 @@ test("TC-FAC-04 the caret's line names its zone through the last line break, an 
   assert.deepEqual(caret(page.indexOf('facs="#z2"')), ["z1"], "a caret inside a tag belongs to the line before it");
   // Another line element and another attribute are named by the edition.
   assert.deepEqual([...selectionZones('<pb/><l corresp="#z1"/>a', 23, { lineBreak: "l", attribute: "corresp" }, has)], ["z1"]);
+  // Pair-form line-break elements (<lb facs="#z1"></lb>) update the active line zone as empty elements do.
+  const pair = '<pb facs="#s1"></pb><p><lb facs="#z1"></lb>erste <lb facs="#z2"></lb>zweite</p>';
+  assert.deepEqual([...selectionZones(pair.slice(0, pair.indexOf("erste") + 2), pair.indexOf("erste") + 2, OPTIONS, has)], ["z1"]);
+  assert.deepEqual([...selectionZones(pair.slice(0, pair.indexOf("zweite") + 2), pair.indexOf("zweite") + 2, OPTIONS, has)], ["z2"]);
 });
 
 test("TC-FAC-04 a selection marks the zones of every line it covers, and not of the line that begins where it ends", () => {
