@@ -493,3 +493,56 @@ export function textProblem(source, from, to, crossable = "") {
   }
   return "";
 }
+
+/** Comment, CDATA, DOCTYPE and processing-instruction delimiters that can hide or reveal markup. */
+export const QUIET_DELIMITERS = /<!--|-->|<!\[CDATA\[|\]\]>|<!DOCTYPE|<\?|\?>/;
+
+/**
+ * Whether `head` (starting with "<" or "</") opens or closes the exact element
+ * `name`, followed by tag whitespace, "/", ">" or end of string.
+ * @param {string} head @param {string} name
+ */
+export function startsTagName(head, name) {
+  if (!name) return false;
+  const start = head.startsWith("</") ? 2 : 1;
+  if (!head.startsWith(name, start)) return false;
+  const next = head[start + name.length];
+  return next === undefined || next === " " || next === "\t" || next === "\n" || next === "\r" || next === "/" || next === ">";
+}
+
+/**
+ * The unclosed start or end tag slice leading up to `pos` in `doc` (starting
+ * at its "<"), or "" when `pos` lies outside any tag. Probes 256 characters
+ * first and falls back to `limit` when no "<" appears or a quote remains open.
+ * @param {{ sliceString(from: number, to: number): string }} doc
+ * @param {number} pos @param {number} [limit]
+ */
+export function openTagAt(doc, pos, limit = 4096) {
+  const scanLead = (/** @type {string} */ lead, /** @type {number} */ from) => {
+    let quote = "";
+    let openLt = -1;
+    for (let i = from; i < lead.length; i++) {
+      const ch = lead[i];
+      if (quote) {
+        if (ch === quote) quote = "";
+      } else if (openLt >= 0) {
+        if (ch === '"' || ch === "'") quote = ch;
+        else if (ch === ">") openLt = -1;
+      } else if (ch === "<") {
+        openLt = i;
+      }
+    }
+    return { openLt, quote };
+  };
+  const probe = Math.min(256, limit);
+  let leadFrom = Math.max(0, pos - probe);
+  let lead = doc.sliceString(leadFrom, pos);
+  const firstLt = lead.lastIndexOf("<");
+  let res = firstLt >= 0 ? scanLead(lead, firstLt) : { openLt: -1, quote: "" };
+  if (leadFrom > 0 && probe < limit && (firstLt < 0 || res.quote)) {
+    leadFrom = Math.max(0, pos - limit);
+    lead = doc.sliceString(leadFrom, pos);
+    res = scanLead(lead, 0);
+  }
+  return res.openLt < 0 ? "" : lead.slice(res.openLt);
+}

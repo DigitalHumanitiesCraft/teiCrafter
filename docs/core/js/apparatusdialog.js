@@ -11,7 +11,7 @@ import { APP_EDIT } from "./editor.js";
 import { POINTING, rootOf } from "./includes.js";
 import { t } from "./labels.js";
 import { decodeValue } from "./lib/escape.js";
-import { readTag, scan } from "./lib/xmlscan.js";
+import { openTagAt, QUIET_DELIMITERS, readTag, scan, startsTagName } from "./lib/xmlscan.js";
 import { $, setStatus } from "./ui.js";
 
 /** Decoded value of a named attribute on the start tag at `at`, or null. @param {string} text @param {number} at @param {string} name */
@@ -39,9 +39,6 @@ export function hasInlineStandOff(source, slot) {
   return false;
 }
 
-/** Comment, CDATA, DOCTYPE and processing-instruction delimiters that can hide or reveal markup. */
-const QUIET_DELIMITERS = /<!--|-->|<!\[CDATA\[|\]\]>|<!DOCTYPE|<\?|\?>/;
-
 /**
  * Whether `pos` in `doc` lies inside an unclosed start or end tag whose name
  * is in `names`, scanning back up to `limit` characters while skipping `>`
@@ -50,41 +47,8 @@ const QUIET_DELIMITERS = /<!--|-->|<!\[CDATA\[|\]\]>|<!DOCTYPE|<\?|\?>/;
  * @param {number} pos @param {readonly string[]} names @param {number} [limit]
  */
 function insideTagNamed(doc, pos, names, limit = 4096) {
-  const scanLead = (/** @type {string} */ lead, /** @type {number} */ from) => {
-    let quote = "";
-    let openLt = -1;
-    for (let i = from; i < lead.length; i++) {
-      const ch = lead[i];
-      if (quote) {
-        if (ch === quote) quote = "";
-      } else if (openLt >= 0) {
-        if (ch === '"' || ch === "'") quote = ch;
-        else if (ch === ">") openLt = -1;
-      } else if (ch === "<") {
-        openLt = i;
-      }
-    }
-    return { openLt, quote };
-  };
-  const probe = Math.min(256, limit);
-  let leadFrom = Math.max(0, pos - probe);
-  let lead = doc.sliceString(leadFrom, pos);
-  let firstLt = lead.lastIndexOf("<");
-  let res = firstLt >= 0 ? scanLead(lead, firstLt) : { openLt: -1, quote: "" };
-  if (leadFrom > 0 && probe < limit && (firstLt < 0 || res.quote)) {
-    leadFrom = Math.max(0, pos - limit);
-    lead = doc.sliceString(leadFrom, pos);
-    res = scanLead(lead, 0);
-  }
-  const { openLt } = res;
-  if (openLt < 0) return false;
-  const start = lead.startsWith("</", openLt) ? openLt + 2 : openLt + 1;
-  for (const name of names) {
-    if (!name || !lead.startsWith(name, start)) continue;
-    const next = lead[start + name.length];
-    if (next === undefined || next === " " || next === "\t" || next === "\n" || next === "\r" || next === "/" || next === ">") return true;
-  }
-  return false;
+  const head = openTagAt(doc, pos, limit);
+  return !!head && names.some((name) => startsTagName(head, name));
 }
 
 /**

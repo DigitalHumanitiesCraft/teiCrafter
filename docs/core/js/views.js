@@ -6,7 +6,7 @@
 
 import { pageAtOffset } from "./tei.js";
 import { hasLineBreaksIn, textView } from "./textview.js";
-import { $ } from "./ui.js";
+import { $, sameDoc } from "./ui.js";
 import { EditorView } from "../vendor/codemirror/codemirror.js";
 import { t } from "./labels.js";
 
@@ -54,7 +54,7 @@ export function createViews({ editor, checks, viewer, reading, prefs, config, ho
   }
 
   /** Whether a check result object belongs to the editor's current document without allocating a full string. @param {any} parsed */
-  const matchesDoc = (parsed) => !!parsed && (parsed.doc ? parsed.doc.eq(editor.doc) : parsed.text === editor.text);
+  const matchesDoc = (parsed) => !!parsed && (parsed.doc ? sameDoc(parsed.doc, editor.doc) : parsed.text === editor.text);
 
   /** The layout a document opens in: the remembered choice for its kind, else lines where it marks line breaks. @param {any} doc */
   function layoutFor(doc) {

@@ -476,7 +476,7 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
   const companionEdited = (f) => {
     if (!("text" in f) && companions?.docs && f.savedDoc) {
       const current = companions.docs().get(f.name);
-      if (current) return !current.eq(f.savedDoc);
+      if (current) return !sameDoc(current, f.savedDoc);
     }
     return textOf(f) !== f.savedText;
   };
@@ -484,7 +484,7 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
   const companionHandedOver = (f) => {
     if (!("text" in f) && companions?.docs && f.handedOverDoc) {
       const current = companions.docs().get(f.name);
-      if (current) return current.eq(f.handedOverDoc);
+      if (current) return sameDoc(current, f.handedOverDoc);
     }
     return f.handedOver !== null && textOf(f) === f.handedOver;
   };
@@ -864,10 +864,10 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
       const companionsChanged = beforeCompanionDocs
         ? companionFiles.some((f, i) => {
             const cur = companions?.docs?.().get(f.name) ?? null;
-            return cur && beforeCompanionDocs[i] ? !cur.eq(beforeCompanionDocs[i]) : cur !== beforeCompanionDocs[i];
+            return cur && beforeCompanionDocs[i] ? !sameDoc(cur, beforeCompanionDocs[i]) : cur !== beforeCompanionDocs[i];
           })
         : companionFiles.map(textOf).join("\0") !== companionsBefore;
-      if ((!editor.state.doc.eq(beforeDoc) || companionsChanged) && !(await mayDiscard())) return "";
+      if ((!sameDoc(editor.state.doc, beforeDoc) || companionsChanged) && !(await mayDiscard())) return "";
       if (request !== loading) return "";
       return open(bytes, { name: url.split("/").pop() ?? name, path: url }, beside, side);
     } catch (err) {
@@ -1037,7 +1037,7 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
     // from the list has no file yet, so saving it unchanged writes one.
     if (!asNew && !changed && hasFile() && !unconfirmedWrite && !writing.length && !dataEdits.length) {
       // What the last save of this text left out still holds, so it is said again rather than replaced.
-      const earlier = lastSave.generation === generation && (lastSave.doc ? editor.state.doc.eq(lastSave.doc) : lastSave.text === editor.text) && lastSave.notes ? lastSave : null;
+      const earlier = lastSave.generation === generation && (lastSave.doc ? sameDoc(editor.state.doc, lastSave.doc) : lastSave.text === editor.text) && lastSave.notes ? lastSave : null;
       const nothing = companionFiles.length
         ? t("save.nothingSet", { names: list([name, ...companionFiles.map((f) => f.name)]), since: t(`since.${savedBy}`) })
         : t("save.nothing", { name, since: t(`since.${savedBy}`) });
@@ -1210,7 +1210,7 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
     }
     const written = mainWritten;
     const seen = mainSeen;
-    const unchangedDuringWrite = editor.state.doc.eq(docBeforeWrite);
+    const unchangedDuringWrite = sameDoc(editor.state.doc, docBeforeWrite);
     const late = plan.commit();
     const wasMade = made;
     // A document of the list is never written in place: the editor works on
@@ -1242,7 +1242,7 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
     // The state is known once the checks of the saved text have answered, each within its own time limit.
     const state = await stateNote(text);
     // It is added to this confirmation only while the document and the saved text are still open and nothing has replaced the confirmation since.
-    if (state && opened === generation && (savedNowDoc ? editor.state.doc.eq(savedNowDoc) : editor.text === text) && statusMark() === shown) reportSave(level, `${confirmation} ${state}`, text);
+    if (state && opened === generation && (savedNowDoc ? sameDoc(editor.state.doc, savedNowDoc) : editor.text === text) && statusMark() === shown) reportSave(level, `${confirmation} ${state}`, text);
   }
 
   async function save() {

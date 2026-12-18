@@ -4,6 +4,7 @@
 // the document names in its own facsimile (js/pageimages.js).
 
 import { resolveIiif } from "./iiif.js";
+import { openTagAt, QUIET_DELIMITERS, startsTagName } from "./lib/xmlscan.js";
 import { createTeiFacsimile } from "./pageimages.js";
 import { $, setStatus } from "./ui.js";
 import { createViewer } from "./viewer.js";
@@ -17,17 +18,6 @@ const TEXT = {
   failed: (/** @type {string} */ reason) => t("facsimile.failed", { reason }),
   image: () => t("facsimile.imageFailed"),
 };
-
-/** Comment, CDATA, DOCTYPE and processing-instruction delimiters that can hide or reveal facsimile markup. */
-const QUIET_DELIMITERS = /<!--|-->|<!\[CDATA\[|\]\]>|<!DOCTYPE|<\?|\?>/;
-
-/** Whether `head` (starting with "<" or "</") opens or closes the exact element `name`. @param {string} head @param {string} name */
-function startsTag(head, name) {
-  const start = head.startsWith("</") ? 2 : 1;
-  if (!head.startsWith(name, start)) return false;
-  const next = head[start + name.length];
-  return next === undefined || next === " " || next === "\t" || next === "\n" || next === "\r" || next === "/" || next === ">";
-}
 
 /**
  * @param {{
@@ -243,41 +233,15 @@ export function createFacsimile({ opened, manifestFor, imageService, source, onT
       (pbOpen && (s.includes(pbOpen) || s.includes(pbClose))) ||
       QUIET_DELIMITERS.test(s);
     const insideRelevantTag = (/** @type {any} */ d, /** @type {number} */ pos) => {
-      const scanLead = (/** @type {string} */ lead, /** @type {number} */ from) => {
-        let quote = "";
-        let openLt = -1;
-        for (let i = from; i < lead.length; i++) {
-          const ch = lead[i];
-          if (quote) {
-            if (ch === quote) quote = "";
-          } else if (openLt >= 0) {
-            if (ch === '"' || ch === "'") quote = ch;
-            else if (ch === ">") openLt = -1;
-          } else if (ch === "<") {
-            openLt = i;
-          }
-        }
-        return { openLt, quote };
-      };
-      let leadFrom = Math.max(0, pos - 256);
-      let lead = d.sliceString(leadFrom, pos);
-      const firstLt = lead.lastIndexOf("<");
-      let res = firstLt >= 0 ? scanLead(lead, firstLt) : { openLt: -1, quote: "" };
-      if (leadFrom > 0 && (firstLt < 0 || res.quote)) {
-        leadFrom = Math.max(0, pos - 4096);
-        lead = d.sliceString(leadFrom, pos);
-        res = scanLead(lead, 0);
-      }
-      const { openLt } = res;
-      if (openLt < 0) return false;
-      const head = lead.slice(openLt);
+      const head = openTagAt(d, pos, 4096);
+      if (!head) return false;
       return (
-        startsTag(head, "facsimile") ||
-        startsTag(head, "surface") ||
-        startsTag(head, "graphic") ||
-        startsTag(head, "zone") ||
-        startsTag(head, "pb") ||
-        (!!pageBreak && pageBreak !== "pb" && startsTag(head, pageBreak)) ||
+        startsTagName(head, "facsimile") ||
+        startsTagName(head, "surface") ||
+        startsTagName(head, "graphic") ||
+        startsTagName(head, "zone") ||
+        startsTagName(head, "pb") ||
+        (!!pageBreak && pageBreak !== "pb" && startsTagName(head, pageBreak)) ||
         head.includes("include")
       );
     };

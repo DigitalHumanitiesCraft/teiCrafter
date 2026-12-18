@@ -7,7 +7,7 @@
 // button, or from a folder the edition lets the list open, saves it in place.
 
 import { fold } from "./register.js";
-import { $, arrowNavigation, icon } from "./ui.js";
+import { $, arrowNavigation, icon, sameDoc } from "./ui.js";
 import { t } from "./labels.js";
 
 /**
@@ -16,9 +16,6 @@ import { t } from "./labels.js";
  * open document, null when its open spots were not checked and "checking"
  * while their check runs.
  */
-
-/** Whether two document snapshots (strings or CodeMirror Text references) hold the same text. @param {any} a @param {any} b */
-const sameDoc = (a, b) => a === b || (!!a && !!b && typeof a !== "string" && typeof b !== "string" && a.eq?.(b) === true);
 
 /**
  * The state of an entry as icon, full name and the words shown beside it. A

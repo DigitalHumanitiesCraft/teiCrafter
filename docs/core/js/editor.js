@@ -37,6 +37,7 @@ import {
 import { foldedIds } from "./folds.js";
 import { t } from "./labels.js";
 import { mapPageStarts, pageIndexAt, pageStarts } from "./tei.js";
+import { sameDoc } from "./ui.js";
 
 /** Ctrl+Shift+Z repeats as Ctrl+Y does, as many programs have it; on macOS the history binds it already. */
 export const redoAgain = { key: "Mod-Shift-z", run: /** @type {any} */ (historyKeymap.find((k) => k.key === "Mod-y")).run, preventDefault: true };
@@ -752,7 +753,7 @@ export function createEditor(parent, { elements, keys, onChange, onCaret, onZoom
         text: tr.state.sliceDoc(),
         apply() {
           if (view.state === start) view.dispatch(tr);
-          else if (view.state.doc.eq(start.doc)) view.dispatch({ changes: tr.changes, effects, userEvent: APP_EDIT });
+          else if (sameDoc(view.state.doc, start.doc)) view.dispatch({ changes: tr.changes, effects, userEvent: APP_EDIT });
           else throw new Error(t("editor.changedBefore"));
         },
       };

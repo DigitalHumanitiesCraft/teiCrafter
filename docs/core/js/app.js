@@ -491,7 +491,7 @@ const acceptance = createAcceptance({
   othersOpen: () =>
     companionsOf(editor.state).filter((c) => {
       const answer = companionChecks.get(c.name);
-      return !answer || !answer.doc.eq(c.doc) || answer.value.state === "error" || answer.value.state === "unchecked";
+      return !answer || !sameDoc(answer.doc, c.doc) || answer.value.state === "error" || answer.value.state === "unchecked";
     }).length + crossFindings().length,
 });
 
@@ -837,7 +837,7 @@ function crossFindings() {
   const loaded = allCompanions();
   if (!loaded) return [];
   const doc = editor.state.doc;
-  if (crossMemo.key !== loaded || !crossMemo.doc?.eq(doc)) {
+  if (crossMemo.key !== loaded || !sameDoc(crossMemo.doc, doc)) {
     crossMemo = { key: loaded, doc, findings: crossFileFindings(editor.text, loaded.map((c) => ({ name: c.name, text: companionText(c) })), edition.externalTargets ?? undefined) };
   }
   return crossMemo.findings;
@@ -850,7 +850,7 @@ let companionTimer = 0;
 /** Checks the well-formedness of every companion whose doc has no answer yet, then the document again. @returns {Promise<unknown>} */
 function checkCompanions() {
   const asks = companionsOf(editor.state).map((c) => {
-    if (companionChecks.get(c.name)?.doc.eq(c.doc)) return null;
+    if (sameDoc(companionChecks.get(c.name)?.doc, c.doc)) return null;
     const doc = c.doc;
     const text = companionText(c);
     return parser.request({ kind: "wellformed", text }, { limit: LIMITS.wellFormed, key: `companion:${c.name}` }).then((r) => {
@@ -865,7 +865,7 @@ function checkCompanions() {
 function companionsWellFormed() {
   const states = companionsOf(editor.state).map((c) => {
     const answer = companionChecks.get(c.name);
-    return !answer || !answer.doc.eq(c.doc) || answer.value.state === "unchecked" ? null : answer.value.state !== "error";
+    return !answer || !sameDoc(answer.doc, c.doc) || answer.value.state === "unchecked" ? null : answer.value.state !== "error";
   });
   return states.includes(false) ? false : states.includes(null) ? null : true;
 }
@@ -875,7 +875,7 @@ function companionProblems() {
   const cross = crossFindings().map((f) => ({ message: f.message, line: 0, column: 0 }));
   return [...cross, ...companionsOf(editor.state).flatMap((c) => {
     const answer = companionChecks.get(c.name);
-    if (!answer || !answer.doc.eq(c.doc)) return [];
+    if (!answer || !sameDoc(answer.doc, c.doc)) return [];
     if (answer.value.state === "error") return [{ message: t("companions.notWellFormed", { name: c.name, line: answer.value.error.line, reason: answer.value.error.message }), line: 0, column: 0 }];
     if (answer.value.state === "unchecked") return [{ message: t("companions.unchecked", { name: c.name, reason: answer.value.why }), line: 0, column: 0 }];
     return [];

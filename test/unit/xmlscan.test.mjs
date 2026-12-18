@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { escapeAttribute, escapeText } from "../../docs/core/js/lib/escape.js";
-import { attributeChange, elementEnd, findElement, quietRanges, readAttribute, readTag, referenceEnd, scan, textProblem } from "../../docs/core/js/lib/xmlscan.js";
+import { attributeChange, elementEnd, findElement, openTagAt, quietRanges, readAttribute, readTag, referenceEnd, scan, startsTagName, textProblem } from "../../docs/core/js/lib/xmlscan.js";
 import { lezerMarkup, wellFormed, withDocument } from "./parsers.mjs";
 
 const LETTER = readFileSync(new URL("../editions/szd/data/o_szd.1222.tei.xml", import.meta.url), "utf8");
@@ -320,4 +320,28 @@ test("TC-SEC-02 references the reader found complete beyond the name rules are i
     assert.equal(referenceEnd(`&${name};`, 0).to, name.length + 2, name);
     assert.ok(wellFormed(`<!DOCTYPE r [<!ENTITY ${name} "x">]><r>&${name};</r>`), `libxml2 accepts ${name}`);
   }
+});
+
+test("openTagAt and startsTagName handle short probes, >256-byte tags, quoted '>' and malformed quoted '<'", () => {
+  const wrap = (/** @type {string} */ s) => {
+    let read = 0;
+    return {
+      doc: { sliceString: (/** @type {number} */ a, /** @type {number} */ b) => ((read += b - a), s.slice(a, b)) },
+      read: () => read,
+    };
+  };
+  const prose = `${"x".repeat(500)}<pb n="1r"/>hello world`;
+  const p = wrap(prose);
+  assert.equal(openTagAt(p.doc, prose.length), "");
+  assert.ok(p.read() <= 256, `prose probe read ${p.read()} chars`);
+
+  const wide = `<surface xml:id="s1" data-pad="${"a".repeat(320)}" n="a>b" facs="#f1"/>`;
+  const w = wrap(wide);
+  const head = openTagAt(w.doc, wide.indexOf('facs="#f1"'));
+  assert.equal(startsTagName(head, "surface"), true);
+  assert.equal(startsTagName(head, "surf"), false);
+
+  const malformed = `<pb xml:id="p1" data-pad="${"a".repeat(300)}" n="a<b" facs="#f1"/>`;
+  const m = wrap(malformed);
+  assert.equal(startsTagName(openTagAt(m.doc, malformed.indexOf('facs="#f1"')), "pb"), true);
 });

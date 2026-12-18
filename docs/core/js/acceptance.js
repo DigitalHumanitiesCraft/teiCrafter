@@ -46,7 +46,7 @@ export function createAcceptance({ editor, checks, pseudonym, editorRecord, prod
   let withdrawalMemo = { doc: /** @type {any} */ (null), blocked: false };
 
   /** Whether two companion doc lists hold the same documents. @param {readonly { name: string, doc: any }[]} a @param {readonly { name: string, doc: any }[]} b */
-  const sameOthers = (a, b) => a.length === b.length && a.every((c, i) => c.name === b[i].name && c.doc.eq(b[i].doc));
+  const sameOthers = (a, b) => a.length === b.length && a.every((c, i) => c.name === b[i].name && sameDoc(c.doc, b[i].doc));
 
   const acceptance = {
     /** Persistent Text reference at acceptance, for O(1) checks; setting it snapshots companions. */
