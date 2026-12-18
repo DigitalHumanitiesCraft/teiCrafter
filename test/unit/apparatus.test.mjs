@@ -13,8 +13,10 @@ import "./german.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { covering, deleteEdits, findings, newEntryEdits, readApparatus, textEdit } from "../../docs/core/js/apparatus.js";
-import { hasInlineStandOff, scanCoverRanges } from "../../docs/core/js/apparatusdialog.js";
+import { createApparatusDialog, hasInlineStandOff, scanCoverRanges } from "../../docs/core/js/apparatusdialog.js";
+import { companionOf, companionsExtension, loadCompanions } from "../../docs/core/js/companions.js";
 import { checkEdition, withDefaults } from "../../docs/core/js/edition-check.js";
+import { ChangeSet, EditorState, Text } from "../../docs/core/vendor/codemirror/codemirror.js";
 import { readFileSync } from "node:fs";
 
 const SCHEMA = JSON.parse(readFileSync(new URL("../../docs/core/edition.schema.json", import.meta.url), "utf8"));
@@ -404,4 +406,131 @@ test("TC-EDT-19 hasInlineStandOff and scanCoverRanges ignore commented, CDATA an
     "<back><noteGrp></noteGrp></back></text></TEI>",
   ].join("\n");
   assert.deepEqual(scanCoverRanges(NOTES, noteOutside, noteOutside), []);
+});
+
+/** Runs `fn` with minimal DOM stubs needed by createApparatusDialog. @param {() => void} fn */
+function withDialogDom(fn) {
+  const prevDoc = globalThis.document;
+  const byId = new Map();
+  const fakeEl = () => ({
+    textContent: "",
+    hidden: false,
+    disabled: false,
+    noValidate: false,
+    addEventListener() {},
+    replaceChildren() {},
+    append() {},
+    querySelectorAll: () => [],
+    showModal() {},
+    close() {},
+    focus() {},
+  });
+  /** @type {any} */ (globalThis).document = {
+    getElementById: (/** @type {string} */ id) => {
+      if (!byId.has(id)) byId.set(id, fakeEl());
+      return byId.get(id);
+    },
+    createElement: () => fakeEl(),
+  };
+  try {
+    fn();
+  } finally {
+    if (prevDoc === undefined) delete /** @type {any} */ (globalThis).document;
+    else globalThis.document = prevDoc;
+  }
+}
+
+test("TC-EDT-19 createApparatusDialog avoids full-document reads on prose edits without companion and maps companion coverRanges incrementally", () => {
+  withDialogDom(() => {
+    const bigBody = Array.from({ length: 400 }, (_, i) => `<p>Paragraph ${i} with sample text.</p>`).join("\n");
+    const docTextNoStandOff = `<TEI><text><body>\n${bigBody}\n</body></text></TEI>`;
+    let state = EditorState.create({ doc: docTextNoStandOff, extensions: [companionsExtension(() => {})] });
+    const editor = /** @type {any} */ ({
+      get state() {
+        return state;
+      },
+      selection: () => ({ from: 0, to: 0, text: "" }),
+      focus() {},
+      dispatch(/** @type {any} */ spec) {
+        state = state.update(spec).state;
+      },
+    });
+
+    const dialog = createApparatusDialog({
+      slot: COMMENTS,
+      editor,
+      shown: body,
+      name: () => "doc.xml",
+      report() {},
+      reading: false,
+    });
+
+    dialog.onOpen(state.doc);
+
+    // Prose edit when no companion and no inline standOff exist: 0 full-doc reads on coveringAnchors and findings.
+    const editAt = state.doc.toString().indexOf("Paragraph 200");
+    const tr = state.update({ changes: { from: editAt, to: editAt, insert: "Edited " } });
+    const beforeDoc = state.doc;
+    state = tr.state;
+    dialog.onChange(tr.changes, beforeDoc, state.doc);
+
+    let fullReads = 0;
+    const origToString = state.doc.toString;
+    /** @type {any} */ (state.doc).toString = function () {
+      fullReads++;
+      return origToString.call(this);
+    };
+    assert.deepEqual(dialog.coveringAnchors(state, editAt), []);
+    assert.deepEqual(dialog.findings(), []);
+    assert.equal(fullReads, 0, "no companion and no inline standOff must read 0 chars via doc.toString()");
+
+    // Inserting an inline <standOff><listApp> invalidates inlineState and makes coveringAnchors see it.
+    const insertAt = state.doc.toString().indexOf("</TEI>");
+    const inlineInsert = '<standOff><listApp><app from="#s1" to="#e1" type="textual"><note xml:lang="de">N</note></app></listApp></standOff>';
+    const anchorInsert = '<anchor xml:id="s1"/>Marked<anchor xml:id="e1"/>';
+    const pAt = state.doc.toString().indexOf("Paragraph 10");
+    const trInline = state.update({
+      changes: [
+        { from: pAt, to: pAt, insert: anchorInsert },
+        { from: insertAt, to: insertAt, insert: inlineInsert },
+      ],
+    });
+    const prevDoc = state.doc;
+    state = trInline.state;
+    dialog.onChange(trInline.changes, prevDoc, state.doc);
+    assert.deepEqual(dialog.coveringAnchors(state, pAt + anchorInsert.indexOf("Marked") + 2), ["#s1", "#e1"]);
+
+    // With a companion loaded, prose edits map coverRanges in O(ranges) without calling state.doc.toString().
+    const docWithIntro = TEXT.replace("<body>\n", "<body>\n<p>Leading prose paragraph without anchors.</p>\n");
+    state = EditorState.create({ doc: docWithIntro, extensions: [companionsExtension(() => {})] });
+    state = state.update(loadCompanions([companionOf({ name: "app.xml", text: APP })])).state;
+    dialog.onOpen(state.doc);
+
+    const wordPos = docWithIntro.indexOf("Wort") + 1;
+    assert.deepEqual(dialog.coveringAnchors(state, wordPos), ["#start_1", "#end_1", "#start_2", "#end_2"]);
+
+    // Insert prose in the leading paragraph, shifting all anchor ranges forward without touching <anchor>.
+    const shiftAt = docWithIntro.indexOf("Leading");
+    const trShift = state.update({ changes: { from: shiftAt, to: shiftAt, insert: "Prefix " } });
+    const beforeShift = state.doc;
+    state = trShift.state;
+    dialog.onChange(trShift.changes, beforeShift, state.doc);
+
+    let companionReads = 0;
+    const origShiftToString = state.doc.toString;
+    /** @type {any} */ (state.doc).toString = function () {
+      companionReads++;
+      return origShiftToString.call(this);
+    };
+    assert.deepEqual(dialog.coveringAnchors(state, wordPos + "Prefix ".length), ["#start_1", "#end_1", "#start_2", "#end_2"]);
+    assert.equal(companionReads, 0, "prose edit with loaded companion must map coverRanges without calling doc.toString()");
+
+    // Editing an anchor tag invalidates coverMemo so removed/renamed anchors are rescanned.
+    const anchorIdAt = state.doc.sliceString(0, state.doc.length).indexOf("start_2");
+    const trAnchor = state.update({ changes: { from: anchorIdAt, to: anchorIdAt + 7, insert: "start_x" } });
+    const beforeAnchor = state.doc;
+    state = trAnchor.state;
+    dialog.onChange(trAnchor.changes, beforeAnchor, state.doc);
+    assert.deepEqual(dialog.coveringAnchors(state, wordPos + "Prefix ".length), ["#start_1", "#end_1"]);
+  });
 });

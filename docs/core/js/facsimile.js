@@ -18,11 +18,23 @@ const TEXT = {
   image: () => t("facsimile.imageFailed"),
 };
 
+/** Comment, CDATA, DOCTYPE and processing-instruction delimiters that can hide or reveal facsimile markup. */
+const QUIET_DELIMITERS = /<!--|-->|<!\[CDATA\[|\]\]>|<!DOCTYPE|<\?|\?>/;
+
+/** Whether `head` (starting with "<" or "</") opens or closes the exact element `name`. @param {string} head @param {string} name */
+function startsTag(head, name) {
+  const start = head.startsWith("</") ? 2 : 1;
+  if (!head.startsWith(name, start)) return false;
+  const next = head[start + name.length];
+  return next === undefined || next === " " || next === "\t" || next === "\n" || next === "\r" || next === "/" || next === ">";
+}
+
 /**
  * @param {{
  *   opened: () => number, manifestFor: (idnos: Record<string, string>) => string, imageService: import("./pageimages.js").ImageService,
  *   source: () => { text: string, base: string | null }, onTurn: (index: number) => void,
  *   zones: import("./zones.js").ZoneOptions | null, selected: () => { text: string, from: number, page?: number }, pageText: (index: number) => { from: number, text: string } | null, select: (pos: number) => void,
+ *   pageBreak?: string,
  * }} options
  *   `opened` counts the opened documents, `manifestFor` gives the manifest
  *   the edition names for the identifiers of a header, `imageService` the
@@ -35,13 +47,15 @@ const TEXT = {
  *   text of a page from its page break with its offset, and `select` puts
  *   the caret at an offset of the document
  */
-export function createFacsimile({ opened, manifestFor, imageService, source, onTurn, zones, selected, pageText, select }) {
+export function createFacsimile({ opened, manifestFor, imageService, source, onTurn, zones, selected, pageText, select, pageBreak = "pb" }) {
   const iiifStatus = $("iiif-status");
   const iiifInput = /** @type {HTMLInputElement} */ ($("iiif-url"));
   /** @type {string[]} */
   let pageLabels = [];
   /** The document whose facsimile was looked up, so the lookup happens once per document. */
   let facsimileOf = 0;
+  /** Whether the document or its companions changed in a way that can affect TEI facsimile pages or zones. */
+  let teiDirty = true;
   /** Counts the loads, so that a further attempt of an earlier one is dropped. */
   let loads = 0;
   /** Whether the first image of a loaded facsimile may still be tried once more, and whether it was. */
@@ -120,7 +134,8 @@ export function createFacsimile({ opened, manifestFor, imageService, source, onT
     const { text, from } = sel;
     let start = 0;
     let count = 0;
-    for (const m of text.slice(0, from).matchAll(/<pb[\s/>]/g)) {
+    for (const m of text.matchAll(/<pb[\s/>]/g)) {
+      if ((m.index ?? 0) > from) break;
       start = m.index ?? 0;
       count++;
     }
@@ -179,12 +194,17 @@ export function createFacsimile({ opened, manifestFor, imageService, source, onT
    */
   function showFacsimile(facts) {
     if (facsimileOf === opened() || iiifInput.value) {
-      teiFacsimile.refresh(source().text);
-      // An edit may have changed the zones of the page shown.
-      showZones();
+      if (!teiDirty) return;
+      teiDirty = false;
+      if (teiFacsimile.active) {
+        teiFacsimile.refresh(source().text);
+        // An edit may have changed the zones of the page shown.
+        showZones();
+      }
       return;
     }
     facsimileOf = opened();
+    teiDirty = false;
     setStatus(iiifStatus, "", "");
     const manifest = manifestFor(facts.idnos);
     if (manifest) {
@@ -194,6 +214,74 @@ export function createFacsimile({ opened, manifestFor, imageService, source, onT
       const { text, base } = source();
       if (!teiFacsimile.show(text, base)) toggleSource(true);
     }
+  }
+
+  /** Marks the TEI facsimile dirty so the next check refreshes it. */
+  function markDirty() {
+    teiDirty = true;
+  }
+
+  /**
+   * Marks the TEI facsimile dirty only when an edit touches markup that can
+   * affect `<facsimile>`, `<surface>`, `<graphic>`, `<zone>`, `<${pageBreak}>`
+   * or XInclude references, so prose keystrokes skip full-document refresh.
+   * @param {any} changes @param {any} beforeDoc @param {any} doc
+   */
+  function noteChange(changes, beforeDoc, doc) {
+    if (teiDirty || !changes || beforeDoc === doc) return;
+    const pbOpen = pageBreak ? `<${pageBreak}` : "";
+    const pbClose = pageBreak ? `</${pageBreak}` : "";
+    const margin = Math.max(pbClose.length, 12);
+    const touches = (/** @type {string} */ s) =>
+      s.includes("facsimile") ||
+      s.includes("surface") ||
+      s.includes("graphic") ||
+      s.includes("zone") ||
+      s.includes("include") ||
+      s.includes("<pb") ||
+      s.includes("</pb") ||
+      (pbOpen && (s.includes(pbOpen) || s.includes(pbClose))) ||
+      QUIET_DELIMITERS.test(s);
+    const insideRelevantTag = (/** @type {any} */ d, /** @type {number} */ pos) => {
+      const leadFrom = Math.max(0, pos - 4096);
+      const lead = d.sliceString(leadFrom, pos);
+      let quote = "";
+      let openLt = -1;
+      for (let i = 0; i < lead.length; i++) {
+        const ch = lead[i];
+        if (quote) {
+          if (ch === quote) quote = "";
+        } else if (openLt >= 0) {
+          if (ch === '"' || ch === "'") quote = ch;
+          else if (ch === ">") openLt = -1;
+        } else if (ch === "<") {
+          openLt = i;
+        }
+      }
+      if (openLt < 0) return false;
+      const head = lead.slice(openLt);
+      return (
+        startsTag(head, "facsimile") ||
+        startsTag(head, "surface") ||
+        startsTag(head, "graphic") ||
+        startsTag(head, "zone") ||
+        startsTag(head, "pb") ||
+        (!!pageBreak && pageBreak !== "pb" && startsTag(head, pageBreak)) ||
+        head.includes("include")
+      );
+    };
+    changes.iterChangedRanges((/** @type {number} */ fromA, /** @type {number} */ toA, /** @type {number} */ fromB, /** @type {number} */ toB) => {
+      if (teiDirty) return;
+      if (toA - fromA > 4096 || toB - fromB > 4096) {
+        teiDirty = true;
+        return;
+      }
+      const before = beforeDoc.sliceString(Math.max(0, fromA - margin), Math.min(beforeDoc.length, toA + margin));
+      const after = doc.sliceString(Math.max(0, fromB - margin), Math.min(doc.length, toB + margin));
+      if (touches(before) || touches(after) || insideRelevantTag(beforeDoc, fromA) || insideRelevantTag(doc, fromB)) {
+        teiDirty = true;
+      }
+    });
   }
 
   function clearFacsimile() {
@@ -296,6 +384,8 @@ export function createFacsimile({ opened, manifestFor, imageService, source, onT
   return {
     viewer,
     showFacsimile,
+    noteChange,
+    markDirty,
     /** Marks the zones of the line the caret moved to. */
     caretMoved: markCaret,
     /**
@@ -313,6 +403,7 @@ export function createFacsimile({ opened, manifestFor, imageService, source, onT
      * beside a new one, also while the new one loads or when it fails.
      */
     clear() {
+      teiDirty = true;
       clearFacsimile();
       iiifInput.value = "";
     },

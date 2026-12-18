@@ -1,7 +1,6 @@
 // Generic TEI reading: well-formedness, header facts and page breaks. Nothing
 // here knows about a particular edition; its specifics live in the edition.
 
-import { xml } from "../vendor/codemirror/codemirror.js";
 import { decodeValue } from "./lib/escape.js";
 import { t } from "./labels.js";
 
@@ -192,7 +191,7 @@ export function pageStarts(text, pageBreak = "pb", from = 0, to = text.length) {
 
 /**
  * Page index (0-based) of an offset among sorted page-break start offsets:
- * the number of page breaks strictly before `offset`, minus one (clamped to 0).
+ * the number of page breaks at or before `offset`, minus one (clamped to 0).
  * @param {number[]} starts @param {number} offset
  * @returns {number}
  */
@@ -201,7 +200,7 @@ export function pageIndexAt(starts, offset) {
   let hi = starts.length;
   while (lo < hi) {
     const mid = (lo + hi) >> 1;
-    if (starts[mid] < offset) lo = mid + 1;
+    if (starts[mid] <= offset) lo = mid + 1;
     else hi = mid;
   }
   return Math.max(0, lo - 1);
@@ -275,22 +274,30 @@ export function mapPageStarts(starts, changes, doc, pageBreak = "pb") {
 
 /**
  * Page index (0-based) of a caret offset in the raw source: the number of
- * page-break tags strictly before it, minus one. Works on text, so it also
+ * page-break tags at or before it, minus one. Works on text, so it also
  * follows the caret while the document is temporarily not well-formed.
  * @param {string} text
  * @param {number} offset
  * @param {string} [pageBreak]
  */
 export function pageAtOffset(text, offset, pageBreak = "pb") {
-  return pageIndexAt(pageStarts(text, pageBreak, 0, offset), offset);
+  return pageIndexAt(pageStarts(text, pageBreak, 0, offset + 1), offset);
 }
 
-const referenceParser = xml().language.parser;
 const XML_WS = /[\t\n\r ]+/;
-const XML_ENTITIES = { amp: "&", apos: "'", gt: ">", lt: "<", quot: '"' };
+const XML_ENTITIES = /** @type {Record<string, string>} */ ({ amp: "&", apos: "'", gt: ">", lt: "<", quot: '"' });
+/** Shared empty namespace map for the document root context. @type {Map<string, string>} */
+const EMPTY_NS = new Map();
 
-function attributeValue(value) {
-  return value.slice(1, -1).replace(/&(amp|apos|gt|lt|quot|#x[\da-fA-F]+|#\d+);/g, (match, name) => {
+/** @param {number} c */
+const isXmlWs = (c) => c === 0x20 || c === 0x09 || c === 0x0a || c === 0x0d;
+/** @param {number} c */
+const isTagNameEnd = (c) => c === 0x20 || c === 0x09 || c === 0x0a || c === 0x0d || c === 0x2f || c === 0x3e;
+
+/** Decodes predefined XML entities and numeric character references in an unquoted attribute value. @param {string} raw */
+function attributeValue(raw) {
+  if (!raw.includes("&")) return raw;
+  return raw.replace(/&(amp|apos|gt|lt|quot|#x[\da-fA-F]+|#\d+);/g, (match, name) => {
     if (name[0] !== "#") return XML_ENTITIES[name];
     const code = name[1] === "x" ? Number.parseInt(name.slice(2), 16) : Number(name.slice(1));
     return code <= 0x10ffff ? String.fromCodePoint(code) : match;
@@ -298,61 +305,246 @@ function attributeValue(value) {
 }
 
 /**
+ * Advances past a `<!DOCTYPE ...>` declaration starting at `at`, including its
+ * quoted literals and `[...]` internal subset with comments and PIs.
+ * @param {string} text @param {number} at
+ */
+function skipDoctype(text, at) {
+  let subset = false;
+  const len = text.length;
+  for (let i = at + 9; i < len; ) {
+    const c = text.charCodeAt(i);
+    if (subset && c === 0x3c) {
+      if (text.startsWith("<!--", i)) {
+        const close = text.indexOf("-->", i + 4);
+        if (close < 0) return len;
+        i = close + 3;
+        continue;
+      }
+      if (text.startsWith("<?", i)) {
+        const close = text.indexOf("?>", i + 2);
+        if (close < 0) return len;
+        i = close + 2;
+        continue;
+      }
+    }
+    if (c === 0x22 || c === 0x27) {
+      const close = text.indexOf(c === 0x22 ? '"' : "'", i + 1);
+      if (close < 0) return len;
+      i = close + 1;
+    } else {
+      if (!subset && c === 0x3e) return i + 1;
+      if (c === 0x5b) subset = true;
+      else if (c === 0x5d) subset = false;
+      i++;
+    }
+  }
+  return len;
+}
+
+/**
  * The elements with xml:id of a text and the pointers of its TEI elements in
- * @facs, @resp and @ref, read with the vendored XML parser. An identifier is
- * of the kind "surface" or "zone" inside facsimile, "resp" for a respStmt of
- * the titleStmt, and "" for any other element or one declared twice.
+ * @facs, @resp and @ref, read in a single pass. An identifier is of the kind
+ * "surface" or "zone" inside facsimile, "resp" for a respStmt of the
+ * titleStmt, and "" for any other element or one declared twice.
  * @param {string} text
  */
 function readPointers(text) {
+  const len = text.length;
+  /** @type {{ rawName: string, namespaces: Map<string, string>, local: string, header: boolean, facsimile: boolean }[]} */
   const contexts = [];
   /** @type {Map<string, string>} */
   const ids = new Map();
+  /** @type {{ local: string, attr: string, value: string, offset: number }[]} */
   const pointers = [];
-  referenceParser.parse(text).iterate({
-    enter(node) {
-      if (node.name !== "Element") return;
-      const parent = contexts.at(-1);
-      const tag = node.node.firstChild;
-      const nameNode = tag?.getChild("TagName");
-      const name = nameNode ? text.slice(nameNode.from, nameNode.to) : "";
-      const attrs = new Map();
-      for (const attr of tag?.getChildren("Attribute") ?? []) {
-        const attribute = attr.getChild("AttributeName");
-        const value = attr.getChild("AttributeValue");
-        if (!attribute || !value) continue;
-        attrs.set(text.slice(attribute.from, attribute.to), {
-          value: attributeValue(text.slice(value.from, value.to)), offset: attribute.from,
-        });
+
+  // Amortized O(n) cursors skip attribute parsing on tags without relevant names.
+  let nextXmlns = text.indexOf("xmlns");
+  let nextXmlId = text.indexOf("xml:id");
+  let nextFacs = text.indexOf("facs");
+  let nextResp = text.indexOf("resp");
+  let nextRef = text.indexOf("ref");
+
+  for (let i = 0; i < len; ) {
+    const lt = text.indexOf("<", i);
+    if (lt < 0) break;
+    const c1 = text.charCodeAt(lt + 1);
+    if (c1 === 0x21) {
+      if (text.startsWith("<!--", lt)) {
+        const close = text.indexOf("-->", lt + 4);
+        i = close < 0 ? len : close + 3;
+        continue;
       }
-      let namespaces = parent?.namespaces ?? new Map();
-      for (const [key, { value }] of attrs) {
-        if (key !== "xmlns" && !key.startsWith("xmlns:")) continue;
-        if (namespaces === parent?.namespaces) namespaces = new Map(namespaces);
-        namespaces.set(key === "xmlns" ? "" : key.slice(6), value);
+      if (text.startsWith("<![CDATA[", lt)) {
+        const close = text.indexOf("]]>", lt + 9);
+        i = close < 0 ? len : close + 3;
+        continue;
       }
-      const colon = name.indexOf(":");
-      const prefix = colon < 0 ? "" : name.slice(0, colon);
-      const local = namespaces.get(prefix) === TEI_NS ? name.slice(colon + 1) : "";
-      const header = local === "teiHeader" || !!parent?.header;
-      const facsimile = local === "facsimile" || !!parent?.facsimile;
-      contexts.push({ namespaces, local, header, facsimile });
-      const id = attrs.get("xml:id")?.value;
-      if (id) {
-        const kind = facsimile && (local === "surface" || local === "zone") ? local
-          : header && local === "respStmt" && parent?.local === "titleStmt" ? "resp" : "";
-        ids.set(id, ids.has(id) ? "" : kind);
+      if (text.startsWith("<!DOCTYPE", lt) && isXmlWs(text.charCodeAt(lt + 9))) {
+        i = skipDoctype(text, lt);
+        continue;
       }
-      if (!local) return;
-      for (const attr of ["facs", "resp", "ref"]) {
-        const entry = attrs.get(attr);
-        if (entry) pointers.push({ local, attr, ...entry });
+      i = skipTagEnd(text, lt + 2).end;
+      continue;
+    }
+    if (c1 === 0x3f) {
+      const close = text.indexOf("?>", lt + 2);
+      i = close < 0 ? len : close + 2;
+      continue;
+    }
+    if (c1 === 0x2f) {
+      let nameEnd = lt + 2;
+      while (nameEnd < len && !isTagNameEnd(text.charCodeAt(nameEnd))) nameEnd++;
+      const gt = text.indexOf(">", nameEnd);
+      i = gt < 0 ? len : gt + 1;
+      if (contexts.length) {
+        const endName = text.slice(lt + 2, nameEnd);
+        if (contexts[contexts.length - 1].rawName === endName) {
+          contexts.pop();
+        } else {
+          for (let k = contexts.length - 2; k >= 0; k--) {
+            if (contexts[k].rawName === endName) {
+              contexts.length = k;
+              break;
+            }
+          }
+        }
       }
-    },
-    leave(node) {
-      if (node.name === "Element") contexts.pop();
-    },
-  });
+      continue;
+    }
+
+    let nameEnd = lt + 1;
+    while (nameEnd < len && !isTagNameEnd(text.charCodeAt(nameEnd))) nameEnd++;
+    if (nameEnd === lt + 1) {
+      i = lt + 1;
+      continue;
+    }
+
+    let pos = nameEnd;
+    let empty = false;
+    let attrEnd = nameEnd;
+    const afterName = text.charCodeAt(nameEnd);
+    if (afterName === 0x3e) {
+      pos = nameEnd + 1;
+    } else if (afterName === 0x2f && text.charCodeAt(nameEnd + 1) === 0x3e) {
+      empty = true;
+      pos = nameEnd + 2;
+    } else {
+      let quote = 0;
+      let closed = false;
+      while (pos < len) {
+        const c = text.charCodeAt(pos);
+        if (quote) {
+          if (c === quote) quote = 0;
+        } else if (c === 0x22 || c === 0x27) {
+          quote = c;
+        } else if (c === 0x3e) {
+          empty = text.charCodeAt(pos - 1) === 0x2f;
+          closed = true;
+          pos++;
+          break;
+        }
+        pos++;
+      }
+      attrEnd = closed ? (empty ? pos - 2 : pos - 1) : len;
+    }
+    i = pos;
+
+    const parent = contexts.length ? contexts[contexts.length - 1] : undefined;
+    const parentNamespaces = parent ? parent.namespaces : EMPTY_NS;
+    let namespaces = parentNamespaces;
+    let xmlId = "";
+    let facsVal = "";
+    let facsOff = -1;
+    let respVal = "";
+    let respOff = -1;
+    let refVal = "";
+    let refOff = -1;
+
+    if (attrEnd > nameEnd) {
+      if (nextXmlns >= 0 && nextXmlns < nameEnd) nextXmlns = text.indexOf("xmlns", nameEnd);
+      if (nextXmlId >= 0 && nextXmlId < nameEnd) nextXmlId = text.indexOf("xml:id", nameEnd);
+      if (nextFacs >= 0 && nextFacs < nameEnd) nextFacs = text.indexOf("facs", nameEnd);
+      if (nextResp >= 0 && nextResp < nameEnd) nextResp = text.indexOf("resp", nameEnd);
+      if (nextRef >= 0 && nextRef < nameEnd) nextRef = text.indexOf("ref", nameEnd);
+
+      if (
+        (nextXmlns >= 0 && nextXmlns < attrEnd) ||
+        (nextXmlId >= 0 && nextXmlId < attrEnd) ||
+        (nextFacs >= 0 && nextFacs < attrEnd) ||
+        (nextResp >= 0 && nextResp < attrEnd) ||
+        (nextRef >= 0 && nextRef < attrEnd)
+      ) {
+        let a = nameEnd;
+        while (a < attrEnd) {
+          while (a < attrEnd && isXmlWs(text.charCodeAt(a))) a++;
+          if (a >= attrEnd) break;
+          const attrFrom = a;
+          while (a < attrEnd) {
+            const ch = text.charCodeAt(a);
+            if (ch === 0x3d || isXmlWs(ch)) break;
+            a++;
+          }
+          const attrTo = a;
+          while (a < attrEnd && isXmlWs(text.charCodeAt(a))) a++;
+          if (a >= attrEnd || text.charCodeAt(a) !== 0x3d) continue;
+          a++;
+          while (a < attrEnd && isXmlWs(text.charCodeAt(a))) a++;
+          if (a >= attrEnd) break;
+          const q = text.charCodeAt(a);
+          if (q !== 0x22 && q !== 0x27) continue;
+          const valFrom = a + 1;
+          const valTo = text.indexOf(q === 0x22 ? '"' : "'", valFrom);
+          if (valTo < 0 || valTo > attrEnd) break;
+          a = valTo + 1;
+
+          const nLen = attrTo - attrFrom;
+          const first = text.charCodeAt(attrFrom);
+          if (first === 0x78) {
+            if (nLen === 6 && text.startsWith("xml:id", attrFrom)) {
+              xmlId = attributeValue(text.slice(valFrom, valTo));
+            } else if (nLen === 5 && text.startsWith("xmlns", attrFrom)) {
+              if (namespaces === parentNamespaces) namespaces = new Map(namespaces);
+              namespaces.set("", attributeValue(text.slice(valFrom, valTo)));
+            } else if (nLen > 6 && text.startsWith("xmlns:", attrFrom)) {
+              if (namespaces === parentNamespaces) namespaces = new Map(namespaces);
+              namespaces.set(text.slice(attrFrom + 6, attrTo), attributeValue(text.slice(valFrom, valTo)));
+            }
+          } else if (nLen === 4) {
+            if (first === 0x66 && text.startsWith("facs", attrFrom)) {
+              facsVal = attributeValue(text.slice(valFrom, valTo));
+              facsOff = attrFrom;
+            } else if (first === 0x72 && text.startsWith("resp", attrFrom)) {
+              respVal = attributeValue(text.slice(valFrom, valTo));
+              respOff = attrFrom;
+            }
+          } else if (nLen === 3 && first === 0x72 && text.startsWith("ref", attrFrom)) {
+            refVal = attributeValue(text.slice(valFrom, valTo));
+            refOff = attrFrom;
+          }
+        }
+      }
+    }
+
+    const rawName = text.slice(lt + 1, nameEnd);
+    const colon = rawName.indexOf(":");
+    const prefix = colon < 0 ? "" : rawName.slice(0, colon);
+    const local = namespaces.get(prefix) === TEI_NS ? (colon < 0 ? rawName : rawName.slice(colon + 1)) : "";
+    const header = local === "teiHeader" || !!parent?.header;
+    const facsimile = local === "facsimile" || !!parent?.facsimile;
+
+    if (!empty) contexts.push({ rawName, namespaces, local, header, facsimile });
+
+    if (xmlId) {
+      const kind = facsimile && (local === "surface" || local === "zone") ? local
+        : header && local === "respStmt" && parent?.local === "titleStmt" ? "resp" : "";
+      ids.set(xmlId, ids.has(xmlId) ? "" : kind);
+    }
+    if (!local) continue;
+    if (facsOff >= 0) pointers.push({ local, attr: "facs", value: facsVal, offset: facsOff });
+    if (respOff >= 0) pointers.push({ local, attr: "resp", value: respVal, offset: respOff });
+    if (refOff >= 0) pointers.push({ local, attr: "ref", value: refVal, offset: refOff });
+  }
   return { ids, pointers };
 }
 
@@ -517,7 +709,7 @@ export function resolveReferences(entries, { external = null, targets = null } =
 }
 
 /**
- * Local TEI pointers with positions from the vendored XML parser.
+ * Local TEI pointers with positions from the single-pass XML tag walker.
  * The caller first checks well-formedness. Responsibility and page changes
  * use local targets. Other facsimile URIs and authority references are not dereferenced.
  * A pointer the edition places in another document, while that document is

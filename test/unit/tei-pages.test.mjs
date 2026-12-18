@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { caretStart, mapPageStarts, pageAtOffset, pageIndexAt, pageStarts } from "../../docs/core/js/tei.js";
+import { createFacsimile } from "../../docs/core/js/facsimile.js";
 import { ChangeSet, Text } from "../../docs/core/vendor/codemirror/codemirror.js";
 
 test("caretStart finds first whole-name pageBreak inside root, skips comments/PIs/CDATA, falls back to root content or -1", () => {
@@ -67,12 +68,20 @@ test("pageStarts skips comments/CDATA/PIs and matches element names whole; pageI
   for (let offset = 0; offset <= doc.length; offset += 7) {
     assert.equal(pageIndexAt(pStarts, offset), pageAtOffset(doc, offset, "p"), `mismatch at offset ${offset}`);
   }
-  // Exact boundaries around each page break: strictly before offset.
+  // Exact boundaries around each page break: an offset at "<" of a page break belongs to that page.
+  assert.equal(pageIndexAt(pStarts, pStarts[0] - 1), 0);
   assert.equal(pageIndexAt(pStarts, pStarts[0]), 0);
-  assert.equal(pageIndexAt(pStarts, pStarts[1]), 0);
+  assert.equal(pageIndexAt(pStarts, pStarts[1] - 1), 0);
+  assert.equal(pageIndexAt(pStarts, pStarts[1]), 1);
   assert.equal(pageIndexAt(pStarts, pStarts[1] + 1), 1);
-  assert.equal(pageIndexAt(pStarts, pStarts[2]), 1);
+  assert.equal(pageIndexAt(pStarts, pStarts[2] - 1), 1);
+  assert.equal(pageIndexAt(pStarts, pStarts[2]), 2);
   assert.equal(pageIndexAt(pStarts, pStarts[2] + 1), 2);
+  for (const s of pStarts) {
+    assert.equal(pageAtOffset(doc, s - 1, "p"), pageIndexAt(pStarts, s - 1), `mismatch at ${s - 1}`);
+    assert.equal(pageAtOffset(doc, s, "p"), pageIndexAt(pStarts, s), `mismatch at ${s}`);
+    assert.equal(pageAtOffset(doc, s + 1, "p"), pageIndexAt(pStarts, s + 1), `mismatch at ${s + 1}`);
+  }
 });
 
 test("mapPageStarts matches full pageStarts across insertions, deletions, splits and multi-range edits while reading only around the edit", () => {
@@ -227,4 +236,128 @@ test("mapPageStarts handles comments, CDATA and PIs: editing inside comments, wr
   starts = mapPageStarts(starts, cs, proxy, "pb");
   assert.deepEqual(starts, pageStarts(doc.toString(), "pb"), "edit after XML PI");
   assert.ok(sliced < 512, `read ${sliced} chars (should stay bounded by edit size)`);
+});
+
+test("createFacsimile skips source reads on prose edits and refreshes on facsimile/pageBreak edits or markDirty", () => {
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  const prevRO = globalThis.ResizeObserver;
+  const byId = new Map();
+  const fakeEl = () => {
+    const attrs = /** @type {Record<string, string>} */ ({});
+    return {
+      dataset: /** @type {Record<string, string>} */ ({}),
+      textContent: "",
+      value: "",
+      hidden: false,
+      disabled: false,
+      className: "",
+      addEventListener() {},
+      replaceChildren() {},
+      setAttribute(/** @type {string} */ k, /** @type {string} */ v) {
+        attrs[k] = v;
+      },
+      getAttribute(/** @type {string} */ k) {
+        return attrs[k] ?? null;
+      },
+      focus() {},
+      click() {},
+    };
+  };
+  const get = (/** @type {string} */ id) => {
+    if (!byId.has(id)) byId.set(id, fakeEl());
+    return byId.get(id);
+  };
+  /** @type {any} */ (globalThis).document = {
+    activeElement: null,
+    getElementById: get,
+    createElement: () => fakeEl(),
+    createElementNS: () => fakeEl(),
+  };
+  /** @type {any} */ (globalThis).ResizeObserver = class {
+    observe() {}
+    disconnect() {}
+  };
+  /** @type {any} */ (globalThis).window = {
+    OpenSeadragon: () => ({
+      addHandler() {},
+      open() {},
+      close() {},
+      removeOverlay() {},
+      addOverlay() {},
+      viewport: { zoomBy() {}, goHome() {}, setRotation() {}, getRotation: () => 0 },
+    }),
+  };
+  try {
+    const xmlText = [
+      '<TEI xmlns="http://www.tei-c.org/ns/1.0">',
+      '  <facsimile><surface xml:id="s1"><graphic url="https://example.org/p1.jpg"/></surface></facsimile>',
+      '  <text><body><pb n="1r" facs="#s1"/><p>Ordinary prose text.</p></body></text>',
+      "</TEI>",
+    ].join("\n");
+    let doc = Text.of(xmlText.split("\n"));
+    let sourceReads = 0;
+    const facsimile = createFacsimile({
+      opened: () => 1,
+      manifestFor: () => "",
+      imageService: () => null,
+      source: () => {
+        sourceReads++;
+        return { text: doc.toString(), base: "https://example.org/doc.xml" };
+      },
+      onTurn() {},
+      zones: null,
+      selected: () => ({ text: "", from: 0, page: 0 }),
+      pageText: () => null,
+      select() {},
+      pageBreak: "pb",
+    });
+
+    const facts = { title: "T", idnos: {}, pageCount: 1, status: "" };
+    facsimile.showFacsimile(facts);
+    assert.equal(sourceReads, 1, "initial open reads source once");
+
+    // Second showFacsimile without any edit reads nothing.
+    facsimile.showFacsimile(facts);
+    assert.equal(sourceReads, 1, "repeated showFacsimile without edit reads nothing");
+
+    // Prose keystroke does not dirty TEI facsimile.
+    const proseAt = doc.toString().indexOf("Ordinary");
+    const proseChanges = ChangeSet.of([{ from: proseAt, to: proseAt, insert: "Very " }], doc.length);
+    const beforeProse = doc;
+    doc = proseChanges.apply(doc);
+    facsimile.noteChange(proseChanges, beforeProse, doc);
+    facsimile.showFacsimile(facts);
+    assert.equal(sourceReads, 1, "prose edit must not trigger source().text read");
+
+    // Editing inside a <pb .../> tag dirties TEI facsimile and triggers a refresh.
+    const pbAttrAt = doc.toString().indexOf("1r");
+    const pbChanges = ChangeSet.of([{ from: pbAttrAt, to: pbAttrAt + 2, insert: "1v" }], doc.length);
+    const beforePb = doc;
+    doc = pbChanges.apply(doc);
+    facsimile.noteChange(pbChanges, beforePb, doc);
+    facsimile.showFacsimile(facts);
+    assert.equal(sourceReads, 2, "edit inside <pb> tag must refresh facsimile");
+
+    // Editing inside a <graphic .../> url attribute dirties TEI facsimile.
+    const urlAt = doc.toString().indexOf("p1.jpg");
+    const urlChanges = ChangeSet.of([{ from: urlAt, to: urlAt + 6, insert: "p2.jpg" }], doc.length);
+    const beforeUrl = doc;
+    doc = urlChanges.apply(doc);
+    facsimile.noteChange(urlChanges, beforeUrl, doc);
+    facsimile.showFacsimile(facts);
+    assert.equal(sourceReads, 3, "edit inside <graphic> tag must refresh facsimile");
+
+    // Explicit markDirty (e.g. companion changed) triggers a refresh.
+    facsimile.markDirty();
+    facsimile.showFacsimile(facts);
+    assert.equal(sourceReads, 4, "markDirty must trigger refresh");
+  } finally {
+    if (prevDoc === undefined) delete /** @type {any} */ (globalThis).document;
+    else globalThis.document = prevDoc;
+    if (prevWin === undefined) delete /** @type {any} */ (globalThis).window;
+    else globalThis.window = prevWin;
+    if (prevRO === undefined) delete /** @type {any} */ (globalThis).ResizeObserver;
+    else globalThis.ResizeObserver = prevRO;
+  }
 });

@@ -205,6 +205,19 @@ test("inside a word element, layout whitespace is hidden without inserting tv-sp
   assert.equal(tv.drawn(state).trim(), "vorher wort");
 });
 
+test("inside a word element, spaces before a newline around child tags are treated as layout whitespace", () => {
+  const doc = withBody('<p><lb/><w>sein<choice>       \n         <abbr>e</abbr><expan>en</expan></choice></w> <w>wort</w></p>');
+  const cfg = { ...withDefaults(manuscript).textView, words: { element: "w", punctuation: "pc" } };
+  const tv = textView(cfg, hooks, "lines");
+  const state = EditorState.create({ doc, extensions: [tv.extension] });
+  assert.equal(tv.drawn(state).trim(), "seineen wort");
+
+  // Outside a word element, a trailing space before a newline stays visible.
+  const outsideDoc = withBody('<p><lb/><w>eins</w> \n  <w>zwei</w></p>');
+  const outsideState = EditorState.create({ doc: outsideDoc, extensions: [tv.extension] });
+  assert.equal(tv.drawn(outsideState).trim(), "eins  zwei");
+});
+
 test("selectLine resolves the word at head first (word spanning lb) and excludes wrapper tags before the first token", () => {
   const doc = withBody('<p><lb n="1"/><hi><w xml:id="w1">eins</w></hi> <w xml:id="w2">vor<lb n="2" break="no"/>her</w> <w xml:id="w3">zwei</w><lb n="3"/><w xml:id="w4">drei</w></p>');
   const cfg = { ...withDefaults(manuscript).textView, lineNumbers: {}, words: { element: "w", punctuation: "pc" } };

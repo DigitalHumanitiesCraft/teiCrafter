@@ -10,7 +10,8 @@ import { withDefaults } from "../../docs/core/js/edition-check.js";
 import { textView } from "../../docs/core/js/textview.js";
 import { EditorSelection, EditorState, history, historyKeymap, keymap } from "../../docs/core/vendor/codemirror/codemirror.js";
 import { sameLineBreaks } from "../../docs/core/js/editor.js";
-import { asTextLike, hasPointerIn, lineBreakBeforeIn, readReserved, RESERVED_LIMIT, unitAround, unitsAround, windowedJoin, windowedRemove, windowedSettle } from "../../docs/core/js/words.js";
+import { asTextLike, hasPointerIn, lineBreakBeforeIn, readReserved, remove, RESERVED_LIMIT, unitAround, unitsAround, windowedJoin, windowedRemove, windowedSettle, wordModel } from "../../docs/core/js/words.js";
+import { scan } from "../../docs/core/js/lib/xmlscan.js";
 import edition from "../editions/words/edition/edition.js";
 
 const DOC = readFileSync(new URL("../editions/words/data/words.tei.xml", import.meta.url), "utf8");
@@ -728,4 +729,99 @@ test("quiet.unsure expands past a > 64 KiB comment in enclosingParentIn, unitAro
   const lb = lineBreakBeforeIn(lbDoc, lbXml.indexOf(">zwei<"), "lb");
   assert.ok(lb);
   assert.equal(lb.attrs?.n, "7");
+});
+
+test("TC-EDT-18 pair-form empty <lb></lb> at end of word places Ctrl+End after </lb>, and typing there refuses with words.noWord", async () => {
+  const doc = '<TEI xmlns="http://www.tei-c.org/ns/1.0"><teiHeader/><text><body><l><seg><lb facs="#l0"></lb><w xml:id="w1" lemma="eins">eins</w> <w xml:id="w2"><pc>=</pc><lb facs="#l1"></lb></w></seg></l></body></text></TEI>\n';
+  const cfg = { ...WITH, blocks: ["p", "l"], lineNumbers: {} };
+  const afterLb = doc.indexOf("</lb>", doc.indexOf("#l1")) + "</lb>".length;
+
+  for (const layout of /** @type {const} */ (["lines", "flow"])) {
+    const { tv, state } = stateWith(doc, cfg, layout);
+    const atEnd = state.update({ selection: EditorSelection.cursor(doc.length), userEvent: "select" }).state;
+    assert.equal(atEnd.selection.main.head, afterLb, `${layout}: Ctrl+End must land after </lb>, not inside <lb></lb>`);
+
+    refusals.length = 0;
+    const typed = atEnd.update({ changes: { from: afterLb, to: afterLb, insert: "xy" }, userEvent: "input.type" }).state;
+    assert.equal(typed.sliceDoc(), doc, `${layout}: typing on empty last line must leave document byte-identical`);
+    assert.equal((await reported())[0], LABELS["words.noWord"]);
+
+    const freshSpace = stateWith(doc, cfg, layout).state;
+    refusals.length = 0;
+    const spaced = freshSpace.update({ selection: EditorSelection.cursor(afterLb), userEvent: "select" }).state.update({ changes: { from: afterLb, to: afterLb, insert: " " }, userEvent: "input.type" }).state;
+    assert.equal(spaced.sliceDoc(), doc, `${layout}: space on empty last line must leave document byte-identical`);
+    assert.equal((await reported())[0], LABELS["words.noWord"]);
+
+    if (layout === "lines") {
+      // Line number widget for the trailing pair-form <lb></lb> stands after </lb>, never between <lb> and </lb>.
+      const built = /** @type {any} */ (tv.info(state));
+      /** @type {number[]} */
+      const linePts = [];
+      built.deco.between(0, doc.length, (/** @type {number} */ from, /** @type {number} */ _to, /** @type {any} */ d) => {
+        if (d.spec.widget?.cls?.startsWith("tv-line")) linePts.push(from);
+      });
+      assert.equal(linePts.at(-1), afterLb);
+    }
+  }
+});
+
+test("TC-EDT-18 restPlace clamps Home on the first line into the first word while moving past an anchor in a mid-line block gap into the next word", async () => {
+  const cfgNoOther = { ...WITH, marks: { hi: "Auszeichnung" }, otherMarks: false };
+  const plainDoc = '<TEI xmlns="http://www.tei-c.org/ns/1.0"><teiHeader/><text><body>\n<p><lb/><w xml:id="w1" lemma="Erstes">Erstes</w> <w xml:id="w2" lemma="Zweites">Zweites</w></p></body></text></TEI>\n';
+  const lineStart = plainDoc.indexOf("<p>");
+  const firstTextPos = textOf("Erstes", plainDoc);
+  const { state: plainState } = stateWith(plainDoc, cfgNoOther, "lines");
+  const atHome = plainState.update({ selection: EditorSelection.cursor(lineStart), userEvent: "select" }).state;
+  assert.equal(atHome.selection.main.head, firstTextPos, "Home on the first line clamps into the first word so typing works");
+
+  // Anchor between two words across mid-manuscript-line block tags under numbered lines: cursor after anchor lands at next word, not before anchor.
+  const anchorDoc = '<TEI xmlns="http://www.tei-c.org/ns/1.0"><teiHeader/><text><body><l><seg><lb n="1"/><w xml:id="w1">der</w></seg></l>\n<anchor xml:id="start_1"></anchor>\n<l><seg><w xml:id="w2">ein</w></seg></l></body></text></TEI>\n';
+  const anchor = '<anchor xml:id="start_1"></anchor>';
+  const afterAnchor = anchorDoc.indexOf(anchor) + anchor.length + 1;
+  const einPos = anchorDoc.indexOf("ein");
+  for (const cfg of [{ ...cfgNoOther, blocks: ["p", "l"], lineNumbers: {} }, { ...WITH, blocks: ["p", "l"], lineNumbers: {}, otherMarks: true }]) {
+    const { state } = stateWith(anchorDoc, cfg, "lines");
+    const landed = state.update({ selection: EditorSelection.cursor(afterAnchor), userEvent: "select" }).state;
+    assert.equal(landed.selection.main.head, einPos, "cursor right after anchor must move forward into next word, not backward before anchor");
+  }
+});
+
+test("TC-EDT-18 remove and windowedRemove delete an outer <w> holding a nested <w> inside <supplied>, while preserving enclosing-mark checks", () => {
+  const cfg = { element: "w", punctuation: "pc", readings: ["lemma"] };
+  const view = { lineBreak: "lb", blocks: ["p"], root: "body", labels: { supplied: "Ergänzung", hi: "Auszeichnung" } };
+  const xml = '<TEI><text><body><p><w xml:id="w0">eins</w> <w xml:id="w1"><supplied><w>abc</w></supplied></w> <w xml:id="w2">zwei</w></p></body></text></TEI>';
+  const from = xml.indexOf('<w xml:id="w1"');
+  const to = xml.indexOf(" <w xml:id=\"w2\"");
+
+  // 1. windowedRemove deletes the outer <w> cleanly.
+  const winRes = windowedRemove(asTextLike(xml), from, to, cfg, view);
+  assert.ok(winRes && "changes" in winRes, "windowedRemove must delete outer <w> holding <supplied><w>");
+  assert.deepEqual(winRes.changes, [{ from: from - 1, to, insert: "" }]);
+
+  // 2. remove() with both outer and inner <w> units present in model.units filters out the strictly contained inner <w>.
+  const model = wordModel(xml, scan(xml).tokens, cfg, view);
+  const innerStart = model.tokens.findIndex((tok) => tok.kind === "start" && tok.name === "w" && tok.from > from && tok.to < to);
+  const innerEnd = model.match[innerStart];
+  const innerUnit = {
+    name: "w",
+    word: true,
+    start: innerStart,
+    end: innerEnd,
+    from: model.tokens[innerStart].from,
+    startTo: model.tokens[innerStart].to,
+    endFrom: model.tokens[innerEnd].from,
+    to: model.tokens[innerEnd].to,
+    textFrom: xml.indexOf("abc"),
+    textTo: xml.indexOf("abc") + 3,
+  };
+  const withNested = { ...model, units: [...model.units, innerUnit].sort((a, b) => a.from - b.from) };
+  const directRes = remove(withNested, from, to);
+  assert.ok(directRes && "changes" in directRes, "remove must ignore inner <w> strictly contained in deleted outer <w>");
+  assert.deepEqual(directRes.changes, [{ from: from - 1, to, insert: "" }]);
+
+  // 3. Deleting all outer <w> units inside a non-block <hi> must still refuse even when each holds a nested <w>.
+  const hiXml = '<TEI><text><body><p><hi><w xml:id="w1"><supplied><w xml:id="w1a">a</w></supplied></w> <w xml:id="w2"><supplied><w xml:id="w2a">b</w></supplied></w></hi></p></body></text></TEI>';
+  const hiRes = windowedRemove(asTextLike(hiXml), hiXml.indexOf('<w xml:id="w1"'), hiXml.indexOf("</hi>"), cfg, view);
+  assert.ok(hiRes && "refused" in hiRes, "deleting all outer <w> units in <hi> must refuse rather than counting nested <w> as remaining");
+  assert.match(hiRes.refused, /einzige Wort/);
 });

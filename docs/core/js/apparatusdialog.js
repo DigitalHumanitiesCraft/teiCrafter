@@ -39,20 +39,76 @@ export function hasInlineStandOff(source, slot) {
   return false;
 }
 
+/** Comment, CDATA, DOCTYPE and processing-instruction delimiters that can hide or reveal markup. */
+const QUIET_DELIMITERS = /<!--|-->|<!\[CDATA\[|\]\]>|<!DOCTYPE|<\?|\?>/;
+
 /**
- * Extracts resolved anchor ranges for apparatus entries using the comment-,
- * CDATA- and PI-aware XML scanner, matching `readApparatus` without building
- * the full dialog model.
- * @param {Pick<import("./apparatus.js").Slot, "container" | "entry" | "from" | "to" | "anchor">} slot
- * @param {string} docText @param {string} entriesText
- * @param {import("./lib/xmlscan.js").Scan | null} [docScan]
- * @returns {{ from: number, to: number, start: string, end: string }[]}
+ * Whether `pos` in `doc` lies inside an unclosed start or end tag whose name
+ * is in `names`, scanning back up to `limit` characters while skipping `>`
+ * inside quoted attribute values.
+ * @param {{ sliceString(from: number, to: number): string }} doc
+ * @param {number} pos @param {readonly string[]} names @param {number} [limit]
  */
-export function scanCoverRanges(slot, docText, entriesText, docScan = null) {
-  if (!entriesText.includes(`<${slot.container}`) || !entriesText.includes(`<${slot.entry}`)) return [];
-  const same = entriesText === docText;
-  const e = same && docScan ? docScan : scan(entriesText);
-  if (e.error) return [];
+function insideTagNamed(doc, pos, names, limit = 4096) {
+  const leadFrom = Math.max(0, pos - limit);
+  const lead = doc.sliceString(leadFrom, pos);
+  let quote = "";
+  let openLt = -1;
+  for (let i = 0; i < lead.length; i++) {
+    const ch = lead[i];
+    if (quote) {
+      if (ch === quote) quote = "";
+    } else if (openLt >= 0) {
+      if (ch === '"' || ch === "'") quote = ch;
+      else if (ch === ">") openLt = -1;
+    } else if (ch === "<") {
+      openLt = i;
+    }
+  }
+  if (openLt < 0) return false;
+  const start = lead.startsWith("</", openLt) ? openLt + 2 : openLt + 1;
+  for (const name of names) {
+    if (!name || !lead.startsWith(name, start)) continue;
+    const next = lead[start + name.length];
+    if (next === undefined || next === " " || next === "\t" || next === "\n" || next === "\r" || next === "/" || next === ">") return true;
+  }
+  return false;
+}
+
+/**
+ * Checks whether `doc` contains all literal `needles` using bounded slices
+ * so a multi-megabyte document is never materialized as one string.
+ * @param {{ length: number, sliceString(from: number, to: number): string }} doc
+ * @param {string[]} needles
+ */
+function docContainsAll(doc, needles) {
+  const remaining = needles.filter(Boolean);
+  if (!remaining.length) return true;
+  const overlap = Math.max(...remaining.map((n) => n.length)) - 1;
+  const chunk = 65536;
+  const len = doc.length;
+  for (let pos = 0; pos < len; pos += chunk) {
+    const slice = doc.sliceString(pos, Math.min(len, pos + chunk + overlap));
+    for (let i = remaining.length - 1; i >= 0; i--) {
+      if (slice.includes(remaining[i])) remaining.splice(i, 1);
+    }
+    if (!remaining.length) return true;
+  }
+  return false;
+}
+
+/**
+ * Extracts resolved anchor ranges and reports whether the underlying XML scans
+ * succeeded so callers know if incremental offset mapping is sound.
+ * @param {Pick<import("./apparatus.js").Slot, "container" | "entry" | "from" | "to" | "anchor">} slot
+ * @param {() => string} readDoc @param {string} entriesText
+ * @param {import("./lib/xmlscan.js").Scan | null} [docScan]
+ * @returns {{ ranges: { from: number, to: number, start: string, end: string }[], mappable: boolean }}
+ */
+function scanCoverRangesWithStatus(slot, readDoc, entriesText, docScan = null) {
+  if (!entriesText.includes(`<${slot.container}`) || !entriesText.includes(`<${slot.entry}`)) return { ranges: [], mappable: true };
+  const e = docScan && docScan.text === entriesText ? docScan : scan(entriesText);
+  if (e.error) return { ranges: [], mappable: false };
   /** @type {{ start: string, end: string }[]} */
   const pairs = [];
   /** @type {{ name: string, isContainer: boolean }[]} */
@@ -61,7 +117,7 @@ export function scanCoverRanges(slot, docText, entriesText, docScan = null) {
   for (const tok of e.tokens) {
     if (tok.kind === "end") {
       const open = stack.pop();
-      if (!open || open.name !== tok.name) return [];
+      if (!open || open.name !== tok.name) return { ranges: [], mappable: false };
       continue;
     }
     if (tok.kind !== "start" && tok.kind !== "empty") continue;
@@ -69,7 +125,7 @@ export function scanCoverRanges(slot, docText, entriesText, docScan = null) {
     const isContainer = tok.name === slot.container;
     if (isContainer) {
       containers++;
-      if (containers > 1) return [];
+      if (containers > 1) return { ranges: [], mappable: false };
     } else if (tok.name === slot.entry && parent?.isContainer) {
       const start = tagAttr(entriesText, tok.from, slot.from);
       const end = tagAttr(entriesText, tok.from, slot.to);
@@ -77,9 +133,11 @@ export function scanCoverRanges(slot, docText, entriesText, docScan = null) {
     }
     if (tok.kind === "start") stack.push({ name: tok.name, isContainer });
   }
-  if (!pairs.length) return [];
+  if (!pairs.length) return { ranges: [], mappable: true };
+  const docText = readDoc();
+  const same = entriesText === docText;
   const d = same ? e : (docScan ?? scan(docText));
-  if (d.error) return [];
+  if (d.error) return { ranges: [], mappable: false };
   /** @type {Map<string, { from: number, to: number } | null>} */
   const anchors = new Map();
   for (let i = 0; i < d.tokens.length; i++) {
@@ -98,7 +156,20 @@ export function scanCoverRanges(slot, docText, entriesText, docScan = null) {
     const b = anchors.get(p.end.slice(1));
     if (a && b && a.from <= b.from) ranges.push({ from: a.from, to: b.to, start: p.start, end: p.end });
   }
-  return ranges;
+  return { ranges, mappable: true };
+}
+
+/**
+ * Extracts resolved anchor ranges for apparatus entries using the comment-,
+ * CDATA- and PI-aware XML scanner, matching `readApparatus` without building
+ * the full dialog model.
+ * @param {Pick<import("./apparatus.js").Slot, "container" | "entry" | "from" | "to" | "anchor">} slot
+ * @param {string} docText @param {string} entriesText
+ * @param {import("./lib/xmlscan.js").Scan | null} [docScan]
+ * @returns {{ from: number, to: number, start: string, end: string }[]}
+ */
+export function scanCoverRanges(slot, docText, entriesText, docScan = null) {
+  return scanCoverRangesWithStatus(slot, () => docText, entriesText, docScan).ranges;
 }
 
 /** The identifiers a text declares, as the display reads them; a reader that only feeds a finding stays tolerant. @param {string} text */
@@ -146,19 +217,50 @@ export function createApparatusDialog({ slot, editor, shown, name, report, readi
     return root;
   };
 
+  /**
+   * Cached presence of an inline `<standOff>` holding `<slot.container>` for
+   * the current document, updated incrementally on edits so keystrokes never
+   * materialize a large document when no companion and no inline stand-off exist.
+   * When `uncertain` is true (a parse error stopped `scan()` before reaching
+   * `<standOff>`), any subsequent edit re-checks rather than staying stale.
+   * @type {{ doc: any, present: boolean, uncertain: boolean } | null}
+   */
+  let inlineState = null;
+
+  /** @param {any} doc @returns {{ present: boolean, uncertain: boolean }} */
+  function detectInline(doc) {
+    if (slot.in !== "standOff") return { present: false, uncertain: false };
+    if (!docContainsAll(doc, [`<${slot.in}`, `<${slot.container}`])) return { present: false, uncertain: false };
+    const s = scan(doc.toString());
+    const present = hasInlineStandOff(s, slot);
+    return { present, uncertain: !present && !!s.error };
+  }
+
+  /** @param {any} doc */
+  function isInlinePresent(doc) {
+    if (slot.in !== "standOff") return false;
+    if (inlineState && inlineState.doc === doc) return inlineState.present;
+    const { present, uncertain } = detectInline(doc);
+    inlineState = { doc, present, uncertain };
+    return present;
+  }
+
   /** The document, the file of the entries and the companion that holds them, as `state` holds them. @param {import("../vendor/codemirror/codemirror.js").EditorState} [state] */
   function source(state = editor.state) {
-    const doc = state.doc.toString();
-    if (!slot.in) return { state, doc, entries: doc, missing: "", companion: null, nl: "\n", file: name() };
+    if (!slot.in) {
+      const doc = state.doc.toString();
+      return { state, doc, entries: doc, missing: "", companion: null, nl: "\n", file: name() };
+    }
     const found = companionsOf(state).filter((c) => rootOfCompanion(c) === slot.in);
     if (found.length === 1) {
       const [companion] = found;
-      return { state, doc, entries: companion.doc.toString(), missing: "", companion, nl: companion.separator, file: companion.name };
+      return { state, doc: state.doc.toString(), entries: companion.doc.toString(), missing: "", companion, nl: companion.separator, file: companion.name };
     }
-    if (found.length === 0 && slot.in === "standOff" && hasInlineStandOff(doc, slot)) {
+    if (found.length === 0 && isInlinePresent(state.doc)) {
+      const doc = state.doc.toString();
       return { state, doc, entries: doc, missing: "", companion: null, nl: "\n", file: name() };
     }
-    return { state, doc, entries: null, missing: t(found.length ? "apparatus.severalFiles" : "apparatus.noFile", { root: slot.in }), companion: null, nl: "\n", file: "" };
+    return { state, doc: "", entries: null, missing: t(found.length ? "apparatus.severalFiles" : "apparatus.noFile", { root: slot.in }), companion: null, nl: "\n", file: "" };
   }
 
   /** Whether two (doc, companions) snapshots hold the same document and companion texts. @param {any} docA @param {readonly import("./companions.js").Companion[]} x @param {any} docB @param {readonly import("./companions.js").Companion[]} y */
@@ -184,8 +286,9 @@ export function createApparatusDialog({ slot, editor, shown, name, report, readi
 
   /**
    * Lightweight cached anchor ranges for coveringAnchors(), keyed by
-   * (doc, companions) so caret moves and scrolling never run a full XML scan.
-   * @type {{ doc: any, companions: readonly import("./companions.js").Companion[], ranges: { from: number, to: number, start: string, end: string }[] } | null}
+   * (doc, companions) so caret moves, scrolling and non-anchor edits never run
+   * a full XML scan.
+   * @type {{ doc: any, companions: readonly import("./companions.js").Companion[], ranges: { from: number, to: number, start: string, end: string }[], fromCompanion: boolean, mappable: boolean } | null}
    */
   let coverMemo = null;
   /** @param {import("../vendor/codemirror/codemirror.js").EditorState} state */
@@ -196,7 +299,7 @@ export function createApparatusDialog({ slot, editor, shown, name, report, readi
       const ranges = memo.model.problem
         ? []
         : memo.model.entries.flatMap((e) => (e.range && e.start && e.end ? [{ from: e.range.from, to: e.range.to, start: e.start, end: e.end }] : []));
-      coverMemo = { doc: state.doc, companions, ranges };
+      coverMemo = { doc: state.doc, companions, ranges, fromCompanion: !!memo.src.companion, mappable: !memo.model.problem };
       return ranges;
     }
     /** @type {string | null} */
@@ -205,23 +308,106 @@ export function createApparatusDialog({ slot, editor, shown, name, report, readi
     let docText = null;
     /** @type {import("./lib/xmlscan.js").Scan | null} */
     let docScan = null;
+    let fromCompanion = false;
     const readDoc = () => (docText ??= state.doc.toString());
     if (!slot.in) {
       entriesText = readDoc();
     } else {
       const found = companions.filter((c) => rootOfCompanion(c) === slot.in);
-      if (found.length === 1) entriesText = found[0].doc.toString();
-      else if (found.length === 0 && slot.in === "standOff") {
+      if (found.length === 1) {
+        entriesText = found[0].doc.toString();
+        fromCompanion = true;
+      } else if (found.length === 0 && isInlinePresent(state.doc)) {
         const text = readDoc();
-        if (text.includes(`<${slot.in}`) && text.includes(`<${slot.container}`)) {
-          docScan = scan(text);
-          if (hasInlineStandOff(docScan, slot)) entriesText = text;
-        }
+        docScan = scan(text);
+        if (hasInlineStandOff(docScan, slot)) entriesText = text;
       }
     }
-    const ranges = entriesText !== null ? scanCoverRanges(slot, readDoc(), entriesText, docScan) : [];
-    coverMemo = { doc: state.doc, companions, ranges };
-    return ranges;
+    const result = entriesText !== null ? scanCoverRangesWithStatus(slot, readDoc, entriesText, docScan) : { ranges: [], mappable: false };
+    coverMemo = { doc: state.doc, companions, ranges: result.ranges, fromCompanion, mappable: fromCompanion && result.mappable };
+    return result.ranges;
+  }
+
+  /** Resets document-scoped caches when a new document opens. @param {any} doc */
+  function onOpen(doc) {
+    memo = null;
+    coverMemo = null;
+    if (slot.in !== "standOff") {
+      inlineState = { doc, present: false, uncertain: false };
+    } else if (inlineState?.doc !== doc) {
+      const { present, uncertain } = detectInline(doc);
+      inlineState = { doc, present, uncertain };
+    }
+  }
+
+  /**
+   * Advances `inlineState` and companion-backed `coverMemo` in O(edit + ranges)
+   * when an edit touches neither stand-off tags nor anchor markup.
+   * @param {any} changes @param {any} beforeDoc @param {any} doc
+   */
+  function onChange(changes, beforeDoc, doc) {
+    if (!changes || beforeDoc === doc) return;
+    const needInline = slot.in === "standOff" && inlineState?.doc === beforeDoc;
+    const needCover = !!(coverMemo && coverMemo.doc === beforeDoc && coverMemo.fromCompanion && coverMemo.mappable);
+    if (!needCover && coverMemo && coverMemo.doc === beforeDoc) coverMemo = null;
+    if (!needInline && !needCover) return;
+    const inlineMargin = Math.max((slot.in?.length ?? 0) + 2, slot.container.length + 2, 10);
+    const anchorOpen = `<${slot.anchor}`;
+    const anchorClose = `</${slot.anchor}`;
+    const coverMargin = Math.max(anchorClose.length, 10);
+    const inlineTags = [/** @type {string} */ (slot.in), slot.container];
+    const anchorTags = [slot.anchor];
+    let inlineDirty = !!(needInline && inlineState?.uncertain);
+    let coverDirty = false;
+    changes.iterChangedRanges((/** @type {number} */ fromA, /** @type {number} */ toA, /** @type {number} */ fromB, /** @type {number} */ toB) => {
+      if (toA - fromA > 4096 || toB - fromB > 4096) {
+        inlineDirty = true;
+        coverDirty = true;
+        return;
+      }
+      if (needInline && !inlineDirty) {
+        const before = beforeDoc.sliceString(Math.max(0, fromA - inlineMargin), Math.min(beforeDoc.length, toA + inlineMargin));
+        const after = doc.sliceString(Math.max(0, fromB - inlineMargin), Math.min(doc.length, toB + inlineMargin));
+        if (
+          before.includes(/** @type {string} */ (slot.in)) || after.includes(/** @type {string} */ (slot.in)) ||
+          before.includes(slot.container) || after.includes(slot.container) ||
+          QUIET_DELIMITERS.test(before) || QUIET_DELIMITERS.test(after) ||
+          insideTagNamed(beforeDoc, fromA, inlineTags) || insideTagNamed(doc, fromB, inlineTags)
+        ) {
+          inlineDirty = true;
+        }
+      }
+      if (needCover && !coverDirty) {
+        const before = beforeDoc.sliceString(Math.max(0, fromA - coverMargin), Math.min(beforeDoc.length, toA + coverMargin));
+        const after = doc.sliceString(Math.max(0, fromB - coverMargin), Math.min(doc.length, toB + coverMargin));
+        if (
+          before.includes(anchorOpen) || after.includes(anchorOpen) ||
+          before.includes(anchorClose) || after.includes(anchorClose) ||
+          before.includes("xml:id") || after.includes("xml:id") ||
+          QUIET_DELIMITERS.test(before) || QUIET_DELIMITERS.test(after) ||
+          insideTagNamed(beforeDoc, fromA, anchorTags) || insideTagNamed(doc, fromB, anchorTags)
+        ) {
+          coverDirty = true;
+        }
+      }
+    });
+    if (needInline) {
+      inlineState = inlineDirty ? null : { doc, present: /** @type {{ doc: any, present: boolean, uncertain: boolean }} */ (inlineState).present, uncertain: false };
+    }
+    if (needCover) {
+      if (coverDirty) {
+        coverMemo = null;
+      } else {
+        const prev = /** @type {NonNullable<typeof coverMemo>} */ (coverMemo);
+        coverMemo = {
+          doc,
+          companions: prev.companions,
+          ranges: prev.ranges.map((r) => ({ ...r, from: changes.mapPos(r.from, 1), to: changes.mapPos(r.to, -1) })),
+          fromCompanion: true,
+          mappable: true,
+        };
+      }
+    }
   }
 
   /**
@@ -366,6 +552,8 @@ export function createApparatusDialog({ slot, editor, shown, name, report, readi
   });
 
   return {
+    onOpen,
+    onChange,
     /** Anchor xml:ids of apparatus entries covering `pos` in `state`, so folded XML attributes stay visible around the caret. */
     coveringAnchors(state, pos) {
       return coverRanges(state)

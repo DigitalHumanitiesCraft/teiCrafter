@@ -60,7 +60,7 @@ import { chooseSchema, createRulesChecker, createValidator } from "./validate.js
 import { createRulesDialog } from "./rulesdialog.js";
 import { createViews } from "./views.js";
 import { crossFileFindings, includesOf, inPlace, renamedIncludes } from "./includes.js";
-import { EditorState, EditorView } from "../vendor/codemirror/codemirror.js";
+import { EditorState, EditorView, Prec, ViewPlugin } from "../vendor/codemirror/codemirror.js";
 
 /**
  * The reading version: on a small touch screen the document is read, not
@@ -306,6 +306,18 @@ const editor = createEditor($("editor"), {
   extensions: [
     proposalField,
     openSpotsField,
+    edition.apparatus
+      ? Prec.high(
+          ViewPlugin.fromClass(
+            class {
+              /** @param {import("../vendor/codemirror/codemirror.js").ViewUpdate} u */
+              update(u) {
+                if (u.docChanged) apparatus?.onChange(u.changes, u.startState.doc, u.state.doc);
+              }
+            },
+          ),
+        )
+      : [],
     reading ? [EditorView.editable.of(false), EditorState.readOnly.of(true)] : [],
     edition.companions
       ? [
@@ -318,9 +330,12 @@ const editor = createEditor($("editor"), {
       : [],
   ],
   onChange(changes, beforeDoc) {
+    const doc = editor.state.doc;
+    apparatus?.onChange(changes, beforeDoc, doc);
+    facsimile.noteChange(changes, beforeDoc, doc);
     status.clearRefusal?.();
     checks.onEdit(changes, beforeDoc);
-    views.follow?.(changes, beforeDoc, editor.state.doc);
+    views.follow?.(changes, beforeDoc, doc);
     checks.release();
     // A card describes positions of the text it opened on.
     card.close();
@@ -359,6 +374,7 @@ const facsimile = createFacsimile({
   opened: () => opened,
   manifestFor: edition.manifestFor,
   imageService: edition.imageService,
+  pageBreak: edition.textView.pageBreak,
   // A document of the list has an address its images are resolved against; a file of the computer has none.
   source: () => ({ text: withCompanions(editor.text).text, base: files.path ? new URL(files.path, location.href).href : null }),
   // The text goes to the page break of the page, with the caret behind it, so
@@ -378,7 +394,7 @@ const facsimile = createFacsimile({
     const { from, to } = editor.view.state.selection.main;
     const starts = editor.pageStarts();
     const page = editor.pageAt(from);
-    const start = starts.length && starts[0] < from ? starts[page] : 0;
+    const start = starts.length && starts[0] <= from ? starts[page] : 0;
     return { text: editor.slice(start, to), from: from - start, page };
   },
   // The text of a page runs from its page break to the next, counted as the page buttons count them.
@@ -758,7 +774,7 @@ const hooks = {
   // The refused edit did not happen, so the explanation is calm, not an error.
   onRefuse: (/** @type {string} */ message) => (status.setRefusal ? status.setRefusal(message) : report("", message)),
   // A page divider turns the facsimile to its page.
-  onPage: (/** @type {number} */ pos) => viewer.show(editor.pageAt(pos + 1)),
+  onPage: (/** @type {number} */ pos) => viewer.show(editor.pageAt(pos)),
   onMarkKey: (/** @type {import("./textview.js").Mark} */ mark) => card.openWithFocus(mark),
 };
 
@@ -868,6 +884,7 @@ function companionProblems() {
 
 /** What follows an edit or a load of the companions: their view, the mark of unsaved work and the checks. @param {EditorState} state @param {any[]} changes */
 function companionsChanged(state, changes) {
+  facsimile.markDirty();
   companionView?.changed(state, changes);
   files.updateMark();
   clearTimeout(companionTimer);
@@ -1206,6 +1223,8 @@ function documentOpened(notice, level) {
   document.getElementById("boot-loading")?.remove();
   views.open?.();
   const openedDoc = editor.state.doc;
+  apparatus?.onOpen(openedDoc);
+  facsimile.markDirty();
   const initialStatus = openedHeaderStatus(openedDoc);
   checks.opening(notice, level, initialStatus);
   registerPanel.refresh();

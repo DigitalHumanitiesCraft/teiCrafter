@@ -122,3 +122,49 @@ test("TC-VAL-07 the identifiers of another document resolve its pointers with th
   // A page break that names a zone of the other document names no page.
   assert.deepEqual(referenceProblems(OUTSIDE.replace("#page_10", "#line_1"), { external: codexPointers, targets }).map(({ line }) => line), [2, 4, 5]);
 });
+
+test("single-pass pointer scanner handles DOCTYPE subsets, namespace scoping, duplicate xml:ids and quoted attribute edge cases", () => {
+  const doc = [
+    '<!DOCTYPE TEI [',
+    '  <!ENTITY ghost \'<pb facs="#in-doctype"/>\'>',
+    '  <!-- <surface xml:id="in-doctype-comment"/> -->',
+    '  <?pi <respStmt xml:id="in-doctype-pi"/> ?>',
+    ']>',
+    '<TEI xmlns="http://www.tei-c.org/ns/1.0">',
+    '  <teiHeader><fileDesc><titleStmt><respStmt xml:id="role1"/></titleStmt></fileDesc></teiHeader>',
+    '  <facsimile>',
+    '    <surface xml:id="s1"><zone xml:id="z1"/></surface>',
+    '    <surface xml:id="dup"/><surface xml:id="dup"/>',
+    '  </facsimile>',
+    '  <text><body>',
+    '    <p n="a>b" facs="#z1" resp="#role1">ok</p>',
+    '    <p n="facs=\'#fake\' resp=\'#fake\' ref=\'\'">attr names inside another value are ignored</p>',
+    '    <pb facs="#dup"/>',
+    '    <other xmlns="http://example.org/other"><pb facs="#ignored-non-tei"/><p ref=""/></other>',
+    '    <pb facs="#s1" xmlns="http://www.tei-c.org/ns/1.0"/>',
+    '    <foreign xmlns=""><pb facs="#ignored-default-undeclared"/></foreign>',
+    '    <p xml:id="p1" facs="#in-doctype-comment"/>',
+    '  </body></text>',
+    '</TEI>',
+  ].join("\n");
+
+  const targets = pointerTargets(doc);
+  assert.equal(targets.get("role1"), "resp");
+  assert.equal(targets.get("s1"), "surface");
+  assert.equal(targets.get("z1"), "zone");
+  assert.equal(targets.get("dup"), "", "duplicate xml:id loses its kind");
+  assert.equal(targets.get("p1"), "");
+  assert.equal(targets.has("in-doctype-comment"), false);
+  assert.equal(targets.has("in-doctype-pi"), false);
+
+  const problems = referenceProblems(doc);
+  assert.deepEqual(
+    problems.map(({ line, severity }) => [line, severity]),
+    [
+      [15, "error"],
+      [19, "error"],
+    ],
+  );
+  const lines = doc.split("\n");
+  assert.ok(problems.every(({ line, column }) => lines[line - 1].slice(column - 1).startsWith("facs=")));
+});

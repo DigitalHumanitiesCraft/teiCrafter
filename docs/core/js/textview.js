@@ -259,6 +259,8 @@ const GIVEN = /** @type {const} */ ([["input.paste", "pasted"], ["input.drop", "
 // spaces before it or between it and the text are drawn, so that a typed space
 // is seen. It runs on character data only, between scanner tokens.
 const LAYOUT = /(?:\r?\n[ \t]*)+/g;
+// Inside a word element, spaces and tabs before a line end are also layout, not visible spaces of the word.
+const WORD_LAYOUT = /[ \t]*(?:\r?\n[ \t]*)+/g;
 const NAMED = /** @type {Record<string, string>} */ ({ amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" });
 const HIDE = Decoration.replace({});
 
@@ -554,6 +556,13 @@ const markRange = (/** @type {number} */ from, /** @type {number} */ to, /** @ty
  * }} BuildContext
  */
 
+/** The end offset of an empty line break tag, including an immediate matching end tag. @param {{ tags: Token[] }} g @param {Token} tok */
+function emptyBreakEnd(g, tok) {
+  if (tok.kind !== "start") return tok.to;
+  const next = g.tags[g.tags.indexOf(tok) + 1];
+  return next && next.kind === "end" && next.name === tok.name && next.from === tok.to ? next.to : tok.to;
+}
+
 /**
  * Single-pass scanner over the shown part (full or from a checkpoint),
  * producing CodeMirror decorations and RangeSet-backed metadata.
@@ -708,10 +717,11 @@ class Scan {
     let cursor = g.from;
     const lines = (/** @type {{ t: Token, line: string }[]} */ anchors) => {
       for (const { t, line } of anchors) {
+        const end = t.name === config.lineBreak ? emptyBreakEnd(g, t) : t.to;
         const before = newlines.filter((n) => n >= cursor && n < t.from).at(-1);
         if (before !== undefined) keep.push({ at: before, line });
-        else widgets.push({ from: t.from, to: t.to, widget: BREAK_WIDGET });
-        cursor = t.to;
+        else widgets.push({ from: t.from, to: end, widget: BREAK_WIDGET });
+        cursor = end;
       }
     };
     const lastBlock = g.tags.findLast((t) => isBlock(config, t.name));
@@ -778,27 +788,35 @@ class Scan {
       const last = editable.at(-1);
       if (!atEnd && last && !g.tags.some((tok) => (isDivider(config, tok.name) || isBlock(config, tok.name)) && tok.from > last.from)) editable.pop();
       for (const tok of editable) {
-        const prevCut = cuts.findLast((c) => (!c.widget || c.widget.cls === "tv-break") && c.to <= tok.to) ?? (atStart ? { to: g.from } : null);
-        const nextCut = cuts.find((c) => c.from >= tok.to);
+        const end = emptyBreakEnd(g, tok);
+        const prevCut = cuts.findLast((c) => (!c.widget || c.widget.cls === "tv-break") && c.to <= end) ?? (atStart ? { to: g.from } : null);
+        const nextCut = cuts.find((c) => c.from >= end);
         if (prevCut) {
           const ef = prevCut.to;
           const et = nextCut ? nextCut.from : g.to;
-          this.emptyLineRanges.push(markRange(ef + base, et + base, { atDelta: tok.to - ef }));
+          this.emptyLineRanges.push(markRange(ef + base, et + base, { atDelta: end - ef }));
         }
       }
     } else if (lay === "flow" && !atStart && (atEnd || wall)) {
       const closing = g.tags.find((tok) => isDivider(config, tok.name) || isBlock(config, tok.name));
-      const last = g.tags.findLast((tok) => tok.name === config.lineBreak && tok.kind === "empty" && (!closing || tok.from < closing.from));
+      const last = g.tags.findLast((tok) => tok.name === config.lineBreak && (tok.kind === "empty" || emptyBreakEnd(g, tok) > tok.to) && (!closing || tok.from < closing.from));
       if (last) {
+        const end = emptyBreakEnd(g, last);
         editable.push(last);
-        this.emptyLineRanges.push(markRange(last.to + base, last.to + base, { atDelta: 0 }));
+        this.emptyLineRanges.push(markRange(end + base, end + base, { atDelta: 0 }));
       }
     }
-    const splits = [...cuts, ...editable.map((tok) => ({ from: tok.to, to: tok.to, widget: null }))].sort((a, b) => a.from - b.from || a.to - b.to);
+    const splits = [
+      ...cuts,
+      ...editable.map((tok) => {
+        const end = emptyBreakEnd(g, tok);
+        return { from: end, to: end, widget: null };
+      }),
+    ].sort((a, b) => a.from - b.from || a.to - b.to);
     const numberedBreaks = numbered ? g.tags.filter((tok) => tok.name === config.lineBreak && tok.kind !== "end" && g.lines.has(tok.from)) : [];
     const lastBreak = numberedBreaks.at(-1);
     const textLine = !atEnd && lastBreak && !g.tags.some((tok) => (isDivider(config, tok.name) || isBlock(config, tok.name)) && tok.from > lastBreak.from) ? lastBreak : null;
-    const points = numberedBreaks.map((tok) => (tok === textLine ? g.to : tok.to));
+    const points = numberedBreaks.map((tok) => (tok === textLine ? g.to : emptyBreakEnd(g, tok)));
     const hideAround = (/** @type {number} */ from, /** @type {number} */ to) => {
       const insidePoints = points.filter((p) => p > from && p < to);
       if (!insidePoints.length) return this.hide(from, to);
@@ -862,7 +880,7 @@ class Scan {
     const spaced = this.word === 0;
     const slice = this.text.slice(from, to);
     if (slice.includes("\n")) {
-      for (const m of slice.matchAll(LAYOUT)) {
+      for (const m of slice.matchAll(spaced ? LAYOUT : WORD_LAYOUT)) {
         const s = from + (m.index ?? 0);
         if (s > at) this.visible(at, s);
         this.hidePiece(s, s + m[0].length, null, true, spaced);
@@ -1685,6 +1703,8 @@ function drawnBetween(built, doc, a, b) {
 function wallPlace(built, doc, p, dir) {
   const g = aroundGap(built, p);
   if (!g?.wall) return -1;
+  // A mid-manuscript-line block boundary under numbered lines draws a space rather than a line break or divider.
+  if (!/[\n\uE000]/.test(drawnBetween(built, doc, g.from, g.to))) return -1;
   if (dir < 0 || !/[\n\uE000]/.test(drawnBetween(built, doc, g.from, p))) return g.from;
   return g.to;
 }
@@ -1800,8 +1820,10 @@ function endPos(built, doc) {
 /**
  * The one place the caret rests on for the spot of `p`.
  * With `allowBeforeFirst` (under `config.words`), a position strictly before
- * the first word (such as ArrowUp onto a page/column divider or Ctrl+Home)
- * rests outside any word instead of clamping into the first word.
+ * the first visible spot (such as ArrowUp onto a page/column divider or
+ * Ctrl+Home before one) rests outside any word instead of clamping into the
+ * first word, while Home on the first line (`spotAround(built, p).b === first`)
+ * still clamps cleanly to `first`.
  * @param {Built} built @param {EditorState["doc"]} doc @param {number} p @param {number} [dir] @param {boolean} [allowBeforeFirst]
  */
 function restPlace(built, doc, p, dir = 1, allowBeforeFirst = false) {
@@ -1812,7 +1834,7 @@ function restPlace(built, doc, p, dir = 1, allowBeforeFirst = false) {
   const empty = emptyLineAt(built, p);
   if (empty) return empty.at;
   if (p < first) {
-    if (allowBeforeFirst && spotAround(built, p).b < first) return p;
+    if (allowBeforeFirst && drawnBetween(built, doc, p, first).includes("\uE000")) return p;
     return first;
   }
   if (p === first) return first;
@@ -2400,13 +2422,17 @@ export function textView(config, hooks, layout) {
       }
       let at = fromA;
       if (fromA === toA) {
-        if (config.words && first >= 0 && fromA < first && spotAround(built, fromA).b < first) {
+        if (config.words && first >= 0 && fromA < first && drawnBetween(built, doc, fromA, first).includes("\uE000")) {
           refusal = t("words.noWord");
           break;
         }
         const place = placeFor(built, doc, fromA);
         if (typeof place === "string") {
           refusal = place;
+          break;
+        }
+        if (config.words && !tr.isUserEvent("input.linebreak") && emptyLineAt(built, place)) {
+          refusal = t("words.noWord");
           break;
         }
         at = config.words ? wordPlace(built, config, layout, doc, place) : place;
@@ -2504,9 +2530,10 @@ export function textView(config, hooks, layout) {
     const sel = state.selection.main;
     if (tr.isUserEvent("input.type") && asked.length === 1 && asked[0].raw === " " && asked[0].from === asked[0].to) {
       const first = built.root ? startPos(built, doc) : -1;
-      if (first >= 0 && asked[0].from < first && spotAround(built, asked[0].from).b < first) return t("words.noWord");
+      if (first >= 0 && asked[0].from < first && drawnBetween(built, doc, asked[0].from, first).includes("\uE000")) return t("words.noWord");
       const place = placeFor(built, doc, asked[0].from);
       if (typeof place === "string") return null;
+      if (emptyLineAt(built, place)) return t("words.noWord");
       const at = wordPlace(built, config, layout, doc, place);
       const u = unitAround(doc, at, wc, viewCtx);
       if (!u?.word) return null;

@@ -1055,11 +1055,12 @@ export function join(model, unit, back, tokensOf, opts = {}) {
  * where a unit is cut, where a `keep` element lies inside a deleted unit, or
  * where removing the set would leave a non-block container without a unit.
  * @param {Model} model @param {number} from @param {number} to
- * @param {{ enclosingCheck?: (u: Unit, deletedFroms: Set<number>) => { name: string, others: boolean } | null }} [opts]
+ * @param {{ enclosingCheck?: (u: Unit, deletedFroms: Set<number>, deletedUnits: Unit[]) => { name: string, others: boolean } | null }} [opts]
  * @returns {Outcome | null} null where the range holds no unit
  */
 export function remove(model, from, to, opts = {}) {
-  const units = unitsIn(model, from, to);
+  const all = unitsIn(model, from, to);
+  const units = all.filter((u) => !all.some((o) => o !== u && o.from < u.from && u.to < o.to));
   if (!units.length) return null;
   if (units.some((u) => u.textFrom >= 0 && (u.textFrom < from || u.textTo > to))) return { refused: t("words.partial") };
   const { text, tokens, config } = model;
@@ -1091,7 +1092,7 @@ export function remove(model, from, to, opts = {}) {
     if (open.length) return { refused: t("words.cut", { label: elementLabel(model, open[0].name) }) };
     // Every non-block container enclosing `u` must keep another unit outside the deleted set.
     if (opts.enclosingCheck) {
-      const parent = opts.enclosingCheck(u, deletedFroms);
+      const parent = opts.enclosingCheck(u, deletedFroms, units);
       if (parent && !parent.others) {
         return { refused: t(u.word ? "words.onlyWord" : "words.onlyMark", { word: quoted(model, u), label: elementLabel(model, parent.name) }) };
       }
@@ -1104,7 +1105,7 @@ export function remove(model, from, to, opts = {}) {
         else if (tok.kind === "start") {
           if (model.blocks.includes(tok.name) || tok.name === model.root) break;
           const end = model.match[i];
-          const others = model.units.some((x) => !deletedSet.has(x) && x.from > tok.from && (end < 0 || x.to <= tokens[end].to));
+          const others = model.units.some((x) => !units.some((d) => x.from >= d.from && x.to <= d.to) && x.from > tok.from && (end < 0 || x.to <= tokens[end].to));
           if (!others && end >= 0) {
             return { refused: t(u.word ? "words.onlyWord" : "words.onlyMark", { word: quoted(model, u), label: elementLabel(model, tok.name) }) };
           }
@@ -1142,14 +1143,15 @@ export function remove(model, from, to, opts = {}) {
 
 /**
  * Finds the innermost enclosing element of `[from, to]` in `doc` and whether it
- * holds another unit whose `from` is not in `skip`, in O(1) via `windowed`.
- * @param {TextLike} doc @param {{ from: number, to: number }} range @param {Set<number>} skip @param {WordsConfig} config @param {WordView} view
+ * holds another unit outside every deleted range in `deleted`, in O(1) via `windowed`.
+ * @param {TextLike} doc @param {{ from: number, to: number }} range @param {{ from: number, to: number }[]} deleted @param {WordsConfig} config @param {WordView} view
  * @returns {{ name: string, others: boolean } | null}
  */
-function enclosingParentIn(doc, range, skip, config, view) {
+function enclosingParentIn(doc, range, deleted, config, view) {
   const blocks = view.blocks ?? [];
   const root = view.root ?? "body";
   const isTarget = (/** @type {string} */ name) => name === config.element || (!!config.punctuation && name === config.punctuation);
+  const isDeleted = (/** @type {number} */ pos) => deleted.some((d) => pos >= d.from && pos < d.to);
   return windowed(doc, range.from, range.to, (text, base, partial) => {
     const from = range.from - base;
     const to = range.to - base;
@@ -1169,7 +1171,7 @@ function enclosingParentIn(doc, range, skip, config, view) {
         break;
       } else {
         depth--;
-        if (isTarget(tok.name) && !skip.has(tok.from + base)) others = true;
+        if (isTarget(tok.name) && !isDeleted(tok.from + base)) others = true;
       }
     }
     if (!parent) return partial ? MORE : null;
@@ -1178,7 +1180,7 @@ function enclosingParentIn(doc, range, skip, config, view) {
     depth = 0;
     for (const tok of scanRange(text, to, text.length)) {
       if (tok.kind === "start") {
-        if (isTarget(tok.name) && !skip.has(tok.from + base)) return { name: parent.name, others: true };
+        if (isTarget(tok.name) && !isDeleted(tok.from + base)) return { name: parent.name, others: true };
         depth++;
       } else if (tok.kind === "end" && depth-- === 0) {
         return { name: parent.name, others: false };
@@ -1323,8 +1325,8 @@ export function windowedRemove(doc, from, to, config, view) {
   const slice = doc.sliceString(sliceFrom, sliceTo) + tail;
   const local = wordModel(slice, scan(slice).tokens, config, view);
   const outcome = remove(local, from - sliceFrom, to - sliceFrom, {
-    enclosingCheck: (u, localDeletedFroms) => {
-      const docDeleted = new Set([...localDeletedFroms].map((p) => p + sliceFrom));
+    enclosingCheck: (u, _localDeletedFroms, localDeletedUnits) => {
+      const docDeleted = localDeletedUnits.map((d) => ({ from: d.from + sliceFrom, to: d.to + sliceFrom }));
       return enclosingParentIn(doc, { from: u.from + sliceFrom, to: u.to + sliceFrom }, docDeleted, config, view);
     },
   });
