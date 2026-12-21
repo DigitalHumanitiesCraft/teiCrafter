@@ -38,6 +38,19 @@ Version 0.4.0 was checked by automated tests and by LLM agents. How well it serv
 
 The automated tests run in Chromium, the browser engine of Chrome and Edge. Other browsers, saving through the real file system and very large documents are not tested. The knowledge base lists [what is not tested](knowledge/testing.md#not-checked-today) and [what version 1.0 requires](knowledge/project.md#completion-of-version-10), and the [changelog](CHANGELOG.md) describes each version.
 
+## The Crafter family
+
+teiCrafter belongs to the [Crafter family](https://dhcraft.org/en/fancy-research-tools/#crafter), a set of open templates for research software. Each template shares the reasoning behind earlier project decisions so that another team can see which assumptions fit its own sources.
+
+With [Promptotyping](https://dhcraft.org/Promptotyping/), you work through an example with a coding agent, test the proposed solution on your material and record what you learn in the project knowledge base.
+
+For example, can your team mark a place name before it knows which place the author meant? Try both an unambiguous and an ambiguous name before adopting an encoding rule.
+
+Explore the other templates in the family.
+
+- [slrCrafter](https://github.com/DigitalHumanitiesCraft/slrCrafter) for exploratory screening, systematic literature reviews and evidence synthesis.
+- [curationCrafter](https://github.com/DigitalHumanitiesCraft/curationCrafter) for reviewing proposed claims in a knowledge graph against their sources.
+
 ## How teiCrafter is developed
 
 teiCrafter is developed by agentic engineering, the practice of directing LLM agents in an AI harness and of checking what they produce. Coding agents write the code, the tests and most of the documentation. A person, called the operator in the knowledge base, decides on direction, acceptance and publication.
