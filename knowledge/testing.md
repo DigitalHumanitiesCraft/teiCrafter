@@ -44,7 +44,9 @@ The core boundary check runs inside `npm run unit`. `tools/core-manifest.mjs` fa
 
 ### Predecessor comparison
 
-Run `node test/predecessor.mjs ../szd-teiCrafter` with a trusted local SZD clone containing commit `2db102b`. This optional check reads the old action registry and executes the action and header functions from that commit. It compares UTF-8 output for annotation, marker resolution, recording work, acceptance and withdrawal. The harness supplies LF text to the header functions and restores the fixture's LF or CRLF separator itself. It cannot establish that the editors save line endings correctly. Browser dispatch, proposal acceptance, mark removal and file saving remain part of the [full comparison](plan.md).
+Run `node test/predecessor.mjs ../szd-teiCrafter` with a trusted local SZD clone containing commit `2db102b`, Chromium and `tar`. This check runs separately from `npm run check`. It extracts the pinned editor into a temporary directory, serves both editors on loopback and blocks external requests. The fixture keeps the header of the public SZD letter and substitutes a short test paragraph for the body.
+
+The script selects text through CodeMirror and operates the editor controls in Chromium. It compares the bytes received by the simulated file handle after each [scripted edit](plan.md#takeover-by-szd-teicrafter), once with LF and once with CRLF. A fixed date and editor code make the work records comparable. The [documented translation](specification.md#mandatory-check) is checked literally. The separate function tests exercise the LF input expected by the header code. Neither check establishes behaviour on an actual file system or scholarly acceptance of the sample.
 
 ## Test editions and the server
 

@@ -30,6 +30,10 @@ Nothing open.
 
 Entries older than the five newest substantive entries are condensed below into phase summaries. Full texts of entries up to 2026-12-15 stand in the [journal archive](https://github.com/DigitalHumanitiesCraft/teiCrafter/blob/73332944b5f3c9667bf0bb8184d2cc16572ac273/knowledge/journal-archive.md) at commit `7333294`.
 
+### 2026-12-21 | Built | Saved files in the SZD comparison
+
+The [Chromium comparison](testing.md#predecessor-comparison) found the change in the wording of the pseudonymous role introduced by `a15088f` and adopted in SZD by `992f9d2`. With that exact translation accounted for, the saved files agreed after each scripted edit for LF and CRLF. The comparison uses a simulated file handle on a derived test document.
+
 ### 2026-12-21 | Corrected | Repeated core updates
 
 An edition may already hold the requested core. Repeating an update used to rewrite every file in that case. The updater now checks the actual contents and the manifest before skipping the copy. A matching version number alone cannot establish equality because several development states may share it.

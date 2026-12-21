@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/specification
 status: active
 created: 2026-02-05
-updated: 2026-12-18
+updated: 2026-12-21
 language: en
 topics: ["[[Requirements Engineering]]", "[[TEI XML]]", "[[Decision Records]]"]
 related: [project, data, architecture, design, testing, derivation, plan, journal]
@@ -525,6 +525,8 @@ The `predecessor` check runs a fixed list of scripted edits ([takeover by szd-te
 | `predecessor` | Chromium | A scripted edit that yields other bytes than in the SZD editor at commit `2db102b`, where no decision changed the behaviour |
 
 The `predecessor` check exempts deliberate improvements over commit `2db102b`. Updating an existing attribute (on an action or on `revisionDesc/@status` during acceptance and withdrawal) preserves its quotes and surrounding equals-sign whitespace (TC-FID-02), and an attribute whose decoded value does not change keeps its original bytes (TC-SEC-02), whereas commit `2db102b` rewrote the attribute with double quotes. Any correction changing scripted-edit output adds its exemption here.
+
+The SZD edition translated the pseudonymous editor's role in `respStmt/resp` in commit `a15088f`. For the scripted saves, the exact phrase “Edited in teiCrafter SZD under a pseudonym” becomes “Bearbeitet im teiCrafter SZD unter einem Pseudonym”. The comparison requires the old phrase exactly once and checks the new one in the same position. It permits no other byte difference in these files.
 
 JavaScript type checking is a development aid, supports no public claim, and is excluded from the mandatory check.
 

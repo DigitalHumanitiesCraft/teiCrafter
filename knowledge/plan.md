@@ -26,19 +26,19 @@ This plan leads from the present state to version 1.0 of the editor core, whose 
 
 Versions 0.2.0, 0.3.0 and 0.4.0 are built on main, and their delivered abilities and review status are recorded in [CHANGELOG.md](../CHANGELOG.md). `npm run check` passed on main after the version 0.4.0 packages landed on 2026-12-17. Version `0.5.0-dev` (Unreleased) on `main` adds declarative extensions for words, registers, folds, `goTo` and `front`/`back`, followed by the large-document incremental performance architecture (incremental `textview.js`, delta-synced `check-worker.js`, single-pass `readPointers`, logarithmic page tracking, bounded fold/apparatus/facsimile/word windows and memoized `Text.eq()` checks), unified libxml2 parse flags, and word-model, text-view and accessibility parity.
 
-Since version 0.3.0 nothing is built into the core in advance. Work proceeds when an edition needs an ability, and the language corpus trial and the remaining steps to version 1.0 follow that rule. The [predecessor comparison](testing.md#predecessor-comparison) covers selected XML operations. The [known deviations](specification.md#known-deviations) describe the limits of the checks.
+Since version 0.3.0 nothing is built into the core in advance. Work proceeds when an edition needs an ability, and the language corpus trial and the remaining steps to version 1.0 follow that rule. The [predecessor comparison](testing.md#predecessor-comparison) covers the scripted edits below. The [known deviations](specification.md#known-deviations) describe the limits of the checks.
 
 ## Next
 
 1. Publish versions 0.3.0, 0.4.0 and 0.5.0 once the operator chooses to set the Git tags and GitHub releases ([rules](../AGENTS.md#versions-issues-and-commits)).
 2. Verify `npm run browser` on Firefox alongside Chromium once a local Firefox Playwright binary is available (TC-NFR-02).
-3. Proceed to the remaining 1.0 proofs below (`predecessor` check for SZD, language corpus trial and release candidate).
+3. Repeat the SZD comparison for each new core version and complete the language corpus trial and release candidate checks.
 
 ## Remaining for 1.0
 
 ### Takeover by szd-teiCrafter
 
-szd-teiCrafter has run on a copy of the core since 2026-12-17, and its journal records that the operator accepted its published pages on that day. The full editor comparison remains open, including removing a mark, accepting a proposal and checking the saved files after UI actions. The SZD edition still lies under `test/editions/szd/`.
+szd-teiCrafter has run on a copy of the core since 2026-12-17, and its journal records that the operator accepted its published pages on that day. The Chromium comparison checks saved files after each action. The SZD edition still lies under `test/editions/szd/`.
 
 The check `predecessor` runs a fixed list of scripted edits in this editor and in the SZD editor at commit `2db102b` and compares the bytes. Its edits annotate a person, an organisation, a place and a date, resolve each kind of marker, remove a mark, accept, withdraw an acceptance by a later edit, record an editor and accept a proposal, each in a file with LF and one with CRLF line endings. Once `predecessor` passes and the takeover is complete ([proof 1](project.md#completion-of-version-10)), the SZD edition leaves `test/editions/szd/`, and its scripted edits remain the check of each later core version.
 
