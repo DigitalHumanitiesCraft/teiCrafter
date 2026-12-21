@@ -17,7 +17,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmdirSy
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
-import { CORE, differences, files, manifestOf, manifestProblems } from "./core-manifest.mjs";
+import { CORE, differences, files, manifestHashes, manifestOf, manifestProblems } from "./core-manifest.mjs";
 
 const REPO = fileURLToPath(new URL("../", import.meta.url));
 const LIST = "MANIFEST.sha256";
@@ -134,8 +134,15 @@ export function updateCore(repository, { source = CORE, known = knownLists(), dr
   const after = [...files(source), LIST];
   const added = after.filter((f) => !before.includes(f));
   const removed = before.filter((f) => !after.includes(f));
-  const old = fresh ? new Map() : new Map(manifestOf(target).split("\n").filter(Boolean).map((l) => [l.slice(66), l.slice(0, 64)]));
-  const next = new Map(manifestOf(source).split("\n").filter(Boolean).map((l) => [l.slice(66), l.slice(0, 64)]));
+  const previous = fresh ? "" : manifestOf(target);
+  const current = manifestOf(source);
+  if (!fresh && previous === current && existsSync(join(target, LIST)) &&
+      readFileSync(join(target, LIST)).equals(readFileSync(join(source, LIST)))) {
+    const prefix = dryRun ? "Dry run: " : "";
+    return { ok: true, lines: [...lines, `${prefix}docs/core already matches version ${to}. Nothing was written.`] };
+  }
+  const old = manifestHashes(previous);
+  const next = manifestHashes(current);
   const changed = after.filter((f) => before.includes(f) && f !== LIST && old.get(f) !== next.get(f));
   lines.push(`${fresh ? "Installs" : "Replaces"} the core ${fresh ? "" : `of version ${versionOf(target) || "(none)"} `}by version ${to}: ${added.length} added, ${changed.length} changed, ${removed.length} removed.`);
   if (dryRun) return { ok: true, lines: [...lines, "Dry run: nothing was written."] };

@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/testing
 status: active
 created: 2026-12-16
-updated: 2026-12-17
+updated: 2026-12-21
 language: en
 topics: ["[[Software Testing]]", "[[TEI XML]]"]
 related: [specification, architecture, plan, journal]
@@ -38,7 +38,13 @@ The job `core` of `.github/workflows/checks.yml` runs the first four on every pu
 
 `npm run edition` checks the example edition against its annotation document via `tools/check-edition.mjs`, and `npm run unit` exercises the same tool on the example edition, the SZD edition, and planted faults alongside `tools/update-core.mjs` on copies of the core.
 
+The updater test sets an earlier modification time on a copied module and its manifest. Both times must survive a repeated update. A separate case changes files under the same version number to check that an older recorded state still updates.
+
 The core boundary check runs inside `npm run unit`. `tools/core-manifest.mjs` fails when a file under `docs/core/` differs from `MANIFEST.sha256`, is missing, or is added, and `tools/check-structure.mjs` fails when any module other than `boot.js` imports the edition or when a core file names an edition, holding, or project-specific authority service. Both are verified to fail on planted faults in a scratch copy of the core.
+
+### Predecessor comparison
+
+Run `node test/predecessor.mjs ../szd-teiCrafter` with a trusted local SZD clone containing commit `2db102b`. This optional check reads the old action registry and executes the action and header functions from that commit. It compares UTF-8 output for annotation, marker resolution, recording work, acceptance and withdrawal. The harness supplies LF text to the header functions and restores the fixture's LF or CRLF separator itself. It cannot establish that the editors save line endings correctly. Browser dispatch, proposal acceptance, mark removal and file saving remain part of the [full comparison](plan.md).
 
 ## Test editions and the server
 

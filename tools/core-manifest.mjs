@@ -54,6 +54,11 @@ export function manifestProblems(dir = CORE) {
   return differences(dir, recorded);
 }
 
+/** @param {string} text the text of a MANIFEST.sha256 */
+export function manifestHashes(text) {
+  return new Map(text.split("\n").filter(Boolean).map((line) => [line.slice(66), line.slice(0, 64)]));
+}
+
 /**
  * What differs between a core folder and a hash list given as text, one line
  * per file: a file the list names that is missing or changed, and a file the
@@ -62,10 +67,8 @@ export function manifestProblems(dir = CORE) {
  * @returns {string[]}
  */
 export function differences(dir, recorded) {
-  /** @param {string} text */
-  const parse = (text) => new Map(text.split("\n").filter(Boolean).map((line) => [line.slice(66), line.slice(0, 64)]));
-  const want = parse(recorded);
-  const have = parse(manifestOf(dir));
+  const want = manifestHashes(recorded);
+  const have = manifestHashes(manifestOf(dir));
   const problems = [];
   for (const [file, hash] of want) {
     if (!have.has(file)) problems.push(`missing: ${file}`);

@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/plan
 status: active
 created: 2026-10-10
-updated: 2026-12-18
+updated: 2026-12-21
 language: en
 topics: ["[[Planning]]", "[[TEI XML]]", "[[Promptotyping]]"]
 related: [project, specification, architecture, testing, derivation, journal, INDEX]
@@ -26,7 +26,7 @@ This plan leads from the present state to version 1.0 of the editor core, whose 
 
 Versions 0.2.0, 0.3.0 and 0.4.0 are built on main, and their delivered abilities and review status are recorded in [CHANGELOG.md](../CHANGELOG.md). `npm run check` passed on main after the version 0.4.0 packages landed on 2026-12-17. Version `0.5.0-dev` (Unreleased) on `main` adds declarative extensions for words, registers, folds, `goTo` and `front`/`back`, followed by the large-document incremental performance architecture (incremental `textview.js`, delta-synced `check-worker.js`, single-pass `readPointers`, logarithmic page tracking, bounded fold/apparatus/facsimile/word windows and memoized `Text.eq()` checks), unified libxml2 parse flags, and word-model, text-view and accessibility parity.
 
-Since version 0.3.0 nothing is built into the core in advance. Work proceeds when an edition needs an ability, and the language corpus trial and the remaining steps to version 1.0 follow that rule. The check `predecessor` is not yet built, and which requirements the code meets beyond its tests is not established as a whole ([known deviations](specification.md#known-deviations)).
+Since version 0.3.0 nothing is built into the core in advance. Work proceeds when an edition needs an ability, and the language corpus trial and the remaining steps to version 1.0 follow that rule. The [predecessor comparison](testing.md#predecessor-comparison) covers selected XML operations. The [known deviations](specification.md#known-deviations) describe the limits of the checks.
 
 ## Next
 
@@ -38,7 +38,7 @@ Since version 0.3.0 nothing is built into the core in advance. Work proceeds whe
 
 ### Takeover by szd-teiCrafter
 
-szd-teiCrafter has run on a copy of the core since 2026-12-17, and its journal records that the operator accepted its published pages on that day. The check `predecessor`, the entry condition of the takeover, has not run, and the SZD edition still lies under `test/editions/szd/`.
+szd-teiCrafter has run on a copy of the core since 2026-12-17, and its journal records that the operator accepted its published pages on that day. The full editor comparison remains open, including removing a mark, accepting a proposal and checking the saved files after UI actions. The SZD edition still lies under `test/editions/szd/`.
 
 The check `predecessor` runs a fixed list of scripted edits in this editor and in the SZD editor at commit `2db102b` and compares the bytes. Its edits annotate a person, an organisation, a place and a date, resolve each kind of marker, remove a mark, accept, withdraw an acceptance by a later edit, record an editor and accept a proposal, each in a file with LF and one with CRLF line endings. Once `predecessor` passes and the takeover is complete ([proof 1](project.md#completion-of-version-10)), the SZD edition leaves `test/editions/szd/`, and its scripted edits remain the check of each later core version.
 

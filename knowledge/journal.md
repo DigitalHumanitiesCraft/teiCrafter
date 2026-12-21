@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/journal
 status: active
 created: 2026-02-05
-updated: 2026-12-18
+updated: 2026-12-21
 language: en
 topics: ["[[Decision Log]]", "[[Promptotyping]]"]
 related: [project, specification, architecture, data, design, testing, derivation, plan]
@@ -29,6 +29,12 @@ Nothing open.
 ## Entries
 
 Entries older than the five newest substantive entries are condensed below into phase summaries. Full texts of entries up to 2026-12-15 stand in the [journal archive](https://github.com/DigitalHumanitiesCraft/teiCrafter/blob/73332944b5f3c9667bf0bb8184d2cc16572ac273/knowledge/journal-archive.md) at commit `7333294`.
+
+### 2026-12-21 | Corrected | Repeated core updates
+
+An edition may already hold the requested core. Repeating an update used to rewrite every file in that case. The updater now checks the actual contents and the manifest before skipping the copy. A matching version number alone cannot establish equality because several development states may share it.
+
+The first [predecessor comparison](testing.md#predecessor-comparison) matched the selected XML operations against the pinned SZD revision with both line endings. The full comparison of editor actions and saved files remains open.
 
 ### 2026-12-18 | Built | Large-document incremental architecture, parse flags and text-view parity for 0.5.0-dev
 

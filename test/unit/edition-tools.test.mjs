@@ -7,7 +7,7 @@
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -135,6 +135,19 @@ function withCore(body, core = CORE) {
     rmSync(dir, { recursive: true, force: true });
   }
 }
+
+test("update-core: an identical core and its list are left untouched", () => {
+  withCore((dir) => {
+    const files = ["js/ui.js", "MANIFEST.sha256"].map((file) => join(dir, "docs", "core", file));
+    const times = () => files.map((file) => statSync(file).mtimeMs);
+    for (const file of files) utimesSync(file, 1000000000, 1000000000);
+    const before = times();
+    const result = updateCore(dir, { known: new Map() });
+    assert.ok(result.ok, result.lines.join("\n"));
+    assert.deepEqual(times(), before);
+    assert.match(result.lines.at(-1), /already matches/);
+  });
+});
 
 test("update-core: an unchanged copy is replaced, a file of the older core is removed, and the result matches the list", () => {
   withCore((dir) => {

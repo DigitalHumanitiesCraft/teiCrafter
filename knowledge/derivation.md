@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/integration
 status: active
 created: 2026-10-30
-updated: 2026-12-17
+updated: 2026-12-21
 language: en
 topics: ["[[TEI XML]]", "[[Software Architecture]]"]
 related: [project, specification, architecture, data, plan, journal, variant-common-core]
@@ -50,6 +50,8 @@ An edition repository holds an unchanged copy of `docs/core/` and `docs/editor.h
 The editor reports slot problems before starting. For offline verification, `tools/check-edition.mjs` ([AGENTS.md](../AGENTS.md#commands)) checks the core copy against its hash list and boundary, validates the slots, checks the registry against the edition schema and bidirectionally against `knowledge/annotation.md`, and checks the document index against the files. `npm run unit` runs it on the example edition, the SZD edition, and planted faults.
 
 ## Taking over a newer core
+
+Run `node tools/update-core.mjs TARGET --dry-run` before updating an edition. When the files and the manifest already match the source, both the preview and the update report that no write is needed. Two copies of the same development version can still differ, so compare the files even if the version numbers agree.
 
 An edition takes a new version by replacing its `docs/core/` as a whole and changing nothing in it (TC-EDN-06), as step 10 of the [guide](../guide.md#10-take-over-a-newer-core) describes. `tools/update-core.mjs` ([AGENTS.md](../AGENTS.md#commands)), run from a clone of the newer version, compares the copy with every state its claimed version had in the Git history of the clone, because a changed copy can rewrite its own hash list. A changed, missing or added core file stops it before anything is written, and such a change is a correction that belongs in this repository first. Without a Git history the tool compares the copy with its own list and says that this comparison is weaker. A slot the new core no longer accepts is named when the editor starts and by the check of the edition. `VERSION.json` names the version without the commit it was built from.
 
