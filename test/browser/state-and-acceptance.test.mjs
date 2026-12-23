@@ -2,9 +2,10 @@
 // existing revisionDesc that gets its status set. Ported from runs of
 // the single script that held the browser checks before; each check keeps its name from there.
 
+import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { readFileSync } from "node:fs";
-import { launch, startServer, openFromDisk } from "./harness.mjs";
+import { launch, openLetter, startServer, openFromDisk } from "./harness.mjs";
 import { ALL_DOCS, INDEX, REICHNER, REICHNER_TEXT, chooseDocument, docStateText, editorText, label, lf, scenario, validate } from "./scenario.mjs";
 
 /** @type {Awaited<ReturnType<typeof startServer>>} */
@@ -225,4 +226,45 @@ test("a document that already has a revisionDesc gets its status set and opens a
     check("an accepted file opens as accepted", (await docStateText(page)) === "Abgenommen" && (await page.isHidden("#accept")), await docStateText(page));
     check("no console errors (revisionDesc run)", errors.length === 0, errors.slice(0, 3).join(" | "));
   });
+});
+
+test("TC-NFR-05 checking and accepting by keyboard keep the focus: the check button has it while and after the check, and takes it from the button of the acceptance that goes away", { timeout: 90000 }, async () => {
+  const clean = Buffer.from("<TEI xmlns=\"http://www.tei-c.org/ns/1.0\"><teiHeader><fileDesc><titleStmt><title>Probe</title></titleStmt><publicationStmt><p>Probe</p></publicationStmt><sourceDesc><p>Probe</p></sourceDesc></fileDesc></teiHeader><text><body><p>Ein Satz.</p></body></text></TEI>\n");
+  const app = await openLetter(browser, server.origin, { bytes: clean, name: "probe.xml", expected: [] });
+  const { page } = app;
+  const focused = () => page.evaluate(() => document.activeElement?.id);
+  try {
+    await page.focus("#check-button");
+    await page.keyboard.press("Enter");
+    assert.equal(await page.getAttribute("#check-button", "aria-disabled"), "true", "a running check is told");
+    assert.equal(await focused(), "check-button");
+    await page.locator("#accept").waitFor({ state: "visible", timeout: 60000 });
+    assert.equal(await focused(), "check-button");
+    assert.equal(await page.getAttribute("#check-button", "aria-disabled"), null);
+    await page.focus("#accept");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => document.getElementById("doc-state")?.dataset.state === "approved", null, { timeout: 60000 });
+    assert.equal(await focused(), "check-button");
+  } finally {
+    await app.close();
+  }
+});
+
+test("TC-VAL-03 a finding of the validation leads to its place, and an edit afterwards says that the result no longer speaks of the text", { timeout: 90000 }, async () => {
+  const faulty = "<TEI xmlns=\"http://www.tei-c.org/ns/1.0\"><teiHeader><fileDesc><titleStmt><title>Probe</title></titleStmt><publicationStmt><p>Probe</p></publicationStmt><sourceDesc><p>Probe</p></sourceDesc></fileDesc></teiHeader><text><body>\n<p>Ein Satz.</p>\n<p>Ein <unbekannt>Wort</unbekannt>.</p>\n<p>Ende.</p>\n</body></text></TEI>\n";
+  const app = await openLetter(browser, server.origin, { bytes: Buffer.from(faulty), name: "probe.xml", expected: [] });
+  const { page } = app;
+  const checkLabel = (/** @type {RegExp} */ pattern) => page.waitForFunction((source) => new RegExp(source).test(document.getElementById("check-label")?.textContent ?? ""), pattern.source, { timeout: 60000 });
+  try {
+    await page.click("#check-button");
+    await checkLabel(/fehler/);
+    await page.locator("#xml-status button.link").first().click();
+    assert.match((await page.locator("#editor .cm-activeLine").textContent()) ?? "", /unbekannt/);
+    await page.keyboard.type("x");
+    await checkLabel(/^(?!.*fehler).+/);
+    assert.equal(await page.getAttribute("#check-button", "data-was-checked"), "", "the button says that an earlier result is out of date");
+    assert.equal(await page.isHidden("#accept"), true);
+  } finally {
+    await app.close();
+  }
 });

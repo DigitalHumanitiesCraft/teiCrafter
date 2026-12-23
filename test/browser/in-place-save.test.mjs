@@ -3,7 +3,7 @@
 // runs of the single script that held the browser checks before; each check keeps its name from there.
 
 import { after, before, test } from "node:test";
-import { launch, startServer, openFromDisk } from "./harness.mjs";
+import { launch, offered, openFromDisk, press, startServer } from "./harness.mjs";
 import { ORIGINAL, checkSelection, doubleClickWord, label, lf, scenario, validate, editorText } from "./scenario.mjs";
 
 /** @type {Awaited<ReturnType<typeof startServer>>} */
@@ -62,7 +62,7 @@ test("in-place save through a file handle: annotating a person, the changes view
         (await page.locator("#diff-body .diff-row[data-kind='add']", { hasText: 'gnd/1234567">Fuchs</persName>' }).count()) === 1,
     );
     await page.click("#diff-body .link");
-    check("a line link closes the view and returns to the text", !(await page.isVisible("#diff-dialog")) && (await page.evaluate(() => document.activeElement?.classList.contains("cm-content"))));
+    check("a line link closes the view and returns to the text", !(await page.isVisible("#diff-panel")) && (await page.evaluate(() => document.activeElement?.classList.contains("cm-content"))));
     await page.click("#tei-save");
     await page.waitForTimeout(500);
     const writes = await page.evaluate(() => window.__writes);
@@ -176,7 +176,7 @@ test("a pseudonymous editor code is declared and the day's work recorded once, e
       };
       window.showOpenFilePicker = async () => [handle];
     });
-    check("without a code the header shows no code", await page.isHidden("#editor-button"));
+    check("without a code the header shows no code", !(await offered(page, "#editor-button")));
     await openFromDisk(page);
     await page.waitForTimeout(800);
     // Saving an unedited file writes nothing and records no work (TC-SAV-02), so the day's work is one typed space.
@@ -194,7 +194,7 @@ test("a pseudonymous editor code is declared and the day's work recorded once, e
     await page.fill("#editor-code", "E01");
     await page.keyboard.press("Enter");
     await page.waitForTimeout(500);
-    check("the code is shown in the header", (await label(page, "#editor-label")) === "E01" && (await page.getAttribute("#editor-button", "aria-label")) === "Kürzel E01");
+    check("the code is shown in the menu", (await offered(page, "#editor-button")) && (await label(page, "#editor-label")) === "Kürzel E01");
     await page.click("#tei-save");
     await page.waitForTimeout(500);
     const saved = (await page.evaluate(() => window.__writes)).map(lf);

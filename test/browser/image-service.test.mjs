@@ -78,7 +78,7 @@ test("TC-FAC-03 TC-VAL-07 a book cut from a codex shows the surface its page bre
     await page.click("#page-next");
     await viewerNamed(page, /Seite 2r, Bild 00000011\.jpg/);
     await askedFor(page, asked, (url) => url === "https://iiif.example.org/images/00000011.jp2/info.json");
-    await statusShows(page, /3 Verweise führen zu Zielen in anderen Dokumenten der Edition, zuerst #line_10_1, und wurden hier nicht geprüft\./);
+    await statusShows(page, /3 Verweise führen in Dateien, die nicht mit geöffnet sind\. Das ist kein Fehler\./);
     assert.doesNotMatch(/** @type {string} */ (await page.textContent("#xml-status")), /Zone für/, "no pointer is reported as missing");
     const [, detail] = await docState(page);
     assert.doesNotMatch(detail, /offene Stelle/, "the pointers not checked count as no open work");
@@ -88,7 +88,7 @@ test("TC-FAC-03 TC-VAL-07 a book cut from a codex shows the surface its page bre
   }
 });
 
-test("TC-FAC-03 TC-VAL-07 an edition without the two slots loads the image from the address the document writes and reports the pointers as missing open work", { timeout: 60000 }, async () => {
+test("TC-FAC-03 TC-VAL-07 an edition without the two slots loads the image from the address the document writes and names the pointers without a target as faults of the opened file, beside no open place", { timeout: 60000 }, async () => {
   const server = await startServer(IMAGES);
   /** @type {string[]} */
   const images = [];
@@ -107,7 +107,8 @@ test("TC-FAC-03 TC-VAL-07 an edition without the two slots loads the image from 
   try {
     await statusShows(page, /Keine eindeutige Faksimilefläche oder Zone für #line_10_1/);
     assert.doesNotMatch(/** @type {string} */ (await page.textContent("#xml-status")), /nicht geprüft/);
-    await page.waitForFunction(() => /offene Stelle/.test(document.getElementById("doc-state-detail")?.textContent ?? ""), null, { timeout: 15000 });
+    await statusShows(page, /#line_10_1[^#]*Beim Öffnen vorhanden/);
+    await page.waitForFunction(() => document.getElementById("work-label")?.textContent === "Keine offenen Stellen", null, { timeout: 15000 });
     await page.waitForFunction(() => /Seite 1v: Das Bild 00000010\.jpg ließ sich nicht laden/.test(document.getElementById("iiif-status")?.textContent ?? ""), null, { timeout: 15000 });
     assert.equal(images[0], "/data/00000010.jpg");
   } finally {

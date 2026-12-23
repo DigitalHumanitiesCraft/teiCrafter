@@ -40,7 +40,7 @@ This document states which TEI elements and attributes the edition marks, what e
 
 ### Hyphenation
 
-<!-- Are words divided at the end of a line kept, joined or marked? -->
+<!-- Are words divided at the end of a line kept, joined or marked? Where every word is an element, which elements inside a word must no edit remove, and which attributes stay whole when a word is split? -->
 
 [...]
 

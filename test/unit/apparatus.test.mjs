@@ -12,10 +12,12 @@
 import "./german.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { covering, deleteEdits, findings, newEntryEdits, readApparatus, textEdit } from "../../docs/core/js/apparatus.js";
-import { createApparatusDialog, hasInlineStandOff, scanCoverRanges } from "../../docs/core/js/apparatusdialog.js";
+import { covering, deleteEdits, findings, newEntryEdits, orphanAnchors, readApparatus, textEdit, wantedTexts } from "../../docs/core/js/apparatus.js";
+import { createApparatusFiles, hasInlineStandOff, scanCoverRanges } from "../../docs/core/js/apparatusfiles.js";
+import { readComments } from "../../docs/core/js/comments.js";
 import { companionOf, companionsExtension, loadCompanions } from "../../docs/core/js/companions.js";
 import { checkEdition, withDefaults } from "../../docs/core/js/edition-check.js";
+import { pointedIds, pointsTo } from "../../docs/core/js/tei.js";
 import { ChangeSet, EditorState, Text } from "../../docs/core/vendor/codemirror/codemirror.js";
 import { readFileSync } from "node:fs";
 
@@ -246,7 +248,7 @@ test("TC-EDT-19 a new entry may cross a mark and the range of another entry, als
   // A boundary inside a tag, an empty selection, a missing type or a missing required text is refused.
   assert.throws(() => newEntryEdits(model, COMMENTS, { ...args, from: at(TEXT, "<persName>") + 2, to: p }));
   assert.throws(() => newEntryEdits(model, COMMENTS, { ...args, from: p, to: p }));
-  assert.throws(() => newEntryEdits(model, COMMENTS, { ...args, from: p, to: p + 6, type: "translation" }), /Typ/);
+  assert.throws(() => newEntryEdits(model, COMMENTS, { ...args, from: p, to: p + 6, type: "translation" }), /Art aus der Liste/);
   assert.throws(() => newEntryEdits(model, COMMENTS, { ...args, from: p, to: p + 6, texts: [" ", "en"] }), /Deutsch/);
   // An identifier already taken is refused rather than declared twice.
   assert.throws(() => newEntryEdits(model, COMMENTS, { ...args, from: p, to: p + 6, taken: () => true }));
@@ -408,129 +410,410 @@ test("TC-EDT-19 hasInlineStandOff and scanCoverRanges ignore commented, CDATA an
   assert.deepEqual(scanCoverRanges(NOTES, noteOutside, noteOutside), []);
 });
 
-/** Runs `fn` with minimal DOM stubs needed by createApparatusDialog. @param {() => void} fn */
-function withDialogDom(fn) {
-  const prevDoc = globalThis.document;
-  const byId = new Map();
-  const fakeEl = () => ({
-    textContent: "",
-    hidden: false,
-    disabled: false,
-    noValidate: false,
-    addEventListener() {},
-    replaceChildren() {},
-    append() {},
-    querySelectorAll: () => [],
-    showModal() {},
-    close() {},
-    focus() {},
-  });
-  /** @type {any} */ (globalThis).document = {
-    getElementById: (/** @type {string} */ id) => {
-      if (!byId.has(id)) byId.set(id, fakeEl());
-      return byId.get(id);
+test("TC-EDT-19 createApparatusFiles avoids full-document reads on prose edits without companion and maps companion coverRanges incrementally", () => {
+  const bigBody = Array.from({ length: 400 }, (_, i) => `<p>Paragraph ${i} with sample text.</p>`).join("\n");
+  const docTextNoStandOff = `<TEI><text><body>\n${bigBody}\n</body></text></TEI>`;
+  let state = EditorState.create({ doc: docTextNoStandOff, extensions: [companionsExtension(() => {})] });
+  const editor = /** @type {any} */ ({
+    get state() {
+      return state;
     },
-    createElement: () => fakeEl(),
+    selection: () => ({ from: 0, to: 0, text: "" }),
+    focus() {},
+    dispatch(/** @type {any} */ spec) {
+      state = state.update(spec).state;
+    },
+  });
+
+  const apparatus = createApparatusFiles({
+    slot: COMMENTS,
+    editor,
+    shown: body,
+    name: () => "doc.xml",
+  });
+
+  apparatus.onOpen(state.doc);
+
+  // Prose edit when no companion and no inline standOff exist: 0 full-doc reads on coveringAnchors and findings.
+  const editAt = state.doc.toString().indexOf("Paragraph 200");
+  const tr = state.update({ changes: { from: editAt, to: editAt, insert: "Edited " } });
+  const beforeDoc = state.doc;
+  state = tr.state;
+  apparatus.onChange(tr.changes, beforeDoc, state.doc);
+
+  let fullReads = 0;
+  const origToString = state.doc.toString;
+  /** @type {any} */ (state.doc).toString = function () {
+    fullReads++;
+    return origToString.call(this);
   };
-  try {
-    fn();
-  } finally {
-    if (prevDoc === undefined) delete /** @type {any} */ (globalThis).document;
-    else globalThis.document = prevDoc;
+  assert.deepEqual(apparatus.coveringAnchors(state, editAt), []);
+  assert.deepEqual(apparatus.findings(), []);
+  assert.equal(fullReads, 0, "no companion and no inline standOff must read 0 chars via doc.toString()");
+
+  // Inserting an inline <standOff><listApp> invalidates inlineState and makes coveringAnchors see it.
+  const insertAt = state.doc.toString().indexOf("</TEI>");
+  const inlineInsert = '<standOff><listApp><app from="#s1" to="#e1" type="textual"><note xml:lang="de">N</note></app></listApp></standOff>';
+  const anchorInsert = '<anchor xml:id="s1"/>Marked<anchor xml:id="e1"/>';
+  const pAt = state.doc.toString().indexOf("Paragraph 10");
+  const trInline = state.update({
+    changes: [
+      { from: pAt, to: pAt, insert: anchorInsert },
+      { from: insertAt, to: insertAt, insert: inlineInsert },
+    ],
+  });
+  const prevDoc = state.doc;
+  state = trInline.state;
+  apparatus.onChange(trInline.changes, prevDoc, state.doc);
+  assert.deepEqual(apparatus.coveringAnchors(state, pAt + anchorInsert.indexOf("Marked") + 2), ["#s1", "#e1"]);
+
+  // With a companion loaded, prose edits map coverRanges in O(ranges) without calling state.doc.toString().
+  const docWithIntro = TEXT.replace("<body>\n", "<body>\n<p>Leading prose paragraph without anchors.</p>\n");
+  state = EditorState.create({ doc: docWithIntro, extensions: [companionsExtension(() => {})] });
+  state = state.update(loadCompanions([companionOf({ name: "app.xml", text: APP })])).state;
+  apparatus.onOpen(state.doc);
+
+  const wordPos = docWithIntro.indexOf("Wort") + 1;
+  assert.deepEqual(apparatus.coveringAnchors(state, wordPos), ["#start_1", "#end_1", "#start_2", "#end_2"]);
+
+  // Insert prose in the leading paragraph, shifting all anchor ranges forward without touching <anchor>.
+  const shiftAt = docWithIntro.indexOf("Leading");
+  const trShift = state.update({ changes: { from: shiftAt, to: shiftAt, insert: "Prefix " } });
+  const beforeShift = state.doc;
+  state = trShift.state;
+  apparatus.onChange(trShift.changes, beforeShift, state.doc);
+
+  let companionReads = 0;
+  const origShiftToString = state.doc.toString;
+  /** @type {any} */ (state.doc).toString = function () {
+    companionReads++;
+    return origShiftToString.call(this);
+  };
+  assert.deepEqual(apparatus.coveringAnchors(state, wordPos + "Prefix ".length), ["#start_1", "#end_1", "#start_2", "#end_2"]);
+  assert.equal(companionReads, 0, "prose edit with loaded companion must map coverRanges without calling doc.toString()");
+
+  // Editing an anchor tag invalidates coverMemo so removed/renamed anchors are rescanned.
+  const anchorIdAt = state.doc.sliceString(0, state.doc.length).indexOf("start_2");
+  const trAnchor = state.update({ changes: { from: anchorIdAt, to: anchorIdAt + 7, insert: "start_x" } });
+  const beforeAnchor = state.doc;
+  state = trAnchor.state;
+  apparatus.onChange(trAnchor.changes, beforeAnchor, state.doc);
+  assert.deepEqual(apparatus.coveringAnchors(state, wordPos + "Prefix ".length), ["#start_1", "#end_1"]);
+});
+
+test("TC-SAV-08 an anchor in the form of the slot that no entry points to is a notice at its place, and no other anchor is", () => {
+  const app = APP.replace(/ {6}<app from="#start_2"[\s\S]*?<\/app>\n/, "").replace(/ {6}<app sameAs[^\n]*\n/, "");
+  const text = TEXT.replace("Danach", '<anchor xml:id="point_7"/><anchor/><anchor xml:id="start_"/><milestone xml:id="start_m"/>Danach');
+  const model = readApparatus(COMMENTS, text, app);
+  const orphans = orphanAnchors(model, COMMENTS, "app.xml", () => pointedIds(text));
+  assert.deepEqual(orphans.map((o) => [o.at, o.severity]), [[at(text, '<anchor xml:id="start_2"'), "warning"], [at(text, '<anchor xml:id="end_2"'), "warning"]]);
+  assert.match(orphans[0].message, /^Hinweis, Kommentare: .*<anchor>.*start_2.*app\.xml/);
+  // Every anchor with an entry, the whole document as delivered.
+  assert.deepEqual(orphanAnchors(readApparatus(COMMENTS, TEXT, APP), COMMENTS, "app.xml", () => assert.fail("no candidate, so no pointer is read")), []);
+  // An anchor another pointer of the files names is used for something else.
+  const used = text.replace("<persName>", '<persName corresp="#start_2 #end_2">');
+  assert.deepEqual(orphanAnchors(readApparatus(COMMENTS, used, app), COMMENTS, "app.xml", () => pointedIds(used)), []);
+  // Entries that cannot be read say nothing about the anchors.
+  assert.deepEqual(orphanAnchors(readApparatus(COMMENTS, text, null, "missing"), COMMENTS, "app.xml", () => new Set()), []);
+});
+
+test("TC-SAV-08 notes in the same file: an anchor without a note is a notice that names no interrupted save", () => {
+  const doc = '<TEI><text><body><p><anchor xml:id="n1-s"/>eins<anchor xml:id="n1-e"/> <anchor xml:id="n2-s"/>zwei<anchor xml:id="n2-e"/><anchor xml:id="n3"/></p></body><back><noteGrp><note target="#n1-s" targetEnd="#n1-e" type="textual">N</note></noteGrp></back></text></TEI>';
+  const found = orphanAnchors(readApparatus(NOTES, doc, doc), NOTES, "doc.xml", () => pointedIds(doc));
+  assert.deepEqual(found.map((o) => o.at), [at(doc, '<anchor xml:id="n2-s"'), at(doc, '<anchor xml:id="n2-e"')]);
+  assert.doesNotMatch(found[0].message, /Speichern/);
+});
+
+test("TC-SAV-08 pointedIds names what pointsTo finds, also percent-encoded, escaped and as an argument of a scheme", () => {
+  const text = '<a target="#eins x.xml#zwei"/><b corresp=\'#dr%65i\'/><c ref="&#35;vier"/><d target="#range(f&#252;nf,sechs)"/><e n="sieben"/>#acht';
+  const ids = pointedIds(text);
+  for (const id of ["eins", "zwei", "drei", "vier", "fünf", "sechs", "sieben", "acht"]) assert.equal(ids.has(id), pointsTo(text, id), id);
+  assert.ok(ids.has("drei") && ids.has("sechs") && !ids.has("sieben"));
+});
+
+test("TC-SAV-08 an edit inside a pointer elsewhere in the text changes the notices as a fresh reading of the same text would read them, and typing prose reads no text", () => {
+  const filler = "Fließtext ohne Zeiger ".repeat(20);
+  const source = (/** @type {string} */ extra) =>
+    `<TEI><text><body><p><anchor xml:id="n1-s"/>eins<anchor xml:id="n1-e"/> <anchor xml:id="n2-s"/>zwei</p><p>${filler}${extra}${filler}</p></body><back><noteGrp><note target="#n1-s" targetEnd="#n1-e" type="textual">N</note></noteGrp></back></text></TEI>`;
+  const cases = /** @type {[string, string, string, string][]} */ ([
+    ['<ref target="#n9-s">x</ref>', "#n9-s", "#n2-s", "typed into place"],
+    ['<ref target="#n2-s">x</ref>', "#n2-s", "#n9-s", "typed away"],
+    ['<ref target="#n1-e #n2-s">x</ref>', "n2-s", "n9-s", "the second of two"],
+    ['<ref target="#n1-e x.xml%23n2-s">x</ref>', "%23", "%20", "percent-encoded"],
+    ['<ref type="lang" corresp="#n2-s">x</ref>', "corresp=", "corresp ", "the sign before the value"],
+    ['<!-- a > b target="#n2-s" -->', "#n2-s", "#n9-s", "in a comment"],
+  ]);
+  for (const [extra, was, is, name] of cases) {
+    let state = EditorState.create({ doc: source(extra) });
+    const editor = /** @type {any} */ ({ get state() { return state; }, placesOf: (/** @type {number[]} */ list) => list.map((p) => ({ line: 1, column: p + 1 })) });
+    const make = () => {
+      const d = createApparatusFiles({ slot: NOTES, editor, shown: body, name: () => "doc.xml" });
+      d.onOpen(state.doc);
+      return d;
+    };
+    const apparatus = make();
+    const said = (/** @type {ReturnType<typeof make>} */ d) => d.findings().map((f) => `${f.column} ${f.message}`);
+    apparatus.findings();
+    /** @param {number} from @param {number} to @param {string} insert */
+    const change = (from, to, insert) => {
+      const tr = state.update({ changes: { from, to, insert } });
+      const before = state.doc;
+      state = tr.state;
+      apparatus.onChange(tr.changes, before, state.doc);
+    };
+    const p = source(extra).indexOf(extra) + extra.indexOf(was);
+    // Only the characters that differ change, as a person types them.
+    for (let i = 0; i < was.length; i++) if (was[i] !== is[i]) change(p + i, p + i + 1, is[i]);
+    const got = said(apparatus);
+    assert.deepEqual(got, said(make()), name);
+    let reads = 0;
+    const own = state.doc.toString;
+    const typing = state.update({ changes: { from: source(extra).indexOf("Fließtext") + 3, insert: "x" } });
+    const before = state.doc;
+    state = typing.state;
+    /** @type {any} */ (state.doc).toString = function () {
+      reads++;
+      return own.call(this);
+    };
+    apparatus.onChange(typing.changes, before, state.doc);
+    apparatus.findings();
+    assert.equal(reads, 0, "a key press in prose reads the whole text");
   }
+});
+
+test("TC-SAV-08 the notice follows its anchor through edits before it, and goes with the entry's return", () => {
+  const app = APP.replace(/ {6}<app from="#start_3"[\s\S]*?<\/app>\n/, "");
+  let state = EditorState.create({ doc: TEXT, extensions: [companionsExtension(() => {})] });
+  state = state.update(loadCompanions([companionOf({ name: "app.xml", text: app })])).state;
+  const editor = /** @type {any} */ ({
+    get state() {
+      return state;
+    },
+    placesOf: (/** @type {number[]} */ list) => list.map((p) => ({ line: state.doc.lineAt(p).number, column: p - state.doc.lineAt(p).from + 1 })),
+  });
+  const apparatus = createApparatusFiles({ slot: COMMENTS, editor, shown: body, name: () => "doc.xml" });
+  apparatus.onOpen(state.doc);
+  const notice = () => apparatus.findings().filter((f) => /start_3/.test(f.message));
+  const placed = () => {
+    const text = state.doc.toString();
+    const p = text.indexOf('<anchor xml:id="start_3"');
+    return { line: text.slice(0, p).split("\n").length, column: p - text.lastIndexOf("\n", p - 1) };
+  };
+  assert.equal(notice().length, 1);
+  assert.deepEqual({ line: notice()[0].line, column: notice()[0].column }, placed());
+  // Prose with a line break before it, which leaves the findings as they are.
+  const tr = state.update({ changes: { from: at(TEXT, "ganze") + 2, insert: "neu\nund " } });
+  const before = state.doc;
+  state = tr.state;
+  apparatus.onChange(tr.changes, before, state.doc);
+  assert.equal(placed().line, 3);
+  assert.deepEqual({ line: notice()[0].line, column: notice()[0].column }, placed());
+  state = state.update(loadCompanions([companionOf({ name: "app.xml", text: APP })])).state;
+  assert.equal(notice().length, 0);
+});
+
+/** The slot of the comments with an English text the edition wants. */
+const WANTED = { ...COMMENTS, texts: [COMMENTS.texts[0], { label: "Englisch", element: "note", attribute: "xml:lang", value: "en", wanted: true }] };
+
+test("TC-EDT-19 anchors stand outside the elements the edition names, both on one level, also where these lie inside each other or only one end lies inside", () => {
+  const text = "<TEI><text><body><p><w>a</w> <surplus><w>b</w> <sic><w>c</w> <w>d</w></sic></surplus> <w>e</w> <hi><w>f</w></hi></p></body></text></TEI>";
+  const model = readApparatus(COMMENTS, text, '<standOff><listApp></listApp></standOff>');
+  const written = (/** @type {string} */ from, /** @type {string} */ to, slot = { ...COMMENTS, word: "w", outside: ["surplus", "sic"] }) => {
+    const edits = newEntryEdits(model, slot, { from: text.indexOf(`>${from}<`) + 1, to: text.indexOf(`>${to}<`) + 2, type: "textual", texts: ["x", ""], key: "k", taken: () => false, shown: () => ({ from: 0, to: text.length }), nl: "\n" });
+    return ChangeSet.of(edits.text, text.length).apply(Text.of([text])).toString().replace(/<anchor xml:id="(start|end)_k"\/>/g, (_, end) => (end === "start" ? "[" : "]"));
+  };
+  assert.ok(written("c", "c").includes("[<surplus><w>b</w> <sic><w>c</w> <w>d</w></sic></surplus>]"), written("c", "c"));
+  assert.ok(written("a", "b").includes("[<w>a</w> <surplus><w>b</w> <sic><w>c</w> <w>d</w></sic></surplus>] <w>e"), written("a", "b"));
+  assert.ok(written("d", "e").includes("</w> [<surplus>") && written("d", "e").includes("<w>e</w>]"), written("d", "e"));
+  assert.ok(written("f", "f").includes("<hi>[<w>f</w>]</hi>"), "an element the edition does not name keeps the anchors inside");
+  assert.ok(written("c", "c", { ...COMMENTS, word: "w" }).includes("<sic>[<w>c</w>]"), "without the key nothing changes");
+});
+
+test("TC-EDT-19 an entry without a text the edition wants is an open place, and the text is written into an element of its own or into its empty one", () => {
+  const app = [
+    "<standOff>", "  <listApp>",
+    '    <app from="#start_1" to="#end_1" type="textual">', '      <note xml:lang="de">Eins.</note>', "    </app>",
+    '    <app from="#start_2" to="#end_2" type="textual" xml:id="two">', '      <note xml:lang="de">Zwei.</note>', '      <note xml:lang="en"/>', "    </app>",
+    '    <app sameAs="#two" from="#start_3" to="#end_3" type="textual"></app>',
+    "  </listApp>", "</standOff>",
+  ].join("\n");
+  const model = readApparatus(WANTED, TEXT, app);
+  assert.deepEqual(wantedTexts(model, WANTED).map((w) => [w.from, w.to, w.entry.fields[0].shown]), [
+    [TEXT.indexOf('<anchor xml:id="start_1"'), TEXT.indexOf(" Danach"), "Eins."],
+    [TEXT.indexOf('<anchor xml:id="start_2"'), TEXT.indexOf(" und mehr"), "Zwei."],
+  ]);
+  assert.deepEqual(wantedTexts(readApparatus(COMMENTS, TEXT, app), COMMENTS), [], "no edition that does not ask gets such places");
+  const write = (/** @type {number} */ i, /** @type {string} */ value) => textEdit(model, model.entries[i].fields[1], value, "\n").reduce((s, c) => s.slice(0, c.from) + c.insert + s.slice(c.to), app);
+  assert.equal(write(0, " One & only. "), app.replace('Eins.</note>', 'Eins.</note>\n      <note xml:lang="en">One &amp; only.</note>'));
+  assert.equal(write(1, "Two."), app.replace('<note xml:lang="en"/>', '<note xml:lang="en">Two.</note>'));
+  assert.throws(() => write(0, "  "));
+  assert.equal(wantedTexts(readApparatus(WANTED, TEXT, write(0, "One.")), WANTED).length, 1);
+  assert.equal(covering(model, WANTED, TEXT.indexOf("nem"), TEXT.indexOf("nem")).at(-1)?.texts[1].add, undefined, "a shared text is not written from either place");
+  assert.deepEqual(checkEdition({ name: "K", storageKey: "k", apparatus: { ...NOTES, outside: ["sic"], texts: [{ label: "Note", wanted: true }] } }, SCHEMA), []);
+});
+
+test("TC-EDT-19 a wanted text is written also into an entry without any element, and into one another entry shares, whose copy stays closed", () => {
+  const app = [
+    "<standOff>", "  <listApp>",
+    '    <app from="#start_1" to="#end_1" type="textual">', "    </app>",
+    '    <app from="#start_2" to="#end_2" type="textual" xml:id="two"/>',
+    '    <app sameAs="#two" from="#start_3" to="#end_3" type="textual"></app>',
+    "  </listApp>", "</standOff>",
+  ].join("\n");
+  const model = readApparatus(WANTED, TEXT, app);
+  const write = (/** @type {number} */ i) => textEdit(model, model.entries[i].fields[1], "x", "\n").reduce((s, c) => s.slice(0, c.from) + c.insert + s.slice(c.to), app);
+  assert.equal(write(0), app.replace('type="textual">\n    </app>', 'type="textual">\n      <note xml:lang="en">x</note>\n    </app>'));
+  assert.equal(write(1), app.replace('xml:id="two"/>', 'xml:id="two">\n      <note xml:lang="en">x</note>\n    </app>'));
+  const at = TEXT.indexOf("nem");
+  const texts = (/** @type {string} */ id, /** @type {string} */ same) => covering(model, WANTED, at, at).find((i) => i.entry.id === id && i.entry.same === same)?.texts[1].add;
+  assert.ok(texts("two", ""));
+  assert.equal(texts("", "#two"), undefined);
+});
+
+test("TC-EDT-19 a missing wanted text is written through the files also where another entry shares it, and two into an entry without any element", () => {
+  const slot = { ...WANTED, in: undefined, texts: WANTED.texts.map((f) => ({ ...f, required: false, wanted: true })) };
+  const doc = '<TEI><text><body><p><anchor xml:id="s"/>eins<anchor xml:id="e"/> zwei</p></body><back><listApp><app xml:id="a" from="#s" to="#e" type="textual"/><app sameAs="#a" from="#s" to="#e" type="textual"/></listApp></back></text></TEI>';
+  let state = EditorState.create({ doc });
+  const editor = /** @type {any} */ ({ get state() { return state; }, dispatch: (/** @type {any} */ spec) => { state = state.update(spec).state; } });
+  const files = createApparatusFiles({ slot, editor, shown: body, name: () => "doc.xml" });
+  const place = files.wanted()?.places[0];
+  assert.ok(place);
+  const at = files.wantedAt(place);
+  assert.ok(at);
+  assert.deepEqual(files.entry(at.key, at.index).fields.map((f) => f.editable), [true, true]);
+  const [, copy] = readComments({ slot, text: doc, entries: doc }).items;
+  assert.deepEqual(files.entry(copy.key, 1).fields.map((f) => f.editable), [false, false], "the copy stays closed");
+  files.change(at.key, at.index, { type: null, texts: ["Eins & zwei", "One"], was: ["", ""] });
+  assert.equal(state.doc.toString(), doc.replace('type="textual"/>', 'type="textual"><note xml:lang="de">Eins &amp; zwei</note><note xml:lang="en">One</note></app>'));
+  assert.deepEqual(files.wanted()?.places, []);
+});
+
+test("TC-EDT-19 the entries without a wanted text follow every edit as files read anew would give them", () => {
+  const slot = { ...WANTED, in: undefined };
+  const source = (/** @type {string} */ note) =>
+    `<TEI><text><body><p rend="x"><anchor xml:id="s"/>eins<anchor xml:id="e"/> zwei <w norm="drei">drei</w></p></body><back><listApp><app from="#s" to="#e" type="textual"><note xml:lang="de">N</note>${note}</app></listApp></back></text></TEI>`;
+  const cases = /** @type {[string, string, string, string][]} */ ([
+    ['<note xml:lang="en">E</note>', '"en"', '"fn"', "the language that chooses the text"],
+    ['<note xml:lang="fn">E</note>', '"fn"', '"en"', "the language back again"],
+    ['<note xml:lang="en"> </note>', "> <", "> X<", "the first letter after white space"],
+    ['<note xml:lang="en">X </note>', ">X <", "> <", "the last letter before white space"],
+    ["", 'rend="x>', 'rend="x">', "a tag that is mended"],
+    ["", ">zwei", ">zweit", "a word"],
+    ["", '"drei"', '"dreix"', "a value of a word"],
+  ]);
+  for (const [note, was, is, name] of cases) {
+    const start = name === "a tag that is mended" ? source(note).replace('rend="x">', 'rend="x>') : source(note).replace(" zwei", " <hi>zwei</hi>");
+    let state = EditorState.create({ doc: start });
+    const editor = /** @type {any} */ ({ get state() { return state; }, placesOf: (/** @type {number[]} */ list) => list.map((p) => ({ line: 1, column: p + 1 })) });
+    const make = () => {
+      const d = createApparatusFiles({ slot, editor, shown: body, name: () => "doc.xml" });
+      d.onOpen(state.doc);
+      return d;
+    };
+    const files = make();
+    files.wanted();
+    const at = start.indexOf(was);
+    assert.ok(at >= 0, name);
+    let head = 0;
+    while (was[head] === is[head] && head < was.length) head++;
+    let tail = 0;
+    while (tail < Math.min(was.length, is.length) - head && was.at(-1 - tail) === is.at(-1 - tail)) tail++;
+    const tr = state.update({ changes: { from: at + head, to: at + was.length - tail, insert: is.slice(head, is.length - tail) } });
+    const before = state.doc;
+    state = tr.state;
+    files.onChange(tr.changes, before, state.doc);
+    assert.deepEqual(files.wanted()?.places.map((p) => [p.from, p.to]), make().wanted()?.places.map((p) => [p.from, p.to]), name);
+  }
+});
+
+/** The files of an apparatus over a state that `edit` changes as typing does. @param {string} doc @param {any} slot @param {string | null} app */
+function typedInto(doc, slot, app) {
+  let state = EditorState.create({ doc, extensions: [companionsExtension(() => {})] });
+  if (app !== null) state = state.update(loadCompanions([companionOf({ name: "app.xml", text: app })])).state;
+  const editor = /** @type {any} */ ({
+    get state() {
+      return state;
+    },
+    placesOf: (/** @type {number[]} */ list) => list.map((p) => ({ line: state.doc.lineAt(p).number, column: p - state.doc.lineAt(p).from + 1 })),
+  });
+  const make = () => {
+    const made = createApparatusFiles({ slot, editor, shown: body, name: () => "doc.xml" });
+    made.onOpen(state.doc);
+    return made;
+  };
+  const files = make();
+  return {
+    files,
+    make,
+    at: (/** @type {string} */ word) => state.doc.toString().indexOf(word),
+    /** @param {number} from @param {number} to @param {string} insert */
+    edit(from, to, insert) {
+      const before = state.doc;
+      const tr = state.update({ changes: { from, to, insert } });
+      state = tr.state;
+      files.onChange(tr.changes, before, state.doc);
+    },
+    /** How often the whole text is read from now on. */
+    reads() {
+      let count = 0;
+      const own = state.doc.toString;
+      /** @type {any} */ (state.doc).toString = function () {
+        count++;
+        return own.call(this);
+      };
+      return () => count;
+    },
+  };
 }
 
-test("TC-EDT-19 createApparatusDialog avoids full-document reads on prose edits without companion and maps companion coverRanges incrementally", () => {
-  withDialogDom(() => {
-    const bigBody = Array.from({ length: 400 }, (_, i) => `<p>Paragraph ${i} with sample text.</p>`).join("\n");
-    const docTextNoStandOff = `<TEI><text><body>\n${bigBody}\n</body></text></TEI>`;
-    let state = EditorState.create({ doc: docTextNoStandOff, extensions: [companionsExtension(() => {})] });
-    const editor = /** @type {any} */ ({
-      get state() {
-        return state;
-      },
-      selection: () => ({ from: 0, to: 0, text: "" }),
-      focus() {},
-      dispatch(/** @type {any} */ spec) {
-        state = state.update(spec).state;
-      },
-    });
+test("TC-EDT-19 the word line shows the comment of a word again once a text that could not be read is mended, also after later edits", () => {
+  const filler = "Wort ".repeat(100);
+  const m = typedInto(`<TEI><text><body><p rend="abcdefghijklmnopqrstuvwxyz">${filler}</p><p><anchor xml:id="start_1"/>Garten<anchor xml:id="end_1"/></p></body></text></TEI>`, COMMENTS, APP);
+  // The places are known before the text breaks, as after any move of the caret.
+  assert.equal(m.files.shownAt(m.at("Wort")), "");
+  const inside = m.at("mnop");
+  m.edit(inside, inside, '"');
+  assert.equal(m.files.shownAt(m.at("Garten") + 1), "");
+  m.edit(inside, inside + 1, "");
+  assert.equal(m.files.shownAt(m.at("Garten") + 1), "Kommentare: Der ganze Satz.");
+  m.edit(m.at("Wort"), m.at("Wort"), "x");
+  const word = m.at("Garten") + 1;
+  const reads = m.reads();
+  assert.equal(m.files.shownAt(word), "Kommentare: Der ganze Satz.");
+  assert.equal(reads(), 0, "a letter typed elsewhere reads the text again");
+});
 
-    const dialog = createApparatusDialog({
-      slot: COMMENTS,
-      editor,
-      shown: body,
-      name: () => "doc.xml",
-      report() {},
-      reading: false,
-    });
+test("TC-EDT-19 the word line shows a comment of the document as it stands after a letter typed in the comment itself", () => {
+  const filler = "Beet ".repeat(80);
+  const m = typedInto(`<TEI><text><body><p><anchor xml:id="n1-s"/>eins<anchor xml:id="n1-e"/></p></body><back><noteGrp><note target="#n1-s" targetEnd="#n1-e" type="textual">${filler}</note></noteGrp></back></text></TEI>`, NOTES, null);
+  assert.ok(m.files.shownAt(m.at("eins") + 1).includes("Beet"));
+  m.edit(m.at("Beet") + 200, m.at("Beet") + 200, "NEU");
+  assert.ok(m.files.shownAt(m.at("eins") + 1).includes("NEU"));
+});
 
-    dialog.onOpen(state.doc);
-
-    // Prose edit when no companion and no inline standOff exist: 0 full-doc reads on coveringAnchors and findings.
-    const editAt = state.doc.toString().indexOf("Paragraph 200");
-    const tr = state.update({ changes: { from: editAt, to: editAt, insert: "Edited " } });
-    const beforeDoc = state.doc;
-    state = tr.state;
-    dialog.onChange(tr.changes, beforeDoc, state.doc);
-
-    let fullReads = 0;
-    const origToString = state.doc.toString;
-    /** @type {any} */ (state.doc).toString = function () {
-      fullReads++;
-      return origToString.call(this);
-    };
-    assert.deepEqual(dialog.coveringAnchors(state, editAt), []);
-    assert.deepEqual(dialog.findings(), []);
-    assert.equal(fullReads, 0, "no companion and no inline standOff must read 0 chars via doc.toString()");
-
-    // Inserting an inline <standOff><listApp> invalidates inlineState and makes coveringAnchors see it.
-    const insertAt = state.doc.toString().indexOf("</TEI>");
-    const inlineInsert = '<standOff><listApp><app from="#s1" to="#e1" type="textual"><note xml:lang="de">N</note></app></listApp></standOff>';
-    const anchorInsert = '<anchor xml:id="s1"/>Marked<anchor xml:id="e1"/>';
-    const pAt = state.doc.toString().indexOf("Paragraph 10");
-    const trInline = state.update({
-      changes: [
-        { from: pAt, to: pAt, insert: anchorInsert },
-        { from: insertAt, to: insertAt, insert: inlineInsert },
-      ],
-    });
-    const prevDoc = state.doc;
-    state = trInline.state;
-    dialog.onChange(trInline.changes, prevDoc, state.doc);
-    assert.deepEqual(dialog.coveringAnchors(state, pAt + anchorInsert.indexOf("Marked") + 2), ["#s1", "#e1"]);
-
-    // With a companion loaded, prose edits map coverRanges in O(ranges) without calling state.doc.toString().
-    const docWithIntro = TEXT.replace("<body>\n", "<body>\n<p>Leading prose paragraph without anchors.</p>\n");
-    state = EditorState.create({ doc: docWithIntro, extensions: [companionsExtension(() => {})] });
-    state = state.update(loadCompanions([companionOf({ name: "app.xml", text: APP })])).state;
-    dialog.onOpen(state.doc);
-
-    const wordPos = docWithIntro.indexOf("Wort") + 1;
-    assert.deepEqual(dialog.coveringAnchors(state, wordPos), ["#start_1", "#end_1", "#start_2", "#end_2"]);
-
-    // Insert prose in the leading paragraph, shifting all anchor ranges forward without touching <anchor>.
-    const shiftAt = docWithIntro.indexOf("Leading");
-    const trShift = state.update({ changes: { from: shiftAt, to: shiftAt, insert: "Prefix " } });
-    const beforeShift = state.doc;
-    state = trShift.state;
-    dialog.onChange(trShift.changes, beforeShift, state.doc);
-
-    let companionReads = 0;
-    const origShiftToString = state.doc.toString;
-    /** @type {any} */ (state.doc).toString = function () {
-      companionReads++;
-      return origShiftToString.call(this);
-    };
-    assert.deepEqual(dialog.coveringAnchors(state, wordPos + "Prefix ".length), ["#start_1", "#end_1", "#start_2", "#end_2"]);
-    assert.equal(companionReads, 0, "prose edit with loaded companion must map coverRanges without calling doc.toString()");
-
-    // Editing an anchor tag invalidates coverMemo so removed/renamed anchors are rescanned.
-    const anchorIdAt = state.doc.sliceString(0, state.doc.length).indexOf("start_2");
-    const trAnchor = state.update({ changes: { from: anchorIdAt, to: anchorIdAt + 7, insert: "start_x" } });
-    const beforeAnchor = state.doc;
-    state = trAnchor.state;
-    dialog.onChange(trAnchor.changes, beforeAnchor, state.doc);
-    assert.deepEqual(dialog.coveringAnchors(state, wordPos + "Prefix ".length), ["#start_1", "#end_1"]);
-  });
+test("TC-EDT-19 a finding about an entry of the document names the line the entry stands in after line breaks near and far from it", () => {
+  const filler = "Fließtext ohne Zeiger ".repeat(30);
+  const doc = `<TEI><text><body><p>Anfang ${filler}</p>\n\n<p><anchor xml:id="n1-s"/>eins<anchor xml:id="n1-e"/> danach</p></body><back><noteGrp><note target="#n1-s" targetEnd="#n1-e" type="fremd">N</note>\n<note target="#n9-s" targetEnd="#n1-e" type="textual">M</note></noteGrp></back></text></TEI>`;
+  const m = typedInto(doc, NOTES, null);
+  const said = (files = m.files) => files.findings().map((f) => f.message);
+  const lines = () => said().map((message) => Number(/Zeile (\d+)/.exec(message)?.[1]));
+  assert.deepEqual(lines(), [3, 4]);
+  const far = m.at("Anfang") + 3;
+  const near = m.at("danach") + 6;
+  for (const [from, to, insert, want] of /** @type {[number, number, string, number[]][]} */ ([
+    [near, near, "\n", [4, 5]],
+    [near, near + 1, "", [3, 4]],
+    [far, far, "\n\n\n", [6, 7]],
+    [far, far + 2, "", [4, 5]],
+    [m.at("eins") - 1, m.at("eins") - 1, "\n", [5, 6]],
+  ])) {
+    m.edit(from, to, insert);
+    assert.deepEqual(lines(), want, JSON.stringify([from, to, insert]));
+    assert.deepEqual(said(), said(m.make()));
+  }
+  m.files.findings();
+  m.edit(m.at("Fließtext") + 3, m.at("Fließtext") + 3, "x");
+  const reads = m.reads();
+  assert.deepEqual(lines(), [5, 6]);
+  assert.equal(reads(), 0, "a letter typed in the text reads it whole");
 });

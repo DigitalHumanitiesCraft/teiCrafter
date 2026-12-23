@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { docState, launch, openEditor, openLetter, startServer, status } from "./harness.mjs";
+import { docState, launch, offered, openEditor, openLetter, press, startServer, status, unfoldFindings } from "./harness.mjs";
 import { validate } from "./scenario.mjs";
 import { DEFAULT, SZD } from "../serve.mjs";
 
@@ -83,6 +83,35 @@ test("TC-VAL-03 the automatic phase runs after a valid result, and its error is 
     assert.equal(await app.text(), before);
     assert.doesNotMatch(/** @type {string} */ (await app.text()), /status="approved"/);
 
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("TC-VAL-09 a finding behind line 65,535 of a long document leads to its own line, for the project rules and for the schema", async () => {
+  // Two wrong page breaks behind the limit, some lines apart.
+  const text = REICHNER.toString("utf8").replace('<pb n="2"', `${"\n".repeat(66000)}<pb n="7"/>\n\n\n<pb n="8"`);
+  const lineOf = (/** @type {string} */ part) => text.slice(0, text.indexOf(part)).split("\n").length;
+  const app = await openLetter(browser, server.origin, { ...REICHNER_OPEN, bytes: Buffer.from(text) });
+  try {
+    const { page } = app;
+    assert.equal(await validate(page), "2 Regelfehler");
+    await unfoldFindings(page);
+    for (const part of ['<pb n="8"', '<pb n="7"/>']) {
+      const line = lineOf(part);
+      assert.ok(line > 65535);
+      await page.click(`#xml-status button:text-is("Zeile ${line.toLocaleString("de-DE")}")`);
+      assert.equal(await caretLine(page), line);
+    }
+
+    await replace(page, '<pb n="7"/>', "<nope/>");
+    await validate(page);
+    await unfoldFindings(page);
+    const line = lineOf('<pb n="7"/>');
+    await page.click(`#xml-status button:text-is("Zeile ${line.toLocaleString("de-DE")}")`);
+    assert.equal(await caretLine(page), line);
+    assert.match(await status(page), /nope/);
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();
@@ -162,8 +191,8 @@ test("TC-VAL-02 a phase on request runs in the dialog of the project rules, name
   const app = await openLetter(browser, server.origin);
   try {
     const { page } = app;
-    assert.equal(await page.getAttribute("#rules-button", "aria-label"), "Projektregeln");
-    await page.click("#rules-button");
+    assert.equal((await page.locator("#rules-button").textContent())?.trim(), "Projektregeln");
+    await press(page, "#rules-button");
     await page.waitForSelector("#rules-dialog[open]");
     assert.deepEqual(await page.locator("#rules-phase option").allTextContents(), ["Durchsicht", "Bearbeitung"]);
     await page.waitForFunction(() => /Warnung/.test(document.getElementById("rules-summary")?.textContent ?? ""), null, { timeout: 30000 });
@@ -175,7 +204,7 @@ test("TC-VAL-02 a phase on request runs in the dialog of the project rules, name
     assert.ok(await page.isHidden("#rules-dialog"), "the dialog closes");
     assert.equal(await caretLine(page), line);
 
-    await page.click("#rules-button");
+    await press(page, "#rules-button");
     await page.selectOption("#rules-phase", "editing");
     await page.waitForFunction(() => /Bearbeitung:/.test(document.getElementById("rules-summary")?.textContent ?? ""), null, { timeout: 30000 });
     assert.equal(await page.locator("#rules-summary").innerText(), "Bearbeitung: Die Regeln dieser Phase finden nichts.");
@@ -234,7 +263,7 @@ test("an edition without project rules shows no dialog for them and validates wi
   try {
     const { page } = app;
     await page.waitForFunction(() => document.getElementById("doc-meta")?.textContent?.startsWith("poem.xml"), null, { timeout: 15000 });
-    assert.ok(await page.isHidden("#rules-button"));
+    assert.ok(!(await offered(page, "#rules-button")));
     assert.equal(await validate(page), "TEI-konform");
     assert.doesNotMatch(await status(page), /Projektregeln/);
     assert.deepEqual(app.errors, []);

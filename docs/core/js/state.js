@@ -104,10 +104,14 @@ export const matchesOf = (pattern) => (text) => [...text.matchAll(pattern)].map(
  * as accepted with the running check named; only an edited text is in
  * progress. `rules` names why a text without schema findings is still not
  * valid: the automatic phase of the project rules failed or did not answer.
- * @param {{ wellFormed: boolean | null | "checking", valid: boolean, rules?: "" | "failed" | "unchecked", open: number | null | "checking", status: string, recorded?: string, changedSinceAcceptance: boolean, withdrawalBlocked?: boolean }} facts
+ * `open` counts places of open work, `faults` what a check of the pointers and
+ * companions found that was not in the opened files, and `known` what stood
+ * in them already: it is named and leaves the text ready, since an
+ * acceptance takes it along by a step of its own.
+ * @param {{ wellFormed: boolean | null | "checking", valid: boolean, rules?: "" | "failed" | "unchecked", open: number | null | "checking", faults?: number, known?: number, status: string, recorded?: string, changedSinceAcceptance: boolean, withdrawalBlocked?: boolean }} facts
  * @returns {{ state: "approved" | "changed" | "error" | "draft" | "checking" | "ready", label: string, detail: string }}
  */
-export function workingState({ wellFormed, valid, rules = "", open, status, recorded = "", changedSinceAcceptance, withdrawalBlocked = false }) {
+export function workingState({ wellFormed, valid, rules = "", open, faults = 0, known = 0, status, recorded = "", changedSinceAcceptance, withdrawalBlocked = false }) {
   // A file whose withdrawal cannot be written is saved as accepted, so it is shown so.
   if (status === "approved" && (wellFormed === true || withdrawalBlocked)) {
     if (!changedSinceAcceptance) return { state: "approved", label: t("state.approved"), detail: "" };
@@ -118,9 +122,9 @@ export function workingState({ wellFormed, valid, rules = "", open, status, reco
   if (!wellFormed) return { state: "error", label: t("state.draft"), detail: t("state.notWellFormed") };
   if (open === "checking") return { state: "checking", label: t("state.draft"), detail: t("state.checkingSpots") };
   if (open === null) return { state: "draft", label: t("state.draft"), detail: t("state.spotsUnchecked") };
-  if (open) return { state: "draft", label: t("state.draft"), detail: t("state.open", { count: open }) };
+  if (open || faults) return { state: "draft", label: t("state.draft"), detail: [open && t("state.open", { count: open }), faults && t("state.faults", { count: faults })].filter(Boolean).join(", ") };
   if (!valid) return { state: "draft", label: t("state.draft"), detail: rules === "failed" ? t("state.rulesFailed") : rules === "unchecked" ? t("state.rulesUnchecked") : t("state.notValidated") };
-  return { state: "ready", label: t("state.ready"), detail: "" };
+  return { state: "ready", label: t("state.ready"), detail: known ? t("state.known", { count: known }) : "" };
 }
 
 /**

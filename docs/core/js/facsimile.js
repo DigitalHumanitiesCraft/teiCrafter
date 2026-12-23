@@ -23,8 +23,9 @@ const TEXT = {
  * @param {{
  *   opened: () => number, manifestFor: (idnos: Record<string, string>) => string, imageService: import("./pageimages.js").ImageService,
  *   source: () => { text: string, base: string | null }, onTurn: (index: number) => void,
- *   zones: import("./zones.js").ZoneOptions | null, selected: () => { text: string, from: number, page?: number }, pageText: (index: number) => { from: number, text: string } | null, select: (pos: number) => void,
- *   pageBreak?: string,
+ *   zones: (import("./zones.js").ZoneOptions & { placeOnly?: boolean, label?: string, kinds?: import("./zones.js").ZoneKind[] }) | null, prefs: ReturnType<typeof import("./ui.js").preferences>, onPage?: () => void,
+ *   selected: () => { text: string, from: number, page?: number, backward?: boolean, ahead?: string }, pageText: (index: number) => { from: number, text: string } | null, select: (pos: number) => void,
+ *   pageBreak?: string, regions?: { pickable: Set<number>, under: (ids: string[], spot: { x: number, y: number }, line: boolean) => boolean, changed: () => void } | null,
  * }} options
  *   `opened` counts the opened documents, `manifestFor` gives the manifest
  *   the edition names for the identifiers of a header, `imageService` the
@@ -33,12 +34,17 @@ const TEXT = {
  *   the computer, and `onTurn` turns to a page with the buttons above the
  *   image, so that the text goes along. `zones` switches the zones over the
  *   image on, `selected` gives the document up to the end of the selection
- *   with the start of the selection in it, `pageText` the
+ *   with the start of the selection in it and whether its moving end is the
+ *   start, and some text after its start, `onPage` hears which page the viewer shows, `prefs` remembers the
+ *   zones switched off, `pageText` the
  *   text of a page from its page break with its offset, and `select` puts
- *   the caret at an offset of the document
+ *   the caret at an offset of the document. `regions` lets a click choose
+ *   among the further zones (js/viewer.js, ZoneLayer) and hears when the page
+ *   shows others
  */
-export function createFacsimile({ opened, manifestFor, imageService, source, onTurn, zones, selected, pageText, select, pageBreak = "pb" }) {
+export function createFacsimile({ opened, manifestFor, imageService, source, onTurn, zones, prefs, onPage = () => {}, selected, pageText, select, pageBreak = "pb", regions = null }) {
   const iiifStatus = $("iiif-status");
+  const zoneStatus = $("zone-status");
   const iiifInput = /** @type {HTMLInputElement} */ ($("iiif-url"));
   /** @type {string[]} */
   let pageLabels = [];
@@ -69,6 +75,7 @@ export function createFacsimile({ opened, manifestFor, imageService, source, onT
     if (focused === $("page-prev") && $("page-prev").disabled && count > 1) $("page-next").focus();
     teiFacsimile.onPage(index, count);
     showZones();
+    onPage();
   });
   const teiFacsimile = createTeiFacsimile({
     viewer,
@@ -89,15 +96,27 @@ export function createFacsimile({ opened, manifestFor, imageService, source, onT
   let read = { text: "", id: "", zones: /** @type {import("./zones.js").SurfaceZones | null} */ (null) };
   /** The zones of the page shown, null where none are drawn. @type {import("./zones.js").SurfaceZones | null} */
   let shownZones = null;
+  const kinds = zones?.kinds ?? [];
+  /** The zones last brought into view, so that the image moves with the caret to another line and not within one. */
+  let revealed = "";
+  const zoneSwitch = zones ? createZoneSwitch(zones.label ?? t("zones.lines"), kinds, prefs, !!zones.placeOnly, viewer.showZones) : null;
+
+  /** Draws the zones of the page shown and tells who chooses among its regions. */
+  function showZones() {
+    drawZones();
+    regions?.changed();
+  }
 
   /** Draws the zones of the surface of the page shown, where the edition asks for them and the document names that surface. */
-  function showZones() {
+  function drawZones() {
     if (!zones) return;
     const index = viewer.index;
     const surface = teiFacsimile.surfaceAt(index);
     const text = teiFacsimile.text;
-    if (surface?.id && (read.text !== text || read.id !== surface.id)) read = { text, id: surface.id, zones: surfaceZones(text, surface.id, zones.type ?? null) };
+    if (surface?.id && (read.text !== text || read.id !== surface.id)) read = { text, id: surface.id, zones: surfaceZones(text, surface.id, zones.type ?? null, kinds) };
     shownZones = surface?.id ? read.zones : null;
+    zoneStatus.hidden = true;
+    zoneSwitch?.offer(!!shownZones && (shownZones.zones.size > 0 || shownZones.regions.length > 0));
     if (!shownZones) {
       viewer.zones(null);
       return;
@@ -105,7 +124,13 @@ export function createFacsimile({ opened, manifestFor, imageService, source, onT
     viewer.zones({
       ...shownZones,
       choose: (id) => chooseZone(index, id),
-      mismatch: () => setStatus(iiifStatus, "", t("zones.mismatch")),
+      kinds,
+      regionsUnder: regions?.under,
+      pickable: regions?.pickable,
+      mismatch: () => {
+        zoneSwitch?.offer(false);
+        setStatus(iiifStatus, "", t("zones.mismatch"));
+      },
     });
     markCaret();
   }
@@ -114,23 +139,34 @@ export function createFacsimile({ opened, manifestFor, imageService, source, onT
   function markCaret() {
     const page = shownZones;
     if (!zones || !page) return;
-    const sel = selected();
-    if (typeof sel.page === "number") {
-      const onPage = sel.page === viewer.index;
-      viewer.markZones(onPage ? selectionZones(sel.text, sel.from, zones, (id) => page.zones.has(id)) : new Set());
+    const { text, from, page: index, backward, ahead } = selected();
+    let start = 0;
+    let active = index;
+    if (active === undefined) {
+      // Some callers supply the whole document prefix.
+      let count = 0;
+      for (const m of text.matchAll(/<pb[\s/>]/g)) {
+        if (m.index > from) break;
+        start = m.index;
+        count++;
+      }
+      active = Math.max(0, count - 1);
+    }
+    if (active !== viewer.index) {
+      zoneStatus.hidden = true;
+      viewer.markZones(new Set());
+      revealed = "";
       return;
     }
-    // Fallback when a caller passes the whole prefix without a precomputed page index.
-    const { text, from } = sel;
-    let start = 0;
-    let count = 0;
-    for (const m of text.matchAll(/<pb[\s/>]/g)) {
-      if ((m.index ?? 0) > from) break;
-      start = m.index ?? 0;
-      count++;
-    }
-    const onPage = Math.max(0, count - 1) === viewer.index;
-    viewer.markZones(onPage ? selectionZones(text.slice(start), from - start, zones, (id) => page.zones.has(id)) : new Set());
+    const marked = selectionZones(text.slice(start), from - start, zones, (id) => page.zones.has(id), (missing) => {
+      zoneStatus.hidden = !missing;
+    }, ahead);
+    viewer.markZones(marked);
+    const key = [viewer.index, ...marked].join(" ");
+    if (key === revealed) return;
+    revealed = key;
+    // The line at the moving end of the selection comes first, since it is the one the person looks at.
+    viewer.reveal(backward ? [...marked] : [...marked].reverse());
   }
 
   /** Puts the caret on the line of the page that names a zone chosen in the image. @param {number} index @param {string} id */
@@ -202,7 +238,7 @@ export function createFacsimile({ opened, manifestFor, imageService, source, onT
       loadImages(manifest);
     } else {
       const { text, base } = source();
-      if (!teiFacsimile.show(text, base)) toggleSource(true);
+      if (!teiFacsimile.show(text, base, selected().page)) toggleSource(true);
     }
   }
 
@@ -260,6 +296,10 @@ export function createFacsimile({ opened, manifestFor, imageService, source, onT
   }
 
   function clearFacsimile() {
+    shownZones = null;
+    revealed = "";
+    zoneSwitch?.offer(false);
+    zoneStatus.hidden = true;
     imageRetry = retried = false;
     teiFacsimile.clear();
     pageLabels = [];
@@ -296,7 +336,7 @@ export function createFacsimile({ opened, manifestFor, imageService, source, onT
       teiFacsimile.clear();
       pageLabels = resolved.pages.map((p) => p.label);
       imageRetry = true;
-      viewer.load(resolved.pages);
+      viewer.load(resolved.pages, selected().page);
       $("view-tools").hidden = false;
       setStatus(iiifStatus, "", "");
       toggleSource(false);
@@ -328,9 +368,7 @@ export function createFacsimile({ opened, manifestFor, imageService, source, onT
     const show = open ?? form.hidden;
     form.hidden = !show;
     toggle.setAttribute("aria-expanded", String(show));
-    const name = show ? t("facsimile.closeAddress") : t("facsimile.other");
-    toggle.setAttribute("aria-label", name);
-    toggle.dataset.tip = show ? name : t("facsimile.otherTip");
+    $("source-label").textContent = show ? t("facsimile.closeAddress") : t("facsimile.other");
     if (show && open === undefined) iiifInput.focus();
   }
 
@@ -339,7 +377,7 @@ export function createFacsimile({ opened, manifestFor, imageService, source, onT
     if (e.key !== "Escape") return;
     e.preventDefault();
     toggleSource(false);
-    $("source-toggle").focus();
+    $("image-button").focus();
   });
   $("iiif-form").addEventListener("submit", (/** @type {SubmitEvent} */ e) => {
     e.preventDefault();
@@ -358,9 +396,19 @@ export function createFacsimile({ opened, manifestFor, imageService, source, onT
 
   return {
     viewer,
+    /** Goes to a page in image and text. */
+    turn: onTurn,
+    /** The labels of the pages in the viewer. */
+    labels: () => pageLabels,
     showFacsimile,
     noteChange,
     markDirty,
+    /** The regions of the page shown that lie outside the lines, none where its zones are not drawn. */
+    regions: () => shownZones?.regions ?? [],
+    /** The index of the page whose image the surface of this xml:id holds, -1 for none. @param {string} id */
+    pageOfSurface: (id) => (id ? pageLabels.findIndex((_, i) => teiFacsimile.surfaceAt(i)?.id === id) : -1),
+    /** The document with its facsimile in place, as the pages were read from it. */
+    text: () => teiFacsimile.text,
     /** Marks the zones of the line the caret moved to. */
     caretMoved: markCaret,
     /**
@@ -381,6 +429,82 @@ export function createFacsimile({ opened, manifestFor, imageService, source, onT
       teiDirty = true;
       clearFacsimile();
       iiifInput.value = "";
+    },
+  };
+}
+
+/**
+ * The button that switches the zones over the image, and where the edition
+ * names further kinds, a box and the outline of each below it.
+ * A second button leaves only the zones of the place in the text, and the
+ * others appear under the pointer. The choice is remembered in the browser.
+ * @param {string} lines the name of the line zones @param {import("./zones.js").ZoneKind[]} kinds
+ * @param {ReturnType<typeof import("./ui.js").preferences>} prefs
+ * @param {boolean} placeOnly whether that is so before anybody chose
+ * @param {(on: boolean, hidden: Set<number>, place: boolean) => void} show
+ */
+function createZoneSwitch(lines, kinds, prefs, placeOnly, show) {
+  const toggle = $("zones-toggle");
+  const place = $("zones-place");
+  const menu = $("zones-panel");
+  let on = prefs.get("zones") !== "off";
+  let only = (prefs.get("zones-place") ?? (placeOnly ? "on" : "off")) === "on";
+  // A kind is remembered by what it selects, so that a new label or order keeps the choice.
+  const nameOf = (/** @type {number} */ i) => (i < 0 ? "lines" : [kinds[i].type, ...(kinds[i].subtype ?? [])].join(" "));
+  const off = new Set((prefs.get("zones-off") ?? "").split("\n"));
+  const entries = [{ index: -1, label: lines, style: "solid" }, ...kinds.map(({ label, style }, index) => ({ index, label, style }))];
+
+  function apply() {
+    toggle.setAttribute("aria-pressed", String(on));
+    place.setAttribute("aria-pressed", String(only));
+    show(on, new Set(entries.map((e) => e.index).filter((i) => kinds.length && off.has(nameOf(i)))), only);
+  }
+  function setOn(/** @type {boolean} */ next) {
+    on = next;
+    prefs.set("zones", on ? "on" : "off");
+  }
+  toggle.addEventListener("click", () => {
+    setOn(!on);
+    apply();
+  });
+  place.addEventListener("click", () => {
+    only = !only;
+    prefs.set("zones-place", only ? "on" : "off");
+    // The choice says how the zones show, so they are meant to be seen.
+    setOn(true);
+    apply();
+  });
+  menu.replaceChildren(
+    ...entries.map(({ index, label, style }) => {
+      const box = Object.assign(document.createElement("input"), { type: "checkbox", checked: !off.has(nameOf(index)) });
+      box.addEventListener("change", () => {
+        if (box.checked) off.delete(nameOf(index));
+        else off.add(nameOf(index));
+        prefs.set("zones-off", [...off].filter(Boolean).join("\n"));
+        // A kind chosen while the zones are off is meant to be seen.
+        if (box.checked) setOn(true);
+        apply();
+      });
+      const sample = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      sample.setAttribute("class", "zone-sample");
+      sample.setAttribute("aria-hidden", "true");
+      sample.dataset.style = style;
+      const line = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      line.setAttribute("d", "M4 8h32");
+      sample.append(line);
+      const row = document.createElement("label");
+      row.append(box, sample, label);
+      return row;
+    }),
+  );
+  apply();
+
+  return {
+    /** Shows the controls where the page has zones. @param {boolean} has */
+    offer(has) {
+      toggle.hidden = !has;
+      place.hidden = !has;
+      menu.hidden = !has || !kinds.length;
     },
   };
 }

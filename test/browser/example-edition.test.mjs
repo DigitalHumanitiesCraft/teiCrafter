@@ -10,7 +10,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { DOCS } from "../serve.mjs";
-import { launch, openEditor, openLetter, sameWrites, save, startServer } from "./harness.mjs";
+import { launch, openEditor, openLetter, press, sameWrites, save, startServer } from "./harness.mjs";
 import { caretAt, editorText, selectText, validate } from "./scenario.mjs";
 
 const POEM = await readFile(join(DOCS, "data", "wordsworth-song.tei.xml"));
@@ -70,7 +70,7 @@ test("TC-EDN-08 the poem edition offers lg, l and persName and nothing else, and
     assert.equal(await editorText(page), POEM.toString("utf8"));
 
     // The actions dialog lists the same three.
-    await page.click("#actions-button");
+    await press(page, "#actions-button");
     assert.deepEqual((await page.locator("#actions-list li").allInnerTexts()).map((t) => /<(\w+)>/.exec(t)?.[1]), ["lg", "l", "persName"]);
     await page.keyboard.press("Escape");
 
@@ -94,6 +94,14 @@ test("TC-EDN-08 the poem edition offers lg, l and persName and nothing else, and
     await page.fill("#mark-ref-query", "Luc");
     await page.waitForSelector("#mark-ref-register-persons .result");
     assert.deepEqual(await page.locator("#mark-ref-register-persons .result").allInnerTexts().then((t) => t.map((s) => s.split("\n")[0])), ["Lucy"]);
+    // The hits of the query before leave with the first letter of the next, so no key links one of them.
+    const stale = await page.evaluate(() => {
+      const query = /** @type {HTMLInputElement} */ (document.getElementById("mark-ref-query"));
+      query.value = "W";
+      query.dispatchEvent(new Event("input", { bubbles: true }));
+      return document.querySelectorAll("#mark-ref-registers .result").length;
+    });
+    assert.equal(stale, 0);
     // A search without a hit says so in the status line, at once and without an empty list.
     await page.fill("#mark-ref-query", "Wordsworth");
     await page.waitForFunction(() => document.getElementById("mark-ref-status")?.textContent === "No matches for “Wordsworth” in Persons of the document.", null, { timeout: 3000 });
@@ -374,12 +382,12 @@ test("in the poem the texts of the interface are English and plain: the source, 
     const { page } = app;
     await openPoem(page);
     assert.equal(await page.getAttribute(".cm-content", "aria-label"), "TEI source");
-    await page.locator("#check-facts + .explain .explain-button").click();
+    await press(page, "button[aria-label='How this comes about: Check']");
     const explained = String(await page.evaluate(() => document.querySelector(".explain-text:popover-open")?.textContent));
     assert.match(explained, /follows the TEI schema TEI All \(P5 4\.11\.0\)/);
     assert.doesNotMatch(explained, /libxml2/);
     await page.keyboard.press("Escape");
-    await page.click("#keys-button");
+    await press(page, "#keys-button");
     const rows = await page.evaluate(() => [...document.querySelectorAll("#keys-list dt")].map((dt) => `${[...dt.querySelectorAll("kbd")].map((k) => k.textContent).join(" ")} = ${dt.nextElementSibling?.textContent}`));
     for (const row of ["S = Stanza, only in the XML view", "V = Verse line, only in the XML view", "Esc Tab = Leaves the editor: first Esc, then Tab"]) assert.ok(rows.includes(row), `missing: ${row}\n${rows.join("\n")}`);
     assert.ok(!rows.some((r) => r.includes("view.")), rows.join("\n"));

@@ -31,13 +31,19 @@ function dateLine(v) {
  * What the card says about a marked passage, from the registry entry it belongs to.
  * @param {import("./textview.js").Mark} mark
  * @param {import("./actions.js").LoadedAction | undefined} entry
- * @param {{ fallbackTitle: string, identify: (field: import("./actions.js").Field, value: string, attrs: Record<string, string>) => Promise<string>, other?: boolean, pointedAt?: (id: string) => boolean }} options
+ * @param {{ fallbackTitle: string, identify: (field: import("./actions.js").Field, value: string, attrs: Record<string, string>) => Promise<string>, other?: boolean, pointedAt?: (id: string) => boolean, pair?: { title: string, lines: { label: string, value: string }[], ids: string[] } | null }} options
  *   `other` when the card changes and removes a mark of an element the
  *   registry does not describe, with the attributes the schema gives it;
- *   `pointedAt` whether the document points to an xml:id
+ *   `pointedAt` whether the document points to an xml:id; `pair` what the
+ *   card of either reading of a pair says, with the identifiers its removal
+ *   takes away
  * @returns {Promise<Facts>}
  */
-export async function describeMark(mark, entry, { fallbackTitle, identify, other = false, pointedAt = () => false }) {
+export async function describeMark(mark, entry, { fallbackTitle, identify, other = false, pointedAt = () => false, pair = null }) {
+  if (pair) {
+    const id = pair.ids.find(pointedAt);
+    return { title: pair.title, lines: pair.lines.map((l) => ({ ...l, missing: false })), note: id ? t("card.pointedAt", { id }) : "", unlinked: false, changeable: true, removable: !id };
+  }
   const values = attributesOf(`<${mark.name}${mark.attrs}>`);
   // Without its element an xml:id other places point to would leave them pointing nowhere.
   const held = !!values["xml:id"] && pointedAt(values["xml:id"]);
@@ -90,10 +96,13 @@ export async function describeMark(mark, entry, { fallbackTitle, identify, other
  *   titleOf: (mark: Mark) => string,
  *   onChange: (mark: Mark) => void,
  *   blocked?: () => boolean,
+ *   unwrap?: (removal: { from: number, to: number, insert: string }[], mark: Mark) => { from: number, to: number, insert: string }[],
  * }} options `outerOf` gives the mark that encloses one, `titleOf` the name of a mark,
- * `blocked` whether something the card must not cover is open
+ * `blocked` whether something the card must not cover is open, `unwrap` what goes
+ * with the two tags: their lines where the edition gives them lines of their
+ * own, and the rest of a pair with either of its readings
  */
-export function createMarkCard({ editor, markAt, describe, outerOf, titleOf, onChange, blocked = () => false }) {
+export function createMarkCard({ editor, markAt, describe, outerOf, titleOf, onChange, blocked = () => false, unwrap = (removal) => removal }) {
   const card = $("mark-card");
   /** @type {Mark | null} */
   let shown = null;
@@ -102,8 +111,8 @@ export function createMarkCard({ editor, markAt, describe, outerOf, titleOf, onC
   let hideTimer = 0;
   let generation = 0;
 
-  /** @param {Mark} mark @param {boolean} withFocus */
-  async function open(mark, withFocus) {
+  /** @param {Mark} mark @param {boolean} withFocus @param {{ left: number, top: number, bottom: number } | null} [near] the line of the mark under the pointer, which the card leaves free; without it the card stands at the start of the mark */
+  async function open(mark, withFocus, near = null) {
     clearTimeout(hideTimer);
     const asked = ++generation;
     const facts = await describe(mark);
@@ -132,7 +141,7 @@ export function createMarkCard({ editor, markAt, describe, outerOf, titleOf, onC
     $("mark-card-outer").hidden = !outer;
     $("mark-card-outer").textContent = outer ? t("card.outer", { title: titleOf(outer) }) : "";
     card.hidden = false;
-    const at = editor.coordsAt(mark.openTo);
+    const at = near ?? editor.coordsAt(mark.openTo);
     if (!at) {
       card.hidden = true;
       return;
@@ -153,7 +162,9 @@ export function createMarkCard({ editor, markAt, describe, outerOf, titleOf, onC
     const el = /** @type {HTMLElement} */ (e.target).closest?.(".tv-mark");
     if (!el || card.contains(document.activeElement)) return;
     const mark = markAt(editor.view.posAtDOM(el, 0));
-    if (mark && mark.openFrom !== shown?.openFrom) open(mark, false);
+    if (!mark || mark.openFrom === shown?.openFrom) return;
+    const line = [...el.getClientRects()].find((r) => r.top <= e.clientY && e.clientY <= r.bottom);
+    open(mark, false, line ?? null);
   });
   const later = () => {
     clearTimeout(hideTimer);
@@ -193,16 +204,17 @@ export function createMarkCard({ editor, markAt, describe, outerOf, titleOf, onC
     if (!now || now.name !== mark.name || now.openFrom !== mark.openFrom || now.closeTo !== mark.closeTo) return;
     // Unwrapping removes both tags in one step, so one undo restores them.
     editor.dispatch({
-      changes: [
+      changes: unwrap([
         { from: mark.closeFrom, to: mark.closeTo, insert: "" },
         { from: mark.openFrom, to: mark.openTo, insert: "" },
-      ],
+      ], mark),
     });
   });
 
   return {
     /** Opens the card of a mark with the focus on its first action. @param {Mark} mark */
     openWithFocus: (mark) => open(mark, true),
+    describe,
     close,
   };
 }

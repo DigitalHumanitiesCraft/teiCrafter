@@ -28,7 +28,10 @@ Run from the root after `npm ci`. Python with `lxml` is needed for the fidelity 
 | `npm run check` | The three above in order |
 | `npm run size` | Measures editor behaviour on growing documents (`test/size-check.mjs`, source of TC-NFR-04) |
 | `node tools/core-manifest.mjs [DIR \| --write]` | Checks a core folder against its hash list, or writes the list |
-| `node test/serve.mjs [--edition DIR] [--port N]` | Serves `docs/core/` of this checkout with `edition/` and `data/` of `DIR` (default `docs/`) on `127.0.0.1:8000`. At `/` stands the `index.html` of `DIR` where it loads `core/js/boot.js`, otherwise `docs/editor.html`, which `/editor.html` always serves |
+| `node test/serve.mjs [--edition DIR \| --pages] [--port N]` | Serves `docs/core/` of this checkout with `edition/` and `data/` of `DIR` (default `docs/`) on `127.0.0.1:8000`. At `/` stands the `index.html` of `DIR` where it loads `core/js/boot.js`, otherwise `docs/editor.html`, which `/editor.html` always serves. With `--pages` `/` is the public start page |
+| `node test/predecessor.mjs DIR` | Compares scripted edits with the SZD editor in the clone `DIR` ([testing](knowledge/testing.md#predecessor-comparison)) |
+| `node tools/letter-table.mjs FILE EDITION_JS` | Learns a table for `words.normalised.letters` from a document and measures it |
+| `node test/try-store.mjs github OWNER/NAME BRANCH` or `gitlab GROUP/NAME BRANCH https://ADDRESS` | Writes example texts into a new folder of a real repository, as several persons handing in. Only on a repository made for it, after its owner agreed |
 | `node tools/check-edition.mjs [DIR] [--annotation FILE] [--require-annotation]` | Checks an edition repository or folder: core, slots, registry against schema and annotation document, document index. Exit code 1 on a problem |
 | `npm run edition` | The same check for the example edition under `docs/` with `template/example/knowledge/annotation.md` |
 | `node tools/update-core.mjs TARGET [--dry-run]` | Replaces `docs/core/` of an edition repository by this core, and stops on a changed, missing or added core file |

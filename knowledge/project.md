@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/project
 status: active
 created: 2026-12-16
-updated: 2026-12-17
+updated: 2026-12-22
 language: en
 topics: ["[[TEI XML]]", "[[Requirements Engineering]]"]
 related: [specification, architecture, derivation, plan, variant-common-core, journal]
@@ -28,7 +28,7 @@ The operator stated on 2026-12-16: „Der Kern soll in der Lage sein, für ein b
 
 From this follows the rule that the core can work with any element and attribute of TEI and knows no genre. A project chooses from the TEI Guidelines what its texts need, and what it does not choose appears nowhere in its editor, neither as a field, an action nor a label.
 
-This repository holds the knowledge about the core and its code, from which the tool of an edition is derived, and its version 1.0 is to be the finished code to derive from. Editions are tools in repositories of their own. This repository holds only an example edition under `docs/edition/` and the editions its tests use under `test/editions/`. szd-teiCrafter and wenzelsbibel-teiCrafter take over the core before version 1.0, and the Hersch edition follows after version 1.0 by agreement with its team. It is neither a general XML editor nor a publication system.
+This repository holds the knowledge about the core and its code, from which the tool of an edition is derived, and its version 1.0 is to be the finished code to derive from. Editions are tools in repositories of their own. This repository holds only an example edition under `docs/edition/` and the editions its tests use under `test/editions/`. szd-teiCrafter and wenzelsbibel-teiCrafter take over the core before version 1.0, and the Hersch edition follows after version 1.0 by agreement with its team. teiCrafter is neither a general XML editor nor a publication system.
 
 ## Breadth
 
@@ -55,7 +55,7 @@ The examiner is an LLM (Large Language Model) agent in a fresh context. That sep
 
 The operator decided on 2026-12-14 that version 1.0 is examined completely before editors of the editions work with it, so that their time goes into judgement. Apart from the operator's own trial, the work of editors is examined for this version by simulated editors who complete fixed tasks on the test edition, by a walk through each task and by a review against usability heuristics. The obstacles found this way are a list of work and no evidence that editors work well with the editor. That judgement comes from the editions afterwards. Passing these checks shows that the editor fits the examined tasks, which is less than perfection.
 
-The core carries the abilities the Wenzelsbibel needs since 2026-12-17, and the edition moves onto it once the byte comparison that [derivation](derivation.md#wenzelsbibel) describes passes. Until then the evidence of that editor supports the concept and not the core.
+The Wenzelsbibel is an edition of the core by decision of 2026-12-17, for which the core gained the abilities a gap analysis named ([derivation](derivation.md#wenzelsbibel)). Further needs of editions led to the abilities added on 2026-12-22 ([journal](journal.md#entries)).
 
 ### Work of editors
 
@@ -89,13 +89,13 @@ The operator decided on 2026-12-16 what the public address serves.
 ## Boundaries
 
 - No project develops its edition in this repository, and an edition changes only its own folder. A change to the core is made here and reaches the editions as a new core version.
-- The browser calls no model service and takes no key. Model work is done by agents beside the editor, whose results arrive as proposal files.
+- The browser calls no model service and takes no key for one. Model work is done by agents beside the editor, whose results arrive as proposal files.
 - Research data whose licence does not permit redistribution stays out of the repository.
 - The frozen application and the paused library remain in Git history ([frozen documents](INDEX.md#frozen-application-and-paused-library)).
 
 ## Fixed decisions
 
-The operator took these standing decisions on 2026-12-14, 2026-12-16 and 2026-12-17. Their full context and the rejected alternatives stand in the [decision record](variant-common-core.md).
+The operator took these standing decisions on 2026-12-14, 2026-12-16 and 2026-12-17, except the row on browser storage. Their full context and the rejected alternatives stand in the [decision record](variant-common-core.md).
 
 | Point | Decision | Reason |
 | --- | --- | --- |
@@ -109,6 +109,7 @@ The operator took these standing decisions on 2026-12-14, 2026-12-16 and 2026-12
 | Interface language (2026-12-16) | The core ships its texts in English and German, English by default. The edition names a language and may override single texts | Supports both German-language editions and external users |
 | Browsers | Chromium-based browsers for saving in place, download elsewhere, and a check of the download path in Firefox | Matches what the editions rely on and keeps the second browser examined |
 | Later changes of the core | An edition repository holds a copy of the core with its version and a hash list, replaces it as a whole and changes nothing in it | A partner can run it without a toolchain, and the rule prevents renewed drift |
+| Browser storage and access to a server (2026-12-22) | The draft of a document handed in to a server may stand in the storage of the browser, and the access to that server in memory or session storage. Set by the session with the modules for [working together](architecture.md#working-together), and the operator has not confirmed it yet, which has to happen before the interface uses it | Unfinished work would be lost in a crash, and a page without a server of its own has no other place for an access |
 | What this repository is | The knowledge about the software and the finished code of the core, to derive from | An edition team works with its own tool, and this repository serves whoever builds or maintains such a tool |
 | Several files and the Wenzelsbibel | The core gains companion documents in one editor state, a word model and a working state per division, so that the Wenzelsbibel becomes an edition of the core (operator, 2026-12-17) | One core instead of a second editor that copies modules, and the ParlaMint trial needs the word model as well |
 | Existing editions | The Wenzelsbibel editor moves to the core when the core carries its abilities and the byte comparison of [derivation](derivation.md#wenzelsbibel) passes. A move of any other edition to the core is agreed with its team | The core names no edition, and each team keeps its data model and acceptance |

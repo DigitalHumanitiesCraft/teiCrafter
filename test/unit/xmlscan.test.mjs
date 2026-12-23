@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { escapeAttribute, escapeText } from "../../docs/core/js/lib/escape.js";
-import { attributeChange, elementEnd, findElement, openTagAt, quietRanges, readAttribute, readTag, referenceEnd, scan, startsTagName, textProblem } from "../../docs/core/js/lib/xmlscan.js";
+import { attributeChange, elementEnd, findElement, keepsReferences, openTagAt, quietRanges, readAttribute, readTag, referenceEnd, scan, startsTagName, textProblem } from "../../docs/core/js/lib/xmlscan.js";
 import { lezerMarkup, wellFormed, withDocument } from "./parsers.mjs";
 
 const LETTER = readFileSync(new URL("../editions/szd/data/o_szd.1222.tei.xml", import.meta.url), "utf8");
@@ -344,4 +344,15 @@ test("openTagAt and startsTagName handle short probes, >256-byte tags, quoted '>
   const malformed = `<pb xml:id="p1" data-pad="${"a".repeat(300)}" n="a<b" facs="#f1"/>`;
   const m = wrap(malformed);
   assert.equal(startsTagName(openTagAt(m.doc, malformed.indexOf('facs="#f1"')), "pb"), true);
+});
+
+test("TC-NFR-01 an edit in text or in a plain value changes no identifier, pointer or include, and one in doubt may", () => {
+  const text = '<p><w orig="muot" xml:id="g1" ref="#g2">muot</w> und so <!-- a --><xi:include href="a.xml" parse="xml"/><q n=\'x\' target="a #b c">e</q><s xmlns:y="urn:y" xmlns="urn:z"/></p>';
+  const doc = { length: text.length, sliceString: (/** @type {number} */ a, /** @type {number} */ b) => text.slice(a, b) };
+  const at = (/** @type {string} */ before, length = 0) => {
+    const from = text.indexOf(before) + before.length;
+    return keepsReferences(doc, from, from + length);
+  };
+  assert.deepEqual([at('orig="mu'), at('orig="', 4), at(">mu"), at(">", 0), at("n='x")], [true, true, true, true, true]);
+  assert.deepEqual([at('orig="muot"'), at('xml:id="g'), at('ref="#g'), at("<"), at("<w o"), at("muot", 3), at('href="a'), at('parse="x'), at('target="a'), at('#b c'), at("<!-- a -"), at('xmlns:y="urn:'), at('xmlns="urn:')], Array(13).fill(false));
 });

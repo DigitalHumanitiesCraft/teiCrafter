@@ -1,18 +1,19 @@
-// The dialog of a stand-off apparatus (TC-EDT-19): for the caret or the
-// selection it lists every entry whose range covers it, with its type and
-// texts, and creates, edits and deletes entries. The edits of the document
-// and of the companion that holds the entries enter the editor as one
-// transaction, so one undo takes them back together. Its findings go to the
-// status area with those of the other checks.
+// The files of a stand-off apparatus (TC-EDT-19) as the editor holds them: it
+// reads the entries, creates, edits and deletes them, and gives their
+// findings to the status area with those of the other checks. The edits of the
+// document and of the companion that holds the entries enter the editor as
+// one transaction, so one undo takes them back together. The comment field
+// (js/commentfield.js) shows them.
 
-import { covering, deleteEdits, findings, newEntryEdits, readApparatus, textEdit, typeLabel } from "./apparatus.js";
-import { companionEdit, companionsOf } from "./companions.js";
+import { covering, deleteEdits, findings, newEntryEdits, orphanAnchors, readApparatus, textEdit, wantedTexts } from "./apparatus.js";
+import { addedText, changedType, entryKey } from "./comments.js";
+import { companionEdit, companionsOf, pointedOf } from "./companions.js";
 import { APP_EDIT } from "./editor.js";
 import { POINTING, rootOf } from "./includes.js";
-import { t } from "./labels.js";
+import { list as joined, t } from "./labels.js";
+import { pointedIds } from "./tei.js";
 import { decodeValue } from "./lib/escape.js";
-import { openTagAt, QUIET_DELIMITERS, readTag, scan, startsTagName } from "./lib/xmlscan.js";
-import { $, setStatus } from "./ui.js";
+import { keepsReferences, openTagAt, QUIET_DELIMITERS, readTag, scan, startsTagName } from "./lib/xmlscan.js";
 
 /** Decoded value of a named attribute on the start tag at `at`, or null. @param {string} text @param {number} at @param {string} name */
 function tagAttr(text, at, name) {
@@ -138,7 +139,7 @@ function scanCoverRangesWithStatus(slot, readDoc, entriesText, docScan = null) {
 /**
  * Extracts resolved anchor ranges for apparatus entries using the comment-,
  * CDATA- and PI-aware XML scanner, matching `readApparatus` without building
- * the full dialog model.
+ * the full model.
  * @param {Pick<import("./apparatus.js").Slot, "container" | "entry" | "from" | "to" | "anchor">} slot
  * @param {string} docText @param {string} entriesText
  * @param {import("./lib/xmlscan.js").Scan | null} [docScan]
@@ -157,33 +158,10 @@ const declaredIds = (text) => new Set([...text.matchAll(/\bxml:id\s*=\s*(?:"([^"
  *   editor: ReturnType<typeof import("./editor.js").createEditor>,
  *   shown: (s: import("./lib/xmlscan.js").Scan) => { from: number, to: number } | { why: string },
  *   name: () => string,
- *   report: (state: "ok" | "error" | "", message: string) => void,
- *   reading: boolean,
- * }} options `shown` bounds the part of the document the text view shows,
- *   `name` gives the file name of the document, and the reading version
- *   shows the entries and changes none
+ * }} options `shown` bounds the part of the document the text view shows, and
+ *   `name` gives the file name of the document
  */
-export function createApparatusDialog({ slot, editor, shown, name, report, reading }) {
-  const dialog = /** @type {HTMLDialogElement} */ ($("apparatus-dialog"));
-  const form = /** @type {HTMLFormElement} */ ($("apparatus-form"));
-  const button = $("apparatus-button");
-  const list = $("apparatus-list");
-  const fields = $("apparatus-fields");
-  const status = $("apparatus-status");
-  const apply = $("apparatus-apply");
-  $("apparatus-label").textContent = slot.label;
-  button.hidden = false;
-  apply.hidden = reading;
-  // The reasons of the editor name what is missing, as the other dialogs do, so the browser does not stop the form first.
-  form.noValidate = true;
-  $("apparatus-close").addEventListener("click", () => dialog.close());
-  dialog.addEventListener("close", () => {
-    form.onsubmit = null;
-    list.replaceChildren();
-    fields.replaceChildren();
-    editor.focus();
-  });
-
+export function createApparatusFiles({ slot, editor, shown, name }) {
   /** The root of each companion by its text, so a large facsimile is not scanned again on every finding. @type {WeakMap<object, string>} */
   const roots = new WeakMap();
   /** @param {import("./companions.js").Companion} c */
@@ -221,22 +199,23 @@ export function createApparatusDialog({ slot, editor, shown, name, report, readi
     return present;
   }
 
+  /** The companion that holds the entries, null where the document holds them, or in `missing` why neither does. @param {import("../vendor/codemirror/codemirror.js").EditorState} state @returns {{ companion: import("./companions.js").Companion | null, missing: string }} */
+  function holder(state) {
+    if (!slot.in) return { companion: null, missing: "" };
+    const found = companionsOf(state).filter((c) => rootOfCompanion(c) === slot.in);
+    if (found.length === 1) return { companion: found[0], missing: "" };
+    if (found.length === 0 && isInlinePresent(state.doc)) return { companion: null, missing: "" };
+    return { companion: null, missing: t(found.length ? "apparatus.severalFiles" : "apparatus.noFile", { root: slot.in }) };
+  }
+
   /** The document, the file of the entries and the companion that holds them, as `state` holds them. @param {import("../vendor/codemirror/codemirror.js").EditorState} [state] */
   function source(state = editor.state) {
-    if (!slot.in) {
-      const doc = state.doc.toString();
-      return { state, doc, entries: doc, missing: "", companion: null, nl: "\n", file: name() };
-    }
-    const found = companionsOf(state).filter((c) => rootOfCompanion(c) === slot.in);
-    if (found.length === 1) {
-      const [companion] = found;
-      return { state, doc: state.doc.toString(), entries: companion.doc.toString(), missing: "", companion, nl: companion.separator, file: companion.name };
-    }
-    if (found.length === 0 && isInlinePresent(state.doc)) {
-      const doc = state.doc.toString();
-      return { state, doc, entries: doc, missing: "", companion: null, nl: "\n", file: name() };
-    }
-    return { state, doc: "", entries: null, missing: t(found.length ? "apparatus.severalFiles" : "apparatus.noFile", { root: slot.in }), companion: null, nl: "\n", file: "" };
+    const { companion, missing } = holder(state);
+    if (missing) return { state, doc: "", entries: null, missing, companion, nl: "\n", file: "" };
+    const doc = state.doc.toString();
+    return companion
+      ? { state, doc, entries: companion.doc.toString(), missing, companion, nl: companion.separator, file: companion.name }
+      : { state, doc, entries: doc, missing, companion, nl: "\n", file: name() };
   }
 
   /** Whether two (doc, companions) snapshots hold the same document and companion texts. @param {any} docA @param {readonly import("./companions.js").Companion[]} x @param {any} docB @param {readonly import("./companions.js").Companion[]} y */
@@ -245,7 +224,7 @@ export function createApparatusDialog({ slot, editor, shown, name, report, readi
   /** Whether two states hold the same document and companions; the list of companions is a new value after any edit of one. @param {import("../vendor/codemirror/codemirror.js").EditorState} a @param {import("../vendor/codemirror/codemirror.js").EditorState} b */
   const sameFiles = (a, b) => sameSnapshot(a.doc, companionsOf(a), b.doc, companionsOf(b));
 
-  /** @type {{ doc: any, companions: readonly import("./companions.js").Companion[], model: import("./apparatus.js").Model, src: ReturnType<typeof source>, findings: { message: string, line: number, column: number }[] | null } | null} */
+  /** @type {{ doc: any, companions: readonly import("./companions.js").Companion[], model: import("./apparatus.js").Model, src: ReturnType<typeof source>, findings: Item[] | null } | null} */
   let memo = null;
   /** The apparatus as `state` holds it, read again only when the document or a companion changed. @param {import("../vendor/codemirror/codemirror.js").EditorState} [state] */
   function current(state = editor.state) {
@@ -263,8 +242,9 @@ export function createApparatusDialog({ slot, editor, shown, name, report, readi
   /**
    * Lightweight cached anchor ranges for coveringAnchors(), keyed by
    * (doc, companions) so caret moves, scrolling and non-anchor edits never run
-   * a full XML scan.
-   * @type {{ doc: any, companions: readonly import("./companions.js").Companion[], ranges: { from: number, to: number, start: string, end: string }[], fromCompanion: boolean, mappable: boolean } | null}
+   * a full XML scan. `said` keeps the words of entries already asked for by
+   * the ranges over their place, while the entries stand in a companion.
+   * @type {{ doc: any, companions: readonly import("./companions.js").Companion[], ranges: { from: number, to: number, start: string, end: string }[], fromCompanion: boolean, mappable: boolean, said: Map<string, string> } | null}
    */
   let coverMemo = null;
   /** @param {import("../vendor/codemirror/codemirror.js").EditorState} state */
@@ -275,7 +255,7 @@ export function createApparatusDialog({ slot, editor, shown, name, report, readi
       const ranges = memo.model.problem
         ? []
         : memo.model.entries.flatMap((e) => (e.range && e.start && e.end ? [{ from: e.range.from, to: e.range.to, start: e.start, end: e.end }] : []));
-      coverMemo = { doc: state.doc, companions, ranges, fromCompanion: !!memo.src.companion, mappable: !memo.model.problem };
+      coverMemo = { doc: state.doc, companions, ranges, fromCompanion: !!memo.src.companion, mappable: !memo.model.problem, said: new Map() };
       return ranges;
     }
     /** @type {string | null} */
@@ -300,11 +280,37 @@ export function createApparatusDialog({ slot, editor, shown, name, report, readi
       }
     }
     const result = entriesText !== null ? scanCoverRangesWithStatus(slot, readDoc, entriesText, docScan) : { ranges: [], mappable: false };
-    coverMemo = { doc: state.doc, companions, ranges: result.ranges, fromCompanion, mappable: result.mappable };
+    coverMemo = { doc: state.doc, companions, ranges: result.ranges, fromCompanion, mappable: result.mappable, said: new Map() };
     return result.ranges;
   }
 
-  /** @type {{ doc: any, companions: readonly import("./companions.js").Companion[], items: { message: string, line: number, column: number }[] } | null} */
+  /**
+   * A finding of the apparatus; `at` is the position in the document of one
+   * that stands in it, which follows the edits before it. One about an entry
+   * of the document names its line in the message (`inLine`) and has no place
+   * to jump to.
+   * @typedef {{ message: string, line: number, column: number, severity?: string, at?: number, inLine?: (line: number) => string }} Item
+   */
+  /** @param {Item[]} items the findings with their lines in the document as it stands */
+  const placed = (items) => {
+    const inText = items.filter((item) => item.at !== undefined);
+    if (!inText.length) return items;
+    const places = editor.placesOf(inText.map((item) => /** @type {number} */ (item.at)))[Symbol.iterator]();
+    return items.map((item) => {
+      if (item.at === undefined) return item;
+      const place = places.next().value;
+      return item.inLine ? { ...item, message: item.inLine(place.line) } : { ...item, ...place };
+    });
+  };
+
+  /** The identifiers the files of a source point to. @param {ReturnType<typeof source>} src */
+  const pointedIn = (src) => {
+    const all = pointedIds(src.doc);
+    for (const c of companionsOf(src.state)) for (const id of pointedOf(c)) all.add(id);
+    return all;
+  };
+
+  /** @type {{ doc: any, companions: readonly import("./companions.js").Companion[], items: Item[], wanted: { from: number, to: number }[] } | null} */
   let findingsMemo = null;
 
   /** Resets document-scoped caches when a new document opens. @param {any} doc */
@@ -372,7 +378,9 @@ export function createApparatusDialog({ slot, editor, shown, name, report, readi
         const inserted = doc.sliceString(fromB, toB);
         const before = beforeDoc.sliceString(Math.max(0, fromA - coverMargin), Math.min(beforeDoc.length, toA + coverMargin));
         const after = doc.sliceString(Math.max(0, fromB - coverMargin), Math.min(doc.length, toB + coverMargin));
-        const touchesMarkup =
+        // In text, and in a value that holds no identifier and no pointer, an edit changes neither anchors nor entries, whatever stands beside it.
+        const plain = !beforeInAnchor() && !afterInAnchor() && keepsReferences(beforeDoc, fromA, toA) && keepsReferences(doc, fromB, toB);
+        const touchesMarkup = !plain && (
           removed.includes("<") || inserted.includes("<") ||
           removed.includes(">") || inserted.includes(">") ||
           removed.includes("#") || inserted.includes("#") ||
@@ -383,11 +391,24 @@ export function createApparatusDialog({ slot, editor, shown, name, report, readi
           before.includes(slot.container) || after.includes(slot.container) ||
           before.includes(slot.entry) || after.includes(slot.entry) ||
           QUIET_DELIMITERS.test(before) || QUIET_DELIMITERS.test(after) ||
-          beforeInAnchor() || afterInAnchor();
+          beforeInAnchor() || afterInAnchor());
         if (touchesMarkup) {
           coverDirty = true;
           findingsDirty = true;
         }
+        // An anchor without an entry is one no pointer of the text names, so an edit beside a pointer counts as well. In a tag without one only the text of a value is followed, since any other change may mend a tag that could not be read, and in a text of an entry not even that, since a value chooses the text.
+        const near = (/** @type {any} */ text, /** @type {number} */ from, /** @type {number} */ to) => {
+          const around = text.sliceString(Math.max(0, from - 256), Math.min(text.length, to + 256));
+          const open = openTagAt(text, from);
+          if (!open) return QUIET_DELIMITERS.test(around) && around.includes("#");
+          if (/["']/.test(text.sliceString(from, to)) || !/["']/.test(open.replace(/"[^"]*"|'[^']*'/g, "")) || slot.texts.some((f) => f.element && startsTagName(open, f.element))) return true;
+          const rest = text.sliceString(from, Math.min(text.length, to + 4096));
+          const end = rest.indexOf(">", to - from);
+          return end < 0 || (open + rest.slice(0, end)).includes("#");
+        };
+        // The first letter in an element without text, or the last one gone, may fill or empty a text the edition wants.
+        const fills = slot.texts.some((f) => f.wanted) && />\s*$/.test(beforeDoc.sliceString(Math.max(0, fromA - 256), fromA)) && /^\s*</.test(beforeDoc.sliceString(toA, toA + 256));
+        findingsDirty ||= needFindings && (fills || near(beforeDoc, fromA, toA) || near(doc, fromB, toB));
       }
     });
     if (needInline) {
@@ -404,6 +425,7 @@ export function createApparatusDialog({ slot, editor, shown, name, report, readi
           ranges: prev.ranges.map((r) => ({ ...r, from: changes.mapPos(r.from, 1), to: changes.mapPos(r.to, -1) })),
           fromCompanion: prev.fromCompanion,
           mappable: true,
+          said: prev.fromCompanion ? prev.said : new Map(),
         };
       }
     }
@@ -412,7 +434,12 @@ export function createApparatusDialog({ slot, editor, shown, name, report, readi
         findingsMemo = null;
       } else {
         const prev = /** @type {NonNullable<typeof findingsMemo>} */ (findingsMemo);
-        findingsMemo = { doc, companions: prev.companions, items: prev.items };
+        findingsMemo = {
+          doc,
+          companions: prev.companions,
+          items: prev.items.map((item) => (item.at === undefined ? item : { ...item, at: changes.mapPos(item.at, 1) })),
+          wanted: prev.wanted.map((w) => ({ from: changes.mapPos(w.from, 1), to: changes.mapPos(w.to, -1) })),
+        };
       }
     }
   }
@@ -421,177 +448,186 @@ export function createApparatusDialog({ slot, editor, shown, name, report, readi
    * Applies edits of the document and of the companion of the entries as one
    * transaction, refused when either changed since they were planned.
    * @param {ReturnType<typeof source>} src @param {{ text: { from: number, to: number, insert: string }[], entries: { from: number, to: number, insert: string }[], caret?: number }} edits
+   * @param {any[]} [more] effects that belong to the same undo step
    */
-  function write(src, edits) {
+  function write(src, edits, more = []) {
     if (!sameFiles(src.state, editor.state)) throw new Error(t("apparatus.changed"));
-    const effects = src.companion && edits.entries.length ? [companionEdit(src.companion, edits.entries)] : [];
+    const effects = [...(src.companion && edits.entries.length ? [companionEdit(src.companion, edits.entries)] : []), ...more];
     const changes = editor.state.changes(edits.text);
     editor.dispatch({ changes, effects, userEvent: APP_EDIT, ...(edits.caret === undefined ? {} : { selection: { anchor: changes.mapPos(edits.caret, 1) } }) });
   }
 
-  /** A labelled field of the form. @param {string} label @param {HTMLElement} control */
-  const field = (label, control) => {
-    const wrap = Object.assign(document.createElement("label"), { className: "field" });
-    wrap.append(Object.assign(document.createElement("span"), { className: "field-label", textContent: label }), control);
-    return wrap;
-  };
-  const textarea = (/** @type {import("./apparatus.js").TextField} */ f) => {
-    const area = Object.assign(document.createElement("textarea"), { rows: 3, required: !!f.required });
-    if (f.attribute === "xml:lang" && f.value) area.lang = f.value;
-    return area;
-  };
-
-  /** Builds the form of a new entry: the type from the list and one field per text. */
-  function newEntryForm() {
-    /** @type {HTMLSelectElement | null} */
-    let select = null;
-    const controls = [];
-    if (slot.type) {
-      select = document.createElement("select");
-      select.required = true;
-      select.add(new Option(t("apparatus.chooseType"), ""));
-      for (const v of slot.type.values) if (v.offered) select.add(new Option(v.label, v.value));
-      controls.push(field(t("apparatus.type"), select));
+  /** The edit that writes several missing texts at the one place they share. @param {import("./apparatus.js").Model} model @param {ReturnType<typeof source>} src @param {number} at the number of the entry @param {number[]} fields @param {string[]} texts */
+  function inTurn(model, src, at, fields, texts) {
+    const { from, to } = /** @type {{ from: number, to: number }} */ (model.entries[at].fields[fields[0]].add);
+    let file = model.file;
+    for (const i of fields) {
+      const now = readApparatus(slot, model.same ? file : src.doc, file);
+      for (const c of textEdit(now, now.entries[at].fields[i], texts[i], src.nl)) file = file.slice(0, c.from) + c.insert + file.slice(c.to);
     }
-    const areas = slot.texts.map((f) => textarea(f));
-    controls.push(...slot.texts.map((f, i) => field(f.label, areas[i])));
-    fields.replaceChildren(...controls);
-    return { select, areas };
+    return { from, to, insert: file.slice(from, file.length - (model.file.length - to)) };
   }
 
-  button.addEventListener("click", () => {
+  /** The texts of the document and its companions. @param {ReturnType<typeof source>} src */
+  const filesOf = (src) => [src.doc, ...companionsOf(src.state).map((c) => c.doc.toString())];
+
+  /**
+   * An entry as the files hold it now, by the key and the number the comment
+   * field knows it by, with its texts as they can be edited: `added` says
+   * that the entry has no element for a text yet.
+   * @param {string} key @param {number} index
+   */
+  function entry(key, index) {
     const { model, src } = current();
-    const { from, to, text } = editor.selection();
-    const quote = text.replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim();
-    $("apparatus-title").textContent = quote ? t("apparatus.title", { label: slot.label, quote: quote.length > 60 ? `${quote.slice(0, 59)}…` : quote }) : slot.label;
-    list.replaceChildren();
-    setStatus(status, model.problem ? "error" : "", model.problem || (reading ? t("apparatus.readOnly") : ""));
-    const items = model.problem ? [] : covering(model, slot, from, to);
-    let form0 = reading || model.problem ? null : newEntryForm();
-    if (!form0) fields.replaceChildren();
-    apply.textContent = t("apparatus.add");
-    apply.disabled = !!model.problem;
-    /** @type {{ field: import("./apparatus.js").Field, area: HTMLTextAreaElement } | null} */
-    let editing = null;
-
-    for (const item of items) {
-      const article = document.createElement("article");
-      const head = document.createElement("strong");
-      head.textContent = item.entry.type ? typeLabel(slot, item.entry.type) : slot.type ? t("apparatus.withoutType") : "";
-      if (head.textContent) article.append(head);
-      item.texts.forEach((f, i) => {
-        if (!f.shown) return;
-        const p = document.createElement("p");
-        const spec = slot.texts[i];
-        if (spec?.attribute === "xml:lang" && spec.value) p.lang = spec.value;
-        p.append(Object.assign(document.createElement("span"), { className: "apparatus-note", textContent: `${f.label}: ` }), f.shown);
-        article.append(p);
-      });
-      if (item.entry.same) article.append(Object.assign(document.createElement("p"), { className: "apparatus-note", textContent: t("apparatus.sharedFrom", { attribute: slot.sameAs ?? "" }) }));
-      if (item.sharedBy.length) article.append(Object.assign(document.createElement("p"), { className: "apparatus-note", textContent: t("apparatus.sharedBy", { count: item.sharedBy.length, attribute: slot.sameAs ?? "" }) }));
-      if (!reading) {
-        const actions = Object.assign(document.createElement("div"), { className: "apparatus-actions" });
-        item.texts.forEach((f) => {
-          if (!f.span) return;
-          const edit = Object.assign(document.createElement("button"), { type: "button", className: "link-button", textContent: t("apparatus.edit", { label: f.label }) });
-          edit.addEventListener("click", () => {
-            if (form0 && (form0.select?.value || form0.areas.some((a) => a.value))) return setStatus(status, "error", t("apparatus.finishFirst"));
-            const area = textarea({ label: f.label, required: f.required });
-            area.value = f.value;
-            fields.replaceChildren(field(f.label, area));
-            form0 = null;
-            editing = { field: f, area };
-            for (const b of list.querySelectorAll("button")) /** @type {HTMLButtonElement} */ (b).disabled = true;
-            apply.textContent = t("apparatus.applyText");
-            setStatus(status, "", t("apparatus.editing", { label: f.label }));
-            area.focus();
-          });
-          actions.append(edit);
-        });
-        const remove = Object.assign(document.createElement("button"), { type: "button", className: "link-button", textContent: t("apparatus.delete") });
-        remove.addEventListener("click", () => {
-          try {
-            write(src, deleteEdits(model, slot, item.entry, [src.doc, ...companionsOf(src.state).map((c) => c.doc.toString())]));
-            dialog.close();
-            report("ok", t("apparatus.deleted"));
-          } catch (err) {
-            setStatus(status, "error", err instanceof Error ? err.message : String(err));
-          }
-        });
-        actions.append(remove);
-        article.append(actions);
-      }
-      list.append(article);
-    }
-    if (!items.length && !model.problem) list.append(Object.assign(document.createElement("p"), { textContent: t("apparatus.none") }));
-
-    form.onsubmit = (event) => {
-      event.preventDefault();
-      try {
-        if (editing) {
-          write(src, { text: model.same ? textEdit(model, editing.field, editing.area.value, src.nl) : [], entries: model.same ? [] : textEdit(model, editing.field, editing.area.value, src.nl) });
-          dialog.close();
-          report("ok", t("apparatus.edited"));
-          return;
-        }
-        if (!form0) return;
-        const files = [src.doc, ...companionsOf(src.state).map((c) => c.doc.toString())];
-        const edits = newEntryEdits(model, slot, {
-          from,
-          to,
-          type: form0.select?.value ?? "",
-          texts: form0.areas.map((a) => a.value),
-          key: crypto.randomUUID(),
-          taken: (id) => files.some((f) => f.includes(id)),
-          shown,
-          nl: src.nl,
-        });
-        write(src, edits);
-        dialog.close();
-        report("ok", t("apparatus.added"));
-      } catch (err) {
-        setStatus(status, "error", err instanceof Error ? err.message : String(err));
-      }
-    };
-    dialog.showModal();
-    // The heading takes the focus, so that Enter on opening deletes nothing.
-    $("apparatus-title").focus();
-  });
+    if (model.problem) throw new Error(model.problem);
+    const same = model.entries.map((e, i) => ({ e, i })).filter(({ e, i }) => entryKey(e, i) === key);
+    // Two entries with one identifier are told apart by their number.
+    const found = same.length === 1 ? same[0].e : same.find(({ i }) => i === index)?.e;
+    if (!found) throw new Error(t("apparatus.changed"));
+    const shared = !!found.same || (!!found.id && model.entries.some((e) => e.same === `#${found.id}`));
+    // A wanted text that is missing changes nothing either entry shows, so it is written also where another shares it.
+    const fields = found.fields.map((f, i) => ({ value: f.value, shown: f.shown, editable: (!!f.add && !found.same) || (!shared && (!!f.span || (!f.shown && !!addedText(model.file, slot, found, slot.texts[i], "x", src.nl)))) }));
+    // A number changes with every entry before it, so what it finds has to be compared with what the person saw.
+    return { model, src, found, fields, sure: same.length === 1 && !/^#\d+$/.test(key) };
+  }
 
   return {
+    /**
+     * Where the entries of a state stand, for the check worker, which holds a
+     * copy of the document: the text of the companion with them, or null where
+     * they stand in the document or, with the reason in `missing`, nowhere.
+     * @param {import("../vendor/codemirror/codemirror.js").EditorState} [state] @returns {{ entries: any, missing: string }}
+     */
+    where(state = editor.state) {
+      const { companion, missing } = holder(state);
+      return { entries: companion?.doc ?? null, missing };
+    },
+    /** The apparatus as it stands, with the reason why nothing can be written, or "". */
+    get problem() {
+      const { model } = current();
+      return model.problem || (model.container ? "" : t("apparatus.noContainer", { container: slot.container }));
+    },
+    /** The document as the scanner reads it. */
+    scan: () => (current().src.entries === null ? scan(editor.state.doc.toString()) : current().model.scan),
+    entry,
+    /**
+     * Creates an entry over a range with its anchors, in one undo step.
+     * @param {{ from: number, to: number, type: string, texts: string[] }} request @param {any[]} [more] @returns {string} the key of the entry
+     */
+    add({ from, to, type, texts }, more) {
+      const { model, src } = current();
+      const files = filesOf(src);
+      const key = crypto.randomUUID();
+      write(src, newEntryEdits(model, slot, { from, to, type, texts, key, taken: (id) => files.some((f) => f.includes(id)), shown, nl: src.nl }), more);
+      return entryKey({ id: "", start: `#${slot.ids.start.replace("{key}", key)}`, end: `#${slot.ids.end.replace("{key}", key)}` }, -1);
+    },
+    /**
+     * Changes the kind and the texts of an entry in one undo step, each by its
+     * difference. `was` holds the texts as the person began to edit them.
+     * @param {string} key @param {number} index @param {{ type: string | null, texts: string[], was: string[] }} next `type` is null where the kind stays
+     * @returns {boolean} whether anything changed
+     */
+    change(key, index, { type, texts, was }) {
+      const { model, src, found, fields } = entry(key, index);
+      if (fields.some((f, i) => f.value !== was[i])) throw new Error(t("apparatus.changed"));
+      // In an entry without any element the missing texts take one place, so each is written into what the one before left.
+      const missing = texts.flatMap((value, i) => (value.trim() && found.fields[i].add ? [i] : []));
+      const place = found.fields[missing[0]]?.add;
+      const inOne = missing.length > 1 && place && place.from < place.to && missing.every((i) => found.fields[i].add?.from === place.from);
+      const edits = texts.flatMap((value, i) => {
+        if (value === was[i]) return [];
+        // Another entry may have come to share the text since the form opened.
+        if (!fields[i].editable) throw new Error(t("apparatus.changed"));
+        if (inOne && missing.includes(i)) return i === missing[0] ? [inTurn(model, src, model.entries.indexOf(found), missing, texts)] : [];
+        if (found.fields[i].span || (found.fields[i].add && value.trim())) return textEdit(model, found.fields[i], value, src.nl);
+        const added = value.trim() ? addedText(model.file, slot, found, slot.texts[i], value, src.nl) : null;
+        return added ? [added] : [];
+      });
+      if (type !== null && type !== found.type) {
+        const typed = changedType(model.file, slot, found, type);
+        if (typed) edits.push(typed);
+      }
+      if (!edits.length) return false;
+      edits.sort((a, b) => a.from - b.from);
+      write(src, { text: model.same ? edits : [], entries: model.same ? [] : edits });
+      return true;
+    },
+    /** Deletes an entry with its anchors, unless it may be another than the one the person saw. @param {string} key @param {number} index @param {{ type: string, texts: string[] }} seen */
+    remove(key, index, seen) {
+      const { model, src, found, sure } = entry(key, index);
+      const shows = (found.same && model.entries.find((e) => `#${e.id}` === found.same)) || found;
+      if (!sure && (found.type !== seen.type || shows.fields.some((f, i) => f.shown !== seen.texts[i]))) throw new Error(t("apparatus.changed"));
+      write(src, deleteEdits(model, slot, found, filesOf(src)));
+    },
     onOpen,
     onChange,
+    /**
+     * The entries that lack a text the edition wants, as places of the
+     * document, and what they are called among the open places; null where
+     * the edition wants none.
+     */
+    wanted() {
+      const labels = slot.texts.filter((f) => f.wanted).map((f) => f.label);
+      if (!labels.length) return null;
+      // Read with the findings, which follow the edits without reading the document again.
+      this.findings();
+      return { key: "apparatus", label: t("work.wanted", { label: slot.label, texts: joined(labels, "disjunction") }), places: findingsMemo?.wanted ?? [] };
+    },
+    /** The entry at a place wanted() names, as the comment field knows it, or null. @param {{ from: number, to: number }} place */
+    wantedAt({ from, to }) {
+      const { model } = current();
+      const found = wantedTexts(model, slot).find((w) => w.from === from && w.to === to)?.entry;
+      const index = found ? model.entries.indexOf(found) : -1;
+      return found ? { key: entryKey(found, index), index, from, to } : null;
+    },
     /** Anchor xml:ids of apparatus entries covering `pos` in `state`, so folded XML attributes stay visible around the caret. */
     coveringAnchors(state, pos) {
       return coverRanges(state)
         .filter((r) => r.from <= pos && pos <= r.to)
         .flatMap((r) => [r.start, r.end]);
     },
-    /** The findings of the apparatus for the status area, without a line to jump to. */
+    /** The entries over a place in the words of the first of them, or "". @param {number} pos */
+    shownAt(pos) {
+      // The ranges are cheap to ask; the entries are read only where one covers the place.
+      const over = coverRanges(editor.state).filter((r) => r.from <= pos && pos <= r.to).map((r) => `${r.start} ${r.end}`).join(" ");
+      if (!over) return "";
+      const known = coverMemo?.said.get(over);
+      if (known !== undefined) return known;
+      const { model } = current();
+      // Nothing is known of the entries while the text cannot be read, so nothing is kept for later.
+      if (model.problem) return "";
+      const texts = covering(model, slot, pos, pos).map((item) => item.texts.find((f) => f.shown)?.shown ?? "").filter(Boolean);
+      const words = texts.length ? `${slot.label}: ${texts[0]}${texts.length > 1 ? ` ${t("apparatus.others", { count: texts.length - 1 })}` : ""}` : "";
+      coverMemo?.said.set(over, words);
+      return words;
+    },
+    /** The findings of the apparatus for the status area: those about an entry without a line to jump to, then the anchors without an entry at their places. */
     findings() {
       const state = editor.state;
       const companions = companionsOf(state);
-      if (findingsMemo && sameSnapshot(findingsMemo.doc, findingsMemo.companions, state.doc, companions)) return findingsMemo.items;
+      if (findingsMemo && sameSnapshot(findingsMemo.doc, findingsMemo.companions, state.doc, companions)) return placed(findingsMemo.items);
       const memoized = current(state);
       if (memoized.findings) {
-        findingsMemo = { doc: state.doc, companions, items: memoized.findings };
-        return memoized.findings;
+        findingsMemo = { doc: state.doc, companions, items: memoized.findings, wanted: wantedTexts(memoized.model, slot) };
+        return placed(memoized.findings);
       }
       const { model, src } = memoized;
       // A missing companion is said when the document opens, and an unreadable file by the checks of the files; what only the apparatus knows is said here.
       const own = [t("apparatus.notUnique", { container: slot.container }), t("apparatus.severalFiles", { root: slot.in ?? "" })];
       if (model.problem) {
         const items = own.includes(model.problem) ? [{ message: `${slot.label}: ${model.problem}`, line: 0, column: 0 }] : [];
-        findingsMemo = { doc: state.doc, companions, items };
+        findingsMemo = { doc: state.doc, companions, items, wanted: [] };
         return (memoized.findings = items);
       }
       // A pointer of a companion in an attribute the check of the files reads, and that names nothing in any file, is reported there.
       const declared = slot.in ? new Set([src.doc, ...companionsOf(src.state).map((c) => c.doc.toString())].flatMap((text) => [...declaredIds(text)])) : null;
       const local = (/** @type {string} */ name) => name.slice(name.indexOf(":") + 1);
       const elsewhere = declared ? (/** @type {string} */ id, /** @type {string} */ attribute) => !declared.has(id) && POINTING.has(local(attribute)) : undefined;
-      const items = findings(model, slot, src.file, elsewhere).map((f) => ({ message: f.message, line: 0, column: 0 }));
-      findingsMemo = { doc: state.doc, companions, items };
-      return (memoized.findings = items);
+      /** @type {Item[]} */
+      const items = [...findings(model, slot, src.file, elsewhere).map((f) => ({ message: f.message, line: 0, column: 0, ...(model.same ? { at: f.at, inLine: f.inLine } : {}) })), ...orphanAnchors(model, slot, src.file, () => pointedIn(src)).map((o) => ({ ...o, line: 0, column: 0 }))];
+      findingsMemo = { doc: state.doc, companions, items, wanted: wantedTexts(model, slot) };
+      memoized.findings = items;
+      return placed(items);
     },
   };
 }

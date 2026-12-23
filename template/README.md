@@ -3,6 +3,7 @@
 This folder holds what an edition project copies besides the core when it builds its editor by the [guide](../guide.md).
 
 - `knowledge/` is the skeleton of the project's knowledge base, copied to `knowledge/` of the edition repository and filled with the people of the project. Each document holds the questions to answer.
+- `edition/authorities.js` holds the search in the GND and in Wikidata, copied into `docs/edition/` where a register keeps their identifiers. Its head comment shows the slots.
 - `example/knowledge/` is the same skeleton filled for the example poem in `docs/data/wordsworth-song.tei.xml`, as a model and never for copying.
 
 The documents follow the [convention for Promptotyping Documents](https://dhcraft.org/Promptotyping/templates/convention.md). `knowledge/annotation.md` is read by a check, so its headings and field names stay as they are.

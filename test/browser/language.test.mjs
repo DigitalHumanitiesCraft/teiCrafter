@@ -37,7 +37,7 @@ const spoken = async (page) => ({
   lang: await page.evaluate(() => document.documentElement.lang),
   view: (await page.locator("#view-text").textContent())?.trim(),
   key: await page.getAttribute("#tei-save", "data-key"),
-  actions: await page.getAttribute("#actions-button", "aria-label"),
+  actions: (await page.locator("#actions-button").textContent())?.trim(),
 });
 
 test("without the slot language the editor speaks English, also in a check a worker answers", async () => {

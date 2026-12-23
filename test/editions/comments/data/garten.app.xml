@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<standOff xmlns="http://www.tei-c.org/ns/1.0">
+    <listApp>
+      <app from="#start_g1" to="#end_g1" type="sache">
+        <note xml:lang="de">Pastinaken waren vor der Kartoffel ein Grundnahrungsmittel. (AB)</note>
+        <note xml:lang="en">Parsnips were a staple before the potato. (AB)</note>
+      </app>
+      <app from="#start_g2" to="#end_g2" type="sprache">
+        <note xml:lang="de">„klamm“ heißt hier feucht und kalt. (CD)</note>
+        <note xml:lang="en">“klamm” here means damp and cold. (CD)</note>
+      </app>
+      <app from="#start_g3" to="#end_g3" type="sache">
+        <note xml:lang="de">Eine Miete ist eine mit Erde bedeckte Grube für Rüben. (AB)</note>
+        <note xml:lang="en">A clamp is a pit for beets, covered with earth. (AB)</note>
+      </app>
+    </listApp>
+</standOff>

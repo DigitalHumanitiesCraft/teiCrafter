@@ -279,6 +279,7 @@ test("createFacsimile skips source reads on prose edits and refreshes on facsimi
     disconnect() {}
   };
   /** @type {any} */ (globalThis).window = {
+    addEventListener() {},
     OpenSeadragon: () => ({
       addHandler() {},
       open() {},

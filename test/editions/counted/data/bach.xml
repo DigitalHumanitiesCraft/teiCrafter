@@ -1,0 +1,139 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TEI xmlns="http://www.tei-c.org/ns/1.0">
+  <teiHeader>
+    <fileDesc>
+      <titleStmt>
+        <title>Der Bach</title>
+      </titleStmt>
+      <publicationStmt>
+        <p>Erfundener Text für die Tests von teiCrafter, CC BY 4.0.</p>
+      </publicationStmt>
+      <sourceDesc>
+        <p>Keine Vorlage.</p>
+      </sourceDesc>
+    </fileDesc>
+  </teiHeader>
+  <text>
+    <body>
+      <div type="book" xml:id="Bach">
+        <div xml:id="Bach.1">
+          <p>
+            <l xml:id="Bach.1.1">
+              <pb n="1r"/>
+              <cb/>
+              <lb/>
+              <w xml:id="w1">Am</w>
+              <w xml:id="w2">Anfang</w>
+              <w xml:id="w3">lief</w>
+              <w xml:id="w4">ein</w>
+              <w xml:id="w5">Bach</w>
+              <w xml:id="w6">durch</w>
+              <w xml:id="w7">das</w>
+              <lb/>
+              <w xml:id="w8">Tal</w>
+              <pc>,</pc>
+              <w xml:id="w9">und</w>
+              <w xml:id="w10">niemand</w>
+              <w xml:id="w11">kannte</w>
+              <w xml:id="w12">seinen</w>
+              <w xml:id="w13">Namen</w>
+              <pc>.</pc>
+            </l>
+            <l xml:id="Bach.1.2">
+              <lb/>
+              <w xml:id="w14">Da</w>
+              <w xml:id="w15">kam</w>
+              <w xml:id="w16">ein</w>
+              <w xml:id="w17">Kind</w>
+              <w xml:id="w18">und</w>
+              <w xml:id="w19">fragte</w>
+              <pc>:</pc>
+              <persName>
+                <w xml:id="w20">Wer</w>
+                <w xml:id="w21">bist</w>
+                <w xml:id="w22">du</w>
+                <pc>,</pc>
+                <lb/>
+                <w xml:id="w23">Bach</w>
+              </persName>
+              <w xml:id="w24">im</w>
+              <w xml:id="w25">Tal?</w>
+            </l>
+            <pb n="1v"/>
+            <cb/>
+            <fw type="header">
+              <w xml:id="f1">BACH</w>
+            </fw>
+            <l xml:id="Bach.1.4">
+              <w xml:id="w26">Der</w>
+              <w xml:id="w27">Bach</w>
+              <w xml:id="w28">sprach</w>
+              <pc>:</pc>
+              <anchor xml:id="start_k1"/>
+              <w xml:id="w29">Ich</w>
+              <w xml:id="w30">bin</w>
+              <anchor xml:id="end_k1"/>
+              <w xml:id="w31">das</w>
+              <w xml:id="w32">Was<lb break="no"/>ser</w>
+              <lb/>
+              <w xml:id="w33">vom</w>
+              <w xml:id="w34">Berg</w>
+              <pc>.</pc>
+            </l>
+            <l xml:id="Bach.1.5">
+              <anchor xml:id="start_k2"/>
+              <w xml:id="w35">Und</w>
+              <w xml:id="w36">das</w>
+              <w xml:id="w37">Kind</w>
+              <w xml:id="w38">trank</w>
+              <anchor xml:id="end_k2"/>
+              <lb/>
+              <w xml:id="w39">und</w>
+              <w xml:id="w40">ging</w>
+              <w xml:id="w41">heim</w>
+            </l>
+          </p>
+        </div>
+        <div xml:id="Bach.2">
+          <p>
+            <l xml:id="Bach.2.1">
+              <lb/>
+              <w xml:id="w42">Im</w>
+              <w xml:id="w43">Winter</w>
+              <w xml:id="w44">schwieg</w>
+              <w xml:id="w45">der</w>
+              <w xml:id="w46">Bach</w>
+              <pc>.</pc>
+            </l>
+            <l xml:id="Bach.2.3">
+              <w xml:id="w47">Das</w>
+              <w xml:id="w48">Eis</w>
+              <w xml:id="w49">lag</w>
+              <lb/>
+              <w xml:id="w50">weiß</w>
+              <w xml:id="w51">und</w>
+              <w xml:id="w52">still</w>
+              <pc>.</pc>
+            </l>
+            <l xml:id="Bach.2.2">
+              <w xml:id="w53">Und</w>
+              <w xml:id="w54">das</w>
+              <w xml:id="w55">Kind</w>
+              <w xml:id="w56">wartete</w>
+              <pc>,</pc>
+              <lb/>
+              <w xml:id="w57">wie</w>
+              <ref target="#Bach.1.2">
+                <w xml:id="w58">das</w>
+                <w xml:id="w59">Kind</w>
+              </ref>
+              <w xml:id="w60">gewartet</w>
+              <w xml:id="w61">hatte</w>
+              <pc>.</pc>
+            </l>
+          </p>
+        </div>
+      </div>
+    </body>
+  </text>
+</TEI>

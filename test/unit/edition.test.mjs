@@ -153,3 +153,15 @@ test("0.5 slot extensions validate words.breakInside, words.splitReset, words.fi
   assert.deepEqual(slots(gt(false)), []);
   assert.deepEqual(slots(gt("yes")), ["goTo.includeUnidentified"]);
 });
+
+test("the slot insertions names forms there are, lets typing decide for one form at a place, and needs the word model where a form stands in a word", () => {
+  const forms = { mark: { label: "Zeichen", place: "beside", elements: [{ element: "pc" }] }, hyphen: { label: "Trennstrich", place: "inside", elements: [{ element: "pc" }] } };
+  const check = (/** @type {any} */ groups, /** @type {any} */ more = {}) => checkEdition({ ...szd, words: { element: "w", punctuation: "pc" }, insertions: { groups, forms }, ...more }, SCHEMA).map((p) => `${p.slot}: ${p.reason}`);
+  const signs = (/** @type {any[]} */ ...list) => [{ label: "Zeichen", form: "mark", signs: list }];
+  // One sign may be typed for a form beside a word and for one inside it.
+  assert.deepEqual(check(signs({ sign: "/", label: "Strich", typed: true }, { sign: "/", label: "Trennstrich", form: "hyphen", typed: true })), []);
+  assert.match(check(signs({ sign: "/", label: "Strich", form: "missing" })).join(), /^insertions\.groups\[0\]\.signs\[0\]\.form: /);
+  assert.match(check(signs({ sign: "/", label: "Strich", typed: true }, { sign: "/", label: "Komma", typed: true })).join(), /^insertions\.groups\[0\]\.signs\[1\]\.typed: /);
+  assert.match(check([{ label: "Buchstaben", signs: [{ sign: "ſ", label: "langes s", typed: true }] }]).join(), /^insertions\.groups\[0\]\.signs\[0\]\.typed: /);
+  assert.match(check(signs({ sign: "/", label: "Strich" }), { words: undefined }).join(), /^insertions\.forms\.hyphen: /);
+});

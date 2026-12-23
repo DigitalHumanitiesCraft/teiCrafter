@@ -27,13 +27,39 @@ function counted(list) {
 }
 
 /**
+ * The lines an edit adds by inserting text, each run with the line of the
+ * text before the edit it begins on.
+ * @param {string} text with line breaks as \n @param {{ from: number, to: number, insert: string }[]} changes
+ * @returns {{ line: number, count: number }[]}
+ */
+export function addedLines(text, changes) {
+  const breaks = (/** @type {string} */ s) => s.split("\n").length - 1;
+  return changes
+    .filter((c) => c.from === c.to && c.insert.includes("\n"))
+    .sort((a, b) => a.from - b.from)
+    .map((c) => ({ line: breaks(text.slice(0, c.from)) + 1, count: breaks(c.insert) }));
+}
+
+/** The line before the edit that holds what stands on `line` after it. @param {number} line @param {{ line: number, count: number }[]} added */
+function lineBefore(line, added) {
+  let shift = 0;
+  for (const a of added) {
+    if (line <= a.line + shift) break;
+    if (line <= a.line + shift + a.count) return a.line;
+    shift += a.count;
+  }
+  return line - shift;
+}
+
+/**
  * The findings of `after` that `before` does not have.
  * @param {Diagnostic[]} before @param {Diagnostic[]} after
+ * @param {{ line: number, count: number }[]} [added] the lines the edit adds (addedLines)
  */
-export function addedFindings(before, after) {
+export function addedFindings(before, after, added = []) {
   const left = counted(before);
   return after.filter((d) => {
-    const key = `${d.line}\u0000${d.message}`;
+    const key = `${lineBefore(d.line, added)}\u0000${d.message}`;
     const n = left.get(key) ?? 0;
     if (n > 0) {
       left.set(key, n - 1);
@@ -84,16 +110,17 @@ export function createPlacementCheck({ validator, schemaReady }) {
   return {
     /**
      * @param {string} before the text as it stands @param {string} after the text the edit would leave
+     * @param {{ line: number, count: number }[]} [lines] the lines the edit adds
      * @returns {Promise<Verdict>}
      */
-    async check(before, after) {
+    async check(before, after, lines = []) {
       try {
         const old = last.text === before ? { findings: last.findings } : await findings(before);
         if ("reason" in old) return { state: "unchecked", reason: old.reason };
         last = { text: before, findings: old.findings };
         const now = await findings(after);
         if ("reason" in now) return { state: "unchecked", reason: now.reason };
-        const added = addedFindings(old.findings, now.findings);
+        const added = addedFindings(old.findings, now.findings, lines);
         return added.length ? { state: "refused", added } : { state: "ok" };
       } catch (err) {
         return { state: "unchecked", reason: TEXT.failed(t("placement.theSchema"), err instanceof Error ? err.message : String(err)) };

@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TEI xmlns="http://www.tei-c.org/ns/1.0">
+  <teiHeader>
+    <fileDesc>
+      <titleStmt>
+        <title>The drawings of the garden notebook, invented for the tests</title>
+      </titleStmt>
+      <publicationStmt>
+        <p>Test data of teiCrafter, CC BY 4.0.</p>
+      </publicationStmt>
+      <sourceDesc>
+        <p>Invented.</p>
+      </sourceDesc>
+    </fileDesc>
+  </teiHeader>
+  <standOff>
+    <listObject type="plants">
+      <object corresp="#z_rose" xml:id="plant_01">
+        <head>The rose &amp; its wall</head>
+        <note type="description" xml:lang="en">A rose in full bloom
+             before a wall of &apos;red&apos; bricks.
+             Its leaves are green.</note>
+        <note type="description" xml:lang="de"></note>
+        <material function="ink">brown ink</material>
+        <note n="#from(w1) #to(w6)" type="relation"></note>
+      </object>
+      <object corresp="#z_beetle" xml:id="plant_02">
+        <head>A beetle</head>
+        <note type="description" xml:lang="en">A beetle on a leaf.</note>
+        <note n="#from(w8) #to(w9)" type="relation">see the next page</note>
+      </object>
+      <object corresp="#z_tree" xml:id="plant_03">
+        <head>The pear tree</head>
+        <note type="description" xml:lang="en">A <hi>leaning</hi> tree.</note>
+        <note n="#from(w11) #to(w99)" type="relation"></note>
+      </object>
+      <object corresp="#z_barrel" xml:id="plant_04">
+        <head>The barrel</head>
+        <note n="#from(v2) #to(v3)" type="relation"></note>
+      </object>
+    </listObject>
+    <listObject type="margins">
+      <object corresp="#z_mark_1" xml:id="margin_1">
+        <head>A pointing hand</head>
+        <note type="relation"/>
+      </object>
+      <object corresp="#z_mark_2" sameAs="#margin_1" xml:id="margin_2"></object>
+    </listObject>
+  </standOff>
+</TEI>

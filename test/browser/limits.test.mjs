@@ -43,22 +43,44 @@ const answered = (path, body, contentType) => async (/** @type {import("playwrig
   await context.route(`${server.origin}/${path}`, (route) => route.fulfill({ status: 200, contentType, body }));
 };
 
-/** Records the longest time the event loop of the page was not free, from now on. @param {import("playwright").Page} page */
+/**
+ * Counts from now on, for every worker the editor ends, how often the event
+ * loop of the page turned and how many keys reached the document between the
+ * last request to that worker and its end. A pattern that ran on the main
+ * thread would allow neither. The longest pause of the loop in milliseconds
+ * would measure the speed of the machine as well. The patterns get two
+ * seconds here, so that a slow page still turns often while one runs.
+ * @param {import("playwright").Page} page
+ */
 const watchMainThread = (page) =>
   page.evaluate(() => {
     const w = /** @type {any} */ (window);
-    w.__block = 0;
+    w.__ended = [];
+    w.__asked = 0;
+    let turns = 0;
+    let keys = 0;
+    const asked = new WeakMap();
+    const { postMessage, terminate } = Worker.prototype;
+    Worker.prototype.postMessage = function (/** @type {any[]} */ ...given) {
+      asked.set(this, { turns, keys });
+      w.__asked++;
+      return /** @type {any} */ (postMessage).apply(this, given);
+    };
+    Worker.prototype.terminate = function () {
+      const since = asked.get(this);
+      if (since) w.__ended.push({ turns: turns - since.turns, keys: keys - since.keys });
+      return terminate.call(this);
+    };
+    document.querySelector(".cm-content")?.addEventListener("input", () => keys++);
     const channel = new MessageChannel();
-    let last = performance.now();
     channel.port1.onmessage = () => {
-      const now = performance.now();
-      w.__block = Math.max(w.__block, now - last);
-      last = now;
+      turns++;
       setTimeout(() => channel.port2.postMessage(0), 5);
     };
     channel.port2.postMessage(0);
   });
-const longestBlock = (/** @type {import("playwright").Page} */ page) => page.evaluate(() => /** @type {any} */ (window).__block);
+/** @param {import("playwright").Page} page @returns {Promise<{ turns: number, keys: number }[]>} */
+const endedPatterns = (page) => page.evaluate(() => /** @type {any} */ (window).__ended);
 
 const labelOf = (/** @type {import("playwright").Page} */ page, /** @type {string} */ id) => page.locator(`#${id}`).textContent();
 /** Waits until a check button reads `label`, or gives up, so the assertion that follows reports what is shown. @param {import("playwright").Page} page @param {string} id @param {string} label */
@@ -82,50 +104,51 @@ assert.ok(ORIGINAL.includes(LONG_PASSAGE), "the letter no longer holds the passa
 test("TC-VAL-04 a marker pattern that backtracks catastrophically is ended at its limit: open spots count as not checked with the pattern named, typing stays responsive and nothing is annotated", { timeout: 90000 }, async () => {
   // The marker of the deletion as a person could enter it: a repeated group inside a repetition.
   const registry = registryWith("del", (a) => (a.resolves.marker = "((?:[^<>~]+)+)~~~"));
-  const app = await openLetter(browser, server.origin, { limits: { patterns: 500 }, prepare: answered("edition/actions.json", registry, "application/json") });
+  const app = await openLetter(browser, server.origin, { limits: { patterns: 2000 }, prepare: answered("edition/actions.json", registry, "application/json") });
   try {
     const { page } = app;
     await reads(page, "work-label", "Offene Stellen nicht geprüft");
     assert.equal(await labelOf(page, "work-label"), "Offene Stellen nicht geprüft");
     assert.equal(
       (await status(page)).trim(),
-      "Offene Stellen nicht geprüft: Das Muster von „Streichung“ hat nicht innerhalb von 0,5 s geantwortet und wurde beendet. Die Muster stehen unter „Aktionen“.",
+      "Offene Stellen nicht geprüft: Das Muster von „Streichung“ hat nicht innerhalb von 2 s geantwortet und wurde beendet. Die Muster stehen unter „Mehr“, „Annotationsaktionen“.",
     );
     assert.equal(await labelOf(page, "wf-label"), "Wohlgeformt", "the well-formedness check waits for the patterns");
     assert.deepEqual(await docState(page), ["In Bearbeitung", "offene Stellen nicht geprüft"]);
     assert.equal(await page.locator("#accept").isHidden(), true, "a document whose open spots were not checked can be accepted");
 
-    // Real key presses while the pattern runs again after every pause.
+    // The pattern runs again after the pause that follows typing, and the last key is pressed while it runs.
     await caretAfter(page, "Liebe Frau Meingast!");
     await watchMainThread(page);
-    for (const key of "abc") {
-      await page.keyboard.type(key);
-      await page.waitForTimeout(120);
-    }
+    await page.keyboard.type("ab");
+    await page.waitForFunction(() => /** @type {any} */ (window).__asked > 0, null, { timeout: 8000 });
+    await page.keyboard.type("c");
+    await page.waitForFunction(() => /** @type {any} */ (window).__ended.length > 0, null, { timeout: 8000 });
+    const [run] = await endedPatterns(page);
+    assert.ok(run.turns > 1, "the main thread was not free while the pattern ran");
+    assert.equal(run.keys, 1, "the key pressed while the pattern ran waited for its end");
     assert.equal(await app.text(), ORIGINAL.replace("Liebe Frau Meingast!", "Liebe Frau Meingast!abc"));
-    await page.waitForTimeout(1200);
-    const block = await longestBlock(page);
-    assert.ok(block < 400, `the main thread was not free for ${Math.round(block)} ms while the pattern ran`);
+    await reads(page, "work-label", "Offene Stellen nicht geprüft");
     assert.equal(await labelOf(page, "work-label"), "Offene Stellen nicht geprüft");
 
     // F8 has no checked spot to go to and says so.
     const typed = await app.text();
     await page.keyboard.press("F8");
     await page.waitForFunction(() => /^Offene Stellen nicht geprüft/.test(document.getElementById("xml-status")?.innerText ?? ""), null, { timeout: 5000 }).catch(() => {});
-    assert.match(await status(page), /^Offene Stellen nicht geprüft: Das Muster von „Streichung“ hat nicht innerhalb von 0,5 s geantwortet/);
+    assert.match(await status(page), /^Offene Stellen nicht geprüft: Das Muster von „Streichung“ hat nicht innerhalb von 2 s geantwortet/);
 
     // The menu opens at once; the action whose marker hangs writes nothing.
     await select(page, LONG_PASSAGE);
     await page.keyboard.press("Control+.");
     assert.equal(await page.locator("#actions").isVisible(), true, "the menu waits for the patterns");
     await page.waitForFunction(() => !document.getElementById("actions-note")?.hidden, null, { timeout: 5000 }).catch(() => {});
-    assert.equal(await labelOf(page, "actions-note"), "Kein Vorschlag: Das Muster von „Streichung“ hat nicht innerhalb von 0,5 s geantwortet und wurde beendet.");
+    assert.equal(await labelOf(page, "actions-note"), "Kein Vorschlag: Das Muster von „Streichung“ hat nicht innerhalb von 2 s geantwortet und wurde beendet.");
     assert.equal(await page.locator("#actions-items [data-suggested]").count(), 0);
     await page.keyboard.press("s");
     await page.waitForFunction(() => /^Nicht ausgezeichnet/.test(document.getElementById("xml-status")?.innerText ?? ""), null, { timeout: 5000 }).catch(() => {});
     assert.equal(
       (await status(page)).trim(),
-      "Nicht ausgezeichnet: Das Muster von „Streichung“ hat nicht innerhalb von 0,5 s geantwortet und wurde beendet. Der Text ist unverändert.",
+      "Nicht ausgezeichnet: Das Muster von „Streichung“ hat nicht innerhalb von 2 s geantwortet und wurde beendet. Der Text ist unverändert.",
     );
     assert.equal(await app.text(), typed);
 
@@ -157,31 +180,79 @@ test("TC-VAL-04 the document list does not show the open document as free of ope
   }
 });
 
-test("TC-VAL-04 a suggestion pattern that backtracks catastrophically costs the suggestion and nothing else", { timeout: 90000 }, async () => {
-  const registry = registryWith("person", (a) => (a.suggest = "^(?:[\\p{L} ]+)+$"));
-  const app = await openLetter(browser, server.origin, { limits: { patterns: 500 }, prepare: answered("edition/actions.json", registry, "application/json") });
+test("TC-VAL-04 a pattern run that ends before it names an action does not blame the action named by the run before", { timeout: 60000 }, async () => {
+  const registry = registryWith("del", (a) => (a.resolves.marker = "((?:[^<>~]+)+)~~~"));
+  const app = await openLetter(browser, server.origin, {
+    limits: { patterns: 500 },
+    prepare: async (context) => {
+      await answered("edition/actions.json", registry, "application/json")(context);
+      // Only the edited document stalls before reporting a step. Opening the
+      // letter still runs the real marker pattern.
+      await answered("core/js/check-worker.js", HANGING_CHECK, "text/javascript")(context);
+      await answered("core/js/hang-first.js", APPLY_MIRROR + `
+        self.addEventListener("message", (e) => {
+          const text = __mirror(e.data);
+          if (__isKind(e.data, "spots") && text.includes("Meingast!abc")) e.stopImmediatePropagation();
+        });`, "text/javascript")(context);
+    },
+  });
   try {
     const { page } = app;
-    await reads(page, "work-label", "7 offene Stellen");
-    assert.equal(await labelOf(page, "work-label"), "7 offene Stellen", "a suggestion pattern is no pattern of the open spots");
-    await select(page, LONG_PASSAGE);
-    await watchMainThread(page);
-    await page.keyboard.press("Control+.");
-    assert.equal(await page.locator("#actions").isVisible(), true);
-    await page.waitForFunction(() => !document.getElementById("actions-note")?.hidden, null, { timeout: 5000 }).catch(() => {});
-    assert.equal(await labelOf(page, "actions-note"), "Kein Vorschlag: Das Muster von „Person“ hat nicht innerhalb von 0,5 s geantwortet und wurde beendet.");
-    assert.equal(await page.locator("#actions-items [data-suggested]").count(), 0);
-    const block = await longestBlock(page);
-    assert.ok(block < 400, `the main thread was not free for ${Math.round(block)} ms while the pattern ran`);
-    // An action without a marker needs no pattern: the addition wraps the selection.
-    await page.keyboard.press("e");
-    await page.waitForTimeout(300);
-    assert.equal(await app.text(), ORIGINAL.replace(LONG_PASSAGE, `<add>${LONG_PASSAGE}</add>`));
+    await reads(page, "work-label", "Offene Stellen nicht geprüft");
+    assert.match(await status(page), /^Offene Stellen nicht geprüft: Das Muster von „Streichung“ hat nicht innerhalb von 0,5 s geantwortet/);
+    await caretAfter(page, "Liebe Frau Meingast!");
+    await page.keyboard.type("abc");
+    // The old unchecked label can persist through the typing debounce.
+    await page.waitForFunction(() => document.getElementById("work-button")?.dataset.state === "busy", null, { timeout: 5000 });
+    await reads(page, "work-label", "Offene Stellen nicht geprüft");
+    assert.ok(await page.isHidden("#accept"));
+    const typed = await app.text();
+    await page.keyboard.press("F8");
+    const unnamed = "Offene Stellen nicht geprüft: Die Prüfung der Muster hat nicht innerhalb von 0,5 s geantwortet und wurde beendet. Die Muster stehen unter „Mehr“, „Annotationsaktionen“.";
+    await page.waitForFunction((expected) => document.getElementById("xml-status")?.innerText.trim() === expected, unnamed, { timeout: 5000 });
+    assert.equal(await app.text(), typed);
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();
   }
 });
+
+for (const key of ["p", "e"]) {
+  test(`TC-VAL-04 a suggestion pattern that backtracks catastrophically still allows ${key === "p" ? "a markerless person" : "an addition with its own marker"}`, { timeout: 90000 }, async () => {
+    const registry = registryWith("person", (a) => (a.suggest = "^(?:[\\p{L} ]+)+$"));
+    const app = await openLetter(browser, server.origin, { limits: { patterns: 2000 }, prepare: answered("edition/actions.json", registry, "application/json") });
+    try {
+      const { page } = app;
+      await reads(page, "work-label", "7 offene Stellen");
+      assert.equal(await labelOf(page, "work-label"), "7 offene Stellen", "a suggestion pattern is no pattern of the open spots");
+      await select(page, LONG_PASSAGE);
+      await watchMainThread(page);
+      await page.keyboard.press("Control+.");
+      assert.equal(await page.locator("#actions").isVisible(), true);
+      await page.waitForFunction(() => !document.getElementById("actions-note")?.hidden, null, { timeout: 5000 }).catch(() => {});
+      assert.equal(await labelOf(page, "actions-note"), "Kein Vorschlag: Das Muster von „Person“ hat nicht innerhalb von 2 s geantwortet und wurde beendet.");
+      assert.equal(await page.locator("#actions-items [data-suggested]").count(), 0);
+      const [run] = await endedPatterns(page);
+      assert.ok(run.turns > 1, "the main thread was not free while the pattern ran");
+      assert.equal(await app.text(), ORIGINAL);
+      const action = REGISTRY.actions.find((entry) => entry.key === key);
+      assert.equal(Boolean(action.resolves?.marker), key === "e");
+      await page.keyboard.press(key);
+      if (key === "p") {
+        await page.waitForSelector("#mark-dialog[open]");
+        assert.equal(await app.text(), ORIGINAL);
+        await page.click("#mark-unlinked");
+      }
+      // The addition retries its own marker. The menu closes after the answer.
+      await page.waitForSelector("#actions", { state: "hidden", timeout: 5000 });
+      const tag = key === "p" ? "persName" : "add";
+      assert.equal(await app.text(), ORIGINAL.replace(LONG_PASSAGE, `<${tag}>${LONG_PASSAGE}</${tag}>`));
+      assert.deepEqual(app.errors, []);
+    } finally {
+      await app.close();
+    }
+  });
+}
 
 test("TC-VAL-01 an error the parser places at the end of a line is marked in the text", async () => {
   const app = await openLetter(browser, server.origin);
@@ -453,7 +524,8 @@ test("TC-SAV-03 the confirmation of a save of a text with Git conflict markers s
   try {
     const { page } = app;
     await reads(page, "wf-label", `Git-Konflikt Zeile ${at + 1}`, 10000);
-    await caretAfter(page, "Liebe Frau Meingast!");
+    // The file opens at the conflict, so the line edited is one beside it.
+    await caretAfter(page, "Herr Reichner");
     await page.keyboard.type("a");
     await reads(page, "wf-label", `Git-Konflikt Zeile ${at + 1}`, 10000);
     await save(page, /Gespeichert in/);
@@ -1540,7 +1612,8 @@ test("TC-VAL-01 a limit of libxml2 makes a text not checked only when it is the 
       const { page } = app;
       await page.waitForFunction(() => /^(Fehler|Nicht|Wohlgeformt)/.test(document.getElementById("wf-label")?.textContent ?? ""), null, { timeout: 10000 }).catch(() => {});
       assert.equal(await labelOf(page, "wf-label"), `Fehler Zeile ${line(c.text, c.part)}`, c.name);
-      assert.match((await status(page)).trim(), c.fault, c.name);
+      // The file is named in a paragraph above the fault.
+      assert.match((await status(page)).trim().replace(/^Die Datei o_szd\.1222\.tei\.xml ist beschädigt\..*\s+/, ""), c.fault, c.name);
       assert.deepEqual(app.errors, []);
     } finally {
       await app.close();

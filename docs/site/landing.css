@@ -66,7 +66,7 @@ h2 { font-size: 1.5rem; margin-bottom: 1rem; }
 
 .lede { font-size: 1.125rem; margin-bottom: 1.25rem; }
 
-.open { max-width: none; display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1rem; }
+.open { margin-top: 1.25rem; max-width: none; display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1rem; }
 .button {
   padding: 0.6rem 1.25rem;
   border-radius: 4px;
@@ -100,7 +100,15 @@ section p { margin-top: 1rem; }
 /* Text and prompt stand side by side where both keep a readable width. */
 .adapt { display: grid; gap: 1.5rem 3.5rem; }
 @media (width >= 56rem) { .adapt { grid-template-columns: minmax(20rem, 4fr) 7fr; } }
-.prompt { position: relative; min-width: 0; }
+.prompt { min-width: 0; }
+.copy-tools {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+}
+.copy-tools:has(button:not([hidden])) { margin-bottom: 0.75rem; }
 pre {
   padding: 1.25rem;
   border: 1px solid var(--border);
@@ -112,8 +120,6 @@ pre {
   overflow-wrap: anywhere;
 }
 #copy {
-  position: absolute;
-  inset: 0.75rem 0.75rem auto auto;
   padding: 0.35rem 1rem;
   border: 0;
   border-radius: 4px;
@@ -122,11 +128,6 @@ pre {
   font: inherit;
   font-weight: 600;
   cursor: pointer;
-}
-/* On a narrow screen the button would cover the first line. */
-@media (width < 40rem) {
-  #copy { inset: 1rem auto auto 1.25rem; }
-  #copy:not([hidden]) + pre { padding-top: 4rem; }
 }
 #copy:hover { background: var(--gold-hover); }
 #copy:focus-visible, pre:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }

@@ -5,9 +5,9 @@ import "./german.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { checkAgainstSchema, loadActions, markerDetectors, serializeRegistry, stripMarker, withAttributes, wrap } from "../../docs/core/js/actions.js";
+import { checkAgainstSchema, holdsOne, loadActions, markerDetectors, serializeRegistry, stripMarker, withAttributes, wrap } from "../../docs/core/js/actions.js";
 import { dateContext, isIsoDate, parseDate, unreadPart } from "../../docs/core/js/dates.js";
-import { schemaChecker } from "../../docs/core/js/schema.js";
+import { schemaReader } from "../../docs/core/js/schema.js";
 import { readable } from "../../docs/core/js/settings.js";
 import source from "../editions/szd/edition/edition.js";
 
@@ -15,7 +15,8 @@ const FILE = new URL("../editions/szd/edition/actions.json", import.meta.url);
 const text = readFileSync(FILE, "utf8");
 const registry = JSON.parse(text);
 const byId = (/** @type {string} */ id) => registry.actions.find((/** @type {any} */ a) => a.id === id);
-const problem = schemaChecker(readFileSync(new URL(`../../docs/${source.schemas.at(-1).url}`, import.meta.url), "utf8"));
+const reader = schemaReader(readFileSync(new URL(`../../docs/${source.schemas.at(-1).url}`, import.meta.url), "utf8"));
+const { problem } = reader;
 
 test("the registry loads, and the schema knows every action", () => {
   const actions = checkAgainstSchema(loadActions(registry), problem);
@@ -36,6 +37,13 @@ test("an element or attribute the schema does not know is refused with a reason"
   // Two entries for one element must differ in fixed values; the second, as accurate as the first, is refused.
   const twin = loadActions({ actions: [byId("del"), { ...byId("del"), id: "del2", key: "q" }] });
   assert.match(twin[1].refused, /dieselben Auszeichnungen <del>/);
+});
+
+test("the key roman of an attribute reaches its field, and one that maps a letter to no numeral is refused", () => {
+  const entry = (/** @type {any} */ roman) => loadActions({ actions: [{ id: "number", label: "Zahl", key: "n", element: "num", attributes: [{ name: "value", roman }], views: ["text"], enabled: true }] })[0];
+  assert.equal(entry(true).fields[0].roman, true);
+  assert.deepEqual(entry({ letters: { U: "V" }, skip: ["cap"] }).fields[0].roman, { letters: { U: "V" }, skip: ["cap"] });
+  for (const wrong of [false, "yes", { letters: { U: "W" } }, { skip: "cap" }, { words: [] }]) assert.match(entry(wrong).refused, /roman von @value/, JSON.stringify(wrong));
 });
 
 test("malformed entries, duplicate ids and keys are refused, not thrown", () => {
@@ -219,4 +227,30 @@ test("an edition adds month names of a further language as data", () => {
   // Without them the core reads the year alone, and its own names stay as they were.
   assert.equal(/** @type {any} */ (parseDate("30 giugno 1934")).when, "1934");
   assert.equal(/** @type {any} */ (parseDate("4. Juni 1934", null, months)).when, "1934-06-04");
+});
+
+test("TC-EDT-02 a list marked open stays a suggestion, a schema that closes it closes it all the same, and open without values is refused", () => {
+  const entry = (/** @type {any} */ attribute, element = "damage") => ({ actions: [{ id: "a", label: "A", key: "a", element, attributes: [attribute], views: ["text"], enabled: true }] });
+  const field = (/** @type {any} */ attribute, element = "damage") => {
+    const [action] = checkAgainstSchema(loadActions(entry(attribute, element)), reader);
+    assert.equal(action.refused, "");
+    return action.fields[0];
+  };
+  const values = ["water", { value: "fire", label: "Brand" }];
+  assert.equal(field({ name: "agent", values }).closed, true);
+  const open = field({ name: "agent", values, open: true });
+  assert.deepEqual([open.closed, open.open, open.values.map((v) => v.label)], [false, true, ["water", "Brand"]]);
+  // TEI All admits only its own values of @full.
+  assert.equal(field({ name: "full", values: ["yes", "abb"], open: true }, "persName").closed, true);
+  assert.match(loadActions(entry({ name: "agent", open: true }))[0].refused, /keine Werte/);
+  assert.match(loadActions(entry({ name: "agent", values, open: "yes" }))[0].refused, /open/);
+});
+
+test("TC-EDT-02 holds asks for exactly one element of a name and no text beside it", () => {
+  for (const one of ["<pc>.</pc>", " <pc>.</pc>\n", "<pc/>", '<hi rend="x"><pc>.</pc></hi>', "<!-- a --><pc>.</pc>", "<pc><pc>.</pc></pc>"]) assert.equal(holdsOne(one, "pc"), true, one);
+  for (const other of ["", ".", "<w>a</w>", "<pc>.</pc><pc>,</pc>", "<w>a</w><pc>.</pc>", "<pc>.</pc> a", "<pc>.", ".</pc>", ".</pc><pc>,", "<pc>.</pc><![CDATA[a]]>"]) assert.equal(holdsOne(other, "pc"), false, other);
+  const entry = (/** @type {any} */ more) => loadActions({ actions: [{ id: "a", label: "A", key: "a", element: "add", views: ["text"], enabled: true, ...more }] })[0].refused;
+  assert.equal(entry({ holds: "pc" }), "");
+  assert.match(entry({ holds: "a b" }), /XML-Name/);
+  assert.match(entry({ holds: "pc", replaces: ["p"], within: "body" }), /kein holds/);
 });

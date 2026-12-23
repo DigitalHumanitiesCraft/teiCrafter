@@ -19,15 +19,17 @@ let count = 0;
  * built from the current state of the edition or the document is current.
  * @param {string} topic what it explains, in the accessible name of the button
  * @param {string | (() => string)} text at most three short sentences
+ * @param {boolean} [named] whether the topic stands in words on the button, as in a row of a menu
  * @returns {HTMLElement} the button and its text in one element, to place beside what it explains
  */
-export function explanation(topic, text) {
+export function explanation(topic, text, named = false) {
   const id = `explain-${++count}`;
   const box = Object.assign(document.createElement("span"), { className: "explain" });
   const button = Object.assign(document.createElement("button"), { type: "button", className: "explain-button" });
   button.setAttribute("aria-label", `${WORDS.how} ${topic}`);
   button.setAttribute("popovertarget", id);
   button.append(icon("info"));
+  if (named) button.append(`${WORDS.how} ${topic}`);
   const pop = Object.assign(document.createElement("div"), { id, className: "explain-text", popover: "auto" });
   pop.setAttribute("role", "note");
   // A text whose button goes out of sight, as when the menu or card it stands in closes, closes with it.

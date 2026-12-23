@@ -1,0 +1,1110 @@
+{
+ "goethe": {
+  "totalItems": 1530,
+  "member": [
+   {
+    "gndIdentifier": "1063291208",
+    "preferredName": "Goethe, Cornelia",
+    "variantName": [
+     "Walther, Cornelia",
+     "Goethe, Kornelia",
+     "Göthe, Cornelia",
+     "Schelhorn, Cornelia"
+    ],
+    "dateOfBirth": [
+     "1668-09-27"
+    ],
+    "dateOfDeath": [
+     "1754-03-26"
+    ],
+    "biographicalOrHistoricalInformation": [
+     "Großmutter des Dichters Johann Wolfgang von Goethe"
+    ],
+    "geographicAreaCode": [
+     {
+      "id": "https://d-nb.info/standards/vocab/gnd/geographic-area-code#XA-DE",
+      "label": "Deutschland"
+     }
+    ],
+    "type": [
+     "Person",
+     "AuthorityResource",
+     "DifferentiatedPerson"
+    ]
+   },
+   {
+    "gndIdentifier": "11871791X",
+    "preferredName": "Goethe, Cornelia",
+    "variantName": [
+     "Goethe, Cornelia Friederika Christiana",
+     "Schlosser, Cornelia Friederika Christiana",
+     "Schlosser, Cornelia",
+     "Goethe, Cornelia Friderica Christiana",
+     "Schlosser, Cornelia Friderica Christiana",
+     "Goethe, Cornelia Friederica Christiana"
+    ],
+    "dateOfBirth": [
+     "1750-12-07"
+    ],
+    "dateOfDeath": [
+     "1777-06-08"
+    ],
+    "biographicalOrHistoricalInformation": [
+     "Schwester des Dichters Johann Wolfgang von Goethe"
+    ],
+    "geographicAreaCode": [
+     {
+      "id": "https://d-nb.info/standards/vocab/gnd/geographic-area-code#XA-DE",
+      "label": "Deutschland"
+     }
+    ],
+    "type": [
+     "Person",
+     "DifferentiatedPerson",
+     "AuthorityResource"
+    ]
+   },
+   {
+    "gndIdentifier": "117749346",
+    "preferredName": "Goethe, Friedrich",
+    "variantName": [
+     "Göthé, Friedrich Georg",
+     "Goethe, Friedrich Georg",
+     "Göthe, Friedrich Georg",
+     "Göthé, Friedrich",
+     "Göthe, Friedrich"
+    ],
+    "dateOfBirth": [
+     "1657-09-06"
+    ],
+    "dateOfDeath": [
+     "1730-11-10"
+    ],
+    "biographicalOrHistoricalInformation": [
+     "Schneidermeister, ab 1705 Gastwirt \"Zum Weidenhof\" in Frankfurt (Main); Großvater des Dichters Johann Wolfgang von Goethe"
+    ],
+    "professionOrOccupation": [
+     {
+      "id": "https://d-nb.info/gnd/4153182-6",
+      "label": "Schneider"
+     },
+     {
+      "id": "https://d-nb.info/gnd/4156075-9",
+      "label": "Gastwirt"
+     }
+    ],
+    "geographicAreaCode": [
+     {
+      "id": "https://d-nb.info/standards/vocab/gnd/geographic-area-code#XA-DE",
+      "label": "Deutschland"
+     }
+    ],
+    "type": [
+     "Person",
+     "DifferentiatedPerson",
+     "AuthorityResource"
+    ]
+   },
+   {
+    "gndIdentifier": "121488624",
+    "preferredName": "Goethe, Johann Wolfgang",
+    "variantName": [
+     "Goethe, Wolfgang",
+     "Goethe, Johann W.",
+     "Goethe, J. Wolfgang",
+     "Goethe, J. W."
+    ],
+    "dateOfBirth": [
+     "1913"
+    ],
+    "professionOrOccupation": [
+     {
+      "id": "https://d-nb.info/gnd/4350650-1",
+      "label": "Geophysiker"
+     }
+    ],
+    "geographicAreaCode": [
+     {
+      "id": "https://d-nb.info/standards/vocab/gnd/geographic-area-code#XA-DE",
+      "label": "Deutschland"
+     }
+    ],
+    "type": [
+     "DifferentiatedPerson",
+     "AuthorityResource",
+     "Person"
+    ]
+   },
+   {
+    "gndIdentifier": "118695940",
+    "preferredName": "Goethe, Johann Caspar",
+    "variantName": [
+     "Göthe, Johann Kaspar",
+     "Göthe, Caspar",
+     "Goethe, Ioannes C.",
+     "Göthe, Kaspar",
+     "Goethe, Johann C.",
+     "Göthe, Johann Caspar"
+    ],
+    "dateOfBirth": [
+     "1710-07-31"
+    ],
+    "dateOfDeath": [
+     "1782-03-25"
+    ],
+    "biographicalOrHistoricalInformation": [
+     "Kaiserlicher Rat; Italienreise 1740; Vater des Dichters Johann Wolfgang von Goethe"
+    ],
+    "professionOrOccupation": [
+     {
+      "id": "https://d-nb.info/gnd/4029050-5",
+      "label": "Jurist"
+     }
+    ],
+    "geographicAreaCode": [
+     {
+      "id": "https://d-nb.info/standards/vocab/gnd/geographic-area-code#XA-DE",
+      "label": "Deutschland"
+     }
+    ],
+    "type": [
+     "AuthorityResource",
+     "Person",
+     "DifferentiatedPerson"
+    ]
+   },
+   {
+    "gndIdentifier": "118540238",
+    "preferredName": "Goethe, Johann Wolfgang von",
+    "variantName": [
+     "Gyot'e, Yohan Volfgang",
+     "Gūta",
+     "Gkaite, Giochan Bolphnkannk phon",
+     "Goethe, Ioannes W.",
+     "Koet'e, Yohan Polp'ŭgang p'on",
+     "Goethe, Wolfgango"
+    ],
+    "dateOfBirth": [
+     "1749-08-28"
+    ],
+    "dateOfDeath": [
+     "1832-03-22"
+    ],
+    "biographicalOrHistoricalInformation": [
+     "Staatsmann, Geheimrat"
+    ],
+    "professionOrOccupation": [
+     {
+      "id": "https://d-nb.info/gnd/4053309-8",
+      "label": "Schriftsteller"
+     },
+     {
+      "id": "https://d-nb.info/gnd/4176310-5",
+      "label": "Publizist"
+     },
+     {
+      "id": "https://d-nb.info/gnd/4046517-2",
+      "label": "Politiker"
+     },
+     {
+      "id": "https://d-nb.info/gnd/4029050-5",
+      "label": "Jurist"
+     },
+     {
+      "id": "https://d-nb.info/gnd/4041423-1",
+      "label": "Naturwissenschaftler"
+     },
+     {
+      "id": "https://d-nb.info/gnd/4185044-0",
+      "label": "Theaterintendant"
+     }
+    ],
+    "geographicAreaCode": [
+     {
+      "id": "https://d-nb.info/standards/vocab/gnd/geographic-area-code#XA-DE",
+      "label": "Deutschland"
+     }
+    ],
+    "type": [
+     "AuthorityResource",
+     "DifferentiatedPerson",
+     "Person"
+    ]
+   },
+   {
+    "gndIdentifier": "122244265",
+    "preferredName": "Gothe, Johann Matthäus",
+    "variantName": [
+     "Gothe, Johann Matthaeus",
+     "Gothe, Johannes Matthäus"
+    ],
+    "professionOrOccupation": [
+     {
+      "id": "https://d-nb.info/gnd/4130322-2",
+      "label": "Prediger"
+     }
+    ],
+    "geographicAreaCode": [
+     {
+      "id": "https://d-nb.info/standards/vocab/gnd/geographic-area-code#XA-DE",
+      "label": "Deutschland"
+     }
+    ],
+    "type": [
+     "DifferentiatedPerson",
+     "AuthorityResource",
+     "Person"
+    ]
+   },
+   {
+    "gndIdentifier": "117749362",
+    "preferredName": "Goethe, Johann Jacob",
+    "variantName": [
+     "Göthe, Johann Jacob",
+     "Göthe, Johann Jacoborg"
+    ],
+    "geographicAreaCode": [
+     {
+      "id": "https://d-nb.info/standards/vocab/gnd/geographic-area-code#XA-DE",
+      "label": "Deutschland"
+     }
+    ],
+    "type": [
+     "Person",
+     "DifferentiatedPerson",
+     "AuthorityResource"
+    ]
+   },
+   {
+    "gndIdentifier": "140569189",
+    "preferredName": "Göthe, Johann Samuel",
+    "professionOrOccupation": [
+     {
+      "id": "https://d-nb.info/gnd/4067701-1",
+      "label": "Zeuge"
+     }
+    ],
+    "geographicAreaCode": [
+     {
+      "id": "https://d-nb.info/standards/vocab/gnd/geographic-area-code#XA-DE",
+      "label": "Deutschland"
+     }
+    ],
+    "type": [
+     "AuthorityResource",
+     "DifferentiatedPerson",
+     "Person"
+    ]
+   },
+   {
+    "gndIdentifier": "1026513340",
+    "preferredName": "Gothe, Johannes",
+    "dateOfBirth": [
+     "1929"
+    ],
+    "dateOfDeath": [
+     "2016"
+    ],
+    "geographicAreaCode": [
+     {
+      "id": "https://d-nb.info/standards/vocab/gnd/geographic-area-code#XA-DE",
+      "label": "Deutschland"
+     }
+    ],
+    "type": [
+     "DifferentiatedPerson",
+     "Person",
+     "AuthorityResource"
+    ]
+   },
+   {
+    "gndIdentifier": "1193617308",
+    "preferredName": "Goethe, Kathinka",
+    "dateOfBirth": [
+     "1802"
+    ],
+    "dateOfDeath": [
+     "1802"
+    ],
+    "biographicalOrHistoricalInformation": [
+     "kurz nach der Geburt verstorbene Tochter Goethes"
+    ],
+    "geographicAreaCode": [
+     {
+      "id": "https://d-nb.info/standards/vocab/gnd/geographic-area-code#XA-DE",
+      "label": "Deutschland"
+     }
+    ],
+    "type": [
+     "DifferentiatedPerson",
+     "AuthorityResource",
+     "Person"
+    ]
+   },
+   {
+    "gndIdentifier": "118540246",
+    "preferredName": "Goethe, Katharina Elisabeth",
+    "variantName": [
+     "Goethe, Catharina Elis.",
+     "Frau Rat",
+     "Goethe, Katharina E.",
+     "Frau Aja",
+     "Aja, Frau",
+     "Textor, Catharina Elisabeth"
+    ],
+    "dateOfBirth": [
+     "1731-02-19"
+    ],
+    "dateOfDeath": [
+     "1808-09-13"
+    ],
+    "biographicalOrHistoricalInformation": [
+     "Mutter des Dichters Johann Wolfgang von Goethe"
+    ],
+    "geographicAreaCode": [
+     {
+      "id": "https://d-nb.info/standards/vocab/gnd/geographic-area-code#XA-DE",
+      "label": "Deutschland"
+     }
+    ],
+    "type": [
+     "Person",
+     "DifferentiatedPerson",
+     "AuthorityResource"
+    ]
+   },
+   {
+    "gndIdentifier": "124770479",
+    "preferredName": "Göthel, Johann",
+    "variantName": [
+     "Gothelius, Johannes",
+     "Göthel, Johannes",
+     "Goethelus, Joannes"
+    ],
+    "biographicalOrHistoricalInformation": [
+     "Ehemann von Margarethe Elisabeth Pucher; Amtsschreiber zu Hartenstein bei Zwickau"
+    ],
+    "type": [
+     "Person",
+     "DifferentiatedPerson",
+     "AuthorityResource"
+    ]
+   },
+   {
+    "gndIdentifier": "118628011",
+    "preferredName": "Goethe, Christiane von",
+    "variantName": [
+     "Vulpius, Johanna C.",
+     "Goethe, Johanna Christiana Sophie von",
+     "Goethe, Johanna Christiana von",
+     "Vulpius, Johanna Christiane Sophie",
+     "Goethe, Johanna Christiane von",
+     "Vulpius, Johanna Christiane"
+    ],
+    "dateOfBirth": [
+     "1765-06-01"
+    ],
+    "dateOfDeath": [
+     "1816-06-06"
+    ],
+    "professionOrOccupation": [
+     {
+      "id": "https://d-nb.info/gnd/4170326-1",
+      "label": "Modistin"
+     }
+    ],
+    "geographicAreaCode": [
+     {
+      "id": "https://d-nb.info/standards/vocab/gnd/geographic-area-code#XA-DE",
+      "label": "Deutschland"
+     }
+    ],
+    "type": [
+     "AuthorityResource",
+     "DifferentiatedPerson",
+     "Person"
+    ]
+   },
+   {
+    "gndIdentifier": "1063290481",
+    "preferredName": "Goethe, Hans Christian",
+    "variantName": [
+     "Göthe, Hans Christian"
+    ],
+    "dateOfBirth": [
+     "1633"
+    ],
+    "dateOfDeath": [
+     "1694"
+    ],
+    "biographicalOrHistoricalInformation": [
+     "Hufschmied und Ratsdeputierter in Artern (Unstrut); Urgroßvater des Dichters Johann Wolfgang von Goethe"
+    ],
+    "professionOrOccupation": [
+     {
+      "id": "https://d-nb.info/gnd/4160766-1",
+      "label": "Hufschmied"
+     },
+     {
+      "id": "https://d-nb.info/gnd/4177008-0",
+      "label": "Ratsherr"
+     }
+    ],
+    "geographicAreaCode": [
+     {
+      "id": "https://d-nb.info/standards/vocab/gnd/geographic-area-code#XA-DE",
+      "label": "Deutschland"
+     }
+    ],
+    "type": [
+     "Person",
+     "DifferentiatedPerson",
+     "AuthorityResource"
+    ]
+   },
+   {
+    "gndIdentifier": "1073360962",
+    "preferredName": "Göthe, Johanne Eleonore",
+    "variantName": [
+     "Stöckicht, Johanne Eleonore"
+    ],
+    "geographicAreaCode": [
+     {
+      "id": "https://d-nb.info/standards/vocab/gnd/geographic-area-code#XA-DE",
+      "label": "Deutschland"
+     }
+    ],
+    "type": [
+     "AuthorityResource",
+     "DifferentiatedPerson",
+     "Person"
+    ]
+   },
+   {
+    "gndIdentifier": "11868499X",
+    "preferredName": "Eosander, Johann Friedrich von",
+    "variantName": [
+     "Göthe, Eosander de",
+     "Göthe, Eosander von",
+     "Eosander, Johann Friederich von",
+     "Eosander de Göthe, ...",
+     "Eosander von Göthe, Johann Friedrich",
+     "Eosander von Göthe, Johann Friederich"
+    ],
+    "dateOfBirth": [
+     "1669-08-23"
+    ],
+    "dateOfDeath": [
+     "1728-05-22"
+    ],
+    "biographicalOrHistoricalInformation": [
+     "Dt.-schwed. Architekt, Hofarchitekt Friedrichs I."
+    ],
+    "professionOrOccupation": [
+     {
+      "id": "https://d-nb.info/gnd/4002844-6",
+      "label": "Architekt"
+     },
+     {
+      "id": "https://d-nb.info/gnd/4232800-7",
+      "label": "Baumeister"
+     },
+     {
+      "id": "https://d-nb.info/gnd/4043375-4",
+      "label": "Offizier"
+     }
+    ],
+    "geographicAreaCode": [
+     {
+      "id": "https://d-nb.info/standards/vocab/gnd/geographic-area-code#XA-SE",
+      "label": "Schweden"
+     },
+     {
+      "id": "https://d-nb.info/standards/vocab/gnd/geographic-area-code#XA-DE",
+      "label": "Deutschland"
+     }
+    ],
+    "type": [
+     "AuthorityResource",
+     "DifferentiatedPerson",
+     "Person"
+    ]
+   },
+   {
+    "gndIdentifier": "124556658X",
+    "preferredName": "Gothe, Henrike Johanna",
+    "dateOfBirth": [
+     "1991"
+    ],
+    "professionOrOccupation": [
+     {
+      "id": "https://d-nb.info/gnd/4380756-2",
+      "label": "Biologin"
+     }
+    ],
+    "geographicAreaCode": [
+     {
+      "id": "https://d-nb.info/standards/vocab/gnd/geographic-area-code#XA-DE",
+      "label": "Deutschland"
+     }
+    ],
+    "type": [
+     "Person",
+     "DifferentiatedPerson",
+     "AuthorityResource"
+    ]
+   },
+   {
+    "gndIdentifier": "118695959",
+    "preferredName": "Goethe, Walther Wolfgang von",
+    "variantName": [
+     "Goethe, Walter von",
+     "Goethe, Wolfgang Walther von",
+     "Goethe, Walther de",
+     "Goethe, Walther von",
+     "Goethe, Walther W. von"
+    ],
+    "dateOfBirth": [
+     "1818-04-09"
+    ],
+    "dateOfDeath": [
+     "1885-04-15"
+    ],
+    "biographicalOrHistoricalInformation": [
+     "Enkel und Nachlaßverwalter Johann Wolfgang von Goethes; Dt. Lieder- und Opernkomponist, Sächsischer Kammerherr in Leipzig und Weimar"
+    ],
+    "professionOrOccupation": [
+     {
+      "id": "https://d-nb.info/gnd/4032009-1",
+      "label": "Komponist"
+     },
+     {
+      "id": "https://d-nb.info/gnd/4162987-5",
+      "label": "Kämmerer"
+     },
+     {
+      "id": "https://d-nb.info/gnd/4032009-1",
+      "label": "Komponist"
+     }
+    ],
+    "geographicAreaCode": [
+     {
+      "id": "https://d-nb.info/standards/vocab/gnd/geographic-area-code#XA-DE",
+      "label": "Deutschland"
+     }
+    ],
+    "type": [
+     "DifferentiatedPerson",
+     "Person",
+     "AuthorityResource"
+    ]
+   },
+   {
+    "gndIdentifier": "11854022X",
+    "preferredName": "Goethe, August von",
+    "variantName": [
+     "Goethe, Julius August Walter von",
+     "Goethe, August Walther von"
+    ],
+    "dateOfBirth": [
+     "1789-12-25"
+    ],
+    "dateOfDeath": [
+     "1830-10-27"
+    ],
+    "biographicalOrHistoricalInformation": [
+     "Dt. Jurist und sachsen-weimarischer Kammerherr und Kammerrat; 1830 Italienreise"
+    ],
+    "professionOrOccupation": [
+     {
+      "id": "https://d-nb.info/gnd/4162987-5",
+      "label": "Kämmerer"
+     },
+     {
+      "id": "https://d-nb.info/gnd/4029050-5",
+      "label": "Jurist"
+     }
+    ],
+    "geographicAreaCode": [
+     {
+      "id": "https://d-nb.info/standards/vocab/gnd/geographic-area-code#XA-DE",
+      "label": "Deutschland"
+     },
+     {
+      "id": "https://d-nb.info/standards/vocab/gnd/geographic-area-code#XA-IT",
+      "label": "Italien"
+     }
+    ],
+    "type": [
+     "Person",
+     "DifferentiatedPerson",
+     "AuthorityResource"
+    ]
+   }
+  ]
+ },
+ "wien": {
+  "totalItems": 1660,
+  "member": [
+   {
+    "gndIdentifier": "4066009-6",
+    "preferredName": "Wien",
+    "variantName": [
+     "Bundesunmittelbare Stadt Wien",
+     "Bécs",
+     "Bundesland Wien",
+     "Wīn",
+     "Vienna",
+     "Beč"
+    ],
+    "biographicalOrHistoricalInformation": [
+     "Hauptstadt u. Bundesland Österreichs, Ende 1. Jh. als röm. Legionslager Vindobona gegründet, 881 als Wenia wieder genannt, 1221 Stadtrecht; Mit Inkrafttreten der \"provisorischen Gemeindeordnung\" von 1850 wurden alle 34 Vorstädte, die heutigen Bezirke 2-9 u. 20 und ein Teil des heutigen 10. Bezirks eingemeindet, de facto dauerte Vollziehung dieser Eingemeindung bis 1860; ab 1890 Vereinigung der Vororte mit Wien, bis 1892 entstanden daraus die Bezirke 11-19; Wien bildete mit Niederösterreich ein gemeinsames Kronland, Trennung in 2 Bundesländer erfolgte mit 1.1.1922"
+    ],
+    "geographicAreaCode": [
+     {
+      "id": "https://d-nb.info/standards/vocab/gnd/geographic-area-code#XA-AT-9",
+      "label": "Wien"
+     }
+    ],
+    "type": [
+     "TerritorialCorporateBodyOrAdministrativeUnit",
+     "AuthorityResource",
+     "MemberState",
+     "PlaceOrGeographicName"
+    ]
+   },
+   {
+    "gndIdentifier": "1281663352",
+    "preferredName": "Pestsäule Wien (Wien)",
+    "variantName": [
+     "Dreifaltigkeitssäule Wien (Wien)"
+    ],
+    "geographicAreaCode": [
+     {
+      "id": "https://d-nb.info/standards/vocab/gnd/geographic-area-code#XA-AT-9",
+      "label": "Wien"
+     }
+    ],
+    "type": [
+     "AuthorityResource",
+     "PlaceOrGeographicName",
+     "BuildingOrMemorial"
+    ]
+   },
+   {
+    "gndIdentifier": "1224278054",
+    "preferredName": "Akademietheater Wien (Wien)",
+    "variantName": [
+     "Akademie-Theater Wien (Wien)",
+     "Akademie Theater Wien (Wien)"
+    ],
+    "dateOfEstablishment": [
+     "1914"
+    ],
+    "biographicalOrHistoricalInformation": [
+     "Wird seit 1922 vom Burgtheater Wien als Kammerspielbühne genutzt."
+    ],
+    "geographicAreaCode": [
+     {
+      "id": "https://d-nb.info/standards/vocab/gnd/geographic-area-code#XA-AT-9",
+      "label": "Wien"
+     }
+    ],
+    "type": [
+     "AuthorityResource",
+     "PlaceOrGeographicName",
+     "BuildingOrMemorial"
+    ]
+   },
+   {
+    "gndIdentifier": "1265035539",
+    "preferredName": "Künstlerhaus Wien (Wien)",
+    "variantName": [
+     "K/Haus (Wien)",
+     "k/haus"
+    ],
+    "geographicAreaCode": [
+     {
+      "id": "https://d-nb.info/standards/vocab/gnd/geographic-area-code#XA-AT-9",
+      "label": "Wien"
+     }
+    ],
+    "type": [
+     "AuthorityResource",
+     "BuildingOrMemorial",
+     "PlaceOrGeographicName"
+    ]
+   },
+   {
+    "gndIdentifier": "1069336556",
+    "preferredName": "Bahnhof Wien Mitte (Wien)",
+    "variantName": [
+     "Bahnhof Wien Hauptzollamt (Wien)"
+    ],
+    "geographicAreaCode": [
+     {
+      "id": "https://d-nb.info/standards/vocab/gnd/geographic-area-code#XA-AT-9",
+      "label": "Wien"
+     }
+    ],
+    "type": [
+     "AuthorityResource",
+     "BuildingOrMemorial",
+     "PlaceOrGeographicName"
+    ]
+   },
+   {
+    "gndIdentifier": "1188767607",
+    "preferredName": "Fatimakirche Wien (Wien)",
+    "variantName": [
+     "Fatimakirche Wien-Penzing (Wien-Penzing)",
+     "Fatimakapelle (Wien-Penzing)"
+    ],
+    "biographicalOrHistoricalInformation": [
+     "1959 durch Prälat Josef Gorbach als Notkirche in Form einer Holzbaracke errichtet ; 1993 durch einen Brand zerstört, 1994/95 in kleinerem Ausmaß wieder aufgebaut."
+    ],
+    "geographicAreaCode": [
+     {
+      "id": "https://d-nb.info/standards/vocab/gnd/geographic-area-code#XA-AT-9",
+      "label": "Wien"
+     }
+    ],
+    "type": [
+     "AuthorityResource",
+     "PlaceOrGeographicName",
+     "BuildingOrMemorial"
+    ]
+   },
+   {
+    "gndIdentifier": "4376368-6",
+    "preferredName": "Karlskirche Wien (Wien)",
+    "variantName": [
+     "Wiener Karlskirche (Wien)",
+     "Pfarrkirche Sankt Karl Borromäus (Wien)"
+    ],
+    "geographicAreaCode": [
+     {
+      "id": "https://d-nb.info/standards/vocab/gnd/geographic-area-code#XA-AT-9",
+      "label": "Wien"
+     }
+    ],
+    "type": [
+     "BuildingOrMemorial",
+     "AuthorityResource",
+     "PlaceOrGeographicName"
+    ]
+   },
+   {
+    "gndIdentifier": "4277384-2",
+    "preferredName": "Justizpalast Wien (Wien)",
+    "geographicAreaCode": [
+     {
+      "id": "https://d-nb.info/standards/vocab/gnd/geographic-area-code#XA-AT-9",
+      "label": "Wien"
+     }
+    ],
+    "type": [
+     "AuthorityResource",
+     "BuildingOrMemorial",
+     "PlaceOrGeographicName"
+    ]
+   }
+  ]
+ },
+ "goten": {
+  "totalItems": 5,
+  "member": [
+   {
+    "gndIdentifier": "4021650-0",
+    "preferredName": "Goten",
+    "variantName": [
+     "Gutones",
+     "Gothones",
+     "Gothi"
+    ],
+    "geographicAreaCode": [
+     {
+      "id": "https://d-nb.info/standards/vocab/gnd/geographic-area-code#XB",
+      "label": "Asien"
+     },
+     {
+      "id": "https://d-nb.info/standards/vocab/gnd/geographic-area-code#XA",
+      "label": "Europa"
+     }
+    ],
+    "type": [
+     "SubjectHeading",
+     "EthnographicName",
+     "AuthorityResource"
+    ]
+   },
+   {
+    "gndIdentifier": "4065792-9",
+    "preferredName": "Westgoten",
+    "variantName": [
+     "Terwingen",
+     "Visigothae",
+     "Wisigoten",
+     "Visigoten"
+    ],
+    "definition": [
+     "Einer der beiden großen Stämme der Goten"
+    ],
+    "geographicAreaCode": [
+     {
+      "id": "https://d-nb.info/standards/vocab/gnd/geographic-area-code#XA",
+      "label": "Europa"
+     }
+    ],
+    "type": [
+     "AuthorityResource",
+     "EthnographicName",
+     "SubjectHeading"
+    ]
+   },
+   {
+    "gndIdentifier": "4044071-0",
+    "preferredName": "Ostgoten",
+    "variantName": [
+     "Ostrogoten",
+     "Greutungen"
+    ],
+    "definition": [
+     "Einer der beiden großen Stämme der Goten"
+    ],
+    "geographicAreaCode": [
+     {
+      "id": "https://d-nb.info/standards/vocab/gnd/geographic-area-code#XA",
+      "label": "Europa"
+     }
+    ],
+    "type": [
+     "AuthorityResource",
+     "EthnographicName",
+     "SubjectHeading"
+    ]
+   },
+   {
+    "gndIdentifier": "4020291-4",
+    "preferredName": "Gepiden",
+    "definition": [
+     "Ostgermanisches, den Goten verwandtes Volk"
+    ],
+    "geographicAreaCode": [
+     {
+      "id": "https://d-nb.info/standards/vocab/gnd/geographic-area-code#XA",
+      "label": "Europa"
+     }
+    ],
+    "type": [
+     "SubjectHeading",
+     "AuthorityResource",
+     "EthnographicName"
+    ]
+   },
+   {
+    "gndIdentifier": "1198147326",
+    "preferredName": "Krimgoten",
+    "definition": [
+     "Als Krimgoten werden jene Germanen-Stämme bezeichnet, die auf der Krim (Taurien) und an der Küste des Schwarzen Meeres ö. der Straße von Kerč ansässig blieben, als die Hauptmasse der Goten unter hunnischer Herrschaft nach Westen abwanderte."
+    ],
+    "geographicAreaCode": [
+     {
+      "id": "https://d-nb.info/standards/vocab/gnd/geographic-area-code#XA-UA",
+      "label": "Ukraine"
+     }
+    ],
+    "type": [
+     "EthnographicName",
+     "AuthorityResource",
+     "SubjectHeading"
+    ]
+   }
+  ]
+ },
+ "caesar": {
+  "totalItems": 15,
+  "member": [
+   {
+    "gndIdentifier": "118518275",
+    "preferredName": "Caesar, Gaius Iulius",
+    "variantName": [
+     "Pseudo-César",
+     "Cesar, Jules",
+     "Cesare, C. G.",
+     "Cesare, Caiu I.",
+     "Cesar",
+     "Caesar, Historicus"
+    ],
+    "dateOfBirth": [
+     "-0100"
+    ],
+    "dateOfDeath": [
+     "-0044"
+    ],
+    "professionOrOccupation": [
+     {
+      "id": "https://d-nb.info/gnd/4238876-4",
+      "label": "Feldherr"
+     },
+     {
+      "id": "https://d-nb.info/gnd/4025098-2",
+      "label": "Historiker"
+     },
+     {
+      "id": "https://d-nb.info/gnd/4053309-8",
+      "label": "Schriftsteller"
+     },
+     {
+      "id": "https://d-nb.info/gnd/4046517-2",
+      "label": "Politiker"
+     }
+    ],
+    "geographicAreaCode": [
+     {
+      "id": "https://d-nb.info/standards/vocab/gnd/geographic-area-code#XT",
+      "label": "Römisches Reich"
+     }
+    ],
+    "type": [
+     "AuthorityResource",
+     "DifferentiatedPerson",
+     "Person"
+    ]
+   },
+   {
+    "gndIdentifier": "10238357X",
+    "preferredName": "Caesar Strabo, Gaius Iulius",
+    "variantName": [
+     "Iulius Caesar Strabo, Gaius",
+     "Caesar Strabo Vopiscus, Gaius Iulius",
+     "Strabo, Gaius Iulius Caesar",
+     "Julius Caesar Strabo, Gajus",
+     "Strabo",
+     "Caesar, Strabo"
+    ],
+    "dateOfDeath": [
+     "-0087"
+    ],
+    "biographicalOrHistoricalInformation": [
+     "Röm. Redner"
+    ],
+    "geographicAreaCode": [
+     {
+      "id": "https://d-nb.info/standards/vocab/gnd/geographic-area-code#XT",
+      "label": "Römisches Reich"
+     }
+    ],
+    "type": [
+     "AuthorityResource",
+     "DifferentiatedPerson",
+     "Person"
+    ]
+   },
+   {
+    "gndIdentifier": "118505122",
+    "preferredName": "Augustus, Römisches Reich, Kaiser",
+    "variantName": [
+     "Auguste",
+     "Augustus, Caesar Octavianus",
+     "Octavius Cesar Auguste",
+     "Augusto, Caio Giulio Cesare Ottaviano",
+     "Gaius Octavius",
+     "Augustus"
+    ],
+    "dateOfBirth": [
+     "-0063"
+    ],
+    "dateOfDeath": [
+     "0014"
+    ],
+    "biographicalOrHistoricalInformation": [
+     "Röm. Kaiser seit 27 v. Chr."
+    ],
+    "professionOrOccupation": [
+     {
+      "id": "https://d-nb.info/gnd/4435136-7",
+      "label": "Imperator"
+     }
+    ],
+    "geographicAreaCode": [
+     {
+      "id": "https://d-nb.info/standards/vocab/gnd/geographic-area-code#XT",
+      "label": "Römisches Reich"
+     }
+    ],
+    "type": [
+     "RoyalOrMemberOfARoyalHouse",
+     "AuthorityResource",
+     "Person"
+    ]
+   },
+   {
+    "gndIdentifier": "118538748",
+    "preferredName": "Germanicus, Caesar",
+    "variantName": [
+     "Germanicus, Julius C.",
+     "Germanicus, Gajus Julius Caesar, Feldherr, Römisches Reich",
+     "Germanicus Julius Caesar, Military leader, Roman Empire",
+     "Caesar Germanicus",
+     "Germanicus, Caesar",
+     "Germanicus Julius Caesar, Feldherr, Römisches Reich"
+    ],
+    "dateOfBirth": [
+     "-0015"
+    ],
+    "dateOfDeath": [
+     "0019"
+    ],
+    "biographicalOrHistoricalInformation": [
+     "Röm. Feldherr u. Schriftsteller"
+    ],
+    "professionOrOccupation": [
+     {
+      "id": "https://d-nb.info/gnd/4238876-4",
+      "label": "Feldherr"
+     }
+    ],
+    "geographicAreaCode": [
+     {
+      "id": "https://d-nb.info/standards/vocab/gnd/geographic-area-code#XT",
+      "label": "Römisches Reich"
+     }
+    ],
+    "type": [
+     "DifferentiatedPerson",
+     "AuthorityResource",
+     "Person"
+    ]
+   },
+   {
+    "gndIdentifier": "118869965",
+    "preferredName": "Caesar, Gaius Iulius, 20 v. Chr.-4",
+    "variantName": [
+     "Iulius Caesar, Gaius, 20 v. Chr.-4",
+     "Caesar, Gajus Julius, 20 v. Chr.-4"
+    ],
+    "dateOfBirth": [
+     "-0020"
+    ],
+    "dateOfDeath": [
+     "-0005"
+    ],
+    "biographicalOrHistoricalInformation": [
+     "Adoptivsohn von Kaiser Augustus"
+    ],
+    "geographicAreaCode": [
+     {
+      "id": "https://d-nb.info/standards/vocab/gnd/geographic-area-code#XT",
+      "label": "Römisches Reich"
+     }
+    ],
+    "type": [
+     "Person",
+     "AuthorityResource",
+     "DifferentiatedPerson"
+    ]
+   }
+  ]
+ }
+}

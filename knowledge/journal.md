@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/journal
 status: active
 created: 2026-02-05
-updated: 2026-12-21
+updated: 2026-12-23
 language: en
 topics: ["[[Decision Log]]", "[[Promptotyping]]"]
 related: [project, specification, architecture, data, design, testing, derivation, plan]
@@ -24,45 +24,270 @@ The entries record the triggers, decisions and reasons that explain teiCrafter's
 
 ## Open
 
-Nothing open.
+- The hand-in stays unconnected until these findings of an independent reading (2026-12-22, agent) are corrected, each with a test that fails first:
+  - GitLab answers an unknown commit with an empty list according to its source, while `gitlab.js` and the stand-in in `test/unit/git-servers.mjs` expect 404. An overwritten state is then taken for sound and work is lost without a message. An empty answer to `back` can never be right, since it includes its starting commit, so it has to count as a failure.
+  - After a lost answer, a new word that received another identifier can leave its author at a stop without a choice when somebody else changed that word meanwhile (`handin.js`, `combine(then, mine, from)`).
+  - After the history of the branch was rewritten, hand-ins are blocked or ask for one decision per old commit, also when no draft was open.
+  - Two additions beside each other can be swallowed by one replacement of the other person in text without word identifiers (`merge.js`, the comparison of places next to each other).
+  - A repair can take back the whole hand-in of a person and tells nobody. Its commit message names the person who triggered it, and a stop from a repair does not say that it is one.
+  - Somebody without changes of their own cannot let a damaged state go, although the message sends people to exactly that person.
+  - Several planted faults survive the tests, first of all `pathsOf` without the further files of a person.
+- Modules for several persons (`merge.js`, `handin.js` and the three stores). The faults two independent readings showed are fixed as far as the entries below say. These points remain.
+  - A paragraph both persons moved to the same place stops as damaged. Nothing is lost, but nobody can decide it in the editor. A test marked as to do in `test/unit/merge.test.mjs` shows it.
+  - A word moved and changed in one draft gets a new identifier, because it looks like a new word under the identifier of a removed one. Its letters stay. An open note on it is reported as without a place and keeps the old identifier.
+  - The interface has to offer the decision that lets an overwritten state go ([working together](architecture.md#working-together)). The present message only names the commit.
+  - The stores for GitLab and GitHub have not been tried on a real server, which also concerns reading the history. For going back from a commit the documentation leaves two points open ([data](data.md#documentation-of-the-servers)).
+  - A computer that falls asleep in the moment a file of the folder store is replaced can put an older text into the working file. The history keeps both states ([working together](architecture.md#working-together)).
+  - `gitlab.js` sends the commit it expects only when the server names it in `x-gitlab-last-commit-id`. Without that header a file goes out uncompared and without a message.
+- Received 2026-12-22. Source: the modules for several persons. Target: [fixed decisions](project.md#fixed-decisions). Context: the operator has not yet confirmed that a draft with document text may stand in the storage of the browser and the access to a server in the session storage. The interface uses neither before that.
+- Received 2026-12-21. Source: local review of the public example. Target: [layout](design.md). Context: the poem has no page images. The empty viewer takes half the desktop workspace and offers a manual image address. Review whether to start collapsed while keeping that action available. A document with page images needs a separate check.
+- Received 2026-12-21. Source: a local edition trial. Target: [view and selection behaviour](specification.md). Context: check image alignment across resize and a return to the same occurrence with a combined register and companion facsimile. Scrolling away from the caret must remain possible.
+- Received 2026-12-21. Source: the same trial and operator review. Target: [diagnostics and preferences](design.md). Context: the list of findings is cut after a fixed number in the order it receives them, so keep origin (well-formedness, schema, edition rules) and severity visible before the cut, and give findings in companions a jump. Personal display choices must leave shared action definitions and validation unchanged. Review the split with another edition before adding a setting. Settled since: findings the document brought with it are folded apart with their number, the total is shown, and faults known at opening are read from the opened text (TC-SAV-04).
+- Where the browser refuses to write into the file, the save says that the text is kept and offers no other place and no download. No text is lost, but the person has no way out while the refusal lasts (`save.notAllowed` in `files.js`, seen in a trial of the published version on 2026-12-23 and read in this state). An offer to save elsewhere belongs into that message.
 
 ## Entries
 
-Entries older than the five newest substantive entries are condensed below into phase summaries. Full texts of entries up to 2026-12-15 stand in the [journal archive](https://github.com/DigitalHumanitiesCraft/teiCrafter/blob/73332944b5f3c9667bf0bb8184d2cc16572ac273/knowledge/journal-archive.md) at commit `7333294`.
+Entries up to 2026-12-21 are condensed into phase summaries. Those of 2026-12-22 stand in full except the one on pattern checks, because they hold the reasons, rejected alternatives and measurements of the abilities added that day. The full texts of the entries of 2026-12-17 to 2026-12-21, except three corrections of 2026-12-21 that stand here only in condensed form, are in this file at commit `2a7bdc0`. Full texts of entries up to 2026-12-15 stand in the [journal archive](https://github.com/DigitalHumanitiesCraft/teiCrafter/blob/73332944b5f3c9667bf0bb8184d2cc16572ac273/knowledge/journal-archive.md) at commit `7333294`.
 
-### 2026-12-21 | Built | Saved files in the SZD comparison
+### 2026-12-23 | Corrected | The question at a first save proposed the file it warned of
 
-The [Chromium comparison](testing.md#predecessor-comparison) found the change in the wording of the pseudonymous role introduced by `a15088f` and adopted in SZD by `992f9d2`. With that exact translation accounted for, the saved files agreed after each scripted edit for LF and CRLF. The comparison uses a simulated file handle on a derived test document.
+A reading of the corrected first save found that the dialog could propose the very file the question warned of. Whoever had already saved a second version under the proposed name was offered that name again. The browser now keeps the names of all files saved from a text, and the proposal passes over them. The same reading found questions without a reason. A version of the site that had taken in the saved state was called older once more changes followed, and a template given twice was said to have been saved already. The kept checksum is now dropped as soon as the site shows the saved state, and a given file counts as an old copy only where it was saved under its own name.
 
-### 2026-12-21 | Corrected | Repeated core updates
+Rejected was giving up the entry for given files altogether. An old copy from the downloads folder that replaces the edited file of the same name is the case it exists for, and with the name as a condition the template asks nothing. An old copy under another name is therefore not recognised.
 
-An edition may already hold the requested core. Repeating an update used to rewrite every file in that case. The updater now checks the actual contents and the manifest before skipping the copy. A matching version number alone cannot establish equality because several development states may share it.
+The question for a data file told the person to give another name, although the edition reads such a file under one name only. It now asks for another folder. A refused write said that the chosen file had been emptied, which is wrong for a file that did not exist. The editor cannot tell the two apart, so the sentence is conditional. Without browser storage a given file was said to come back older with a reload, which shows the start page.
 
-The first [predecessor comparison](testing.md#predecessor-comparison) matched the selected XML operations against the pinned SZD revision with both line endings. The full comparison of editor actions and saved files remains open.
+The test of the drafts started a new browser on the profile of a crashed one while its processes could still hold files. It now waits for their end. That this caused the failures seen under load is presumed.
 
-### 2026-12-18 | Built | Large-document incremental architecture, parse flags and text-view parity for 0.5.0-dev
+Evidence: `test/browser/first-save.test.mjs` and `test/browser/attached.test.mjs`, each new case seen failing without the correction.
 
-Working on multi-megabyte word-level TEI editions exposed whole-document string copies and rescans on every keystroke, scroll and caret move, parser depth and `xml:id` limits in libxml2, hardcoded `body` and `pb` lookups, and word-model, text-view and accessibility gaps.
+### 2026-12-23 | Corrected | A missing register file looked like a search without a hit
 
-To preserve a single shared editor state and undo history without splitting large documents, `0.5.0-dev` on `main` moved hot paths to edit-bounded or windowed work. The text view updates incrementally from scan checkpoints with per-layout caching and overlapped pre-scanning, check workers maintain a persistent document copy updated by incremental deltas while running conflict, single-pass reference (`readPointers`) and acceptance-scope checks off the main thread, page breaks track incrementally for logarithmic lookups using configured root and page-break elements, XML attribute folding, stand-off apparatus caches and TEI facsimile dirty tracking probe bounded local windows with fallbacks for multi-kilobyte tags (sharing `openTagAt` and `startsTagName` in `lib/xmlscan.js`), word-model and toolbar field helpers read bounded local windows, and dirty, acceptance and check-currency comparisons share a WeakMap-memoized `sameDoc` wrapper over CodeMirror `Text.eq()`. Well-formedness, RELAX NG validation and Schematron evaluation share libxml2 parse flags (`XML_PARSE_NONET | XML_PARSE_HUGE | XML_PARSE_BIG_LINES | XML_PARSE_SKIP_IDS`) that lift depth and size limits, keep line numbers past 65,535, and defer duplicate `xml:id` findings to schema validation. Word-model and text-view parity added unit-by-unit deletion preserving intervening comments, line breaks and trailing spaces before comments, nested word elements and indented `<choice>`/`<supplied>` whitespace inside words, punctuation protection against typing, pair-form empty `<lb></lb>` line-end handling, backward pointer drag snapping, word-model handling for `Mod-Backspace`, `Mod-Delete`, `Tab` and `Shift-Tab`, caret resting before the first word on leading dividers or `Ctrl+Home`, `Replace All` skipping hidden markup inside the shown root, a keyboard-focusable inactive word field with tooltip and two-step `Escape`, 24 by 24 CSS pixel line and divider targets with 4.5:1 muted contrast, plain-language refusal messages and throttled standing refusals that survive clean background checks.
+A reader who followed the guide of an edition searched an entry while the register file was missing and read that there was no hit, although the text already linked the name. The link dialog and the panel now name the file. The panel still lists the references of the document. In the same trial the reference to a long comment squeezed the word, its reading and the proposal to a few pixels, because all parts of the line shrank alike. The references to the mark and the comment now take only the room the others leave. A first form let them shrink a thousand times as fast. The word then still lost a part of a pixel, which the browser answers with an ellipsis, and the rounded widths of the test hid it. Rejected was a fixed smallest width for the word, because a short word would then leave a gap.
 
-Evidence: unit, edition, fidelity and Chromium browser suites on `main`, three independent read-only diff reviews with every blocker and warning resolved and regression-tested, and full latency-gate and acceptance verification on multi-megabyte companion word-level editions.
+Evidence: `test/browser/register.test.mjs` and `test/browser/word-proposal.test.mjs`, each seen failing without the correction.
 
-### 2026-12-18 | Built | 0.5.0-dev core extensions for words, registers, folds, goto and front/back
+### 2026-12-23 | Corrected | A first save could replace a newer file, and what a program needs to keep every draft
 
-Moving an edition onto the core exposed gaps in word-level editing, register maintenance, attribute folding, passage navigation and structural text sections, which were resolved as general core extensions.
+A document without a place on the disk compared nothing at its first save. Whoever dropped a file, pulled a newer copy of it meanwhile and chose that file in the dialog replaced the newer text without a question. The browser asks only whether a file of that name shall be replaced, which says nothing about its content. A first correction compared the chosen file after the dialog. It passed its tests and would have done nothing in a browser, because `showSaveFilePicker` empties the chosen file before it returns the handle, which the stub of the tests did not do. The question now comes before the dialog and looks at the source of the text. A file given without a handle can no longer be read once it has changed on the disk, and a document of the site is fetched again. The stub now empties the file as a browser does. A further reading found the question missing for the image descriptions of the site, which the editor holds as a file of its own making, and for a site that took longer than three seconds. Both ask now. A trial of the published version showed one more way. After a first save the address still named the document of the site, a reload brought its old text back without a word, and the next save replaced the saved file. The browser now remembers the name and a checksum of what it saved, so the editor says that the site is behind and asks. An independent reading found three ways left. A second window read the note only when it opened, an old copy given again had no address to be known by, and the save as new file after a conflict proposed the name of the changed file. The note is now read again at the save, a given file is known by a checksum of its content, and the proposed name is another one.
 
-Core version `0.5.0-dev` was opened on branch `feat/core-0.5-extensions` with declarative slot extensions for bare in-word line breaks (`words.breakInside: true`), attributes reset on split and combined on join (`words.splitReset`), a single-attribute toolbar word editor (`words.field`), optional case-insensitive register kind matching (`kinds.caseInsensitive`) and source-line fallback for unidentified passages (`goTo.includeUnidentified`). In addition, local writable JSON registers now support inline entry renaming while preserving all other bytes, XML attribute folding unfolds covering stand-off apparatus anchors around the caret (closing that TC-EDT-18 deviation), and `textView.root: "text"` renders and edits `front`, `body` and `back` as structural sections while keeping `"body"` as the default root (TC-EDT-10). Keeping each addition declarative and opt-in preserves backwards compatibility for existing editions and keeps project conventions out of the core.
+A program that keeps drafts met six places where the core gave it too little. It learned the state of a file from its last look and not from the bytes that were opened. What was typed while a document was read reached no draft. A change of a register entry altered the files of drafts it knew nothing of. A note that became a comment stayed open after a restart. A second click on leaving a note open stored it twice. Saving a document of its folder under a new name gave the browser an object it did not know. The slot now hands over the files as read, asks again where the person worked on, announces a change of the register and takes the notes that became comments.
 
-Evidence: unit tests added and extended on branch `feat/core-0.5-extensions` covering word editing, toolbar word attributes, register renaming and case-insensitive kinds, apparatus anchor unfolding, unidentified passage navigation, companions and `front`/`body`/`back` sections.
+Readers with a fresh context then found the fault of that first correction and five more places. A field of an image description still being typed in stood in no draft. A changed note could be stored twice after a second click. A dropped file replaced what was typed while it was read, in the text or in a comment. A document saved as a new file of the same name still counted as the one of the folder. Each has a test that fails without its correction.
 
-### 2026-12-17 | Built | UI polish, Promptotyping framing and review hardening for 0.4.1-dev
+Evidence: `test/browser/first-save.test.mjs` and `test/browser/folder-program.test.mjs`.
 
-A live browser review of the public start page and the SZD demo surfaced four UI friction points (blank dark screen on boot, silent cancel on the AI proposals picker, tooltip overlap over the document title button, and a stale `?doc=` parameter after opening local files or creating new documents) plus minor label punctuation drift.
+### 2026-12-23 | Built | A folder given by the program around the editor
 
-Core version `0.4.1-dev` was opened on branch `fix/ui-and-save-polish` with an accessible initial loading state, explicit picker cancellation feedback and ellipsis on the proposals button, header-aware tooltip positioning, guarded URL cleanup, and consistent DE/EN label punctuation. The README, guide and start page now explicitly frame teiCrafter as an unchanged core paired with a Promptotyping knowledge skeleton and declarative edition contract, with the starter prompt enforcing the core boundary.
+An edition starts the editor from a program on the own computer that already knows where the documents lie. Its users should not choose a folder, and unfinished work should survive a crash. The slot `folder.open` takes the folder from a function and hands that function what only the interface knows (`folderwork.js`). Rejected were a second save path in the program, because comparison, order and read-back would exist twice, and a draft kept by the core, because where document text may lie differs from edition to edition.
 
-Evidence: `npm run check` (unit, browser and fidelity suites), `npm run edition`, regression tests for labels, prompt sync and UI polish, and an independent read-only diff review whose two guard fixes were applied before finalizing the branch.
+A comment being written stood in no state of the editor, so no program could have kept it. The field now hands it over and takes it back at its words. Where the words are gone it says so and the program keeps the text.
+
+A stopped program looked to the save like a deleted file, and the question offered to overwrite it. An error that names the place as unreachable now stops the save.
+
+A reader with a fresh context looked for ways on which work is lost, and the trial of a program that keeps drafts found one more. A note left open closed its form before the folder held it, so a write that failed left the text in memory alone. The form now waits for the write. The attached file was read twice when the program and its sheet asked for it at the same moment, and the later reading replaced the draft the program had just set back. Readings now follow each other, and a file with work that came in meanwhile is not replaced.
+
+### 2026-12-23 | Built | Outlines only for the place in the text
+
+On a richly illuminated page the outlines of all regions covered the picture that people wanted to see. `facsimileZones.placeOnly` shows the outline of the line in the text and of a chosen region, and another one under the pointer. All outlines stay one choice away in the image menu, because looking for an undescribed region needs them. The slot sets only the first view, so an edition without it looks as before.
+
+### 2026-12-22 | Corrected | What was kept over an edit although it no longer held
+
+A reader with a fresh context examined the changes that spare a keystroke the reading of the document. Two of the kept answers were wrong. An empty comment, given while the text could not be read, was remembered as the comment of the word, and a finding kept the line of its entry in its wording. The first is no longer remembered. The second keeps the place of the entry and is worded for its present line. Reading the document again at each line break was rejected, because the place already follows every edit.
+
+The copy of the document in the worker of the comments had no test of its course, since the steps stood in the field that draws the list. They moved to `docsync.js`, and the cross-file findings to `crossfiles.js`, so that both can be driven without a page. A first reading that failed is now repeated on the opened text, because reading the edited one would hide the changes a review waits for.
+
+The attached file chosen with another file was always set aside. It is the document again where the others are only files it names itself or the side file. Which of the two copies of an attached file stays is now decided where the document opens, so the reason stands in its notice and not in a sheet that may be closed. A test showed that the file was also taken when a running save had refused the document.
+
+A second reading of this correction found that it had brought a fault of its own. The copy in the worker was emptied at the first reading of a new document and no longer at its opening, so unsent edits of the document before were joined with those of the new one, and each letter ended in an error message. It is emptied at the opening again.
+
+### 2026-12-22 | Compacted | Knowledge base compared with the code
+
+The documents had kept statements the code had overtaken. An agent compared them with the code in the kind "against the project" and corrected them in place. Among the corrections are the slot `readingVersion` missing from the edition contract, functions of `createKey` that do not exist, the claim that browser storage holds only preferences and the code, the list `passages` of the work file that no document described, and known deviations that later work had closed. The rules for stand-ins and for waiting in browser checks entered [testing](testing.md#stand-ins-for-a-server).
+
+A second agent with a fresh context read the result and found statements that were incomplete or went too far. They were checked at the source and corrected, among them the list of what the browser stores, the origin of the requirements of 2026-12-22 and the reason why handing in is not connected.
+
+Nothing was grounded against outside sources, and no browser suite was run for it.
+
+### 2026-12-22 | Corrected | Lines of findings behind line 65,535
+
+In a long book a click on a finding of the project rules led to a wrong place, because libxml2 has 16 bits for the line of a node. Reproduction showed the same for the schema, partly hidden, since its messages take the line of a neighbouring text node and are right where the faulty element holds text. Well-formedness was not affected, because the parser counts its lines itself.
+
+The parse option for large line numbers was already set and helps text nodes only. The neighbours libxml2 reads were rejected as a source, because an empty element then gets the line of the element after it. The order of the markup gives the place exactly, and a comparison of the kind of each node guards it. The scanner of the editor was not used for this pass, since it reads every name and value and took longer on a document of the size in question.
+
+### 2026-12-22 | Built | Early verdict of the check and four keys for a handbook
+
+An edition with very large documents missed its limit for the switch to the text view right after a keystroke. A profile showed that the switch waited for the whole answer of the check worker, most of which was the reading of the references, their transfer and the list drawn from them. The switch needs only the verdict on well-formedness, so the worker sends that first. In documents with open spots the text view was also built anew after each edit. It now follows an edit that lies away from the spots. A second worker for the references was rejected, because it would hold a further copy of the text.
+
+An edition may also ask for one sign in each mark, for causes outside a list, for anchors outside certain elements and for a second language that may follow later. `holds`, `open`, `outside` and `wanted` state these as general keys. An entry without a wanted text is an open place and no error, since it can be saved. The document list does not count such entries, because it reads the texts without their companions.
+
+### 2026-12-22 | Corrected | Known faults of an audit
+
+An audit of the editor against the needs of an edition with several files listed faults a person met without a word from the editor. Each was reproduced by a failing test before its correction, and those already gone kept the test that proves it.
+
+Faults between the files had been counted as places of open work, so a document that came with one could never be accepted. They are now counted apart. A fault present when the files were opened is named in a question before the acceptance and recorded in its note, and a fault that came since then still withholds it. Letting the known ones pass without the question was rejected, because an acceptance would then hide them.
+
+A deletion of a word that a passage of another file refers to goes through with a note, because the person may be about to correct both files. A join is refused in that case, since it would drop the identifier while the word remains.
+
+White space parts the references of an attribute in TEI. Whether a register holds identifiers with spaces is therefore said by the edition in `registers.*.spacedIds`, and guessing it from the entries was rejected because one entry would change how every attribute is read.
+
+A merged text can still count as accepted although one copy was edited without acceptance. The acceptance records no checksum, so the case is described by a pending test and left to the check record under construction.
+
+A review of these corrections showed that known and new faults were told apart by the moment a check answered and by the wording of a whole finding. Damaged files, early typing, a new file name or a repair of one of two targets therefore changed the verdict. One module now reads what was there from the opened texts and knows each missing target by itself. For files that open damaged the first readable state counts, because nobody can tell the origin of a fault behind the damage, and the message says so. Withholding the acceptance there was rejected, since the person could not clear old faults they did not cause.
+
+The review also found that the next check wiped the notes on words. They now stand until the person edits elsewhere or closes them.
+
+### 2026-12-22 | Corrected | An overwritten hand-in is repaired whoever comes next
+
+A second independent reading showed that the repair of an overwritten commit depended on who came next. Who had fetched the state after it never looked at it, and who worked on other files repaired only those and marked the whole commit as repaired. In both cases later hand-ins reported success while work was missing.
+
+Every hand-in now names its files and looks back to the newest hand-in that is known to be sound. A repair limited to some files, with a record of which, was rejected because the rest would wait for a person with the right document. Since the search no longer ends at the fetched state, a damage nobody can repair would block everybody for good, so a person can let it go by a decision.
+
+The merge now counts what both moved or added at one place once where one of them also removed its neighbour. Two different changes of the passage of a note stop, also where each side changed another end, because the ends together could run backwards. Text typed during a hand-in no longer takes over the identifier the hand-in gave to something else. A planted fault in each of the safeguards the reading named showed which of them no test protected. They have tests now, and one check of the folder store was removed because the following step makes the same check.
+
+### 2026-12-22 | Corrected | Whether a hand-in arrived is read from the history
+
+An independent reading showed by script where the modules for several persons lost work or reported a success that was none. Most faults got a test that was seen to fail before. For the bounded number of attempts, for the broken connection at GitHub and for the draft in the browser no failure on the old code was seen.
+
+Most of them came from one assumption, that the answer of the server says what happened. A broken connection leaves that open, and comparing texts cannot tell an own change that arrived and was corrected since from one that never arrived. Every commit therefore names its draft and the commit it was made for. Keeping such a record in the browser was rejected, because the next person has to see the damage as well.
+
+The merge now stops where both persons put something different at one place. This asks more often, and nothing in the texts says which comes first or whether both are meant.
+
+### 2026-12-22 | Built | Modules for several persons on one document
+
+An edition team needs to work on one document at the same time without a server of its own. The core gained the merge, the work file, three stores, the draft and handing in as modules without a connection to the interface (TC-COL-01 to TC-COL-05).
+
+A section another person has taken over first stopped a hand-in. It now gives a notice, because nothing is locked and changes of different words do not harm each other. A decision for one version first counted for the place alone, and the simulation showed that it could override a version nobody had seen, so it now names both versions. The rule that browser storage holds no document text was changed for the draft ([trust boundaries](architecture.md#trust-boundaries)).
+
+The documentation of GitLab does not say what happens when a file changed since it was read. The source shows a refusal, but silence for an unknown commit, so the store reads the branch again before it answers.
+
+### 2026-12-22 | Built | Descriptions of image regions beside the text
+
+An edition holds the descriptions of its page images in one TEI file for all its documents, whose entries point into the facsimiles and the texts. No document includes that file, so the companions did not fit.
+
+The slot `attached` opens it beside whichever document is open. Its text lies in the editor state, because an undo has to follow the order of the work across text and description. Its record on the disk lies with the data files, because it outlives the document. A save therefore writes it alone where only it changed, instead of adding a working state to a text nobody edited. A second editor page for the descriptions was rejected, since linking needs the words and the image at once.
+
+An independent review before the hand-over found edits that could be lost after a save under another name, a folder opened later that was ignored, and an undo that reached into a replaced text. Each was reproduced or read in the code, corrected and, where it concerns a write, covered by a test.
+
+The fields, their lists and the template of an entry belong to the edition. An element with markup inside is shown and not edited, because a plain text field would drop the markup.
+
+The sheet first took a column of its own beside both panes. With the bars of one row this squeezed the text, whose bar broke into two rows. It now shares the pane of the image. Offering it as a further content of that pane was rejected, since it would hide the image in which a region is chosen. Opening the file as a document while its copy beside the text holds unsaved work is refused, because either copy would overwrite the other. Bringing the two together was rejected as more than the rare case is worth.
+
+### 2026-12-22 | Built | Signs, new texts, exchanged words and numerals
+
+Editors of a word-level edition could not enter signs no key has, nor a punctuation mark that stands in an element of its own. The examined corpus showed that the sign and its place decide the form in nearly every case, and that few signs have several. Typing therefore writes the form where one is marked as typed, and asks otherwise. A second key for supplied signs was rejected because it adds a step to the most frequent edit, and writing every typed sign as supplied because it would turn signs of the source into those of the editors without a word.
+
+An independent review reported deletions that took more than the sign: attributes of a person, the space between two words, and the wrong half of nested exchanges. Each was reproduced by a test. A deletion now needs every element of the form with exactly its attributes, and an exchange is recognised by the words it repeats. A second sign set at the edge of a first one used to enter its elements where no word model parted them, and now always stands outside them.
+
+Line breaks written in the text view had no identifier, and a consumer that looks them up by one can lose text there. The new key `words.newBreakId` is separate from `words.newId`, because an edition may number words within a line and line breaks through the whole document.
+
+The button of the palette stands at the end of the line about the word, because a person types there and the bar has no room for one more control with the menu of files at 1280 pixels. A row in the menu View was rejected, since it would put two presses before every sign.
+
+The kind of a text region needed no new slot, because an entry of the action registry with an attribute list already sets and changes it (TC-EDT-13).
+
+### 2026-12-22 | Built | Comments beside the text, with open notes
+
+Editors write comments while they read, look up words and return days later. The dialog covered the text, demanded a finished comment and showed only what lay at the caret.
+
+The field in the right pane replaces it (TC-EDT-25). An unfinished comment is kept in the work file beside the document, because an empty entry with anchors would have to pass every check and could be published. On disk a note stays open until the document with its comment was saved. The other order would lose the comment when a window closes between the two files. Where two people changed the same note, both versions are kept, since a program cannot tell which of two sentences is meant.
+
+The words a comment was written for are recorded in the work file, as the entry itself has no place for them. The list is read in a worker of its own, because reading it in a large book takes long enough to be felt while typing. A dialog kept for narrow windows was rejected in favour of the same field below the text.
+
+A fresh reader of the change found sequences in which a rewritten note was settled or overwritten once the window had read the file in between. A finished note therefore carries the version it was made from, and only that version is settled.
+
+Evidence: the suites named under TC-EDT-25, and a trial on books outside this repository, in which a note left open, finished after reopening and saved gave the same bytes as a comment written directly, apart from the random part of the identifiers.
+
+### 2026-12-22 | Built | One row of controls per pane
+
+The bars had grown by one control per ability, and on a laptop they took so much height that few lines of a manuscript stayed in view. An edition could change this only with a script of its own. Test persons lost their place when the list of old findings unfolded after an edit, and hit entries of an action menu that had outlived its selection.
+
+The core now sorts the controls itself. What is pressed while reading and correcting stays in the bars, and everything else stands in a menu of the bar it belongs to. Naming the word at the caret moved from the toolbar to a line below the text, near the eye. Two settings cover what an edition needed a script for, `textView.first` and `readingVersion`.
+
+A sidebar for the tools was rejected because it takes width from both text and image, and a bar that hides itself because controls would change their place while a person reaches for them. The changes became a menu instead of a dialog because looking at them interrupts nothing.
+
+### 2026-12-22 | Built | Search and register changes across a folder
+
+A search ended at the open document, and a register entry with a wrong identifier could be corrected only by hand in every document. Both now work on all documents of an opened folder (TC-EDT-21, TC-REG-07).
+
+The search reads the documents in a worker of its own and compares each distinct spelling once, which made an index on disk or a library unnecessary. The changes of an entry stand behind the list of its places, so nobody changes an entry without having seen what it concerns.
+
+A change of many files has no undo that would hold, because each document has its own history. It is therefore confirmed by a question, written in one step, and the undo history of the open document begins anew. Keeping the earlier steps was tried and rejected, because undoing one that covers a changed link wrote the new identifier into the running text. A browser cannot write several files as one transaction, so the earlier bytes are written back after a failure and the register comes last. A journal file on disk was rejected, since a repeated change from the old entry reaches the same end. That someone has to know about it was missed at first. The browser therefore keeps a mark with the checksums of the files, which recognises the folder at the next opening without a new file among the data.
+
+The field for comments and the search meet in the right pane as two contents of one switch. Both read the files through the same folder object and the same list, but not in the same worker. The comments need the document together with the file of its entries and its work file, and are read by the module that also writes them, while the search needs the plain text of one file. One reader for both would tie the format of the entries to the search and save little, since each keeps what it has read. The two ways are therefore left apart.
+
+### 2026-12-22 | Built | Paired readings
+
+Editors of a word-level edition need to resolve an abbreviation and to correct an error without typing tags. Both are two readings of one passage in one element, so one key of the action registry (`pair`) serves them, and the existing dialog and card were extended.
+
+In the examined corpus the reading that follows the manuscript kept the first child and the normalised one followed the second after a fixed replacement of letters. `words.normalised` states this rule. The attribute is rewritten only where its value followed from it, because a different value was set by a person. An action on the enclosing element was rejected, since two kinds of pair would then claim the same marks. The insertion of a missing word or sign was left out. It needs a menu at the caret, a place between the words, readings and a new identifier, none of which the pair shares.
+
+### 2026-12-22 | Built | Counted passages
+
+Books that arrive from a transcription hold no verses, and setting them in the XML view needs three edits for each verse. The slot `numbering` (TC-EDT-20) turns this into a click on the first word.
+
+The count leads and the text only helps, because many verses begin without a punctuation sign before them. The program therefore marks likely places on request and sets none. A verse divided or joined against the count gets a number such as `4b` or `4-5`, which keeps identifiers unique without a second attribute. A page break between two verses stays outside both, since it belongs to neither, while at the start of a chapter it goes into the first verse with everything else before the first word. Cutting a mark in two at a boundary was rejected, because the halves would no longer be one name or one comment.
+
+A trial on files outside this repository removed all boundaries and set them again through the module. Every word returned to its passage, and only irregular white space and the side on which some breaks stood came back differently.
+
+### 2026-12-22 | Built | Proposals from earlier links
+
+A test person who linked names needed several commands for each, because the search of the dialog opened with the spelling of the source and found nothing in the register. The dialog now proposes entries from the links that stand already (TC-REG-06).
+
+The order was measured on a large document with several thousand linked places, in reading order with only the earlier links known. The spelling was known in about three quarters of the places. There the first proposal was right in 92.9 per cent, one of the first three in 96.6 per cent, and the right entry was not proposed in 3.4 per cent. Where all other links are known, as in a revision, the entry with the nearest link was right slightly more often than the most frequent one (93.8 against 93.0 per cent), so the nearest comes first.
+
+For the new spellings the search as it was found the entry by the spelling in fewer than one of ten. Comparing with names and linked spellings together, after letters for the same sound are made equal, put the right entry first in 56 per cent and among five in 73 per cent. Without the equal letters the first was right in 48 per cent, and in 40 per cent where moreover only the names of the register were compared. The normalised reading of the words changed the outcome for known spellings by less than one per cent, so it is not used. The entries linked last were right in fewer than one of ten new spellings, so they stand in only where nothing is close, and no key takes them.
+
+An index kept by the main thread alone was rejected, because reading the largest document takes over a third of a second.
+
+### 2026-12-22 | Built | Identifiers of register entries from authorities
+
+The form of a new register entry had fields for identifiers of authorities, but a person had to look them up elsewhere. The search now runs in the form and in the register panel (TC-REG-05).
+
+The core keeps its boundary and names no service. The reading of both answers lies in a file an edition copies, and the core owns the request, its time limit and the plain words for each failure. Building the services into the core was rejected, because a changed answer would then need a new core for every edition.
+
+A plain query of the GND service ranked places and full names better than a query restricted to name fields, so the plain query stayed and its hits are ordered by name afterwards. For peoples the GND offers a type of its own with a short definition, while Wikidata has no such filter and places the hits that are neither person nor place first.
+
+The trial in a headless browser met the bot protection of lobid.org, which a request outside a browser had not shown. The protection was not worked around.
+
+### 2026-12-22 | Built | Proposed value of the word field
+
+A person who corrects a word had to enter its normalised form by hand. The editor now makes a proposal from the letters of `words.normalised`, for changed and new words only (TC-EDT-18). The table was first a key of the field and stood beside the one that paired readings use, and the two were joined, so an edition states its spelling once.
+
+The table is supplied by the edition. Learning it from the open document was measured as the alternative on a large document with recorded values, each part tested with the table learnt on the others. Both were right in the same share of words, because the learnt table came out as the same few replacements each time. A supplied table also works in a new document that has no recorded values, needs no scan of the whole document and does not learn from the errors of the values it proposes. `tools/letter-table.mjs` repeats the measurement and prints the learnt table for an edition to adopt.
+
+Marking in the file which values were proposed was rejected, since the person has confirmed a value by taking it over.
+
+### 2026-12-22 | Corrected | Review of the word and manuscript extensions
+
+An independent review of the extensions for words, zones, page navigation and named findings reported edits that lost letters, white space or readings. Each finding was reproduced by a failing test before its correction.
+
+The join under `words.splitKeep` had judged by the similarity of two readings whether one of them belonged to the whole word, and it invented readings where they were far apart. It now keeps the first reading where the second word has only its own text, and names the result after every join. Recording the origin of a reading in the file was rejected because it would write unrequested data, and keeping it in memory because a file can be saved and reopened between split and join.
+
+The responsiveness check of TC-VAL-04 had measured the longest pause of the page in milliseconds. It exceeded its threshold on a slowed main thread although the pattern ran in the worker. The check now counts the turns of the event loop and the keys that arrive while the pattern runs.
+
+### 2026-12-22 | Corrected | Pattern checks after a timeout
+
+The cases had assumed that the worker names an action before every timeout and gave an addition a fixed delay to finish. The [revised cases](testing.md#pattern-timeouts) distinguish reported and absent progress and exercise an action without a marker separately. The runtime was not changed. The same run exposed an outdated assertion about the public prompt, which the start-page test now compares with the guide as a whole.
+
+The version label alone cannot distinguish development states. Two copies of the core are the same when `git rev-parse HEAD:docs/core` gives the same tree and no local change stands beside it.
+
+### 2026-12-21 | Compacted | Line targets, core updates and the SZD comparison
+
+A line whose pointer names no zone kept the outline of the line before, and an old unit test had expected that. Each line break now ends the target of the line before, also with an empty set, and the reverse way goes to the first text on the line (TC-FAC-04). The tests use a simulated image service and cannot verify the alignment of a scan.
+
+The switch between the files moved to the XML view, and choosing a register occurrence reveals the text on a phone. The public prompt had omitted the separate edition repository, which a test now compares with the guide.
+
+The updater compares contents and manifest before it skips a copy, because several development states share one version number. The [SZD comparison](testing.md#predecessor-comparison) gave equal saved files for each scripted edit with LF and CRLF, apart from the documented translation of the pseudonymous role (`a15088f`, in SZD `992f9d2`). It uses a simulated file handle on a derived test document.
+
+### 2026-12-17 to 2026-12-18 | Compacted | Large documents, first extensions of 0.5.0-dev and the start of the editor
+
+Word-level documents of several megabytes exposed copies and scans of the whole text on every key, scroll and caret move. To keep one editor state and one undo history without splitting such documents, these paths moved to work bounded by the edit or a window, and checks moved off the main thread with a copy of the document kept current by deltas ([editor state](architecture.md#editor-state-and-positions), [workers](architecture.md#workers)). The parse flags of libxml2 were unified, which lifts limits of depth and size and leaves duplicate `xml:id` values to the schema validation. Editing in the text view and its accessibility were brought to the behaviour TC-EDT-18, TC-SEC-02 and TC-NFR-05 describe.
+
+Moving an edition onto the core had shown gaps, which became opt-in keys so that existing editions stay as they are and no convention of a project enters the core: `words.breakInside`, `words.splitReset`, `words.field`, `kinds.caseInsensitive`, `goTo.includeUnidentified`, renaming in a register file and `textView.root: "text"`.
+
+A review of the start page and the demo led to a loading state, a message for a cancelled choice of a proposal file, tooltips that keep off the header and a cleared `?doc=` after a local file. README, guide and start page now present teiCrafter as an unchanged core with a knowledge skeleton and an edition contract.
+
+Evidence: unit, edition, fidelity and Chromium suites on main, independent reviews of the changes with their findings corrected and tested, and measurements on word-level documents outside this repository.
 
 ### 2026-12-17 | Compacted | Knowledge base distilled and remodelled
 

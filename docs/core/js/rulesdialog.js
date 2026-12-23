@@ -16,19 +16,20 @@ import { $ } from "./ui.js";
  *   text: () => { text: string, origin: (line: number) => { file: string, line: number } },
  *   wellFormed: () => Promise<boolean | null>,
  *   jumpTo: (line: number) => void,
+ *   places?: (findings: { line: number, column: number }[]) => Promise<string[]>,
  * }} options `text` gives the text in the editor with its companions in place
  *   and where each of its lines comes from, `wellFormed` checks the text in
- *   the editor and answers whether it is well-formed
+ *   the editor and answers whether it is well-formed, and `places` names the
+ *   place of each finding in the manuscript, "" where only the line of the file does
  */
-export function createRulesDialog({ slot, checker, text, wellFormed, jumpTo }) {
+export function createRulesDialog({ slot, checker, text, wellFormed, jumpTo, places = async () => [] }) {
   const dialog = /** @type {HTMLDialogElement} */ ($("rules-dialog"));
   const phase = /** @type {HTMLSelectElement} */ ($("rules-phase"));
   const summary = $("rules-summary");
   const list = $("rules-results");
   const button = $("rules-button");
   $("rules-title").textContent = slot.label;
-  button.setAttribute("aria-label", slot.label);
-  button.dataset.tip = slot.label;
+  button.querySelector("span").textContent = slot.label;
   phase.replaceChildren(...slot.onRequest.map((p) => Object.assign(document.createElement("option"), { value: p.phase, textContent: p.label })));
   $("rules-phase-row").hidden = slot.onRequest.length < 2;
   button.hidden = false;
@@ -67,8 +68,11 @@ export function createRulesDialog({ slot, checker, text, wellFormed, jumpTo }) {
       summary.textContent = whyUnchecked(t("rules.phase", { rules: slot.label, phase: chosen.label }), answer);
       return;
     }
-    /** @type {import("./schematron.js").Finding[]} */
-    const findings = answer.value.map((f) => locate(f, asked.origin));
+    const located = answer.value.map((f) => locate(f, asked.origin));
+    const named = await places(located.map((f) => ({ line: f.line, column: 0 })));
+    if (mine !== run) return;
+    /** @type {(import("./schematron.js").Finding & { place: string })[]} */
+    const findings = located.map((f, i) => ({ ...f, place: named[i] ?? "" }));
     const count = (/** @type {string} */ severity) => findings.filter((f) => f.severity === severity).reduce((sum, f) => sum + (f.more ?? 1), 0);
     const errors = count("error");
     const warnings = count("warning");
@@ -81,14 +85,14 @@ export function createRulesDialog({ slot, checker, text, wellFormed, jumpTo }) {
       const what = Object.assign(document.createElement("strong"), { textContent: t(f.severity === "error" ? "rules.errorWord" : "rules.warningWord") });
       row.append(what, " ", Object.assign(document.createElement("code"), { textContent: f.rule }), " ");
       if (f.line) {
-        const jump = Object.assign(document.createElement("button"), { type: "button", className: "link", textContent: t("common.line", { line: f.line }) });
+        const jump = Object.assign(document.createElement("button"), { type: "button", className: "link", textContent: f.place || t("common.line", { line: f.line }) });
         jump.addEventListener("click", () => {
           dialog.close();
           jumpTo(f.line);
         });
         row.append(jump, " ");
       }
-      row.append(f.message);
+      row.append(f.message, f.place ? ` ${t("common.sourceLine", { line: f.line })}` : "");
       list.append(row);
     }
   }

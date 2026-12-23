@@ -10,16 +10,19 @@
 // Free of the DOM, so the unit tests run it as the page does.
 
 import { decodeValue, escapeAttribute } from "./lib/escape.js";
+import { spellLetters } from "./lib/letters.js";
 import { readTag, referenceEnd, scan } from "./lib/xmlscan.js";
 import { t } from "./labels.js";
 
 /**
  * @typedef {{
- *   element: string, punctuation?: string, readings?: string[], splitReset?: string[], firstChild?: string[],
+ *   element: string, punctuation?: string, readings?: string[], splitReset?: string[], splitKeep?: string[], firstChild?: string[],
  *   keep?: string[], join?: boolean,
  *   newId?: (context: { id: string, lineBreak: Record<string, string> | null, ids: string[], text: string, reserved: Reserved | null }) => string | null | false,
+ *   newBreakId?: WordsConfig["newId"],
  *   breakInside?: boolean | { attribute: string, value: string },
  *   field?: { attribute: string, label: string },
+ *   normalised?: { attribute: string, letters?: Record<string, string>, except?: string[] },
  *   reserved?: { file: string, path: string[] },
  * }} WordsConfig the slot words of the edition
  * @typedef {Readonly<Record<string, number | readonly number[]>>} Reserved
@@ -31,10 +34,12 @@ import { t } from "./labels.js";
  *   a word or a punctuation mark outside a word: the indices of its start and
  *   end token, the ends of its tags and the span of its visible characters
  *   (-1 without any)
- * @typedef {{ lineBreak: string, blocks: string[], root?: string, pageBreak?: string, columnBreak?: string, numbered?: boolean, labels?: Record<string, string>, marks?: Record<string, string> | null }} WordView
- * @typedef {{ text: string, tokens: Token[], match: Int32Array, units: Unit[], config: WordsConfig, lineBreak: string, blocks: string[], root?: string, pageBreak?: string, columnBreak?: string, numbered?: boolean, labels?: Record<string, string>, marks?: Record<string, string> | null }} Model
+ * @typedef {{ lineBreak: string, blocks: string[], root?: string, pageBreak?: string, columnBreak?: string, numbered?: boolean, labels?: Record<string, string>, marks?: Record<string, string> | null, titleOf?: (name: string, attrs: string) => string }} WordView
+ * @typedef {{ text: string, tokens: Token[], match: Int32Array, units: Unit[], config: WordsConfig, lineBreak: string, blocks: string[], root?: string, pageBreak?: string, columnBreak?: string, numbered?: boolean, labels?: Record<string, string>, marks?: Record<string, string> | null, titleOf?: (name: string, attrs: string) => string }} Model
+ *   `titleOf` gives the name the edition's registry has for an element, by the text of its tag after the name
  * @typedef {{ from: number, to: number, insert: string }} Change
- * @typedef {{ changes: Change[], caret?: number } | { refused: string }} Outcome
+ * @typedef {{ changes: Change[], caret?: number, note?: string } | { refused: string }} Outcome
+ *   `note` says what the person cannot see in the text, as a reading that no longer equals it
  * @typedef {{ length: number, sliceString(from: number, to: number): string }} TextLike
  */
 
@@ -101,11 +106,11 @@ const isTag = (tok) => !!tok && (tok.kind === "start" || tok.kind === "end" || t
 /**
  * Resolves an XML element name to a plain-language human label, never raw
  * `<name>` syntax. Uses edition labels, textView marks, structural names,
- * and falls back to the generic mark label.
+ * and falls back to `other`, the generic mark label.
  * @param {Pick<Model, "config" | "lineBreak" | "pageBreak" | "columnBreak" | "labels" | "marks">} view
- * @param {string} name
+ * @param {string} name @param {string} [other]
  */
-export function elementLabel(view, name) {
+export function elementLabel(view, name, other = t("words.labelMark")) {
   if (name === "comment" || name === "pi" || name === "cdata") return t(`textview.quiet.${name}`);
   const explicit = view.labels?.[name] ?? view.marks?.[name];
   if (explicit) return t("common.quoted", { text: explicit });
@@ -114,7 +119,17 @@ export function elementLabel(view, name) {
   if (view.columnBreak && name === view.columnBreak) return t("common.quoted", { text: t("words.labelColumnBreak") });
   if (view.config?.element && name === view.config.element) return t("common.quoted", { text: t("words.labelWord") });
   if (view.config?.punctuation && name === view.config.punctuation) return t("common.quoted", { text: t("words.labelPunctuation") });
-  return t("common.quoted", { text: t("words.labelMark") });
+  return t("common.quoted", { text: other });
+}
+
+/**
+ * A kept element as a refusal names it: by the label of the edition, else by
+ * its element name, since a note or an anchor in a word is no mark.
+ * @param {Model} model @param {string} source the text the token stands in @param {Token} tok a start tag or an empty element
+ */
+function keptLabel(model, source, tok) {
+  const title = model.titleOf?.(tok.name, source.slice(tok.from + 1 + tok.name.length, tok.to - (tok.kind === "empty" ? 2 : 1)));
+  return title ? t("common.quoted", { text: title }) : elementLabel(model, tok.name, tok.name);
 }
 
 /**
@@ -195,7 +210,7 @@ function tagAt(text, at) {
  * @param {string} text @param {number} pos @param {boolean} partial
  * @returns {{ inside: (at: number) => boolean, unsure: number } | null}
  */
-function quietBefore(text, pos, partial) {
+export function quietBefore(text, pos, partial) {
   if (!QUIET_MARKS.some(([open, close]) => text.lastIndexOf(open, pos) >= 0 || (partial && text.lastIndexOf(close, pos) >= 0))) return null;
   /** @type {[number, number][]} */
   const ranges = [];
@@ -265,6 +280,7 @@ export function wordModel(text, tokens, config, view) {
     ...(view.numbered !== undefined ? { numbered: view.numbered } : {}),
     ...(view.labels ? { labels: view.labels } : {}),
     ...(view.marks ? { marks: view.marks } : {}),
+    ...(view.titleOf ? { titleOf: view.titleOf } : {}),
   };
 }
 
@@ -341,7 +357,8 @@ const shiftUnit = (u, base) => ({
  * @returns {Unit | null | typeof MORE}
  */
 function unitAroundIn(text, pos, config, view, partialBack, partialAhead, includeTags = false) {
-  const blocks = view.blocks ?? [];
+  // A block ends the search for a word around it, except one the edition keeps in words, as a note at the start of a word.
+  const blocks = (view.blocks ?? []).filter((name) => !config.keep?.includes(name));
   const root = view.root ?? "body";
   const isTarget = (/** @type {string} */ name) => name === config.element || (!!config.punctuation && name === config.punctuation);
   const quiet = quietBefore(text, pos, partialBack);
@@ -635,8 +652,9 @@ export function lineSpanIn(doc, lbFrom, config, view) {
  * of an element that `firstChild` names only the first child counts, as an
  * abbreviation counts and its expansion does not.
  * @param {string} text @param {Token[]} tokens @param {number} i @param {number} j @param {WordsConfig} config
+ * @param {string} [without] an element whose text the reading leaves out
  */
-export function elementText(text, tokens, i, j, config) {
+export function elementText(text, tokens, i, j, config, without = "") {
   const first = config.firstChild ?? [];
   let all = "";
   let reading = "";
@@ -649,7 +667,7 @@ export function elementText(text, tokens, i, j, config) {
     if (k > i) {
       if (tok.kind === "start" || tok.kind === "empty") {
         const parent = open.at(-1);
-        const isLater = !!parent && first.includes(parent.name) && ++parent.children > 1;
+        const isLater = (!!parent && first.includes(parent.name) && ++parent.children > 1) || tok.name === without;
         if (tok.kind === "start") {
           open.push({ name: tok.name, children: 0, later: isLater });
           if (isLater) later++;
@@ -666,10 +684,106 @@ export function elementText(text, tokens, i, j, config) {
   return { text: all.trim(), reading: reading.trim() };
 }
 
-/** The reading of an element written as a whole in a string, for the state after an edit. @param {string} source @param {WordsConfig} config @param {(text: string) => Token[]} tokensOf */
-function readingOfSource(source, config, tokensOf) {
+/** The reading of an element written as a whole in a string, for the state after an edit. @param {string} source @param {WordsConfig} config @param {(text: string) => Token[]} tokensOf @param {string} [without] as of elementText */
+function readingOfSource(source, config, tokensOf, without) {
   const tokens = tokensOf(source);
-  return tokens.length >= 2 ? elementText(source, tokens, 0, tokens.length - 1, config).reading : null;
+  return tokens.length >= 2 ? elementText(source, tokens, 0, tokens.length - 1, config, without).reading : null;
+}
+
+/**
+ * The second reading of an element written as a whole in a string: of an
+ * element that `firstChild` names the second child counts, or the first where
+ * it stands alone. Without the elements named `without`, since a hyphen at a
+ * line end is a mark of the manuscript that a normalised reading may leave out.
+ * @param {string} source @param {WordsConfig} config @param {(text: string) => Token[]} tokensOf @param {string} [without]
+ */
+export function secondReading(source, config, tokensOf, without = "") {
+  const tokens = tokensOf(source);
+  let k = 0;
+  /** The text of the element whose start tag is token `k`, which ends at its end tag. @returns {string} */
+  const read = () => {
+    const { name } = tokens[k];
+    /** @type {string[]} */
+    const children = [];
+    let out = "";
+    while (k < tokens.length - 1) {
+      out += readable(source.slice(tokens[k].to, tokens[k + 1].from));
+      const tok = tokens[++k];
+      if (tok.kind === "end") break;
+      if (tok.kind === "cdata") out += cdataText(source, tok);
+      if (tok.kind !== "start" && tok.kind !== "empty") continue;
+      const child = tok.kind === "start" ? read() : "";
+      children.push(child);
+      out += child;
+    }
+    if (name === without) return "";
+    return config.firstChild?.includes(name) ? (children[1] ?? children[0] ?? "") : out;
+  };
+  return tokens[0]?.kind === "start" ? read().trim() : "";
+}
+
+/** A text in the normalised spelling of the edition (words.normalised.letters). @param {string} text @param {WordsConfig} config */
+export const normalisedSpelling = (text, config) => spellLetters(text, config.normalised?.letters ?? {});
+
+/**
+ * What the normalised reading of a word becomes when the word changes from
+ * `before` to `after`, each the word element as a whole: a value that follows
+ * from the second reading before takes the one after. Any other was written
+ * by a person and stays, with `expected` naming what would have followed.
+ * null where the word has none or it stays right.
+ * @param {string} before @param {string} after @param {WordsConfig} config @param {(text: string) => Token[]} tokensOf
+ * @returns {{ change: Change, value: string } | { kept: string, expected: string } | null} the change in offsets of `before` and the value it writes
+ */
+export function normalisedChange(before, after, config, tokensOf) {
+  const name = config.normalised?.attribute;
+  const held = name ? attributesAt(before, 0)?.find((a) => a.name === name) : undefined;
+  if (!held) return null;
+  let expected = "";
+  for (const without of config.punctuation ? [config.punctuation, ""] : [""]) {
+    const [was, is] = [before, after].map((x) => normalisedSpelling(secondReading(x, config, tokensOf, without), config));
+    if (held.value === is) return null;
+    if (held.value === was) return { change: { from: held.valueFrom, to: held.valueTo, insert: escapeAttribute(is, held.quote) }, value: is };
+    expected ||= is;
+  }
+  return { kept: held.value, expected };
+}
+
+/** The elements a word never loses, the line break where the edition names none. @param {Pick<Model, "config" | "lineBreak">} model */
+const keptNames = (model) => model.config.keep ?? [model.lineBreak];
+
+/** Whether a part of a document holds text, in a CDATA section as well, and not in a tag, a comment or a processing instruction alone. @param {string} source @param {(text: string) => Token[]} tokensOf */
+function holdsText(source, tokensOf) {
+  let at = 0;
+  for (const tok of tokensOf(source)) {
+    if (source.slice(at, tok.from).trim() || (tok.kind === "cdata" && cdataText(source, tok).trim())) return true;
+    at = tok.to;
+  }
+  return !!source.slice(at).trim();
+}
+
+/**
+ * The name of the first kept element with text in an element written as a
+ * whole, where no text stands beside the kept ones, or "": such a word would
+ * hold nothing but what the edition keeps in it.
+ * @param {Model} model @param {string} source @param {(text: string) => Token[]} tokensOf
+ */
+function onlyKept(model, source, tokensOf) {
+  const keep = keptNames(model);
+  const tokens = tokensOf(source);
+  let depth = 0;
+  let name = "";
+  for (let k = 0; k < tokens.length - 1; k++) {
+    const tok = tokens[k];
+    if (k && tok.kind === "start" && (depth || keep.includes(tok.name))) depth++;
+    else if (k && tok.kind === "end" && depth) depth--;
+    const has = tok.kind === "cdata" || !!source.slice(tok.to, tokens[k + 1].from).trim();
+    if (has && !depth) return "";
+    if (has && !name) {
+      const held = tokens.slice(0, k + 1).findLast((x) => x.kind === "start" && keep.includes(x.name));
+      if (held) name = keptLabel(model, source, held);
+    }
+  }
+  return name;
 }
 
 /** The unit whose content holds `pos`, between its tags. @param {Model} model @param {number} pos */
@@ -692,7 +806,7 @@ export function unitsIn(model, from, to) {
 }
 
 /** The attributes of the start tag at `at` in order, each with its decoded value, or null where the scanner cannot read the tag. @param {string} text @param {number} at */
-function attributesAt(text, at) {
+export function attributesAt(text, at) {
   const { tag } = readTag(text, at);
   return tag ? tag.attributes.map((a) => ({ ...a, value: decodeValue(text.slice(a.valueFrom, a.valueTo)) })) : null;
 }
@@ -703,8 +817,10 @@ const quoted = (model, u) => t("words.quoted", { word: elementText(model.text, m
 /**
  * The changes that keep the reading attributes of the word elements around a
  * set of edits in step: an attribute that equalled the element's reading
- * before takes its reading after. Every word element holding all edits is
- * read, the word and a word inside it alike.
+ * before takes its reading after. One that equalled it without the punctuation
+ * marks inside the word, as at a hyphen before a line break, goes on without
+ * them. Every word element holding all edits is read, the word and a word
+ * inside it alike.
  * @param {Model} model @param {Unit} unit @param {Change[]} edits inside the content of the unit
  * @param {(text: string) => Token[]} tokensOf the scanner
  * @returns {Change[]}
@@ -712,7 +828,7 @@ const quoted = (model, u) => t("words.quoted", { word: elementText(model.text, m
 function inStep(model, unit, edits, tokensOf) {
   const { text, tokens, config } = model;
   const readings = config.readings ?? [];
-  if (!readings.length) return [];
+  if (!readings.length && !config.normalised) return [];
   const lo = Math.min(...edits.map((e) => e.from));
   const hi = Math.max(...edits.map((e) => e.to));
   /** @type {Change[]} */
@@ -732,13 +848,71 @@ function inStep(model, unit, edits, tokensOf) {
     }
     source += text.slice(at, tokens[j].to);
     const after = readingOfSource(source, config, tokensOf);
+    // A change of the second reading alone, as of an expansion, takes the normalised reading along.
+    if (after === before) {
+      const follows = normalisedChange(text.slice(tok.from, tokens[j].to), source, config, tokensOf);
+      if (follows && "change" in follows) out.push({ ...follows.change, from: follows.change.from + tok.from, to: follows.change.to + tok.from });
+    }
     if (after === null || after === before) continue;
     for (const a of attrs) {
       if (!readings.includes(a.name) || a.value !== before) continue;
       out.push({ from: a.valueFrom, to: a.valueTo, insert: escapeAttribute(after, a.quote) });
     }
+    const bare = config.punctuation ? elementText(text, tokens, i, j, config, config.punctuation).reading : before;
+    const next = bare === before ? bare : readingOfSource(source, config, tokensOf, config.punctuation);
+    if (next === null || next === bare) continue;
+    for (const a of attrs) if (readings.includes(a.name) && a.value === bare) out.push({ from: a.valueFrom, to: a.valueTo, insert: escapeAttribute(next, a.quote) });
   }
   return out;
+}
+
+/**
+ * Why edits inside a unit would take an element of `keep` or all its text,
+ * or "". A line break on its own may go, since the key beside it joins the
+ * two lines and the text shows it.
+ * @param {Model} model @param {Unit} u @param {Change[]} edits @param {(text: string) => Token[]} tokensOf
+ */
+function keptLoss(model, u, edits, tokensOf) {
+  const { text, tokens } = model;
+  const keep = keptNames(model);
+  for (let i = u.start + 1; i < u.end; i++) {
+    const tok = tokens[i];
+    if ((tok.kind !== "start" && tok.kind !== "empty") || !keep.includes(tok.name)) continue;
+    const end = tok.kind === "empty" ? tok : tokens[model.match[i]];
+    if (!end) continue;
+    const over = edits.find((e) => e.from <= tok.from && end.to <= e.to);
+    if (over) {
+      const rest = text.slice(over.from, tok.from) + text.slice(end.to, over.to);
+      if (tok.name === model.lineBreak && !rest.trim()) continue;
+      return t("words.keptInside", { word: quoted(model, u), label: keptLabel(model, text, tok) });
+    }
+    const within = edits.filter((e) => tok.to <= e.from && e.to <= end.from && end !== tok);
+    if (!within.length) continue;
+    let content = "";
+    let at = tok.to;
+    for (const e of within.sort((a, b) => a.from - b.from)) {
+      content += text.slice(at, e.from) + e.insert;
+      at = e.to;
+    }
+    content += text.slice(at, end.from);
+    if (!holdsText(content, tokensOf) && holdsText(text.slice(tok.to, end.from), tokensOf)) return t("words.keptEmpty", { word: quoted(model, u), label: keptLabel(model, text, tok) });
+  }
+  return "";
+}
+
+/**
+ * Why whole units in [from, to) are not written over: one of them holds an
+ * element of `keep`. "" where none does.
+ * @param {TextLike} doc @param {number} from @param {number} to @param {WordsConfig} config @param {WordView} view
+ */
+export function keptInUnits(doc, from, to, config, view) {
+  for (const u of unitsAround(doc, from, to, config, view)) {
+    if (u.from < from || u.to > to) continue;
+    const local = sliceModel(doc, u.from, u.to, config, view);
+    const held = local.tokens.slice(1, -1).find((tok) => tok.kind !== "end" && keptNames(local).includes(tok.name));
+    if (held) return t("words.keptOver", { word: quoted(local, local.units[0]), label: keptLabel(local, local.text, held) });
+  }
+  return "";
 }
 
 /**
@@ -772,6 +946,8 @@ export function settle(model, edits, tokensOf) {
   const extra = [];
   for (const [u, list] of byUnit) {
     const { text } = model;
+    const lost = keptLoss(model, u, list, tokensOf);
+    if (lost) return { refused: lost };
     let source = "";
     let at = u.from;
     for (const e of [...list].sort((a, b) => a.from - b.from)) {
@@ -783,13 +959,15 @@ export function settle(model, edits, tokensOf) {
     if (after.length >= 2 && !elementText(source, after, 0, after.length - 1, model.config).text) {
       return { refused: t(u.word ? "words.empty" : "words.emptyMark", { word: quoted(model, u) }) };
     }
+    const alone = onlyKept(model, source, tokensOf);
+    if (alone && !onlyKept(model, text.slice(u.from, u.to), tokensOf)) return { refused: t("words.keptAlone", { word: quoted(model, u), label: alone }) };
     if (u.word) extra.push(...inStep(model, u, list, tokensOf));
   }
   return { changes: extra };
 }
 
 /** Every xml:id of the document, read through the scanner, so one written in a comment does not count. @param {string} text @param {(text: string) => Token[]} tokensOf */
-function idsOf(text, tokensOf) {
+export function idsOf(text, tokensOf) {
   /** @type {string[]} */
   const out = [];
   for (const tok of tokensOf(text)) {
@@ -962,7 +1140,9 @@ export function readReserved(text, path) {
  * Splits the word whose text holds `at` into two: the first keeps its start
  * tag, the second receives every attribute the word carried, its reading
  * attributes with its own reading and, where the word had an identifier, one
- * from the edition's function or none. When `at` stands beside an `<lb>` inside
+ * from the edition's function or none. The note says which value was kept
+ * whole or given up, and that an identifier given without the indices of the
+ * other files may be in use there. When `at` stands beside an `<lb>` inside
  * the word, the `<lb>` stays between the two words and determines the second
  * part's line and zone.
  * @param {Model} model @param {number} at @param {string} separator what the editor writes between the two, as the file lays out its words
@@ -989,11 +1169,14 @@ export function split(model, at, separator, tokensOf, reserved = { value: null, 
   const first = readingOfSource(firstSource, config, tokensOf) ?? "";
   const second = readingOfSource(secondSource, config, tokensOf) ?? "";
   if (!first || !second) return { refused: t("words.edge") };
+  const alone = onlyKept(model, firstSource, tokensOf) || onlyKept(model, secondSource, tokensOf);
+  if (alone) return { refused: t("words.splitKept", { word: quoted(model, u), label: alone }) };
   const readings = config.readings ?? [];
   const splitReset = config.splitReset ?? [];
-  // A reading that differs from the word cannot be divided with it, unless splitReset resets it to each part's text.
+  const splitKeep = config.splitKeep ?? [];
+  // A reading that differs from the word cannot be divided with it, unless splitReset resets it to each part's text or splitKeep leaves it whole on the first part.
   const whole = elementText(text, model.tokens, u.start, u.end, config).reading;
-  const apart = attrs.find((a) => readings.includes(a.name) && !splitReset.includes(a.name) && a.value !== whole);
+  const apart = attrs.find((a) => readings.includes(a.name) && !splitReset.includes(a.name) && !splitKeep.includes(a.name) && a.value !== whole);
   if (apart) return { refused: t("words.splitApart", { word: quoted(model, u), name: apart.name, value: apart.value }) };
   const id = attrs.find((a) => a.name === "xml:id");
   const secondChar = firstCharAfter(model, u, openAt);
@@ -1010,18 +1193,27 @@ export function split(model, at, separator, tokensOf, reserved = { value: null, 
       : null;
   if (newId === false) return { refused: [t("words.noFreeId", { word: quoted(model, u) }), reserved.value ? "" : reserved.why].filter(Boolean).join(" ") };
   const kept = attrs.flatMap((a) => {
-    if (readings.includes(a.name) || splitReset.includes(a.name)) return [` ${a.name}=${a.quote}${escapeAttribute(second, a.quote)}${a.quote}`];
+    if (readings.includes(a.name) || splitReset.includes(a.name) || splitKeep.includes(a.name)) return [` ${a.name}=${a.quote}${escapeAttribute(second, a.quote)}${a.quote}`];
     if (a.name === "xml:id") return newId ? [` ${a.name}=${a.quote}${escapeAttribute(newId, a.quote)}${a.quote}`] : [];
     return [` ${text.slice(a.nameFrom, a.valueTo + 1)}`];
   });
   const firstChanges = attrs.flatMap((a) => {
     if (splitReset.includes(a.name)) return a.value !== first ? [{ from: a.valueFrom, to: a.valueTo, insert: escapeAttribute(first, a.quote) }] : [];
-    if (readings.includes(a.name) && a.value === whole && first !== whole) return [{ from: a.valueFrom, to: a.valueTo, insert: escapeAttribute(first, a.quote) }];
+    if ((readings.includes(a.name) || splitKeep.includes(a.name)) && a.value === whole && first !== whole) return [{ from: a.valueFrom, to: a.valueTo, insert: escapeAttribute(first, a.quote) }];
     return [];
   });
+  const note = [
+    ...attrs
+      .filter((a) => (splitKeep.includes(a.name) || splitReset.includes(a.name)) && a.value !== whole)
+      .map((a) => t(splitReset.includes(a.name) ? "words.splitGivenUp" : "words.splitWhole", { name: a.name, value: a.value, first, second })),
+    // An identifier the edition gave without the indices of the other files may be in use in one of them.
+    ...(newId && !reserved.value && reserved.why ? [t("words.splitIdUnknown", { second, id: newId, why: reserved.why })] : []),
+  ].join(" ");
+  const said = note ? { note } : {};
   const element = text.slice(u.from + 1, u.from + 1 + model.tokens[u.start].name.length);
   if (closeAt < openAt) {
     return {
+      ...said,
       changes: [
         ...firstChanges,
         { from: closeAt, to: closeAt, insert: `</${element}>` },
@@ -1031,16 +1223,21 @@ export function split(model, at, separator, tokensOf, reserved = { value: null, 
     };
   }
   const insert = `</${element}>${separator}<${element}${kept.join("")}>`;
-  return { changes: [{ from: at, to: at, insert }, ...firstChanges], caret: at };
+  return { ...said, changes: [{ from: at, to: at, insert }, ...firstChanges], caret: at };
 }
 
 /**
  * Joins a word with the word before it (`back`) or after it, where only
  * white space and at most one empty line break element stand between them,
  * so both share every enclosing element. The line break moves into the
- * joined word.
+ * joined word. Under `splitKeep` a value that equals the text of its word
+ * may be one a split filled in, so on the second word it adds nothing to a
+ * value of the first that differs from its text, which stays as it is. Every
+ * other pair is put together, and the note names both the values and what
+ * the attribute holds, since the document does not say who wrote them.
  * @param {Model} model @param {Unit} unit @param {boolean} back @param {(text: string) => Token[]} tokensOf
- * @param {{ hasPointer?: (id: string) => boolean }} [opts]
+ * @param {{ hasPointer?: (id: string) => boolean, pointedFrom?: (id: string) => string[] }} [opts]
+ *   `pointedFrom` names the other files that point to an identifier
  * @returns {Outcome | null} null where no word stands on that side
  */
 export function join(model, unit, back, tokensOf, opts = {}) {
@@ -1076,12 +1273,15 @@ export function join(model, unit, back, tokensOf, opts = {}) {
   const bAttrs = attributesAt(text, b.from);
   if (!aAttrs || !bAttrs) return { refused: t("words.unreadable", { word: quoted(model, aAttrs ? b : a) }) };
   const readings = config.readings ?? [];
-  const joinedAttrs = [...new Set([...readings, ...(config.splitReset ?? [])])];
+  const splitKeep = (config.splitKeep ?? []).filter((n) => !config.splitReset?.includes(n));
+  const joinedAttrs = [...new Set([...readings, ...(config.splitReset ?? []), ...splitKeep])];
   const lost = joinedAttrs.filter((r) => !aAttrs.some((x) => x.name === r) && bAttrs.some((x) => x.name === r));
   if (lost.length) return refuse(t("words.whyLost", { b: quoted(model, b), names: lost.join(", ") }));
-  // The identifier of the second word goes with it, so a word the document points to stays.
+  // The identifier of the second word goes with it, so a word the document or another file points to stays.
   const bId = bAttrs.find((x) => x.name === "xml:id")?.value;
   if (bId && (opts.hasPointer ? opts.hasPointer(bId) : pointedTo(model, bId))) return refuse(t("words.whyPointed", { b: quoted(model, b), id: bId }));
+  const files = bId ? (opts.pointedFrom?.(bId) ?? []) : [];
+  if (bId && files.length) return refuse(t("words.whyPointedFrom", { b: quoted(model, b), id: bId, files: files.join(", ") }));
   // Any other attribute of the second word would be lost unless the first carries the same value.
   const unshared = bAttrs.find((y) => y.name !== "xml:id" && !joinedAttrs.includes(y.name) && aAttrs.find((x) => x.name === y.name)?.value !== y.value);
   if (unshared) return refuse(t("words.whyAttribute", { b: quoted(model, b), name: unshared.name, value: unshared.value }));
@@ -1090,14 +1290,19 @@ export function join(model, unit, back, tokensOf, opts = {}) {
   const joined = readingOfSource(text.slice(a.from, a.endFrom) + between + text.slice(b.startTo, b.to), config, tokensOf) ?? aReading + bReading;
   /** @type {Change[]} */
   const changes = [{ from: a.endFrom, to: b.startTo, insert: between }];
+  /** @type {string[]} */
+  const notes = [];
   for (const x of aAttrs) {
     if (!joinedAttrs.includes(x.name)) continue;
     const own = bAttrs.find((y) => y.name === x.name)?.value ?? bReading;
     // In step on both sides the reading is the joined text, which a line break inside the word does not split.
-    const value = x.value === aReading && own === bReading ? joined : x.value + own;
+    const level = x.value === aReading && own === bReading;
+    const whole = splitKeep.includes(x.name) && x.value !== aReading && own === bReading;
+    const value = level ? joined : whole ? x.value : x.value + own;
+    if (splitKeep.includes(x.name)) notes.push(t(whole ? "words.joinWhole" : "words.joinRead", { name: x.name, value, first: x.value, second: own }));
     if (value !== x.value) changes.push({ from: x.valueFrom, to: x.valueTo, insert: escapeAttribute(value, x.quote) });
   }
-  return { changes, caret: a.endFrom };
+  return { changes, caret: a.endFrom, ...(notes.length ? { note: notes.join(" ") } : {}) };
 }
 
 /**
@@ -1132,7 +1337,7 @@ export function remove(model, from, to, opts = {}) {
         return {
           refused: tok.name === model.lineBreak
             ? t("words.keptBreak", { word: quoted(model, u) })
-            : t("words.kept", { word: quoted(model, u), label: elementLabel(model, tok.name) }),
+            : t("words.kept", { word: quoted(model, u), label: keptLabel(model, text, tok) }),
         };
       }
       if (tok.kind === "start") open.push(tok);
@@ -1258,11 +1463,12 @@ function shiftOutcome(outcome, base) {
   return {
     changes: outcome.changes.map((c) => ({ from: c.from + base, to: c.to + base, insert: c.insert })),
     ...(outcome.caret !== undefined ? { caret: outcome.caret + base } : {}),
+    ...(outcome.note ? { note: outcome.note } : {}),
   };
 }
 
 /** Builds a local Model covering `[from, to]` of `doc`. @param {TextLike} doc @param {number} from @param {number} to @param {WordsConfig} config @param {WordView} view */
-function sliceModel(doc, from, to, config, view) {
+export function sliceModel(doc, from, to, config, view) {
   const slice = doc.sliceString(from, to);
   return wordModel(slice, scan(slice).tokens, config, view);
 }
@@ -1303,6 +1509,14 @@ export function windowedSettle(doc, edits, config, view) {
   return { changes: extra };
 }
 
+/** The changes that keep the readings of a word in step with edits inside it (inStep). @param {TextLike} doc @param {Unit} unit @param {Change[]} edits @param {WordsConfig} config @param {WordView} view @returns {Change[]} */
+export function windowedInStep(doc, unit, edits, config, view) {
+  const local = sliceModel(doc, unit.from, unit.to, config, view);
+  const own = local.units.find((u) => u.from === 0);
+  if (!own) return [];
+  return inStep(local, own, edits.map((e) => ({ ...e, from: e.from - unit.from, to: e.to - unit.from })), (s) => scan(s).tokens).map((c) => ({ ...c, from: c.from + unit.from, to: c.to + unit.from }));
+}
+
 /** Windowed O(1) split at `at` in `doc`. @param {TextLike} doc @param {number} at @param {string} separator @param {WordsConfig} config @param {WordView} view @param {ReservedRead} [reserved] @returns {Outcome} */
 export function windowedSplit(doc, at, separator, config, view, reserved = { value: null, why: "" }) {
   const u = unitAround(doc, at, config, view);
@@ -1321,9 +1535,10 @@ export function windowedSplit(doc, at, separator, config, view, reserved = { val
  * Windowed O(1) join of the word at `unit` with its immediate neighbour on
  * `back` side.
  * @param {TextLike} doc @param {Unit} unit @param {boolean} back @param {WordsConfig} config @param {WordView} view
+ * @param {(id: string) => string[]} [pointedFrom] the other files that point to an identifier
  * @returns {Outcome | null}
  */
-export function windowedJoin(doc, unit, back, config, view) {
+export function windowedJoin(doc, unit, back, config, view, pointedFrom) {
   const isTarget = (/** @type {string} */ name) => name === config.element || (!!config.punctuation && name === config.punctuation);
   const root = view.root ?? "body";
   const other = windowed(doc, unit.from, unit.to, (text, base, partial) => {
@@ -1363,7 +1578,7 @@ export function windowedJoin(doc, unit, back, config, view) {
   const local = sliceModel(doc, from, to, config, view);
   const localUnit = local.units.find((x) => x.from === unit.from - from && x.to === unit.to - from);
   if (!localUnit) return null;
-  const outcome = join(local, localUnit, back, (s) => scan(s).tokens, { hasPointer: (id) => hasPointerIn(doc, id) });
+  const outcome = join(local, localUnit, back, (s) => scan(s).tokens, { hasPointer: (id) => hasPointerIn(doc, id), pointedFrom });
   return shiftOutcome(outcome, from);
 }
 
@@ -1406,6 +1621,52 @@ export function windowedLineBreakPlace(doc, pos, config, view) {
   const local = sliceModel(doc, u.from, u.to, config, view);
   const place = lineBreakPlace(local, pos - u.from);
   return place ? { at: place.at + u.from, edge: place.edge, unit: u } : null;
+}
+
+/**
+ * Whether [from, to) lies between the tags of one word: letters of it, or all
+ * of them without its tags.
+ * @param {TextLike} doc @param {number} from @param {number} to @param {WordsConfig} config @param {WordView} view
+ */
+export function insideWord(doc, from, to, config, view) {
+  const u = from < to ? unitAround(doc, from, config, view) : null;
+  return !!u?.word && to <= u.endFrom;
+}
+
+/**
+ * The span and the indentation of whole words or punctuation marks that stand on lines of their
+ * own, for tags on lines of their own around them (writtenForm.block): white
+ * space at the edges of [from, to) stays outside, only white space stands
+ * before the span on its first line and after it on its last, and no text
+ * stands in it outside a word or punctuation mark. null anywhere else.
+ * @param {TextLike} doc with line breaks as \n @param {number} from @param {number} to a passage in which every element is complete
+ * @param {WordsConfig} config @param {WordView} view
+ * @returns {{ from: number, to: number, indent: string } | null}
+ */
+export function wordLines(doc, from, to, config, view) {
+  const raw = doc.sliceString(from, to);
+  const a = from + raw.length - raw.trimStart().length;
+  const b = from + raw.trimEnd().length;
+  if (a >= b || unitAround(doc, a, config, view)) return null;
+  const indent = windowed(doc, a, a, (text, base, partial) => {
+    const before = text.slice(0, a - base);
+    const line = before.lastIndexOf("\n");
+    return line < 0 ? (partial && base > 0 && !before.trim() ? MORE : null) : before.slice(line + 1);
+  });
+  const rest = windowed(doc, b, b, (text, base, partial) => {
+    const line = text.indexOf("\n", b - base);
+    return line < 0 ? (partial && !text.slice(b - base).trim() ? MORE : null) : text.slice(b - base, line);
+  });
+  if (indent === null || rest === null || /[^ \t]/.test(indent) || rest.trim()) return null;
+  const local = sliceModel(doc, a, b, config, view);
+  if (!local.units.length) return null;
+  let at = 0;
+  for (const tok of [...local.tokens, { from: b - a, to: b - a, kind: "" }]) {
+    if (tok.from < at) continue;
+    if (tok.kind === "cdata" || local.text.slice(at, tok.from).trim()) return null;
+    at = local.units.find((u) => u.from === tok.from)?.to ?? tok.to;
+  }
+  return { from: a, to: b, indent };
 }
 
 /**

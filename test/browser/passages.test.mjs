@@ -228,3 +228,218 @@ test("TC-FID-04 under xmlView.completeEndTags false a start tag and a „</“ t
     await app.close();
   }
 });
+
+/** The registry of the edition with entries for the cases below. @param {any[]} more */
+const withActions = (more) => async (/** @type {import("playwright").BrowserContext} */ context) => {
+  const registry = JSON.parse(await readFile(new URL("../editions/words/edition/actions.json", import.meta.url), "utf8"));
+  registry.actions.push(...more.map((a) => ({ views: ["xml", "text"], enabled: true, ...a })));
+  await context.route("**/edition/actions.json", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify(registry) }));
+};
+/** Lets every answer of the schema about an edit come late, so that a case can act while it is awaited. */
+const slowSchema = async (/** @type {import("playwright").BrowserContext} */ context) => {
+  await context.route("**/core/js/validate-worker.js", (route) => route.fulfill({ contentType: "text/javascript", body: 'import "./slow-first.js";\nimport "./validate-worker.js?own";\n' }));
+  await context.route("**/core/js/slow-first.js", (route) => route.fulfill({ contentType: "text/javascript", body: 'self.addEventListener("message", () => { for (const until = Date.now() + 1500; Date.now() < until; ); });\n' }));
+};
+/** Selects a text with the menu open on it. @param {import("playwright").Page} page @param {string} text */
+async function menuAt(page, text) {
+  await selectText(page, text);
+  await page.keyboard.press("Control+.");
+  await page.waitForSelector("#actions:not([hidden])");
+}
+
+test("TC-EDT-03 a letter pressed while the schema still checks the mark before waits, says so and is carried out afterwards; Escape takes it back", { timeout: 60000 }, async () => {
+  const app = await openLetter(browser, words.origin, { ...options, prepare: async (context) => {
+    await slowSchema(context);
+    await withActions([{ id: "phrase", label: "Wendung", key: "s", element: "seg" }])(context);
+  } });
+  const next = '<w xml:id="w14" lemma="der">den</w> <w xml:id="w15" lemma="4.">4.</w>';
+  try {
+    const { page } = app;
+    await menuAt(page, TWO);
+    await page.click('#actions button[data-action="person"]');
+    await menuAt(page, next);
+    await page.keyboard.press("s");
+    assert.equal(await status(page), LABELS["menu.held"].replace("{label}", "Wendung"), "the check of the first mark has already ended, so the case shows nothing");
+    const first = TEXT.replace(TWO, `<persName>${TWO}</persName>`);
+    await holds(page, first.replace(next, `<seg>${next}</seg>`));
+    assert.notEqual(await status(page), LABELS["menu.held"].replace("{label}", "Wendung"));
+    await page.keyboard.press("Control+z");
+    await page.keyboard.press("Control+z");
+    assert.equal(await editorText(page), TEXT);
+
+    await menuAt(page, next);
+    await page.click('#actions button[data-action="person"]');
+    await menuAt(page, TWO);
+    await page.keyboard.press("s");
+    assert.equal(await status(page), LABELS["menu.held"].replace("{label}", "Wendung"));
+    await page.keyboard.press("Escape");
+    await holds(page, TEXT.replace(next, `<persName>${next}</persName>`));
+    await page.waitForTimeout(2500);
+    assert.equal(await editorText(page), TEXT.replace(next, `<persName>${next}</persName>`));
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("TC-EDT-02 an action that holds one sign is offered at one sign alone and says by its letter why it is not taken at two or at a word", async () => {
+  const app = await openLetter(browser, words.origin, { ...options, prepare: withActions([{ id: "supplied", label: "Ergänzung", key: "e", element: "supplied", holds: "pc" }]) });
+  try {
+    const { page } = app;
+    const offered = () => page.locator('#actions button[data-action="supplied"]').isVisible();
+    await page.click("#view-text");
+    await menuAt(page, '1935</w><pc>.</pc>');
+    await page.keyboard.press("Escape");
+    for (const refused of ['<w xml:id="w17" lemma="1935">1935</w><pc>.</pc>', '<w xml:id="w17" lemma="1935">1935</w>']) {
+      await menuAt(page, refused);
+      assert.equal(await offered(), false, refused);
+      await page.keyboard.press("e");
+      assert.match(await status(page), /^„Ergänzung“ umschließt genau ein Element/);
+      await page.keyboard.press("Escape");
+    }
+    assert.equal(await editorText(page), TEXT);
+    await menuAt(page, "<pc>.</pc></p>\n    </body>".slice(0, "<pc>.</pc>".length));
+    assert.equal(await offered(), true);
+    await page.keyboard.press("e");
+    for (let i = 0; i < 300 && !(await editorText(page)).includes("<supplied>"); i++) await page.waitForTimeout(100);
+    const now = await editorText(page);
+    assert.match(now, /<supplied><pc>\.<\/pc><\/supplied>/);
+    assert.equal(now.replace(/<\/?supplied>/g, ""), TEXT);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("TC-EDT-02 Enter in a choice applies the dialog as in a line of text, and a list open for other text takes a word outside it", async () => {
+  const app = await openLetter(browser, words.origin, {
+    ...options,
+    prepare: withActions([
+      { id: "damage", label: "Schaden", key: "s", element: "damage", attributes: [{ name: "agent", label: "Ursache", values: ["water", { value: "fire", label: "Brand" }], open: true, ask: true }] },
+      { id: "degree", label: "Grad", key: "g", element: "damage", fixed: { type: "degree" }, attributes: [{ name: "agent", label: "Ursache", values: ["water", "fire"], ask: true }] },
+    ]),
+  });
+  const word = '<w xml:id="w13" lemma="Nizza">Nizza</w>';
+  /** @param {string} id @param {(page: import("playwright").Page) => Promise<void>} fill @param {string} attributes */
+  const applies = async (id, fill, attributes) => {
+    const { page } = app;
+    await menuAt(page, word);
+    await page.click(`#actions button[data-action="${id}"]`);
+    await page.waitForSelector("#mark-dialog[open]");
+    await fill(page);
+    await page.waitForFunction(() => !(/** @type {HTMLDialogElement} */ (document.getElementById("mark-dialog")).open), null, { timeout: 30000 });
+    await holds(page, TEXT.replace(word, `<damage${attributes}>${word}</damage>`));
+    await page.waitForFunction(() => !!document.activeElement?.closest("#editor"), null, { timeout: 5000 });
+    await page.keyboard.press("Control+z");
+    assert.equal(await editorText(page), TEXT);
+  };
+  try {
+    await applies("degree", async (page) => {
+      await page.focus("#mark-fields select");
+      await page.keyboard.press("Enter");
+    }, ' type="degree"');
+    await applies("damage", async (page) => {
+      await page.locator("#mark-fields input").first().fill("mice");
+      await page.click("#mark-apply");
+    }, ' agent="mice"');
+    await applies("damage", async (page) => {
+      await page.locator("#mark-fields input").first().fill("Brand");
+      await page.click("#mark-apply");
+    }, ' agent="fire"');
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("TC-EDT-18 a refusal over an anchor of the apparatus names the entry it belongs to, not the element", async () => {
+  const text = TEXT.replace(">karl</w>", '>ka<anchor xml:id="n1-s"/>rl</w>');
+  const source = await readFile(new URL("../editions/words/edition/edition.js", import.meta.url), "utf8");
+  const slot = 'apparatus: { label: "Kommentare", container: "noteGrp", entry: "note", from: "target", to: "targetEnd", anchor: "anchor", ids: { start: "n{key}-s", end: "n{key}-e" }, texts: [{ label: "Text" }] },';
+  const app = await openLetter(browser, words.origin, {
+    ...options,
+    bytes: Buffer.from(text, "utf8"),
+    prepare: (context) => context.route("**/edition/edition.js", (route) => route.fulfill({ contentType: "text/javascript", body: source.replace("export default {", `export default { ${slot}`) })),
+  });
+  try {
+    const { page } = app;
+    await page.click("#view-text");
+    await page.waitForSelector(".cm-textview");
+    await selectText(page, '<w xml:id="w3" lemma="Karl">ka<anchor xml:id="n1-s"/>rl</w>');
+    await page.keyboard.press("Delete");
+    assert.ok((await status(page)).includes(LABELS["apparatus.anchorLabel"].replace("{label}", "Kommentare")), await status(page));
+    assert.equal(await editorText(page), text);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("TC-EDT-02 the mark dialog says that the passage changed while it was open and writes nothing", async () => {
+  const app = await openLetter(browser, words.origin, { ...options, prepare: withActions([{ id: "damage", label: "Schaden", key: "s", element: "damage", attributes: [{ name: "agent", label: "Ursache", kind: "text", ask: true }] }]) });
+  try {
+    const { page } = app;
+    await menuAt(page, TWO);
+    await page.click('#actions button[data-action="damage"]');
+    await page.waitForSelector("#mark-dialog[open]");
+    await page.locator("#mark-fields input").first().fill("water");
+    await page.evaluate(async () => {
+      const { EditorView } = await import("./core/vendor/codemirror/codemirror.js");
+      const view = /** @type {any} */ (EditorView.findFromDOM(/** @type {HTMLElement} */ (document.querySelector("#editor .cm-editor"))));
+      const at = view.state.doc.toString().indexOf(">karl<") + 1;
+      view.dispatch({ changes: { from: at, insert: "x" } });
+    });
+    await page.click("#mark-apply");
+    await page.waitForFunction(() => !(/** @type {HTMLDialogElement} */ (document.getElementById("mark-dialog")).open), null, { timeout: 5000 });
+    assert.equal(await status(page), LABELS["mark.stale"]);
+    assert.equal(await editorText(page), TEXT.replace(">karl<", ">xkarl<"));
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("TC-EDT-03 a waiting letter stays with the selection it was chosen for, and what is not carried out is said", { timeout: 90000 }, async () => {
+  const app = await openLetter(browser, words.origin, { ...options, prepare: async (context) => {
+    await slowSchema(context);
+    await withActions([{ id: "phrase", label: "Wendung", key: "s", element: "seg" }])(context);
+  } });
+  const next = '<w xml:id="w14" lemma="der">den</w> <w xml:id="w15" lemma="4.">4.</w>';
+  const dropped = LABELS["menu.heldDropped"].replace("{label}", "Wendung");
+  const person = TEXT.replace(TWO, `<persName>${TWO}</persName>`);
+  try {
+    const { page } = app;
+    const says = (/** @type {string} */ text) => page.waitForFunction((want) => document.getElementById("xml-status")?.innerText === want, text, { timeout: 30000 });
+    /** Chooses the person, then the phrase at `text` while the schema is asked. @param {string} text */
+    const both = async (text) => {
+      await menuAt(page, TWO);
+      await page.click('#actions button[data-action="person"]');
+      await menuAt(page, text);
+      await page.keyboard.press("s");
+    };
+    // The selection grows while the letter waits, the menu still open.
+    await both(next);
+    await page.evaluate(async () => {
+      const { EditorView } = await import("./core/vendor/codemirror/codemirror.js");
+      const view = /** @type {any} */ (EditorView.findFromDOM(/** @type {HTMLElement} */ (document.querySelector("#editor .cm-editor"))));
+      const { from, to } = view.state.selection.main;
+      view.dispatch({ selection: { anchor: from, head: to + 40 } });
+    });
+    await says(dropped);
+    assert.equal(await editorText(page), person);
+    await page.keyboard.press("Escape");
+    await page.evaluate(() => /** @type {HTMLElement} */ (document.querySelector(".cm-content")).focus());
+    await page.keyboard.press("Control+z");
+    assert.equal(await editorText(page), TEXT);
+
+    // Another letter for a third selection takes the place of the one waiting.
+    await both(next);
+    await menuAt(page, '<w xml:id="w16" lemma="Januar">Januar</w> <w xml:id="w17" lemma="1935">1935</w>');
+    await page.keyboard.press("s");
+    assert.ok((await status(page)).startsWith(dropped), await status(page));
+    await holds(page, person.replace('<w xml:id="w16" lemma="Januar">Januar</w> <w xml:id="w17" lemma="1935">1935</w>', (s) => `<seg>${s}</seg>`));
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});

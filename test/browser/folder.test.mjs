@@ -8,81 +8,14 @@
 // under test/editions/images, which leaves the slot out, offers no folder.
 
 import assert from "node:assert/strict";
-import { readdir, readFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { launch, openEditor, save, startServer } from "./harness.mjs";
+import { filesOf, folderPicker, launch, openEditor, save, startServer } from "./harness.mjs";
 import { validate } from "./scenario.mjs";
 
 const BOOKS = join(import.meta.dirname, "..", "editions", "books");
 const IMAGES = join(import.meta.dirname, "..", "editions", "images");
-
-/** The files of a folder, by their path below it. @param {string} dir @returns {Promise<Record<string, string>>} */
-async function filesOf(dir, prefix = "") {
-  /** @type {Record<string, string>} */
-  const files = {};
-  for (const entry of await readdir(dir, { withFileTypes: true })) {
-    if (entry.isDirectory()) Object.assign(files, await filesOf(join(dir, entry.name), `${prefix}${entry.name}/`));
-    else files[prefix + entry.name] = (await readFile(join(dir, entry.name))).toString("base64");
-  }
-  return files;
-}
-
-/**
- * A directory picker that hands over a folder held in the page, whose files
- * record what is written to them in `__folderWrites`.
- * @param {import("playwright").BrowserContext} context @param {Record<string, string>} files
- */
-const folderPicker = (context, files) =>
-  context.addInitScript((files) => {
-    const w = /** @type {any} */ (window);
-    w.__folderWrites = {};
-    /** @param {string} prefix @param {string} name */
-    const dir = (prefix, name) => {
-      const names = new Set(Object.keys(files).filter((p) => p.startsWith(prefix)).map((p) => p.slice(prefix.length).split("/")[0]));
-      const isDir = (/** @type {string} */ n) => Object.keys(files).some((p) => p.startsWith(`${prefix}${n}/`));
-      /** @param {string} n */
-      const file = (n) => {
-        const path = prefix + n;
-        let mtime = 1761800000000;
-        return {
-          kind: "file",
-          name: n,
-          getFile: async () => new File([Uint8Array.from(atob(files[path]), (c) => c.charCodeAt(0))], n, { lastModified: mtime }),
-          createWritable: async () => {
-            let pending = new Uint8Array();
-            return {
-              write: async (/** @type {any} */ data) => {
-                pending = typeof data === "string" ? new TextEncoder().encode(data) : new Uint8Array(data instanceof Blob ? await data.arrayBuffer() : data);
-              },
-              close: async () => {
-                files[path] = btoa(Array.from(pending, (b) => String.fromCharCode(b)).join(""));
-                w.__folderWrites[path] = new TextDecoder().decode(pending);
-                mtime += 1000;
-              },
-              abort: async () => {},
-            };
-          },
-        };
-      };
-      return {
-        kind: "directory",
-        name,
-        async *values() {
-          for (const n of names) yield isDir(n) ? dir(`${prefix}${n}/`, n) : file(n);
-        },
-        getDirectoryHandle: async (/** @type {string} */ n) => {
-          if (!isDir(n)) throw new DOMException("missing", "NotFoundError");
-          return dir(`${prefix}${n}/`, n);
-        },
-        getFileHandle: async (/** @type {string} */ n) => {
-          if (!(prefix + n in files)) throw new DOMException("missing", "NotFoundError");
-          return file(n);
-        },
-      };
-    };
-    w.showDirectoryPicker = async () => dir("", "books");
-  }, files);
 
 /** The entries of the list: title, meta line and state. @param {import("playwright").Page} page */
 const entries = (page) =>
@@ -191,6 +124,47 @@ test("an edition without the slot offers no folder", async () => {
   const app = await openEditor(browser, server.origin, { expected: [] });
   try {
     assert.equal(await app.page.isHidden("#docs-folder"), true);
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
+test("a program that gives the folder needs no choice of the person, writes in place without file dialogs and gets the unfinished work (slot folder.open)", async () => {
+  const server = await startServer(BOOKS);
+  const files = await filesOf(BOOKS);
+  const edition = await readFile(join(BOOKS, "edition", "edition.js"), "utf8");
+  const slot = /folder: \{ index: "data\/index\.json" \}/;
+  assert.match(edition, slot);
+  const given = (/** @type {import("playwright").BrowserContext} */ context) =>
+    context.route("**/edition/edition.js", (route) =>
+      route.fulfill({
+        contentType: "text/javascript",
+        body: edition.replace(slot, `folder: { index: "data/index.json", open: async (work) => {
+          globalThis.__work = work;
+          globalThis.__changed = 0;
+          work.onChange = () => globalThis.__changed++;
+          const dir = await showDirectoryPicker();
+          delete globalThis.showDirectoryPicker;
+          delete globalThis.showOpenFilePicker;
+          return dir;
+        } }`),
+      }),
+    );
+  const app = await openEditor(browser, server.origin, { expected: [], picker: false, prepare: async (context) => (await given(context), await folderPicker(context, files)) });
+  try {
+    const { page, errors } = app;
+    // No list is awaited: the document opens by its path.
+    assert.equal(await page.evaluate(() => /** @type {any} */ (window).__work.open("data/anfaenge.xml")), true);
+    await page.waitForFunction(() => document.getElementById("wf-label")?.textContent !== "Prüfe …");
+    assert.equal(await validate(page), "TEI-konform");
+    await page.waitForFunction(() => document.getElementById("doc-state-label")?.textContent === "Bereit zur Abnahme");
+    assert.equal(await page.isHidden("#docs-folder"), true);
+    await page.click("#accept");
+    await page.waitForFunction(() => document.getElementById("doc-state-label")?.textContent === "Abgenommen");
+    await save(page, /^Gespeichert in anfaenge\.xml/);
+    assert.deepEqual(await page.evaluate(() => Object.keys(/** @type {any} */ (window).__folderWrites)), ["data/anfaenge.xml"]);
+    assert.deepEqual(errors, []);
   } finally {
     await app.close();
     await server.close();

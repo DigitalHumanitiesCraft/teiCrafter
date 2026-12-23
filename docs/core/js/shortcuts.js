@@ -53,10 +53,12 @@ function bound(keymap, key, mac) {
  * @param {{
  *   commands: { key: string, run: () => boolean, label: string }[],
  *   actions: () => import("./actions.js").LoadedAction[],
+ *   letters?: () => string[],
  * }} options `commands` are the keys the editor binds for the application,
- * each with its label, `actions` gives the registry as it stands
+ * each with its label, `actions` gives the registry as it stands, `letters`
+ * the keys that select letters of a word while an action stands inside one
  */
-export function createShortcuts({ commands, actions }) {
+export function createShortcuts({ commands, actions, letters = () => [] }) {
   const dialog = /** @type {HTMLDialogElement} */ ($("keys-dialog"));
 
   /**
@@ -68,6 +70,8 @@ export function createShortcuts({ commands, actions }) {
     const mac = isMac();
     /** @type {[string[], string][]} */
     const editing = commands.map((c) => [[keyLabel(c.key, mac)], c.label]);
+    const inWord = letters();
+    if (inWord.length) editing.push([inWord.map((k) => keyLabel(k, mac).replace("ArrowLeft", "←").replace("ArrowRight", "→")), t("keys.letters", { alt: modifiers().Alt[mac ? 1 : 0] })]);
     const find = bound(searchKeymap, "Mod-f", mac);
     if (find) editing.push([[keyLabel(find, mac)], t("keys.find")]);
     const undo = bound(historyKeymap, "Mod-z", mac);

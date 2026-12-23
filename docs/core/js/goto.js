@@ -160,4 +160,13 @@ export function createGoTo({ editor, slot, opened, report }) {
         : t("goto.shown", { label, value, line });
     report("", message);
   });
+
+  return {
+    /** Empties the field for another document, whose passages the entry does not name. */
+    reset() {
+      input.value = "";
+      list.replaceChildren();
+      listed = null;
+    },
+  };
 }

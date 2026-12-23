@@ -4,6 +4,7 @@
 // functions on text through the scanner, free of the DOM, so the page and
 // the unit tests read a document alike.
 
+import { faultKey } from "./faults.js";
 import { t } from "./labels.js";
 import { decodeValue, escapeAttribute } from "./lib/escape.js";
 import { attributeChange, readTag, scan } from "./lib/xmlscan.js";
@@ -206,14 +207,14 @@ function idsAndPointers(text) {
  * @param {string} text the document
  * @param {{ name: string, text: string }[]} companions
  * @param {(pointer: string, where: { element: string, attribute: string }) => boolean} [outside]
- * @returns {{ file: string, message: string }[]}
+ * @returns {{ file: string, message: string, keys: string[] }[]} with the keys of js/faults.js
  */
 export function crossFileFindings(text, companions, outside = () => false) {
-  /** @type {{ file: string, message: string }[]} */
+  /** @type {{ file: string, message: string, keys: string[] }[]} */
   const findings = [];
   const seen = new Set();
   for (const { href } of includesOf(text).includes) {
-    if (seen.has(href)) findings.push({ file: "", message: t("companions.namedTwice", { name: href }) });
+    if (seen.has(href)) findings.push({ file: "", message: t("companions.namedTwice", { name: href }), keys: [faultKey("include")] });
     seen.add(href);
   }
   const files = [{ name: "", text }, ...companions].map((f) => ({ name: f.name, ...idsAndPointers(f.text) }));
@@ -221,12 +222,13 @@ export function crossFileFindings(text, companions, outside = () => false) {
   const owners = new Map();
   for (const f of files) for (const id of f.ids) owners.set(id, [...(owners.get(id) ?? []), f.name]);
   for (const [id, names] of owners) {
-    if (names.length > 1) findings.push({ file: names[1], message: t("companions.idTwice", { id, names: names.map((n) => n || t("companions.theDocument")).join(", ") }) });
+    // Each file beyond the first is a fault of its own, so one more is new where two were known.
+    if (names.length > 1) findings.push({ file: names[1], message: t("companions.idTwice", { id, names: names.map((n) => n || t("companions.theDocument")).join(", ") }), keys: names.slice(1).map(() => faultKey("id", id)) });
   }
   for (const f of files.slice(1)) {
     for (const p of f.pointers) {
       if (owners.has(p.pointer.slice(1)) || outside(p.pointer, { element: p.element, attribute: p.attribute }) === true) continue;
-      findings.push({ file: f.name, message: t("companions.pointsNowhere", { name: f.name, line: p.line, attribute: p.attribute, pointer: p.pointer }) });
+      findings.push({ file: f.name, message: t("companions.pointsNowhere", { name: f.name, line: p.line, attribute: p.attribute, pointer: p.pointer }), keys: [faultKey("companion", p.element, p.attribute, p.pointer)] });
     }
   }
   return findings;

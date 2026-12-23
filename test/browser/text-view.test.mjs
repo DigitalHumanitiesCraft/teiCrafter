@@ -9,7 +9,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { after, before, test } from "node:test";
-import { launch, openLetter, started, startServer, status, openFromDisk } from "./harness.mjs";
+import { launch, openFromDisk, openLetter, press, started, startServer, status } from "./harness.mjs";
 import { ORIGINAL, bareLf, caretAt, doubleClickWord, editorText, label, paste, pressed, scenario, selectText, selection, shownText, validate } from "./scenario.mjs";
 
 /** @type {Awaited<ReturnType<typeof startServer>>} */
@@ -306,13 +306,13 @@ test("the text view: annotating, undo across the switch, refused edits, the mark
     // The layout follows the document, and a choice is remembered for its kind.
     await openFile("nolb");
     check("a document without <lb/> opens in flowing text", (await pressed(page, "view-text")) && (await pressed(page, "layout-flow")));
-    await page.click("#layout-lines");
+    await press(page, "#layout-lines");
     await openFile("a");
     check("a letter with <lb/> still opens in lines", await pressed(page, "layout-lines"));
-    await page.click("#layout-flow");
+    await press(page, "#layout-flow");
     await openFile("a");
     check("the chosen layout is remembered for documents with <lb/>", await pressed(page, "layout-flow"));
-    await page.click("#layout-lines");
+    await press(page, "#layout-lines");
 
     // CRLF: an action in the text view inserts no bare LF and saves byte-exact.
     await openFile("crlf");
@@ -413,13 +413,16 @@ test("finding 1: the menu shows no letters; after a pointer selection the focus 
 });
 
 test("TC-SEC-02 a control character pasted into the text view is refused with its code point and place: the status says so and the document stays as it was", async () => {
-  const app = await openLetter(browser, server.origin);
+  const app = await openLetter(browser, server.origin, { device: { viewport: { width: 1280, height: 520 } } });
   try {
     const { page } = app;
     await page.click("#view-text");
     await page.waitForSelector(".cm-textview");
     // A line further down, so the editor has scrolled before the paste.
     await caretAt(page, "Lesung durch den Geist");
+    await settledScroll(page);
+    // In the upper part of a view with text below it, since a line at the lower edge follows when the message takes a line from the text (workplace.test.mjs).
+    await page.evaluate(() => (/** @type {Element} */ (document.querySelector("#editor .cm-scroller")).scrollTop += 40));
     const before = await app.text();
     const kept = await settledScroll(page);
     const where = await selection(page);
@@ -952,7 +955,7 @@ test("TC-SEC-02 Enter at the start of a line draws an empty line in the lines la
     assert.equal(heights.length, 1, JSON.stringify({ heights, source: await app.text() }));
     assert.ok(heights[0] > 8, JSON.stringify(heights));
     await page.keyboard.press("Control+z");
-    await page.click("#layout-flow");
+    await press(page, "#layout-flow");
     await page.waitForSelector(".cm-textview-flow");
     const before = await app.text();
     await caretAt(page, "zwei");
@@ -1086,7 +1089,7 @@ test("open spots are drawn in their meaning: no marker characters, the deletion 
     await page.click("#view-text");
     await page.waitForSelector(".cm-textview");
     for (const layout of ["lines", "flow"]) {
-      await page.click(`#layout-${layout}`);
+      await press(page, `#layout-${layout}`);
       await page.waitForTimeout(200);
       assert.equal(await page.locator(".tv-head").count(), 0, "no note above the text");
       const first = await page.evaluate(() => {

@@ -7,10 +7,8 @@
 //   { id, kind: "validate", xml, schemaUrl }  answered with { id, value: problems } or { id, error }
 //   { id, kind: "rules", xml, rulesUrl, phase } answered with { id, value: findings } or { id, error }
 import { t, takeLabels } from "./labels.js";
+import { schemaFindings } from "./relaxng.js";
 import { evaluateRules } from "./schematron.js";
-
-
-/** @typedef {{ message: string, line: number, column: number }} Diagnostic */
 
 /** @type {Promise<any> | null} */
 let runtime = null;
@@ -46,25 +44,11 @@ function validatorFor(schemaUrl) {
 
 /**
  * @param {string} xml a well-formed document @param {string} schemaUrl
- * @returns {Promise<Diagnostic[]>} empty when valid
+ * @returns {Promise<import("./relaxng.js").Diagnostic[]>} empty when valid
  */
 async function validate(xml, schemaUrl) {
   const validator = await validatorFor(schemaUrl);
-  const { XmlDocument, ParseOption } = await loadRuntime();
-  // The text is a string, so the encoding its declaration names says nothing about it, as in the check worker.
-  // Match wellformed.js parse flags so deep nesting, >65535 lines and duplicate xml:id reach RelaxNG validation.
-  const option = ParseOption.XML_PARSE_NONET | ParseOption.XML_PARSE_HUGE | ParseOption.XML_PARSE_BIG_LINES | ParseOption.XML_PARSE_SKIP_IDS;
-  const doc = XmlDocument.fromString(xml, { encoding: "utf-8", option });
-  try {
-    validator.validate(doc);
-    return [];
-  } catch (error) {
-    const details = Array.isArray(/** @type {any} */ (error)?.details) ? /** @type {any} */ (error).details : [];
-    if (!details.length) return [{ message: String(error), line: 0, column: 0 }];
-    return details.map((/** @type {any} */ d) => ({ message: String(d.message ?? "").trim(), line: Number(d.line ?? 0), column: Number(d.col ?? 0) }));
-  } finally {
-    doc.dispose();
-  }
+  return schemaFindings(await loadRuntime(), await import("../vendor/libxml2-wasm/lib/libxml2.mjs"), validator, xml);
 }
 
 /**

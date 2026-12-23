@@ -27,6 +27,7 @@ import {
   useLocalRegisters,
   withEntry,
 } from "../../docs/core/js/register.js";
+import { identify, referenceProblem } from "../../docs/core/js/valueeditors.js";
 
 const REGISTER = readFileSync(new URL("../editions/register/data/register.json", import.meta.url), "utf8");
 const LETTER = readFileSync(new URL("../editions/register/data/brief.xml", import.meta.url), "utf8");
@@ -69,6 +70,36 @@ test("TC-REG-04 a new entry is refused where its identifier stands for that kind
   // Without a pattern an identifier with a space is still refused, since a reference reads it as two pointers.
   const open = { ...names, newEntry: names.newEntry.map((/** @type {any} */ x) => ({ ...x, pattern: undefined })) };
   assert.throws(() => withEntry(open, REGISTER, { type: "person", target: "Bertha Probe", label: "Bertha" }), /Leerzeichen/);
+});
+
+test("TC-REG-03 TC-REG-04 a register whose identifiers may hold spaces reads an attribute as one reference, wherever a reference is shown, checked, counted or added", async () => {
+  const spaced = { ...names, spacedIds: true, isId: () => true, newEntry: names.newEntry.map((/** @type {any} */ x) => ({ ...x, pattern: undefined })) };
+  const added = withEntry(spaced, REGISTER, { type: "person", target: "Bertha Probe", label: "Bertha" });
+  assert.match(added.text, /"target": ?"Bertha Probe"/);
+  assert.throws(() => withEntry(spaced, REGISTER, { type: "person", target: "Bertha\tProbe", label: "Bertha" }), /Leerzeichen/);
+
+  const field = /** @type {any} */ ({ name: "ref", several: true, registers: ["names"], authorities: {} });
+  const sources = (/** @type {any} */ r) => /** @type {any} */ ({ registers: { names: r }, authorities: {}, docText: () => LETTER });
+  assert.equal(await identify(field, "Bertha Probe", sources(spaced)), "Bertha Probe");
+  assert.equal(await identify(field, "Bertha Probe", sources({ ...spaced, spacedIds: undefined })), "Bertha Probe");
+  assert.equal(referenceProblem({ ...field, several: false }, "Bertha Probe", sources(spaced)), "");
+
+  const found = referencesIn('<TEI><rs type="person" ref="Bertha Probe">Bertha</rs></TEI>', spaced, [{ element: "rs", attribute: "ref", fixed: {} }]);
+  assert.deepEqual([...found.keys()], [entryKey("person", "Bertha Probe")]);
+
+  // Where the attribute may name two registers, one with spaces keeps the value whole for both, as the card shows it.
+  const actions = [{ element: "rs", fields: [{ name: "ref", registers: ["names", "spaced"] }] }];
+  const both = { names, spaced };
+  for (const key of /** @type {("names" | "spaced")[]} */ (["names", "spaced"])) {
+    const keys = [...referencesIn('<TEI><rs type="person" ref="Bertha Probe">Bertha</rs></TEI>', { ...both[key], isId: () => true }, referenceForms(actions, key, both)).keys()];
+    assert.deepEqual(keys, [entryKey("person", "Bertha Probe")], key);
+  }
+
+  // A no-break space is refused for what it is, since an ordinary space is allowed here.
+  assert.throws(() => withEntry(spaced, REGISTER, { type: "person", target: "Bertha\u00a0Probe", label: "Bertha" }), /geschütztes/);
+
+  const schema = JSON.parse(readFileSync(new URL("../../docs/core/edition.schema.json", import.meta.url), "utf8"));
+  assert.deepEqual(checkEdition({ ...edition, registers: { names: spaced } }, schema), []);
 });
 
 test("TC-REG-04 a form of new entries without the file it writes into, without the field of the identifier or with a broken pattern is refused with the edition", () => {

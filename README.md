@@ -34,7 +34,7 @@ The browser calls no LLM. An edition can load annotations that an LLM agent or a
 
 ## State
 
-Version 0.4.0 was checked by automated tests and by LLM agents. How well it serves editors in practice is not known, because no edition team has worked with it yet. No edition uses the abilities added in version 0.4.0 so far. Check the results before you reuse them in research.
+Version 0.4.0 was checked by automated tests and by LLM agents. How well it serves editors in practice is not known, because no edition team has worked with it yet. Check the results before you reuse them in research.
 
 The automated tests run in Chromium, the browser engine of Chrome and Edge. Other browsers, saving through the real file system and very large documents are not tested. The knowledge base lists [what is not tested](knowledge/testing.md#not-checked-today) and [what version 1.0 requires](knowledge/project.md#completion-of-version-10), and the [changelog](CHANGELOG.md) describes each version.
 

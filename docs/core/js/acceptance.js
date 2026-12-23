@@ -8,7 +8,9 @@ import { t } from "./labels.js";
 import { applyChecked, localDate } from "./savepath.js";
 import { WHOLE } from "./scope.js";
 import { workingState } from "./state.js";
-import { $, sameDoc } from "./ui.js";
+import { $, ask, sameDoc } from "./ui.js";
+
+/** @typedef {{ message: string, inherited: boolean, line?: number }} Fault a finding that stands against an acceptance, and whether it stood in the opened files already */
 
 /**
  * @param {{
@@ -23,17 +25,17 @@ import { $, sameDoc } from "./ui.js";
  *   onState: () => void,
  *   others?: () => string,
  *   othersDocs?: () => readonly { name: string, doc: any }[],
- *   othersOpen?: () => number,
+ *   othersFaults?: () => Fault[],
  *   scope?: import("./scope.js").Scope,
  * }} options `editorRecord` declares the editor an acceptance names,
  *   `rulesLabel` the project rules, `onState` hears of every answer of a
  *   check, which passes the working state, `others` gives the texts of the
  *   companion documents as one string, `othersDocs` their persistent Text
- *   references for O(1) comparison, `othersOpen` counts the findings in them
+ *   references for O(1) comparison, `othersFaults` gives the findings in them
  *   that stand against an acceptance, and `scope` is that of the working state,
  *   the whole document or each of its divisions
  */
-export function createAcceptance({ editor, checks, pseudonym, editorRecord, product, rulesLabel, schemaReady, report, onState, others = () => "", othersDocs = () => [], othersOpen = () => 0, scope = WHOLE }) {
+export function createAcceptance({ editor, checks, pseudonym, editorRecord, product, rulesLabel, schemaReady, report, onState, others = () => "", othersDocs = () => [], othersFaults = () => [], scope = WHOLE }) {
   /** Persistent Text reference at acceptance, for O(1) dirty/acceptance checks. @type {any} */
   let acceptedDoc = null;
   /** Fallback accepted text when set via acceptedText string directly. @type {string | null} */
@@ -88,6 +90,12 @@ export function createAcceptance({ editor, checks, pseudonym, editorRecord, prod
     updateDocState,
   };
 
+  /** The faults of the document and its companions, those of the opened files apart from those that came since. */
+  function faults() {
+    const all = [...checks.labelledReferences().filter((problem) => problem.severity === "error"), ...othersFaults()];
+    return { known: all.filter((f) => f.inherited), fresh: all.filter((f) => !f.inherited) };
+  }
+
   function updateDocState() {
     // Every answer of a check passes here.
     onState();
@@ -108,11 +116,14 @@ export function createAcceptance({ editor, checks, pseudonym, editorRecord, prod
         withdrawalBlocked = withdrawalMemo.blocked;
       }
     }
+    const { known, fresh } = faults();
     const facts = workingState({
       wellFormed: checks.wellFormedFact(),
       valid: checks.valid(),
       rules: checks.rulesState(),
-      open: spots === "ok" ? checks.currentSpots().length + checks.referenceProblems.filter((problem) => problem.severity === "error").length + othersOpen() : spots === "running" ? "checking" : null,
+      open: spots === "ok" ? checks.currentSpots().length : spots === "running" ? "checking" : null,
+      faults: fresh.length,
+      known: known.length,
       status: checks.docStatus,
       // The opened file, unedited, keeps the state it records while its first check runs.
       recorded: sameOpened && !parsedCurrent ? acceptance.openedState.status : "",
@@ -123,7 +134,10 @@ export function createAcceptance({ editor, checks, pseudonym, editorRecord, prod
     $("doc-state").dataset.state = facts.state;
     $("doc-state-label").textContent = facts.label;
     $("doc-state-detail").textContent = facts.detail;
+    // The button goes away once it is pressed, or once an answer withholds the acceptance, and hands its focus to the check beside it.
+    const focused = document.activeElement === $("accept");
     $("accept").hidden = facts.state !== "ready";
+    if (focused && facts.state !== "ready") $("check-button").focus();
     return facts;
   }
 
@@ -138,9 +152,16 @@ export function createAcceptance({ editor, checks, pseudonym, editorRecord, prod
       report("error", t("accept.notAccepted", { reason: before.detail ? `${before.label}, ${before.detail}` : before.label }));
       return;
     }
+    // What was wrong in the files before is taken along only by a step of its own, with each fault named.
+    const { known } = faults();
+    if (known.length) {
+      const choices = [{ value: "", label: t("common.cancel") }, { value: "accept", label: t("accept.withKnown"), primary: true }];
+      const answer = await ask({ title: t("accept.knownTitle", { count: known.length }), text: t("accept.knownText"), items: known.map((f) => (f.line ? `${t("common.line", { line: f.line })}: ${f.message}` : f.message)), choices });
+      if (answer !== "accept") return;
+    }
     const text = editor.docText();
     const who = pseudonym.code ? editorRecord.id(pseudonym.code) : undefined;
-    const { edits, reason, targets } = scope.acceptance(text, { date: localDate(), note: t("accept.note", { product }), who });
+    const { edits, reason, targets } = scope.acceptance(text, { date: localDate(), note: [t("accept.note", { product }), known.length && t("accept.noteKnown", { count: known.length })].filter(Boolean).join(" "), who });
     if (!edits.length) {
       report("error", t("accept.notAccepted", { reason: reason || t("accept.noPlace") }));
       return;

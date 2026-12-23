@@ -191,7 +191,8 @@ export function createSavePath({ editor, checks, acceptance, pseudonym, editorRe
       }
       // A withdrawal naming an editor whom no record of this save declared would point nowhere.
       if (withoutEditor && !edits.some((e) => record.edits.includes(e))) withoutEditor();
-      const references = checks.referenceProblems.filter((problem) => problem.severity !== "info").length;
+      // What the file brought with it stands behind the known findings and is no news of a save.
+      const references = checks.labelledReferences().filter((problem) => !problem.inherited).length;
       if (references) notes.push(t("save.referencesOpen", { count: references }));
       return {
         text: plan.text,

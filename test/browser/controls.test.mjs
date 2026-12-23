@@ -1,10 +1,9 @@
 // The small controls around the editor: the search panel in the dark scheme,
-// the font size behind one button, the button for another facsimile in the
-// facsimile toolbar and the overview of the keyboard shortcuts.
+// the menus of the bars, the font size and another facsimile in them, and the overview of the keyboard shortcuts.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { launch, openLetter, startServer } from "./harness.mjs";
+import { launch, openLetter, press, startServer } from "./harness.mjs";
 
 /** @type {Awaited<ReturnType<typeof startServer>>} */
 let server;
@@ -40,30 +39,29 @@ test("the buttons of the search panel are readable in the dark scheme: no light 
   }
 });
 
-test("the font size is one button in the toolbar whose panel holds smaller, reset and larger, below the button and inside the window, also at 360 px", async () => {
+test("the menu of the view holds the font size, smaller, reset and larger, and opens below its button and inside the window, also at 360 px", async () => {
   const app = await openLetter(browser, server.origin);
   try {
     const { page } = app;
     assert.equal(await page.isVisible("#zoom-in"), false, "the size buttons stand in the toolbar");
-    assert.equal(await page.locator(".pane-text > .toolbar > #size-button").count(), 1);
+    assert.equal(await page.locator(".pane-text > .toolbar > #view-button").count(), 1);
     for (const width of [1280, 360]) {
       await page.setViewportSize({ width, height: width === 360 ? 740 : 800 });
-      await page.click("#size-button");
+      await page.click("#view-button");
       for (const id of ["zoom-out", "zoom-reset", "zoom-in"]) assert.equal(await page.isVisible(`#${id}`), true, `${id} missing in the panel at ${width} px`);
-      const [button, panel] = await Promise.all([page.locator("#size-button").boundingBox(), page.locator("#size-panel").boundingBox()]);
+      const [button, panel] = await Promise.all([page.locator("#view-button").boundingBox(), page.locator("#view-panel").boundingBox()]);
       assert.ok(panel && button && panel.y >= button.y + button.height - 1 && panel.y < button.y + button.height + 24, `the panel is not below its button at ${width} px`);
       assert.ok(panel.x >= 0 && panel.x + panel.width <= width, `the panel leaves the window at ${width} px`);
       await page.keyboard.press("Escape");
-      assert.equal(await page.isVisible("#size-panel"), false, "Escape does not close the panel");
+      assert.equal(await page.isVisible("#view-panel"), false, "Escape does not close the panel");
     }
     await page.setViewportSize({ width: 1280, height: 800 });
     const size = () => page.evaluate(() => Number.parseFloat(getComputedStyle(/** @type {Element} */ (document.querySelector(".cm-editor"))).fontSize));
     const before = await size();
-    await page.click("#size-button");
-    await page.click("#zoom-in");
+    await press(page, "#zoom-in");
     assert.ok((await size()) > before, "larger did not enlarge the code");
     assert.equal(await page.locator("#zoom-reset").textContent(), "110 %");
-    await page.click("#zoom-reset");
+    await press(page, "#zoom-reset");
     assert.equal(await size(), before);
     assert.deepEqual(app.errors, []);
   } finally {
@@ -71,71 +69,92 @@ test("the font size is one button in the toolbar whose panel holds smaller, rese
   }
 });
 
-test("the font size panel works by keyboard: Enter opens it, Tab reaches its buttons, Escape closes it and gives the focus back with its tooltip", async () => {
+test("a menu works by keyboard: Enter opens it, Tab and the arrow keys reach its controls, Escape closes it and gives the focus back", async () => {
   const app = await openLetter(browser, server.origin);
   try {
     const { page } = app;
-    await page.focus("#diff-button");
+    const focused = () => page.evaluate(() => document.activeElement?.id);
+    await page.focus("#check-button");
     await page.keyboard.press("Tab");
-    assert.equal(await page.evaluate(() => document.activeElement?.id), "size-button");
+    assert.equal(await focused(), "view-button");
     await page.keyboard.press("Enter");
+    assert.equal(await page.getAttribute("#view-button", "popovertarget"), "view-panel");
     await page.keyboard.press("Tab");
-    assert.equal(await page.evaluate(() => document.activeElement?.id), "zoom-out");
+    assert.equal(await focused(), "zoom-out");
     await page.keyboard.press("Escape");
-    assert.equal(await page.isVisible("#size-panel"), false);
-    assert.equal(await page.evaluate(() => document.activeElement?.id), "size-button");
-    await page.waitForSelector("#tooltip:popover-open", { timeout: 2000 }).catch(() => {});
-    assert.equal(await page.locator("#tooltip").innerText().then((t) => t.startsWith("Schriftgröße")), true, "the tooltip of the focused button is missing");
+    assert.equal(await page.isVisible("#view-panel"), false);
+    assert.equal(await focused(), "view-button");
+    // The arrow down opens as well and goes in, the arrow up leaves at the top, and the last control is the end.
+    await page.keyboard.press("ArrowDown");
+    assert.deepEqual([await page.isVisible("#view-panel"), await focused()], [true, "zoom-out"]);
+    for (const id of ["zoom-reset", "zoom-in", "wrap-toggle", "facs-hide", "facs-hide"]) {
+      await page.keyboard.press("ArrowDown");
+      assert.equal(await focused(), id);
+    }
+    // A control that leads elsewhere closes the menu; hiding the page leads to the button that brings it back.
+    await page.keyboard.press("Enter");
+    assert.deepEqual([await page.isVisible("#view-panel"), await focused(), await page.isVisible("#image-pane")], [false, "facs-show", false]);
+    await page.focus("#view-button");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowUp");
+    assert.equal(await focused(), "view-button");
+    await page.keyboard.press("Escape");
+    // Opened by pointer the menu leaves the focus in the text, and whoever types on there closes it.
+    await page.locator("#editor .cm-content").focus();
+    await page.click("#view-button");
+    assert.equal(await page.isVisible("#view-panel"), true);
+    assert.equal(await page.evaluate(() => !!document.activeElement?.closest("#editor")), true);
+    await page.keyboard.press("ArrowRight");
+    assert.equal(await page.isVisible("#view-panel"), false);
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();
   }
 });
 
-test("without anchor positioning the font size panel is placed below its button by the script", async () => {
+test("without anchor positioning a menu is placed below its button by the script", async () => {
   const app = await openLetter(browser, server.origin, {
     prepare: (context) =>
       context.addInitScript(() => {
         const supports = CSS.supports.bind(CSS);
         CSS.supports = (/** @type {string} */ a, /** @type {string} */ b) => !String(a).startsWith("position-area") && supports(a, b);
-        document.addEventListener("DOMContentLoaded", () => document.head.append(Object.assign(document.createElement("style"), { textContent: ".size-panel { position-area: none !important; }" })));
+        document.addEventListener("DOMContentLoaded", () => document.head.append(Object.assign(document.createElement("style"), { textContent: ".menu-panel { position-area: none !important; }" })));
       }),
   });
   try {
     const { page } = app;
-    await page.click("#size-button");
+    await page.click("#view-button");
     // The toggle event of a popover comes in a task after the click.
-    await page.waitForFunction(() => document.getElementById("size-panel")?.style.top, null, { timeout: 2000 }).catch(() => {});
-    const [button, panel] = await Promise.all([page.locator("#size-button").boundingBox(), page.locator("#size-panel").boundingBox()]);
+    await page.waitForFunction(() => document.getElementById("view-panel")?.style.top, null, { timeout: 2000 }).catch(() => {});
+    const [button, panel] = await Promise.all([page.locator("#view-button").boundingBox(), page.locator("#view-panel").boundingBox()]);
     assert.ok(panel && button && panel.y >= button.y + button.height - 1 && panel.y < button.y + button.height + 24, `the panel stands at ${JSON.stringify(panel)}, its button at ${JSON.stringify(button)}`);
-    assert.ok(panel.x + panel.width <= button.x + button.width + 1);
+    assert.ok(panel.x >= 0 && panel.x + panel.width <= 1280.5, `the panel leaves the window: ${JSON.stringify(panel)}`);
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();
   }
 });
 
-test("another facsimile is an icon button in the facsimile toolbar, left of the hide button, that keeps its icon and says what it does", async () => {
+test("another facsimile is a row of the image menu that keeps its icon and says what it does", async () => {
   const app = await openLetter(browser, server.origin);
   try {
     const { page } = app;
-    const order = await page.evaluate(() => [...document.querySelectorAll(".facs-bar > button")].map((b) => b.id));
-    assert.deepEqual(order.slice(-2), ["source-toggle", "facs-hide"]);
+    const words = () => page.locator("#source-toggle").textContent().then((s) => s?.trim());
     // The manifest of the letter is not served here, so the field opens on its own at the first failure.
-    await page.waitForSelector('#source-toggle[aria-expanded="true"]');
-    await page.click("#source-toggle");
+    await page.waitForSelector('#source-toggle[aria-expanded="true"]', { state: "attached" });
+    await press(page, "#source-toggle");
     assert.equal(await page.isVisible("#iiif-url"), false);
-    assert.equal(await page.getAttribute("#source-toggle", "aria-label"), "Anderes Faksimile laden");
-    await page.click("#source-toggle");
+    assert.equal(await words(), "Anderes Faksimile laden");
+    await press(page, "#source-toggle");
     assert.equal(await page.isVisible("#iiif-url"), true);
     assert.equal(await page.getAttribute("#source-toggle", "aria-expanded"), "true");
-    assert.equal(await page.getAttribute("#source-toggle", "aria-label"), "Adressfeld schließen");
+    assert.equal(await words(), "Adressfeld schließen");
     assert.equal(await page.locator("#source-toggle svg use").count(), 1, "the icon was replaced by text");
     await page.keyboard.press("Escape");
     assert.equal(await page.isVisible("#iiif-url"), false);
-    assert.equal(await page.evaluate(() => document.activeElement?.id), "source-toggle");
+    assert.equal(await page.evaluate(() => document.activeElement?.id), "image-button");
     assert.equal(await page.locator("#source-toggle svg use").count(), 1);
-    assert.equal(await page.getAttribute("#source-toggle", "aria-label"), "Anderes Faksimile laden");
+    assert.equal(await words(), "Anderes Faksimile laden");
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();
@@ -147,7 +166,7 @@ test("an address of the facsimile that is not http or https is named as such, ne
   try {
     const { page } = app;
     // The field opens on its own when the manifest fails. A click at that moment would close it again.
-    await page.waitForSelector('#source-toggle[aria-expanded="true"]');
+    await page.waitForSelector('#source-toggle[aria-expanded="true"]', { state: "attached" });
     for (const [address, scheme] of [["javascript:window.__pwned=4", "javascript"], ["file:///C:/Windows/win.ini", "file"]]) {
       await page.fill("#iiif-url", address);
       await page.press("#iiif-url", "Enter");
@@ -168,11 +187,11 @@ const shortcutRows = (page) =>
     return terms.map((dt) => `${[...dt.querySelectorAll("kbd")].map((k) => k.textContent).join(" ")} = ${dt.nextElementSibling?.textContent}`);
   });
 
-test("the footer opens an overview of the keyboard shortcuts, with the letters of the actions switched on and the command key of macOS", async () => {
+test("the menu More opens an overview of the keyboard shortcuts, with the letters of the actions switched on and the command key of macOS", async () => {
   const app = await openLetter(browser, server.origin);
   try {
     const { page } = app;
-    await page.click("#keys-button");
+    await press(page, "#keys-button");
     assert.equal(await page.isVisible("#keys-dialog"), true);
     let rows = await shortcutRows(page);
     for (const row of ["Strg+S = Speichern", "F8 = Nächste offene Stelle oder nächster Vorschlag", "Strg+. = Aktionsmenü an der Markierung öffnen", "Esc = Schließt Menü, Karte oder Dialog", "Esc Tab = Verlässt den Editor: erst Esc, dann Tab", "Strg+F = Suchen und Ersetzen", "Strg+Z = Rückgängig", "Strg+Y Strg+Umschalt+Z = Wiederholen", "Strg+Mausrad = Schriftgröße"]) {
@@ -184,11 +203,11 @@ test("the footer opens an overview of the keyboard shortcuts, with the letters o
     assert.ok(letters.length === 0 || letters.every((l) => rows.some((r) => r.startsWith(`${l} = `))), `a letter of the menu is missing: ${letters}`);
     await page.keyboard.press("Escape");
     // An action switched off leaves the overview.
-    await page.click("#actions-button");
+    await press(page, "#actions-button");
     const person = page.locator(".action-row", { has: page.locator("input[aria-label='Bezeichnung von person']") });
     await person.locator("input[type='checkbox']").uncheck();
     await page.click("#actions-dialog button[type='submit']");
-    await page.click("#keys-button");
+    await press(page, "#keys-button");
     rows = await shortcutRows(page);
     assert.ok(!rows.some((r) => r.startsWith("P = ")), "a switched-off action is still listed");
     await page.keyboard.press("Escape");
@@ -199,7 +218,7 @@ test("the footer opens an overview of the keyboard shortcuts, with the letters o
   }
   const mac = await openLetter(browser, server.origin, { prepare: (context) => context.addInitScript(() => Object.defineProperty(Navigator.prototype, "platform", { get: () => "MacIntel" })) });
   try {
-    await mac.page.click("#keys-button");
+    await press(mac.page, "#keys-button");
     const rows = await shortcutRows(mac.page);
     for (const row of ["⌘S = Speichern", "⌘. = Aktionsmenü an der Markierung öffnen", "⌘F = Suchen und Ersetzen", "⌘Z = Rückgängig", "⌘⇧Z = Wiederholen", "⌃ Mausrad = Schriftgröße"]) {
       assert.ok(rows.includes(row), `missing on macOS: ${row}\n${rows.join("\n")}`);
@@ -213,7 +232,7 @@ test("the actions dialog says that the fallback schema allows almost everything,
   const app = await openLetter(browser, server.origin);
   try {
     const { page } = app;
-    await page.click("#actions-button");
+    await press(page, "#actions-button");
     assert.equal(await page.isVisible("#actions-schema"), true, "the fallback schema is not named");
     assert.match(await page.locator("#actions-schema").innerText(), /TEI All .*fast alles erlaubt/);
     await page.locator(".action-row", { has: page.locator("input[aria-label='Bezeichnung von person']") }).locator("input[type='checkbox']").uncheck();

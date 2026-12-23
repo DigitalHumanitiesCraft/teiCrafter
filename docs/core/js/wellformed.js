@@ -107,7 +107,8 @@ export async function readXml(text) {
   if (own) return { wellFormed: false, messages: [own] };
   if (!DECLARES_11.test(text)) {
     const reading = await parse(text);
-    const { fault } = readMarkup(text);
+    // Only a character reference can be such a fault here; the entities matter under 1.1 alone.
+    const { fault } = text.includes("&#") ? readMarkup(text) : { fault: null };
     return fault ? withFault(reading, fault, false) : reading;
   }
   // XML 1.1 §2.11 ends a line at #x85 and #x2028 as well, which 1.0 reads as
@@ -376,6 +377,8 @@ async function parse(text) {
  */
 function beforeParser(text) {
   if (!text.trim()) return { level: 3, code: OWN, message: t("wellformed.noElement"), line: 1, column: 1 };
+  // The browser answers this at once where it can; the loop finds the place.
+  if (/** @type {any} */ (text).isWellFormed?.()) return null;
   let line = 1;
   let lineStart = 0;
   for (let i = 0; i < text.length; i++) {

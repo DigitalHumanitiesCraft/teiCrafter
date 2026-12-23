@@ -1,5 +1,5 @@
 // Browser integration tests for the 0.5 core extensions:
-// - words.field toolbar attribute editor (initial enable on first opened doc,
+// - words.field line about the word with its attribute (initial enable on first opened doc,
 //   Enter applies, Escape reverts, clearing removes, one-step undo, empty word)
 // - registerpanel.js inline rename, empty-name entry rename to id, guarded save
 //   without editor record, and registerPanel.refresh() clearing unsaved status
@@ -65,10 +65,18 @@ test("words.field enables on first opened document, edits on Enter, reverts on E
   });
   try {
     const { page } = app;
-    // Immediately enabled on the first opened document without any manual caret move.
-    assert.equal(await page.isVisible("#word-field"), true);
-    assert.equal(await page.locator("#word-field-input").isDisabled(), false);
+    const line = () => page.evaluate(() => [...document.querySelectorAll("#word-now, #word-reading")].map((e) => (e.checkVisibility() ? e.textContent : "")));
+    const height = () => page.evaluate(() => [document.querySelector("#editor"), document.querySelector("#word-line")].map((e) => /** @type {Element} */ (e).getBoundingClientRect().height));
+    // The line names the word of the first opened document without any manual caret move.
+    assert.deepEqual(await line(), ["ging", "Lemma: gehen"]);
+    assert.equal(await page.isVisible("#word-field"), false, "the field stands open before anybody asks for it");
+    const still = await height();
+
+    // The button opens the field with the value in it.
+    await page.click("#word-change");
     assert.equal(await page.inputValue("#word-field-input"), "gehen");
+    assert.equal(await page.evaluate(() => document.activeElement?.id), "word-field-input");
+    assert.deepEqual(await height(), still, "the open field moves the text");
 
     // Enter applies the attribute change in one undo step and returns focus to the editor.
     await page.fill("#word-field-input", "laufen");
@@ -78,7 +86,9 @@ test("words.field enables on first opened document, edits on Enter, reverts on E
     assert.equal(await page.evaluate(() => !!document.activeElement?.closest(".cm-editor")), true);
 
     // First Escape reverts unsaved edits keeping focus in the field; second Escape returns focus to the editor.
-    await page.focus("#word-field-input");
+    assert.deepEqual(await line(), ["ging", "Lemma: laufen"]);
+    await page.keyboard.press("F2");
+    assert.equal(await page.inputValue("#word-field-input"), "laufen", "F2 does not open the field");
     await page.fill("#word-field-input", "verwerfen");
     await page.press("#word-field-input", "Escape");
     assert.equal(await page.inputValue("#word-field-input"), "laufen");
@@ -87,23 +97,46 @@ test("words.field enables on first opened document, edits on Enter, reverts on E
     await page.press("#word-field-input", "Escape");
     assert.equal(await page.evaluate(() => !!document.activeElement?.closest(".cm-editor")), true);
 
-    // One undo restores the original attribute value and syncs the toolbar field.
+    // Leaving the field with typed text writes nothing and says so.
+    await page.keyboard.press("F2");
+    await page.fill("#word-field-input", "vergessen");
+    await page.click("#check-button");
+    assert.equal(await page.isVisible("#word-field"), false);
+    assert.equal(await editorText(page), doc.replace('lemma="gehen"', 'lemma="laufen"'));
+    await page.locator("#editor .cm-content").focus();
+
+    // One undo restores the original attribute value and syncs the line.
     await page.keyboard.press("Control+z");
     assert.equal(await editorText(page), doc);
-    assert.equal(await page.inputValue("#word-field-input"), "gehen");
+    assert.deepEqual(await line(), ["ging", "Lemma: gehen"]);
+
+    // A reading longer than the line is cut and leaves the height as it is.
+    await page.keyboard.press("F2");
+    await page.fill("#word-field-input", "gehen oder auch laufen ".repeat(12).trim());
+    await page.press("#word-field-input", "Enter");
+    assert.equal((await height())[1], still[1], "a long reading makes the line higher");
+    await page.keyboard.press("Control+z");
+    assert.equal(await editorText(page), doc);
 
     // Clearing the input and pressing Enter removes the attribute; one undo brings it back.
+    await page.keyboard.press("F2");
     await page.fill("#word-field-input", "");
     await page.press("#word-field-input", "Enter");
     assert.equal(await editorText(page), doc.replace(' lemma="gehen"', ""));
-    assert.match((await page.locator("#xml-status").innerText()) ?? "", /Lemma \(@lemma\) entfernt\./);
+    assert.match((await page.locator("#xml-status").innerText()) ?? "", /Lemma entfernt\./);
     await page.keyboard.press("Control+z");
     assert.equal(await editorText(page), doc);
 
-    // Collapsed caret inside an empty self-closing <w lemma="de"/> populates the field.
+    // Collapsed caret inside an empty self-closing <w lemma="de"/> names its value.
     await caretAt(page, '<w lemma="de"/>', 4);
-    assert.equal(await page.locator("#word-field-input").isDisabled(), false);
-    assert.equal(await page.inputValue("#word-field-input"), "de");
+    assert.equal((await line())[1], "Lemma: de");
+    // Outside a word the line stays at its height, says so, and F2 opens nothing.
+    await caretAt(page, "<publicationStmt>", 3);
+    assert.equal(await page.getAttribute("#word-now", "data-none"), "");
+    await page.keyboard.press("F2");
+    assert.equal(await page.isVisible("#word-field"), false);
+    assert.match(await page.locator("#xml-status").innerText(), /Der Cursor steht in keinem Wort\./);
+    assert.equal((await height())[1], still[1]);
 
     assert.deepEqual(app.errors, []);
   } finally {

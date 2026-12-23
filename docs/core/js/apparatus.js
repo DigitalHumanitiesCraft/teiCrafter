@@ -13,17 +13,18 @@ import { pointsTo } from "./tei.js";
 import { t } from "./labels.js";
 
 /**
- * @typedef {{ label: string, element?: string, attribute?: string, value?: string, required?: boolean, always?: boolean }} TextField
+ * @typedef {{ label: string, element?: string, attribute?: string, value?: string, required?: boolean, always?: boolean, wanted?: boolean }} TextField
  * @typedef {{
  *   label: string, in?: string | null, container: string, entry: string, from: string, to: string,
  *   sameAs?: string, anchor: string, ids: { start: string, end: string },
  *   type?: { attribute: string, values: { value: string, label: string, offered?: boolean }[] } | null,
- *   texts: TextField[], word?: string, anchorForm?: "pair" | "empty", indent?: string,
+ *   texts: TextField[], word?: string, outside?: string[], anchorForm?: "pair" | "empty", indent?: string,
  * }} Slot
  * @typedef {{ from: number, to: number, insert: string }} Change
  * @typedef {{ from: number, to: number }} Span
- * @typedef {{ shown: string, value: string, span: Span | null, required: boolean, label: string }} Field
- *   a text of an entry: as shown, as the person edits it, and the content it is written to, null where it is not edited
+ * @typedef {{ shown: string, value: string, span: Span | null, required: boolean, label: string, add?: { from: number, to: number, before: string, after: string } }} Field
+ *   a text of an entry: as shown, as the person edits it, and the content it is written to, null where it is not edited;
+ *   `add` says how a wanted text the entry has no element or only an empty one for is written
  * @typedef {{
  *   from: number, to: number, lead: number, start: string | null, end: string | null,
  *   type: string, same: string, id: string, range: Span | null, fields: Field[],
@@ -52,7 +53,7 @@ function decodeReference(ref) {
  * feed after it into its piece, since a text field shows CR LF as one line.
  * @param {string} raw
  */
-function pieces(raw) {
+export function pieces(raw) {
   /** @type {{ from: number, to: number, shown: string }[]} */
   const out = [];
   let cr = false;
@@ -70,7 +71,7 @@ function pieces(raw) {
 }
 
 /** The text of a piece of markup as a reader sees it: tags left out, references resolved, white space closed up. @param {string} raw */
-function shownText(raw) {
+export function shownText(raw) {
   const s = scan(raw);
   let plain = "";
   let at = 0;
@@ -105,7 +106,7 @@ function lineIndex(text) {
 }
 
 /** The outermost elements of a name, start tag to end tag, as the scanner reads them. @param {import("./lib/xmlscan.js").Scan} s @param {string} name */
-function wordSpans(s, name) {
+export function wordSpans(s, name) {
   /** @type {Span[]} */
   const out = [];
   let depth = 0;
@@ -173,7 +174,7 @@ export function readApparatus(slot, doc, entries, missing = "") {
       const open = stack.pop();
       if (!open || open.name !== tok.name) return { ...model, problem: t("apparatus.unreadable", { file: t("apparatus.theFile"), reason: t("apparatus.mismatch", { name: tok.name }) }) };
       if (open.role === "entry") Object.assign(open.entry, { to: tok.to, content: { from: open.to, to: tok.from } });
-      if (open.role === "child") open.child.content = { from: open.to, to: tok.from };
+      if (open.role === "child") Object.assign(open.child, { to: tok.to, content: { from: open.to, to: tok.from } });
       if (open.role === "container" && container) container.end = tok.from;
       continue;
     }
@@ -195,7 +196,7 @@ export function readApparatus(slot, doc, entries, missing = "") {
       found.push(entry);
     } else if (parent?.role === "entry") {
       role = "child";
-      child = { name: tok.name, from: tok.from, content: null, markup: false };
+      child = { name: tok.name, from: tok.from, to: tok.to, content: null, markup: false };
       parent.entry.children.push(child);
     }
     if (tok.kind === "start") stack.push({ name: tok.name, from: tok.from, to: tok.to, role, entry, child });
@@ -203,6 +204,32 @@ export function readApparatus(slot, doc, entries, missing = "") {
   if (containers > 1) return { ...model, problem: t("apparatus.notUnique", { container: slot.container }) };
   const file = /** @type {string} */ (entries);
 
+  /**
+   * How a wanted text that has no content is written: into its one empty
+   * element, else as an element of its own after the last text or as the
+   * first in an entry without any.
+   * @param {TextField} f @param {any[]} children the elements of this text @param {any} x the entry
+   */
+  const addition = (f, children, x) => {
+    if (children.length > 1) return null;
+    const [child] = children;
+    // An element with a comment alone in it is changed in the XML view.
+    if (child?.content) return null;
+    const close = `</${f.element}>`;
+    if (child) return { from: child.to - 2, to: child.to, before: ">", after: close };
+    const open = `<${f.element}${f.attribute ? ` ${f.attribute}="${escapeAttribute(f.value ?? "")}"` : ""}>`;
+    const last = x.children.at(-1);
+    if (last) {
+      const indent = indentAt(file, last.from);
+      return { from: last.to, to: last.to, before: `${indent ? `\n${indent}` : ""}${open}`, after: close };
+    }
+    // An entry with text or a comment beside its missing element is changed in the XML view.
+    if (x.content && file.slice(x.content.from, x.content.to).trim()) return null;
+    const indent = indentAt(file, x.from);
+    const before = `${indent ? `\n${indent}${STEP}` : ""}${open}`;
+    const end = `${close}${indent ? `\n${indent}` : ""}</${slot.entry}>`;
+    return x.content ? { from: x.content.from, to: x.to, before, after: end } : { from: x.to - 2, to: x.to, before: `>${before}`, after: end };
+  };
   model.entries = found.map((x) => {
     const read = (/** @type {string} */ name) => attribute(file, x.from, name);
     // The white space before the entry goes with it, as it came with it.
@@ -213,12 +240,15 @@ export function readApparatus(slot, doc, entries, missing = "") {
       if (!f.element) {
         const raw = x.content ? file.slice(x.content.from, x.content.to) : "";
         const span = x.content && !x.markup ? x.content : null;
-        return { ...base, shown: shownText(raw), value: span ? pieces(raw).map((p) => p.shown).join("") : "", span };
+        const add = f.wanted && !x.content ? { add: { from: x.to - 2, to: x.to, before: ">", after: `</${slot.entry}>` } } : {};
+        return { ...base, shown: shownText(raw), value: span ? pieces(raw).map((p) => p.shown).join("") : "", span, ...add };
       }
       const children = x.children.filter((/** @type {any} */ c) => c.name === f.element && (!f.attribute || attribute(file, c.from, f.attribute) === (f.value ?? "")));
       const shown = children.map((/** @type {any} */ c) => (c.content ? shownText(file.slice(c.content.from, c.content.to)) : "")).filter(Boolean).join(" ");
       const only = children.length === 1 && children[0].content && !children[0].markup ? children[0].content : null;
-      return { ...base, shown, value: only ? pieces(file.slice(only.from, only.to)).map((p) => p.shown).join("") : "", span: only };
+      const field = { ...base, shown, value: only ? pieces(file.slice(only.from, only.to)).map((p) => p.shown).join("") : "", span: only };
+      const add = f.wanted && !only && !shown ? addition(f, children, x) : null;
+      return add ? { ...field, add } : field;
     });
     const start = read(slot.from);
     const end = read(slot.to);
@@ -260,13 +290,28 @@ export function covering(model, slot, from, to) {
     const target = entry.same ? byId.get(entry.same) : undefined;
     const sharedBy = entry.id ? model.entries.filter((e) => e.same === `#${entry.id}`) : [];
     const shared = !!entry.same || sharedBy.length > 0;
-    const texts = (target ?? entry).fields.map((f) => (shared ? { ...f, span: null } : f));
+    const texts = (target ?? entry).fields.map((f) => (shared ? { ...f, span: null, add: entry.same ? undefined : f.add } : f));
     return { entry, typeLabel: typeLabel(slot, entry.type), texts, sharedBy, target };
   };
   return model.entries
     .filter((e) => e.range && (from === to ? e.range.from <= from && from <= e.range.to : e.range.from < to && e.range.to > from))
     .sort((a, b) => /** @type {Span} */ (a.range).from - /** @type {Span} */ (b.range).from || /** @type {Span} */ (b.range).to - /** @type {Span} */ (a.range).to)
     .flatMap((entry) => [item(entry), ...(entry.id ? model.entries.filter((e) => !e.range && e.same === `#${entry.id}`).map(item) : [])]);
+}
+
+/**
+ * The entries that lack a text the edition wants, in the order of their
+ * ranges. An entry that shows the texts of another is counted with that one,
+ * and one without a range has no place in the text to go to.
+ * @param {Model} model @param {Slot} slot
+ * @returns {{ from: number, to: number, entry: Entry }[]}
+ */
+export function wantedTexts(model, slot) {
+  if (model.problem || !slot.texts.some((f) => f.wanted)) return [];
+  const ids = new Set(model.entries.filter((e) => e.id).map((e) => `#${e.id}`));
+  return model.entries
+    .flatMap((entry) => (entry.range && !ids.has(entry.same) && slot.texts.some((f, i) => f.wanted && !entry.fields[i].shown) ? [{ ...entry.range, entry }] : []))
+    .sort((a, b) => a.from - b.from || b.to - a.to);
 }
 
 /** The label of a type in the list of the edition, or the value as written. @param {Slot} slot @param {string} type */
@@ -281,38 +326,70 @@ export const typeLabel = (slot, type) => slot.type?.values.find((v) => v.value =
  * it (`elsewhere`, asked with the identifier and the attribute).
  * @param {Model} model @param {Slot} slot @param {string} file the name of the file of the entries
  * @param {(id: string, attribute: string) => boolean} [elsewhere]
- * @returns {{ line: number, message: string }[]}
+ * @returns {{ at: number, line: number, message: string, inLine: (line: number) => string }[]}
+ *   `at` is where the entry begins in the file, and `inLine` words the
+ *   message for the line an edit before the entry has moved it to
  */
 export function findings(model, slot, file, elsewhere = () => false) {
   if (model.problem) return [];
   const ids = new Set(model.entries.filter((e) => e.id).map((e) => `#${e.id}`));
   const known = new Set(slot.type?.values.map((v) => v.value) ?? []);
-  /** @type {{ line: number, message: string }[]} */
+  /** @type {ReturnType<typeof findings>} */
   const out = [];
   const lineOf = lineIndex(model.file);
   for (const e of model.entries) {
     const line = lineOf(e.from);
-    const at = { label: slot.label, line, file };
+    const say = (/** @type {string} */ key, /** @type {Record<string, string>} */ values = {}) => {
+      const inLine = (/** @type {number} */ n) => t(key, { label: slot.label, line: n, file, ...values });
+      out.push({ at: e.from, line, message: inLine(line), inLine });
+    };
     if (e.start !== null || e.end !== null || !e.same) {
       for (const [name, pointer] of /** @type {[string, string | null][]} */ ([[slot.from, e.start], [slot.to, e.end]])) {
         if (pointer === null) {
-          out.push({ line, message: t("apparatus.noPointer", { ...at, attribute: name }) });
+          say("apparatus.noPointer", { attribute: name });
           continue;
         }
         const id = pointer.startsWith("#") ? pointer.slice(1) : "";
         const anchor = id ? model.anchors.get(id) : undefined;
         if (anchor) continue;
         if (anchor === undefined && id && elsewhere(id, name)) continue;
-        out.push({ line, message: t(anchor === null ? "apparatus.anchorTwice" : "apparatus.noAnchor", { ...at, attribute: name, pointer, anchor: slot.anchor }) });
+        say(anchor === null ? "apparatus.anchorTwice" : "apparatus.noAnchor", { attribute: name, pointer, anchor: slot.anchor });
       }
       const a = e.start?.startsWith("#") ? model.anchors.get(e.start.slice(1)) : null;
       const b = e.end?.startsWith("#") ? model.anchors.get(e.end.slice(1)) : null;
-      if (a && b && a.from > b.from) out.push({ line, message: t("apparatus.reversed", at) });
+      if (a && b && a.from > b.from) say("apparatus.reversed");
     }
-    if (e.same && !ids.has(e.same) && !(e.same.startsWith("#") && elsewhere(e.same.slice(1), slot.sameAs ?? ""))) out.push({ line, message: t("apparatus.sameAsNowhere", { ...at, attribute: slot.sameAs ?? "", pointer: e.same }) });
-    if (slot.type && !known.has(e.type)) out.push({ line, message: e.type ? t("apparatus.typeUnknown", { ...at, type: e.type, attribute: slot.type.attribute }) : t("apparatus.noPointer", { ...at, attribute: slot.type.attribute }) });
+    if (e.same && !ids.has(e.same) && !(e.same.startsWith("#") && elsewhere(e.same.slice(1), slot.sameAs ?? ""))) say("apparatus.sameAsNowhere", { attribute: slot.sameAs ?? "", pointer: e.same });
+    if (slot.type && !known.has(e.type)) say(e.type ? "apparatus.typeUnknown" : "apparatus.noPointer", { type: e.type, attribute: slot.type.attribute });
   }
   return out;
+}
+
+/**
+ * The anchors of the document in the form a new entry gives them, start or
+ * end template with a key, that no entry and no other pointer of the files
+ * names, each as a notice at its position. A save that stopped after the file
+ * of the entries leaves such anchors where an entry was deleted, and a
+ * delivered document may hold them too, so they stand against nothing. An
+ * identifier given twice is left to the schema.
+ * @param {Model} model @param {Slot} slot @param {string} file the name of the file of the entries
+ * @param {() => Set<string>} pointed the identifiers the files point to, asked only where an anchor without an entry is found
+ * @returns {{ at: number, severity: "warning", message: string }[]}
+ */
+export function orphanAnchors(model, slot, file, pointed) {
+  if (model.problem) return [];
+  const forms = [slot.ids.start, slot.ids.end].map((template) => template.split("{key}"));
+  const named = new Set(model.entries.flatMap((e) => [e.start, e.end]));
+  const alone = [...model.anchors].filter(([id, anchor]) => anchor && !named.has(`#${id}`) && forms.some(([before, after]) => id.length > before.length + after.length && id.startsWith(before) && id.endsWith(after)));
+  if (!alone.length) return [];
+  const others = pointed();
+  return alone
+    .filter(([id]) => !others.has(id))
+    .map(([id, anchor]) => ({
+      at: /** @type {Span} */ (anchor).from,
+      severity: "warning",
+      message: t(model.same ? "apparatus.orphan" : "apparatus.orphanSaved", { label: slot.label, anchor: slot.anchor, id, file }),
+    }));
 }
 
 /**
@@ -348,9 +425,20 @@ export function newEntryEdits(model, slot, { from, to, type, texts, key, taken, 
     hi = /** @type {Span} */ (words.at(-1)).to;
   }
   // Word boundaries are tag boundaries, so the anchors stand at them as they are; otherwise a boundary moves over the tags of an element it would cut.
-  const p = slot.word ? { from: lo, to: hi } : passageRange(model.scan, lo, hi);
+  const p = { ...(slot.word ? { from: lo, to: hi } : passageRange(model.scan, lo, hi)) };
   if ("reason" in p && p.reason) throw new Error(t("apparatus.boundary"));
   if ("text" in p && !p.text) throw new Error(t("apparatus.empty"));
+  if (slot.outside?.length) {
+    // An anchor inside one of these elements goes outside it, so that both anchors stand on one level; elements inside each other are left one after the other.
+    const around = slot.outside.flatMap((name) => wordSpans(model.scan, name));
+    for (let moved = true; moved; ) {
+      moved = false;
+      for (const span of around) {
+        if (span.from < p.from && p.from < span.to) [p.from, moved] = [span.from, true];
+        if (span.from < p.to && p.to < span.to) [p.to, moved] = [span.to, true];
+      }
+    }
+  }
   const part = shown(model.scan);
   if (!("from" in part)) throw new Error(part.why);
   if (p.from < part.from || p.to > part.to) throw new Error(t("apparatus.outside"));
@@ -496,7 +584,13 @@ function keptPairs(a, b) {
  * @throws {Error} where the text is unchanged, empty and required, holds a forbidden character or is too large to align
  */
 export function textEdit(model, field, value, nl) {
-  const span = field.span;
+  const { span, add } = field;
+  if (!span && add) {
+    if (!value.trim()) throw new Error(t("apparatus.unchanged"));
+    const bad = forbiddenCharacter(value);
+    if (bad) throw new Error(t("apparatus.forbidden", { character: bad }));
+    return [{ from: add.from, to: add.to, insert: (add.before + escapeText(value.trim()).replace(/\r\n|\r/g, "\n") + add.after).replace(/\n/g, nl) }];
+  }
   if (!span) throw new Error(t("apparatus.notEditable"));
   if (field.required && !value.trim()) throw new Error(t("apparatus.required", { label: field.label }));
   const raw = model.file.slice(span.from, span.to);
@@ -504,6 +598,21 @@ export function textEdit(model, field, value, nl) {
   if (value === a.map((p) => p.shown).join("")) throw new Error(t("apparatus.unchanged"));
   const bad = forbiddenCharacter(value);
   if (bad) throw new Error(t("apparatus.forbidden", { character: bad }));
+  const edits = pieceEdits(a, value, span.from, raw.length, nl);
+  if (!edits) throw new Error(t("apparatus.tooLarge"));
+  return edits;
+}
+
+/**
+ * The edits that turn the pieces of a text (pieces) into a new text, each
+ * run of removed pieces or added text as one edit with its text escaped, or
+ * null where the difference is too large to work out.
+ * @param {{ from: number, to: number, shown: string }[]} a @param {string} value
+ * @param {number} start where the text stands in its file @param {number} length the end of the pieces, counted from `start`
+ * @param {string} nl the line separator of that file
+ * @returns {Change[] | null}
+ */
+export function pieceEdits(a, value, start, length, nl) {
   // A piece of several code units, as an astral character or a reference to an entity, is one token where the new text holds it.
   const long = [...new Set(a.map((p) => p.shown).filter((x) => x.length > 1))];
   const b = [];
@@ -513,15 +622,15 @@ export function textEdit(model, field, value, nl) {
     i += x.length;
   }
   const kept = keptPairs(a.map((p) => p.shown), b);
-  if (!kept) throw new Error(t("apparatus.tooLarge"));
+  if (!kept) return null;
   kept.push([a.length, b.length]);
   /** @type {Change[]} */
   const edits = [];
   let i = 0;
   let j = 0;
-  const offset = (/** @type {number} */ k) => span.from + (k < a.length ? a[k].from : raw.length);
+  const offset = (/** @type {number} */ k) => start + (k < a.length ? a[k].from : length);
   for (const [ki, kj] of kept) {
-    if (ki > i || kj > j) edits.push({ from: offset(i), to: offset(ki), insert: escapeText(b.slice(j, kj).join("")).replace(/\r\n|\r|\n/g, nl) });
+    if (ki > i || kj > j) edits.push({ from: offset(i), to: ki > i ? start + a[ki - 1].to : offset(i), insert: escapeText(b.slice(j, kj).join("")).replace(/\r\n|\r|\n/g, nl) });
     i = ki + 1;
     j = kj + 1;
   }

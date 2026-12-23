@@ -14,6 +14,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { caretAfter, launch, openEditor, startServer } from "./harness.mjs";
+import { selectText } from "./scenario.mjs";
 
 const CODEX = join(import.meta.dirname, "..", "editions", "codex");
 const EDITION = await readFile(join(CODEX, "edition", "edition.js"), "utf8");
@@ -81,6 +82,15 @@ test("TC-FAC-04 the zones of the page shown are drawn over its image, the zone o
     await caretAfter(page, "mitten im Kodex.");
     await zonesAre(page, ["line_10_1", "line_10_2*"]);
 
+    // Break the second pointer in memory. The first line must never stand in for it.
+    await selectText(page, "line_10_2");
+    await page.keyboard.insertText("line_10_9");
+    await caretAfter(page, "mitten im Kodex.");
+    await zonesAre(page, ["line_10_1", "line_10_2"]);
+    await page.keyboard.press("Control+z");
+    await caretAfter(page, "mitten im Kodex.");
+    await zonesAre(page, ["line_10_1", "line_10_2*"]);
+
     // The zone of the first line, clicked in the image, puts the caret on that line.
     const box = await page.locator('#viewer polygon[data-zone="line_10_1"]').boundingBox();
     assert.ok(box, "the zone has a place on the screen");
@@ -96,6 +106,33 @@ test("TC-FAC-04 the zones of the page shown are drawn over its image, the zone o
     await zonesAre(page, ["line_11_1"]);
     await caretAfter(page, "Die zweite Seite");
     await zonesAre(page, ["line_11_1*"]);
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
+test("TC-FAC-04 a missing line target clears the outline and returning restores it", { timeout: 60000 }, async () => {
+  const server = await startServer(CODEX);
+  const book = BOOK.replace('<lb facs="#line_10_2"/>', '<lb facs="#missing"></lb>');
+  const app = await openEditor(browser, server.origin, {
+    path: "/?doc=data/kodex-buch.xml",
+    expected: [],
+    prepare: async (context) => {
+      await imageService(context);
+      await context.route(`${server.origin}/data/kodex-buch.xml`, (route) => route.fulfill({ contentType: "application/xml", body: book }));
+    },
+  });
+  const { page } = app;
+  try {
+    await caretAfter(page, "Hier beginnt das Buch");
+    await zonesAre(page, ["line_10_1*", "line_10_2"]);
+    await caretAfter(page, "mitten im Kodex.");
+    await zonesAre(page, ["line_10_1", "line_10_2"]);
+    assert.equal(await page.locator("#zone-status").innerText(), "Keine Bildzone zugeordnet.");
+    await caretAfter(page, "Hier beginnt das Buch");
+    await zonesAre(page, ["line_10_1*", "line_10_2"]);
+    assert.equal(await page.locator("#zone-status").isVisible(), false);
   } finally {
     await app.close();
     await server.close();
@@ -175,6 +212,30 @@ test("TC-FAC-04 an image of another aspect ratio than its surface draws no zone 
   try {
     await page.waitForFunction(() => /anderes Seitenverhältnis/.test(document.getElementById("iiif-status")?.textContent ?? ""), null, { timeout: 15000 });
     assert.deepEqual(await drawn(page), []);
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
+test("TC-FAC-04 TC-NFR-05 the pages turned by keyboard forth and back show image and zones of each page, and the focus stays with the page buttons", { timeout: 60000 }, async () => {
+  const server = await startServer(CODEX);
+  const app = await openEditor(browser, server.origin, { path: "/?doc=data/kodex-buch.xml", expected: [], prepare: imageService });
+  const { page } = app;
+  const shows = (/** @type {string} */ named) => page.waitForFunction((n) => document.getElementById("viewer")?.getAttribute("aria-label")?.includes(n), named, { timeout: 15000 });
+  const focused = () => page.evaluate(() => document.activeElement?.id);
+  try {
+    await shows("Seite 1v, Bild 00000010.jpg");
+    await zonesAre(page, ["line_10_1", "line_10_2"]);
+    await page.focus("#page-next");
+    await page.keyboard.press("Enter");
+    await shows("Seite 2r, Bild 00000011.jpg");
+    await zonesAre(page, ["line_11_1"]);
+    assert.equal(await focused(), "page-prev", "the last page has no next one, so the focus goes to the way back");
+    await page.keyboard.press("Enter");
+    await shows("Seite 1v, Bild 00000010.jpg");
+    await zonesAre(page, ["line_10_1", "line_10_2"]);
+    assert.equal(await focused(), "page-next");
   } finally {
     await app.close();
     await server.close();

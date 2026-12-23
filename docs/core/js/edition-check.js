@@ -10,6 +10,7 @@
  * @typedef {Record<string, any>} Schema
  */
 
+import { slotProblems } from "./attached.js";
 import { ENGLISH, list, t } from "./labels.js";
 import { escapeText } from "./lib/escape.js";
 import { PAGE_MARKER } from "./template.js";
@@ -21,9 +22,10 @@ const TYPES = {
   integer: (/** @type {unknown} */ v) => Number.isInteger(v),
   array: (/** @type {unknown} */ v) => Array.isArray(v),
   object: (/** @type {unknown} */ v) => typeof v === "object" && v !== null && !Array.isArray(v),
+  null: (/** @type {unknown} */ v) => v === null,
 };
 /** The words for a type of JSON, by the key of its text. */
-const NAMES = { string: "edition.type.string", boolean: "edition.type.boolean", number: "edition.type.number", integer: "edition.type.integer", array: "edition.type.array", object: "edition.type.object" };
+const NAMES = { string: "edition.type.string", boolean: "edition.type.boolean", number: "edition.type.number", integer: "edition.type.integer", array: "edition.type.array", object: "edition.type.object", null: "edition.type.null" };
 
 /**
  * Every problem of an edition, each naming its slot, what is wrong and what
@@ -40,8 +42,60 @@ export function checkEdition(edition, schema) {
     return problems;
   }
   visit(edition, schema, "", schema, problems);
-  if (!problems.length) problems.push(...newEntryProblems(edition.registers ?? {}));
+  if (!problems.length) problems.push(...newEntryProblems(edition.registers ?? {}), ...authorityProblems(/** @type {Record<string, any>} */ (edition)));
   if (!problems.some((p) => p.slot.startsWith("apparatus"))) problems.push(...apparatusProblems(/** @type {Record<string, any>} */ (edition)));
+  if (edition.attached && !problems.some((p) => /^(attached|facsimileZones)\b/.test(p.slot))) problems.push(...attachedProblems(/** @type {Record<string, any>} */ (edition)));
+  if (!problems.some((p) => /^(words|writtenForm)\b/.test(p.slot))) problems.push(...wordProblems(/** @type {Record<string, any>} */ (edition)));
+  if (!problems.some((p) => /^(words|insertions)\b/.test(p.slot))) problems.push(...insertionProblems(/** @type {Record<string, any>} */ (edition)));
+  if (!problems.some((p) => p.slot.startsWith("numbering"))) problems.push(...numberingProblems(/** @type {Record<string, any>} */ (edition)));
+  return problems;
+}
+
+/**
+ * What the slot insertions needs beyond its form: signs that name a form
+ * there is, at most one form that typing a sign writes at a place, so typing
+ * never decides between two, and the word model where a form stands in a word
+ * or gives an identifier.
+ * @param {Record<string, any>} edition @returns {Problem[]}
+ */
+function insertionProblems({ insertions, words }) {
+  if (!insertions) return [];
+  /** @type {Problem[]} */
+  const problems = [];
+  const forms = insertions.forms ?? {};
+  /** @type {Set<string>} */
+  const typed = new Set();
+  for (const [i, g] of (insertions.groups ?? []).entries()) {
+    for (const [k, s] of g.signs.entries()) {
+      const slot = `insertions.groups[${i}].signs[${k}]`;
+      const form = s.form ?? g.form;
+      if (form && !Object.hasOwn(forms, form)) problems.push({ slot: `${slot}.form`, reason: t("edition.noSuchForm", { form }), hint: t("edition.noSuchFormHint", { forms: list(Object.keys(forms)) || "0" }) });
+      if (!s.typed) continue;
+      const at = `${s.sign} ${forms[form]?.place}`;
+      if (!form || [...s.sign].length > 1) problems.push({ slot: `${slot}.typed`, reason: t("edition.typedPlain"), hint: t("edition.typedPlainHint") });
+      else if (typed.has(at)) problems.push({ slot: `${slot}.typed`, reason: t("edition.typedTwice", { sign: s.sign }), hint: t("edition.typedTwiceHint") });
+      typed.add(at);
+    }
+  }
+  if (words) return problems;
+  for (const [name, f] of Object.entries(forms)) {
+    if (f.place === "inside" || f.elements.some((/** @type {{ id?: boolean }} */ e) => e.id)) problems.push({ slot: join("insertions.forms", name), reason: t("edition.formWithoutWords"), hint: t("edition.formWithoutWordsHint") });
+  }
+  if (insertions.exchange) problems.push({ slot: "insertions.exchange", reason: t("edition.formWithoutWords"), hint: t("edition.formWithoutWordsHint") });
+  return problems;
+}
+
+/**
+ * What the slot numbering needs beyond its own form: at most two levels, as
+ * its view shows one outer passage in rows of inner ones, and a place for the
+ * number in the identifier.
+ * @param {Record<string, any>} edition @returns {Problem[]}
+ */
+function numberingProblems({ numbering }) {
+  /** @type {Problem[]} */
+  const problems = [];
+  if (numbering?.levels.length > 2) problems.push({ slot: join("numbering", "levels"), reason: t("edition.numberingLevels"), hint: "" });
+  if (numbering?.form !== undefined && numbering.form.split("{n}").length !== 2) problems.push({ slot: join("numbering", "form"), reason: t("edition.numberingForm"), hint: "" });
   return problems;
 }
 
@@ -76,6 +130,29 @@ function newEntryProblems(registers) {
 }
 
 /**
+ * What the search of a register in the authorities needs beyond its schema:
+ * a register file of the computer to write into, an authority with a search
+ * and the host it asks, which the person is told, a field in the form of a
+ * new entry where the register has one, and types for kinds it has.
+ * @param {Record<string, any>} edition @returns {Problem[]}
+ */
+function authorityProblems({ registers = {}, authorities = {} }) {
+  /** @type {Problem[]} */
+  const problems = [];
+  for (const [key, r] of Object.entries(registers)) {
+    for (const [i, x] of (r.authorities ?? []).entries()) {
+      const slot = `registers.${key}.authorities.${i}`;
+      const a = authorities[x.authority];
+      if (!r.local) problems.push({ slot, reason: t("edition.authorityLocal"), hint: "" });
+      if (!a?.search || !a.host) problems.push({ slot, reason: t("edition.authoritySearch", { authority: x.authority }), hint: "" });
+      if (r.newEntry && !r.newEntry.some((/** @type {{ field: string }} */ n) => n.field === x.field)) problems.push({ slot, reason: t("edition.newEntryField", { field: x.field }), hint: "" });
+      for (const kind of Object.keys(x.types ?? {})) if (!r.kinds?.values.some((/** @type {{ value: string }} */ v) => v.value === kind)) problems.push({ slot, reason: t("edition.authorityKind", { kind }), hint: "" });
+    }
+  }
+  return problems;
+}
+
+/**
  * What the slot apparatus needs beyond its own form: a companion role for
  * the file it names, and a text that is the content of the entry standing
  * alone, since a second text would have no element to stand in.
@@ -88,6 +165,29 @@ function apparatusProblems({ apparatus, companions }) {
   if (apparatus.in && !Object.hasOwn(companions?.roles ?? {}, apparatus.in)) problems.push({ slot: join("apparatus", "in"), reason: t("edition.apparatusRole", { root: apparatus.in }), hint: t("edition.apparatusRoleHint") });
   if (apparatus.ids.start === apparatus.ids.end) problems.push({ slot: join("apparatus", "ids"), reason: t("edition.apparatusSameIds"), hint: t("edition.apparatusSameIdsHint") });
   if (apparatus.texts.length > 1 && apparatus.texts.some((/** @type {{ element?: string }} */ f) => !f.element)) problems.push({ slot: join("apparatus", "texts"), reason: t("edition.apparatusContent"), hint: t("edition.apparatusContentHint") });
+  return problems;
+}
+
+/**
+ * What the slot attached needs beyond its own form (js/attached.js).
+ * @param {Record<string, any>} edition @returns {Problem[]}
+ */
+const attachedProblems = ({ attached, facsimileZones }) => slotProblems(attached, facsimileZones?.kinds ?? []).map(({ path, key, hint, values }) => ({ slot: join("attached", path), reason: t(key, values), hint: t(hint, values) }));
+
+/**
+ * What the slots words and writtenForm need beyond their own form: a split
+ * cannot both reset an attribute and leave it whole, and tags on lines of
+ * their own stand around words, which only a word model names.
+ * @param {Record<string, any>} edition @returns {Problem[]}
+ */
+function wordProblems({ words, writtenForm }) {
+  /** @type {Problem[]} */
+  const problems = [];
+  const both = (words?.splitKeep ?? []).filter((/** @type {string} */ n) => words.splitReset?.includes(n));
+  if (both.length) problems.push({ slot: join("words", "splitKeep"), reason: t("edition.splitTwice", { names: list(both) }), hint: t("edition.splitTwiceHint") });
+  const { attribute } = words?.normalised ?? {};
+  if (attribute && words.readings?.includes(attribute)) problems.push({ slot: join("words", "normalised"), reason: t("edition.normalisedInReadings", { attribute }), hint: t("edition.normalisedInReadingsHint") });
+  if (writtenForm?.block && !words) problems.push({ slot: join("writtenForm", "block"), reason: t("edition.blockWithoutWords"), hint: t("edition.blockWithoutWordsHint") });
   return problems;
 }
 
@@ -261,6 +361,7 @@ export function withDefaults(edition) {
     externalTargets: null,
     companions: null,
     apparatus: null,
+    attached: null,
     documentDate: withoutDate,
     elements: [],
     actions: null,
@@ -273,13 +374,17 @@ export function withDefaults(edition) {
     editorRecord: null,
     acceptance: null,
     goTo: null,
+    numbering: null,
     folder: null,
+    pageNavigation: null,
     review: null,
     openWork: {},
     otherElements: true,
     dateWords: { months: {} },
     passages: null,
     words: null,
+    writtenForm: null,
+    insertions: null,
     ...edition,
     newDocument: newDocumentOf(edition.newDocument),
     textView: { ...TEXT_VIEW, ...edition.textView },

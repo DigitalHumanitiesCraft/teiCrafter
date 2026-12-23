@@ -6,11 +6,16 @@
 // schema and writes it. Every text an editor shows is built here, in one
 // place per editor, so that the interface texts can later move to labels.
 
+import { askAuthority } from "./authority.js";
+import { createAuthoritySearch, searchesOf } from "./authoritysearch.js";
 import { dateContext, isBareDay, isIsoDate, parseDate, unreadPart } from "./dates.js";
 import { explanation, WORDS } from "./explain.js";
-import { canonicalKind, cleanQuery, documentEntries, idOfRef, isFileRegister, isIdOf, refOf, registerEntry, searchEntries, searchRegister, withEntry } from "./register.js";
+import { canonicalKind, cleanQuery, documentEntries, idOfRef, isFileRegister, isIdOf, knownEntries, missingFile, referencesOf, refOf, registerEntries, registerEntry, searchEntries, searchRegister, withEntry } from "./register.js";
 import { elementEnd, passageRange, readAttribute, scan } from "./lib/xmlscan.js";
+import { isMac, keyLabel } from "./shortcuts.js";
 import { arrowNavigation, renderResults, setStatus } from "./ui.js";
+import { romanNumber } from "./numeral.js";
+import { PROPOSAL_KEY } from "./wordfield.js";
 import { list, t } from "./labels.js";
 
 /**
@@ -27,7 +32,8 @@ import { list, t } from "./labels.js";
  *   file name, null while it is not open, opening it from a click, and
  *   handing a changed text to the next save
  * @typedef {{
- *   label: string, where?: string, idExample?: string, explain?: string, search?: (query: string, type: string, helpers: { fold: (s: string) => string }) => Promise<any[]>,
+ *   label: string, where?: string, host?: string, idExample?: string, explain?: string,
+ *   search?: (query: string, type: string, helpers: { fold: (s: string) => string, language: string, json: (url: string) => Promise<any> }) => Promise<any[] | { hits: any[], total: number }>,
  *   isId: (value: string) => boolean, ref: (id: string) => string, idOf: (ref: string) => string,
  *   choiceOf?: (hit: any) => string, metaOf?: (hit: any) => string[],
  * }} Authority an authority lookup of the edition; `where` names it after
@@ -37,10 +43,12 @@ import { list, t } from "./labels.js";
  *   fold: (s: string) => string, searchText: (text: string) => string,
  *   docText: () => string, documentDate: () => string | null, months?: Record<string, number>, completes?: boolean,
  *   registerFiles?: RegisterFiles,
+ *   links?: { proposals: ReturnType<typeof import("./linkhistory.js").createLinkHistory>["proposals"], place: (from: number) => string },
  * }} Sources what the editors read beyond the field: the registers and
  *   authorities of the edition, the folding of searches, the marked text as a
  *   query, the document and its date, the month names the edition adds to
- *   the reading of dates, and whether it completes dates from the document date
+ *   the reading of dates, whether it completes dates from the document date,
+ *   and what earlier links propose, with the place of one
  * @typedef {{
  *   names: string[], element: HTMLElement,
  *   read: () => { attrs: Record<string, string>, error: string },
@@ -108,15 +116,26 @@ export function editorFor(fields, ctx) {
 /**
  * A line of text, also for a number and a date outside the date group: the
  * value as typed, checked against the schema by the dialog, whose message
- * stands at the field.
+ * stands at the field. An empty field for a Roman numeral starts with the
+ * number the marked text reads as, and says where it comes from until the
+ * person changes it.
  * @param {Field} f @param {Context} ctx @returns {ValueEditor}
  */
 function lineEditor(f, ctx) {
-  const input = el("input", { type: "text", id: fieldId(f.name), autocomplete: "off", value: ctx.current?.[f.name] ?? "" });
+  const current = ctx.current?.[f.name] ?? "";
+  const marked = f.roman && !current ? (ctx.quote?.(ctx.sel.from, ctx.sel.to) ?? ctx.sel.text) : "";
+  const proposed = String((f.roman && marked && romanNumber(marked, f.roman)) ?? "");
+  const input = el("input", { type: "text", id: fieldId(f.name), autocomplete: "off", value: current || proposed });
   if (f.kind === "number") input.inputMode = "decimal";
   if (f.kind === "date") input.placeholder = t("date.placeholderDay");
   if (f.several) input.placeholder = t("value.several");
   const { box } = labelled(f, input);
+  if (f.roman && !current) {
+    const hint = el("p", { className: "field-hint", id: fieldId(f.name, "proposal"), textContent: proposed ? t("value.romanRead", { text: marked, number: proposed }) : t("value.romanUnread", { text: marked }) });
+    input.setAttribute("aria-describedby", hint.id);
+    input.addEventListener("input", () => (hint.textContent = ""));
+    box.append(hint);
+  }
   input.addEventListener("input", ctx.changed);
   return { names: [f.name], element: box, read: () => ({ attrs: { [f.name]: input.value.trim() }, error: "" }), focus: () => input.focus() };
 }
@@ -141,12 +160,19 @@ function listEditor(f, ctx) {
     // A value of the file outside the list stays visible and is kept unless changed.
     if (current && !f.values.some((v) => v.value === current)) select.append(el("option", { value: current, textContent: t("value.notInList", { value: current }) }));
     select.value = current;
+    // A choice does not submit its form on Enter as a line of text does; where the list is open, Enter takes the value marked in it.
+    select.addEventListener("keydown", (/** @type {KeyboardEvent} */ e) => {
+      if (e.key !== "Enter" || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || listOpen(select)) return;
+      e.preventDefault();
+      select.form?.requestSubmit();
+    });
     input = select;
   } else {
     const options = el("datalist", { id: fieldId(f.name, "values") });
     for (const v of f.values) options.append(el("option", { value: v.value, label: v.label === v.value ? v.meaning : v.label }));
     input = el("input", { type: "text", id: fieldId(f.name), autocomplete: "off", value: current });
     input.setAttribute("list", options.id);
+    if (f.open && !f.closed) input.placeholder = t("value.open");
     extra.push(options);
   }
   const showMeaning = () => {
@@ -171,6 +197,16 @@ function listEditor(f, ctx) {
   };
 }
 
+/** Whether the list of a choice is open, where the browser says so. @param {HTMLElement} select */
+function listOpen(select) {
+  try {
+    return select.matches(":open");
+  } catch {
+    // A browser without :open hands the keys of an open list to the list.
+    return false;
+  }
+}
+
 /** The reason a value is not in a closed list. @param {Field} f @param {string} value */
 const notAllowed = (f, value) => t("value.notAllowed", { value, name: f.name, allowed: f.values.map((x) => x.value).join(", ") });
 
@@ -178,18 +214,20 @@ const notAllowed = (f, value) => t("value.notAllowed", { value, name: f.name, al
  * What a list field writes for what was typed. In a closed list that takes
  * several values the line is free text, so each word must be a value of the
  * list or the label of one, which becomes its value; the whole line may also
- * be a label. A value the file already held is kept unless changed, as in
+ * be a label. In a list that is open a label stands for its value as well,
+ * and any other text is the value. A value the file already held is kept unless changed, as in
  * the choice of a single value. Anything else is the reason it is refused.
  * @param {Field} f @param {string} typed @param {string} [current] the value in the file
  * @returns {{ value: string, error: string }}
  */
 export function listValue(f, typed, current = "") {
   const text = typed.trim();
-  if (!f.closed || !text) return { value: text, error: "" };
+  if (!text || (!f.closed && text === current.trim())) return { value: text, error: "" };
   const fold = (/** @type {string} */ s) => s.toLocaleLowerCase();
   const byLabel = (/** @type {string} */ t) => f.values.find((v) => fold(v.label) === fold(t))?.value;
   const whole = byLabel(text);
   if (whole !== undefined) return { value: whole, error: "" };
+  if (!f.closed) return { value: text, error: "" };
   const kept = current.trim().split(/\s+/);
   const words = [];
   for (const t of text.split(/\s+/)) {
@@ -392,6 +430,7 @@ function referenceEditor(f, ctx) {
   queryRow.hidden = !registers.length && !searching.length;
   const status = el("p", { className: "status", id: fieldId(f.name, "status") });
   status.setAttribute("role", "status");
+  const linkedList = el("div", { id: fieldId(f.name, "linked"), className: "linked-before" });
   const registerLists = el("div", { id: fieldId(f.name, "registers") });
   const authorityHeading = el("h3", { className: "results-heading", textContent: searching.map((a) => a.label).join(", ") });
   authorityHeading.hidden = true;
@@ -401,7 +440,7 @@ function referenceEditor(f, ctx) {
   const attribute = el("code", { textContent: `@${f.name}` });
   const manualLabel = el("label", { className: "manual" }, [el("span", { textContent: `${[...registers, ...authorities].length ? t("reference.idFrom", { sources: list([...registers, ...authorities].map((s) => s.label), "disjunction") }) : t("reference.id")} ` }, [attribute]), manual]);
   describe(attribute, f.description);
-  box.append(queryRow, status, registerLists, authorityHeading, authorityList, manualLabel);
+  box.append(queryRow, status, linkedList, registerLists, authorityHeading, authorityList, manualLabel);
   /** Counts the searches, so a late answer for an earlier query is dropped. */
   let asked = 0;
 
@@ -412,7 +451,7 @@ function referenceEditor(f, ctx) {
   ];
   /** The references the typed identifiers stand for; null when one stands for none. */
   function refs() {
-    const tokens = manual.value.trim().split(/\s+/).filter(Boolean);
+    const tokens = referencesOf(manual.value, registers);
     const out = [];
     for (const token of tokens) {
       const r = resolvers.find((x) => x.isId(token));
@@ -423,9 +462,7 @@ function referenceEditor(f, ctx) {
   }
   /** The identifiers of the current references, to prefill a change. */
   const idsOf = (/** @type {string} */ value) =>
-    value
-      .split(/\s+/)
-      .filter(Boolean)
+    referencesOf(value, registers)
       .map((ref) => {
         for (const r of registers) {
           const id = idOfRef(r, ref);
@@ -447,6 +484,8 @@ function referenceEditor(f, ctx) {
     ctx.changed();
     ctx.chosen();
   };
+  /** The label of a kind, which an entry of a register of several kinds names and choosing it sets. @param {any} r @param {string | undefined} kind */
+  const kindLabel = (r, kind) => r.kinds?.values.find((/** @type {any} */ v) => v.value === kind)?.label ?? kind;
   async function searchRegisters() {
     const mine = ++asked;
     try {
@@ -457,21 +496,20 @@ function referenceEditor(f, ctx) {
         }),
       );
       if (mine !== asked) return;
+      registerLists.style.minHeight = "";
       // Without any hit the status line says so in one sentence, in place of a heading per register.
       const none = !sections.some((x) => x.hits.length) && !!query.value.trim();
-      setStatus(status, "", none ? `${t("reference.noHits", { query: query.value.trim(), registers: list(registers.map((r) => r.label)) })}${searching.length ? ` ${t("reference.enterSearches", { where })}` : ""}` : "");
+      const missing = none || !query.value.trim() ? registers.map(missingFile).filter(Boolean) : [];
+      const elsewhere = none && searching.length ? ` ${t("reference.enterSearches", { where })}` : "";
+      // The proposals answer the search the dialog opens with, so they are said in place of its outcome.
+      if (proposed && query.value === opening) setStatus(status, "", proposed);
+      else if (missing.length) setStatus(status, "", `${t("register.fileMissing", { file: list(missing) })} ${t("reference.typeId")}${elsewhere}`);
+      else setStatus(status, "", none ? `${t("reference.noHits", { query: query.value.trim(), registers: list(registers.map((r) => r.label)) })}${elsewhere}` : "");
       registerLists.replaceChildren(
         ...sections.filter(() => !none).flatMap(({ r, hits }) => {
           const results = el("ul", { className: "results", id: fieldId(f.name, `register-${r.key}`) });
           const heading = el("h3", { className: "results-heading", textContent: hits.length ? r.label : t("reference.registerNoHits", { label: r.label }) });
-          // An entry of a register of several kinds names its kind, which choosing it sets.
-          const kindLabel = (/** @type {string | undefined} */ kind) => r.kinds?.values.find((v) => v.value === kind)?.label ?? kind;
-          renderResults(
-            results,
-            box,
-            hits.map((h) => ({ id: r.choiceOf?.(h) ?? h.id, title: h.name, meta: (r.metaOf?.(h) ?? [r.kinds ? kindLabel(h.kind) : "", h.dates, h.id]).filter(Boolean).join(", "), kind: h.kind, attribute: r.kinds?.attribute })),
-            pick,
-          );
+          renderResults(results, box, hits.map((h) => itemOf(r, h)), pick);
           return [heading, results];
         }),
       );
@@ -492,7 +530,7 @@ function referenceEditor(f, ctx) {
     setStatus(status, "", t("reference.searching", { where }));
     const mine = ++asked;
     try {
-      const all = await Promise.all(searching.map(async (a) => ({ a, hits: await /** @type {NonNullable<Authority["search"]>} */ (a.search)(cleaned, a.type, { fold: ctx.sources.fold }) })));
+      const all = await Promise.all(searching.map(async (a) => ({ a, hits: (await askAuthority(a, cleaned, a.type, { fold: ctx.sources.fold })).hits })));
       if (mine !== asked) return;
       const items = all.flatMap(({ a, hits }) => hits.map((h) => ({ id: a.choiceOf?.(h) ?? h.id, title: h.name, meta: (a.metaOf?.(h) ?? [h.dates, h.info, `${a.label} ${h.id}`]).filter(Boolean).join(", ") })));
       setStatus(status, "", items.length ? "" : t("reference.noHitsWhere", { where }));
@@ -501,13 +539,57 @@ function referenceEditor(f, ctx) {
       setStatus(status, "error", err instanceof Error ? err.message : String(err));
     }
   }
+  /** The marked text as the dialog opens with it. */
+  const opening = query.value;
+  /** What the status line says about the first proposal, "" without one. */
+  let proposed = "";
+  /** An entry as the lists show it: what tells it apart, after its kind where the register holds several. @param {any} r @param {any} h @param {string[]} [more] */
+  const itemOf = (r, h, more = []) => ({ id: r.choiceOf?.(h) ?? h.id, title: h.name, meta: [...(r.metaOf?.(h) ?? [r.kinds ? kindLabel(r, h.kind) : "", h.dates, h.id]), ...more].filter(Boolean).join(", "), kind: h.kind, attribute: r.kinds?.attribute });
+  /** Shows what earlier links propose for the marked text above the hits of the search. */
+  async function propose() {
+    const { links } = ctx.sources;
+    if (!links || !registers.length) return;
+    const of = await Promise.all(registers.map(async (r) => ({ key: r.key, entries: isFileRegister(r) ? await registerEntries(r).catch(() => []) : documentEntries(ctx.sources.docText(), /** @type {any} */ (r)) })));
+    const found = links.proposals(of, ctx.sel);
+    const [kind, list] = /** @type {[string, import("./linkhistory.js").Proposal[]]} */ (Object.entries(found).find(([, l]) => l.length) ?? ["", []]);
+    if (!list.length) return;
+    const results = el("ul", { className: "results", id: fieldId(f.name, "proposals") });
+    const items = list.map((p) =>
+      itemOf(registers.find((r) => r.key === p.register), p.entry, [
+        p.written ? t("linked.written", { text: p.written }) : "",
+        p.here ? t("linked.here", { count: p.here }) : "",
+        p.elsewhere ? t("linked.elsewhere", { count: p.elsewhere, documents: p.documents.length > 1 ? t("linked.moreDocuments", { count: p.documents.length }) : p.documents[0] }) : "",
+        // Where one spelling names several, the words beside the nearest link say which is meant.
+        kind === "same" && list.length > 1 && p.nearest >= 0 ? links.place(p.nearest) : "",
+      ]),
+    );
+    renderResults(results, box, items, pick);
+    linkedList.replaceChildren(el("div", { className: "linked-head" }, [el("h3", { className: "results-heading", textContent: kind === "same" ? t("linked.same") : kind === "similar" ? t("linked.similar") : t("linked.recent") }), explanation(t("linked.topic"), t("linked.how"))]), results);
+    // The entries linked last say nothing about this name, so no key takes the first of them.
+    if (kind === "recent") return;
+    const key = keyLabel(PROPOSAL_KEY, isMac());
+    results.querySelector(".result strong")?.append(" ", el("kbd", { textContent: key }));
+    proposed = t("linked.first", { name: list[0].entry.name, key });
+  }
+  box.addEventListener("keydown", (/** @type {KeyboardEvent} */ e) => {
+    if (e.key !== "Enter" || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    if (proposed && linkedList.isConnected) /** @type {HTMLElement | null} */ (linkedList.querySelector(".result"))?.click();
+  });
   let timer = 0;
   query.addEventListener("input", () => {
     clearTimeout(timer);
+    // Hits of the query before must not be chosen for this one; the list keeps its height, so the dialog does not jump.
+    registerLists.style.minHeight = `${registerLists.offsetHeight}px`;
+    registerLists.replaceChildren();
+    asked++;
+    // The proposals belong to the marked text, so another query takes them out of the way of the arrow keys.
+    if (query.value === opening) status.after(linkedList);
+    else linkedList.remove();
     timer = window.setTimeout(searchRegisters, 150);
   });
   query.addEventListener("keydown", (/** @type {KeyboardEvent} */ e) => {
-    if (e.key !== "Enter") return;
+    if (e.key !== "Enter" || e.altKey) return;
     e.preventDefault();
     searchAuthorities();
   });
@@ -515,7 +597,7 @@ function referenceEditor(f, ctx) {
   // All result lists are one list for the arrow keys.
   arrowNavigation(box, ".result", query);
   manual.addEventListener("input", ctx.changed);
-  if (registers.length) searchRegisters();
+  if (registers.length) propose().then(searchRegisters);
   // A register the person writes offers a new entry where the search finds none that fits.
   for (const r of registers) if (r.local && r.newEntry && ctx.sources.registerFiles) box.insertBefore(newEntryForm(r, f, ctx, { query, pick, done: searchRegisters, status }), manualLabel);
 
@@ -529,7 +611,12 @@ function referenceEditor(f, ctx) {
       if (r.length > 1 && !f.several) return { attrs: { [f.name]: "" }, error: `${t("reference.one", { name: f.name })}.` };
       return { attrs: { [f.name]: r.join(" ") }, error: "" };
     },
-    focus: () => (queryRow.hidden ? manual : query).focus(),
+    focus() {
+      const field = queryRow.hidden ? manual : query;
+      field.focus();
+      // The marked text stands in the field, so typing replaces it.
+      field.select();
+    },
     requiredNote: () => (examples.length ? t("reference.requiredExample", { examples: list(examples, "disjunction") }) : t("reference.required")),
   };
 }
@@ -561,6 +648,19 @@ function newEntryForm(r, f, ctx, { query, pick, done, status }) {
     inputs[x.field] = input;
     return el("label", { className: "field" }, [el("span", { className: "field-label", textContent: x.label }), input]);
   });
+  // The identifier of an authority the register names can be searched for, on request.
+  const searches = searchesOf(r, ctx.sources.authorities).filter((s) => inputs[s.field]);
+  if (searches.length)
+    rows.push(
+      createAuthoritySearch({
+        searches,
+        fold: ctx.sources.fold,
+        name: () => inputs[nameField]?.value.trim() ?? "",
+        kind: () => (r.kinds ? inputs[r.kinds.field]?.value : ""),
+        choose: (field, id) => (inputs[field].value = id),
+        holder: (field, id) => knownEntries(r)?.find((e) => e[field] === id)?.name ?? "",
+      }),
+    );
   const message = el("p", { className: "field-message", id: fieldId(f.name, "new-message") });
   message.setAttribute("role", "status");
   const add = el("button", { type: "button", id: fieldId(f.name, "new-add"), textContent: t("register.add", { file: r.local }) });
@@ -626,37 +726,40 @@ function newEntryForm(r, f, ctx, { query, pick, done, status }) {
  * @param {Field} f @param {string} value @param {Sources} sources @param {Record<string, string>} [attrs] the attributes of the mark
  */
 export async function identify(f, value, sources, attrs = {}) {
+  const refs = referencesOf(value, f.registers.map((key) => sources.registers[key]));
+  // An identifier of a register may hold a space, so the whole value is looked up before its parts.
+  const one = refs.length > 1 ? await naming({ ...f, authorities: {} }, value.trim(), sources, attrs) : null;
+  if (one?.said && /\s/.test(one.id)) return one.said;
   const parts = [];
-  for (const ref of value.split(/\s+/).filter(Boolean)) {
-    let said = "";
-    let lone = "";
-    for (const key of f.registers) {
-      const r = sources.registers[key];
-      if (!r) continue;
-      const id = idOfRef(r, ref);
-      if (!id) continue;
-      const entry = isFileRegister(r) ? await registerEntry(r, id, r.kinds ? attrs[r.kinds.attribute] ?? "" : undefined).catch(() => null) : (documentEntries(sources.docText(), /** @type {any} */ (r)).find((e) => e.id === id) ?? null);
-      // Several registers of the document read the same form "#id", so the one that holds the entry answers.
-      if (!entry) {
-        lone ||= id;
-        continue;
-      }
-      said = [entry.name, entry.dates, id].filter(Boolean).join(" | ");
-      break;
+  for (const ref of refs) parts.push(await naming(f, ref, sources, attrs));
+  // Where no part is known, the parts may be one name as well, so the value stands as written.
+  return parts.some((p) => p.said) ? parts.map((p) => p.said || p.id).join("; ") : parts.map((p) => p.id).join(" ");
+}
+
+/** What one reference stands for, "" where no source knows it, and its identifier. @param {Field} f @param {string} ref @param {Sources} sources @param {Record<string, string>} attrs */
+async function naming(f, ref, sources, attrs) {
+  let lone = "";
+  for (const key of f.registers) {
+    const r = sources.registers[key];
+    if (!r) continue;
+    const id = idOfRef(r, ref);
+    if (!id) continue;
+    const entry = isFileRegister(r) ? await registerEntry(r, id, r.kinds ? attrs[r.kinds.attribute] ?? "" : undefined).catch(() => null) : (documentEntries(sources.docText(), /** @type {any} */ (r)).find((e) => e.id === id) ?? null);
+    // Several registers of the document read the same form "#id", so the one that holds the entry answers.
+    if (!entry) {
+      lone ||= id;
+      continue;
     }
-    if (!said) {
-      for (const key of Object.keys(f.authorities)) {
-        const a = sources.authorities[key];
-        const id = a?.idOf(ref);
-        if (id) {
-          said = `${a.label} ${id}`;
-          break;
-        }
-      }
-    }
-    parts.push(said || lone || ref);
+    // A register may use the name itself as the identifier.
+    const name = [entry.name, entry.dates].filter(Boolean).join(", ");
+    return { said: entry.name === id ? name : t("reference.entry", { name, id }), id };
   }
-  return parts.join(" | ");
+  for (const key of Object.keys(f.authorities)) {
+    const a = sources.authorities[key];
+    const id = a?.idOf(ref);
+    if (id) return { said: `${a.label} ${id}`, id };
+  }
+  return { said: "", id: lone || ref };
 }
 
 /**
@@ -667,7 +770,7 @@ export async function identify(f, value, sources, attrs = {}) {
  * @param {Field} f @param {string} value @param {Pick<Sources, "registers" | "authorities" | "docText">} sources
  */
 export function referenceProblem(f, value, sources) {
-  const tokens = value.split(/\s+/).filter(Boolean);
+  const tokens = referencesOf(value, f.registers.map((key) => sources.registers[key]));
   if (tokens.length > 1 && !f.several) return t("reference.one", { name: f.name });
   for (const ref of tokens) {
     const known =

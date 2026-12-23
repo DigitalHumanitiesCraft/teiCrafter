@@ -152,7 +152,7 @@ export function readTag(text, at) {
  * and processing instructions of its internal subset included, or -1.
  * @param {string} text @param {number} at offset of its "<"
  */
-function doctypeEnd(text, at) {
+export function doctypeEnd(text, at) {
   let subset = false;
   for (let i = at + "<!DOCTYPE".length; i < text.length; ) {
     const c = text.charCodeAt(i);
@@ -370,9 +370,10 @@ export function attributeChange(text, at, name, encode) {
  * element the range would otherwise cut: first inward over a tag of such an
  * element that stands right at the boundary inside the range, as the start
  * tag of the next word at its end, then outward over the start tag (or end
- * tag) of each element still cut, innermost first; no boundary moves over
+ * tag) of each element still cut, innermost first, also over the line breaks
+ * and indentation of tags on lines of their own; no boundary moves over
  * text, and white space between a boundary moved inward and the next element
- * or text stays outside. `cut` names an element the passage still cuts,
+ * or text stays outside. `cut` names the outermost element the passage still cuts,
  * `reason` says why no passage can be read, as for a boundary inside markup
  * or inside a character or entity reference, `kind` the kind of that reason
  * ("unread", "boundary", "reference" or "mismatch" for an end tag that does
@@ -432,20 +433,32 @@ export function passageRange(source, from, to) {
   if (inward) while (end > start && isSpace(s.text.charCodeAt(end - 1))) end--;
   for (; m < closedInside.length; m++) {
     const t = tokens[first - 1];
-    if (!t || t.to !== start || t.kind !== "start" || t.name !== closedInside[m].name) break;
+    if (!t || !isLayout(s.text, t.to, start) || t.kind !== "start" || t.name !== closedInside[m].name) break;
     start = t.from;
     first--;
   }
   while (open.length) {
     const t = tokens[k];
-    if (!t || t.from !== end || t.kind !== "end" || t.name !== open[open.length - 1].name) break;
+    if (!t || !isLayout(s.text, end, t.from) || t.kind !== "end" || t.name !== open[open.length - 1].name) break;
     open.pop();
     end = t.to;
     k++;
   }
-  const cut = m < closedInside.length ? closedInside[m].name : (open[open.length - 1]?.name ?? "");
+  // The outermost of the elements still cut, since the inner ones are whole once it is selected whole.
+  const cut = m < closedInside.length ? closedInside[closedInside.length - 1].name : (open[0]?.name ?? "");
   const inside = tokens.slice(first, k);
   return { from: start, to: end, reason: "", kind: "", cut, text: holdsText(s.text, start, end, inside), tokens: inside };
+}
+
+/** Whether nothing stands between two positions, or only white space with a line break, the indentation of tags on lines of their own. @param {string} text @param {number} from @param {number} to */
+function isLayout(text, from, to) {
+  let broken = from === to;
+  for (let i = from; i < to; i++) {
+    const c = text.charCodeAt(i);
+    if (!isSpace(c)) return false;
+    if (c === 0x0a || c === 0x0d) broken = true;
+  }
+  return broken;
 }
 
 /** Whether a position lies inside a character or entity reference of the run of character data that begins at `runFrom`. @param {string} text @param {number} pos @param {number} runFrom */
@@ -545,4 +558,24 @@ export function openTagAt(doc, pos, limit = 4096) {
     res = scanLead(lead, 0);
   }
   return res.openLt < 0 ? "" : lead.slice(res.openLt);
+}
+
+/**
+ * Whether an edit that leaves or puts `from` to `to` in `doc` changes no
+ * identifier, pointer or include: it lies in text, or in the value of an
+ * attribute that holds none of them. Asked of the document before and after
+ * the edit. In doubt the answer is no.
+ * @param {{ length: number, sliceString(from: number, to: number): string }} doc @param {number} from @param {number} to
+ */
+export function keepsReferences(doc, from, to) {
+  if (to - from > 4096 || /[<>&#"'=]/.test(doc.sliceString(from, to))) return false;
+  const margin = 10;
+  if (QUIET_DELIMITERS.test(doc.sliceString(Math.max(0, from - margin), Math.min(doc.length, to + margin)))) return false;
+  const open = openTagAt(doc, from);
+  if (!open) return /[<>]/.test(doc.sliceString(Math.max(0, from - 4096), from));
+  const value = /\s([^\s"'=]+)\s*=\s*(["'])([^"']*)$/.exec(open.replace(/"[^"]*"|'[^']*'/g, ""));
+  if (!value || /^xml:id$|^xmlns|^href$/.test(value[1]) || /^<(?:[^\s:>]+:)?include\b/.test(open)) return false;
+  const rest = doc.sliceString(to, Math.min(doc.length, to + 4096));
+  const end = rest.indexOf(value[2]);
+  return end >= 0 && !(value[3] + rest.slice(0, end)).includes("#");
 }

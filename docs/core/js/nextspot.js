@@ -15,13 +15,16 @@ import { t } from "./labels.js";
  *   around: (from: number, to: number) => boolean,
  *   card: () => ReturnType<typeof import("./markcard.js").createMarkCard>,
  *   review: () => ReturnType<typeof import("./review.js").createReview>,
+ *   apparatus?: () => { openWanted: (place: { from: number, to: number }) => void } | null,
  *   reading: boolean,
  *   report: (state: "ok" | "error" | "", message: string) => void,
  * }} options `around` says whether the menu offers the element whose
  *   content is the given range, card and review are created after this module and asked for
  *   when a spot is gone to
  */
-export function createNextSpot({ editor, checks, registry, views, menu, around, card, review, reading, report }) {
+export function createNextSpot({ editor, checks, registry, views, menu, around, card, review, apparatus = () => null, reading, report }) {
+  /** The entry without a wanted text gone to last, with the selection it left, which the text view may have moved past the next one. @type {{ at: number, from: number, to: number } | null} */
+  let entry = null;
   /** What the menu says for a kind of open work without a usable action. @param {import("./state.js").Detector | undefined} kind */
   function openRuleNote(kind) {
     const action = registry.actions.find((a) => a.resolves?.kind === kind?.key);
@@ -56,19 +59,27 @@ export function createNextSpot({ editor, checks, registry, views, menu, around, 
       report("ok", t("next.none"));
       return true;
     }
-    const { from } = editor.selection();
+    const here = editor.selection();
+    const from = entry && entry.from === here.from && entry.to === here.to ? entry.at : here.from;
+    entry = null;
     // A spot that ends right before the end tags in front of the caret lies
     // inside the mark just written, as the deletion in „H~~amb~~[?]“ after the
     // action of the uncertain reading wrapped it, and comes next; else the
     // caret behind the end tag would pass it.
     const text = editor.docText();
-    const inner = spots.filter((s) => s.to < from && /^(?:<\/[^<>]+>)+$/.test(text.slice(s.to, from))).at(-1);
+    const inner = spots.filter((s) => s.key !== "apparatus" && s.to < from && /^(?:<\/[^<>]+>)+$/.test(text.slice(s.to, from))).at(-1);
     const next = inner ?? spots.find((s) => s.from > from) ?? spots[0];
     editor.select(next.from, next.to);
     const kind = registry.openWork.find((d) => d.key === next.key);
     if (next.key === "proposal") {
       const p = review().pending().find((x) => x.from === next.from);
       if (p) review().open(p, true);
+      return true;
+    }
+    if (next.key === "apparatus") {
+      const now = editor.selection();
+      entry = { at: next.from, from: now.from, to: now.to };
+      apparatus()?.openWanted(next);
       return true;
     }
     if (next.key === "placeholder") {
@@ -101,5 +112,11 @@ export function createNextSpot({ editor, checks, registry, views, menu, around, 
     }
   });
 
-  return { nextOpenSpot };
+  return {
+    nextOpenSpot,
+    /** Lets the entry gone to last follow an edit, such as the text written for it. @param {any} changes */
+    changed(changes) {
+      if (entry) entry = { at: changes.mapPos(entry.at, 1), from: changes.mapPos(entry.from, 1), to: changes.mapPos(entry.to, 1) };
+    },
+  };
 }

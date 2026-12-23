@@ -100,6 +100,18 @@ test("an abort after a write that ran into its limit is not awaited beyond a sho
   assert.ok(Date.now() - started < 4500, `the abort was awaited for ${Date.now() - started - 2500} ms`);
 });
 
+test("a place that does not answer stops the save with its reason, and is not taken for a deleted file", async () => {
+  const h = handle();
+  const expected = await stateOnDisk(h);
+  const fail = (/** @type {string} */ name) => (h.getFile = async () => { throw new DOMException("The program is not running", name); });
+  const guard = { expected, stamp: stateOnDisk, confirm: async () => assert.fail("asked to overwrite") };
+  fail("NetworkError");
+  await assert.rejects(guardedWrite(h, encodeXml("<TEI/>", false), guard), /not running/);
+  assert.deepEqual(h.bytes, new Uint8Array([1, 2, 3]));
+  fail("NotFoundError");
+  assert.ok(Number.isNaN(await stateOnDisk(h)));
+});
+
 test("other bytes on disk under an unchanged modification time count as a change and are not overwritten without asking", async () => {
   const h = handle();
   const expected = await stateOnDisk(h);

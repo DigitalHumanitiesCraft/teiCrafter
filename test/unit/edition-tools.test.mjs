@@ -125,6 +125,17 @@ test("check-edition: an unknown slot, an action the schema refuses, and a stale 
   });
 });
 
+test("check-edition: a form of new text the schema refuses fails its check", async () => {
+  for (const [attribute, expected] of /** @type {const} */ ([["reason", /^$/], ["bogus", /^insertions: sign: .*bogus/]])) {
+    await withRepository(async (dir) => {
+      const file = join(dir, "docs", "edition", "edition.js");
+      const form = { label: "Sign", place: "beside", elements: [{ element: "supplied", attributes: { [attribute]: "x" } }, { element: "pc" }] };
+      writeFileSync(file, readFileSync(file, "utf8").replace("export default {", `export default {\n  insertions: ${JSON.stringify({ forms: { sign: form } })},`));
+      assert.match(problemsOf(await checkEditionFolder(dir)).join("\n"), expected);
+    });
+  }
+});
+
 /** An edition repository with a copy of the core of this checkout, or of the core folder `core`. @param {(dir: string) => void} body @param {string} [core] */
 function withCore(body, core = CORE) {
   const dir = mkdtempSync(join(tmpdir(), "teicrafter-update-"));

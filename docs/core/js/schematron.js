@@ -10,6 +10,7 @@
 // hand it the libxml2 runtime.
 
 import { t } from "./labels.js";
+import { nodeLines, withPlace } from "./nodelines.js";
 
 const SCH = "http://purl.oclc.org/dsdl/schematron";
 const NS = { sch: SCH };
@@ -185,14 +186,7 @@ function patternsOf(rules, phase) {
   });
 }
 
-/**
- * The line of a node: an attribute's is that of its element, and the
- * document node, which has no parent, takes the line of the root element.
- * @param {any} doc @param {any} node
- */
-const lineOf = (doc, node) => (node.eval("count(parent::node()) = 0") ? doc.root.line : node.line || node.parent?.line || 0);
-
-/** An identity of a node within its document, for the first match of a pattern. @param {any} node */
+/** The address of a node, its identity within its document. @param {any} node */
 const identity = (node) => node._nodePtr;
 
 /**
@@ -233,6 +227,7 @@ export function evaluateRules(lib, xml, schematron, phase) {
     const diagnostics = new Map(rules.find("/sch:schema/sch:diagnostics/sch:diagnostic", NS).map((/** @type {any} */ d) => [attr(d, "id"), d]));
     const patterns = patternsOf(rules, phase);
     doc = parse(lib, xml, true);
+    const lineOf = nodeLines(lib, doc, xml);
     /** @type {Finding[]} */
     const findings = [];
     for (const pattern of patterns) {
@@ -266,11 +261,13 @@ export function evaluateRules(lib, xml, schematron, phase) {
           const severity = WARNING.test(attr(check, "role") || attr(rule, "role")) ? "warning" : "error";
           for (const { node, values } of hits.slice(0, SHOWN)) {
             const text = [check, ...extra].map((part) => message(part, node, values, ns)).filter(Boolean).join(" ");
-            findings.push({ rule: id, severity, message: text, line: lineOf(doc, node) });
+            const line = lineOf(identity(node));
+            findings.push({ rule: id, severity, message: withPlace(text, line), line });
           }
           if (hits.length > SHOWN) {
             const more = hits.length - SHOWN;
-            findings.push({ rule: id, severity, message: t("rules.more", { count: more }), line: lineOf(doc, hits[SHOWN].node), more });
+            const line = lineOf(identity(hits[SHOWN].node));
+            findings.push({ rule: id, severity, message: withPlace(t("rules.more", { count: more }), line), line, more });
           }
         }
       }

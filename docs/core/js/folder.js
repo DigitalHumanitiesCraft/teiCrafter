@@ -21,9 +21,16 @@ import { $ } from "./ui.js";
 /**
  * @typedef {{ path: string, file: () => Promise<File>, handle?: any }} FolderFile
  *   `path` is relative to the folder, with "/" between its parts
- * @typedef {{ top: string[], get: (path: string) => Promise<FolderFile | undefined> }} Folder
+ * @typedef {{
+ *   top: string[], get: (path: string) => Promise<FolderFile | undefined>, make?: (path: string) => Promise<any>,
+ *   xmlIn: (dirs: Set<string>) => Promise<string[]>, pathOf: (handle: any) => Promise<string | null>,
+ * }} Folder
  *   the names of the files at the top of the folder, and a file by its path
- *   below the folder; a path that climbs out of it with ".." finds nothing
+ *   below the folder; a path that climbs out of it with ".." finds nothing.
+ *   `make` gives the handle of a file and creates it where it is missing,
+ *   absent where the folder cannot be written. `xmlIn` lists the XML files that
+ *   stand now in parts of the folder, each named with its trailing "/", and
+ *   `pathOf` gives the path of a file below the folder, null for one that lies elsewhere
  * @typedef {import("./docs.js").DocEntry} DocEntry
  */
 
@@ -39,7 +46,7 @@ const canPickFolder = () => "showDirectoryPicker" in globalThis;
  * @param {any} dir a directory handle
  * @returns {Promise<Folder>}
  */
-async function folderOfHandle(dir) {
+export async function folderOfHandle(dir) {
   /** @type {string[]} */
   const top = [];
   for await (const entry of dir.values()) if (entry.kind === "file") top.push(entry.name);
@@ -57,6 +64,24 @@ async function folderOfHandle(dir) {
         return undefined;
       }
     },
+    async make(path) {
+      if (!inside(path)) throw new Error(t("folder.missing"));
+      const parts = path.split("/");
+      let here = dir;
+      for (const part of parts.slice(0, -1)) here = await here.getDirectoryHandle(part);
+      return here.getFileHandle(parts.at(-1), { create: true });
+    },
+    async xmlIn(dirs) {
+      /** @type {string[]} */
+      const found = [];
+      for (const path of dirs) {
+        let here = dir;
+        for (const part of path.split("/").slice(0, -1)) here = await here.getDirectoryHandle(part);
+        for await (const entry of here.values()) if (entry.kind === "file" && /\.xml$/i.test(entry.name)) found.push(path + entry.name);
+      }
+      return found.sort();
+    },
+    pathOf: async (handle) => (await dir.resolve(handle))?.join("/") ?? null,
   };
 }
 
@@ -73,7 +98,12 @@ function folderOfInput(list) {
     const path = (file.webkitRelativePath || file.name).split("/").slice(1).join("/") || file.name;
     files.set(path, { path, file: async () => file });
   }
-  return { top: [...files.keys()].filter((path) => !path.includes("/")), get: async (path) => (inside(path) ? files.get(path) : undefined) };
+  return {
+    top: [...files.keys()].filter((path) => !path.includes("/")),
+    get: async (path) => (inside(path) ? files.get(path) : undefined),
+    xmlIn: async (dirs) => [...files.keys()].filter((path) => /\.xml$/i.test(path) && dirs.has(folderOf(path))).sort(),
+    pathOf: async () => null,
+  };
 }
 
 /** The folder part of a path, with its trailing "/", "" at the top. @param {string} path */
@@ -88,19 +118,22 @@ const folderOf = (path) => path.slice(0, path.lastIndexOf("/") + 1);
  *   label: string,
  *   index: string | null,
  *   collections: { key: string, label: string, description: string }[],
- *   roles: string[],
+ *   roles: string[], attached?: string,
  *   status: (text: string) => string,
  *   countOpen: (text: string) => Promise<number | null>,
+ *   onRead?: (path: string, title: string, text: string) => void,
  *   key: string,
  * }} options `label` names the folder, `index` the path of its document
- *   index, `roles` the root elements of companion files, `status` reads the
- *   stored state in the scope of the edition, and `countOpen` counts the open
- *   spots of a text in a worker, null without an answer; `key` begins the
+ *   index, `roles` the root elements of companion files, `attached` the file
+ *   that stays open beside every document and is none of the list, `status`
+ *   reads the stored state in the scope of the edition, and `countOpen` counts
+ *   the open spots of a text in a worker, null without an answer; `onRead`
+ *   receives the text of each entry with its path in the list and its title; `key` begins the
  *   path of each entry, so entries of two folders opened one after the other
  *   never share one
  * @returns {Promise<{ collections: { key: string, label: string, description: string, documents: DocEntry[] }[], unread: string[], problem: string }>}
  */
-export async function folderDocuments(folder, { label, index, collections: configured, roles, status, countOpen, key }) {
+export async function folderDocuments(folder, { label, index, collections: configured, roles, attached = "", status, countOpen, onRead, key }) {
   /** @type {{ key: string, label: string, description: string, documents: DocEntry[] }[]} */
   let collections = [];
   /** @type {{ collection: number, path: string, title?: string, objectId?: string, shelfmark?: string }[]} */
@@ -123,7 +156,7 @@ export async function folderDocuments(folder, { label, index, collections: confi
     );
   } else {
     collections = [{ key: "folder", label, description: "", documents: [] }];
-    wanted = folder.top.filter((path) => /\.xml$/i.test(path)).sort().map((path) => ({ collection: 0, path }));
+    wanted = folder.top.filter((path) => /\.xml$/i.test(path) && path !== attached).sort().map((path) => ({ collection: 0, path }));
   }
   /** @type {string[]} */
   const unread = [];
@@ -143,11 +176,13 @@ export async function folderDocuments(folder, { label, index, collections: confi
     const { doc } = parseXml(text);
     const facts = doc ? documentFacts(doc) : null;
     const name = want.path.split("/").pop() ?? want.path;
+    const title = want.title ?? (facts?.title || name);
+    onRead?.(key + want.path, title, text);
     collections[want.collection].documents.push({
       path: key + want.path,
       objectId: want.objectId ?? name,
       shelfmark: want.shelfmark,
-      title: want.title ?? (facts?.title || name),
+      title,
       pages: facts?.pageCount ?? 0,
       open: await countOpen(text),
       status: status(text) || "draft",
@@ -180,6 +215,19 @@ export async function filesToOpen(folder, path, companions, side = "") {
     if (beside) picked.push({ file: await beside.file(), handle: beside.handle });
   }
   return picked;
+}
+
+/**
+ * The text of a document of the folder with the companion that holds its
+ * comments, and what tells a later reading that neither file changed.
+ * @param {Folder} folder @param {string} path @param {string} role the root of that companion, "" where the comments stand in the document
+ * @returns {Promise<{ text: string, entries: string | null, stamp: string } | null>} `entries` is null where no companion has that root
+ */
+export async function commentFiles(folder, path, role) {
+  const picked = await filesToOpen(folder, path, !!role);
+  const [text, ...others] = await Promise.all(picked.map(async ({ file }) => decodeXml(await file.arrayBuffer(), file.name).text));
+  const stamp = picked.map(({ file }) => `${file.name} ${file.lastModified} ${file.size}`).join("\n");
+  return { text, entries: role ? (others.find((other) => rootOf(other) === role) ?? null) : text, stamp };
 }
 
 /**

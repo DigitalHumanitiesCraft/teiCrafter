@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<standOff xmlns="http://www.tei-c.org/ns/1.0">
+    <listApp>
+      <app from="#start_r1" to="#end_r1" type="sprache">
+        <note xml:lang="de">„rau“ steht für das ältere „rauh“. (CD)</note>
+        <note xml:lang="en">“rau” stands for the older “rauh”. (CD)</note>
+      </app>
+      <app from="#start_r2" to="#end_r2" type="sache">
+        <note xml:lang="de">Reif schadet jungen Rüben. (AB)</note>
+        <note xml:lang="en">Hoarfrost harms young beets. (AB)</note>
+      </app>
+    </listApp>
+</standOff>

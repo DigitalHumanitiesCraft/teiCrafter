@@ -10,7 +10,8 @@
 //
 // The worker receives { id, ...message } and answers { id, value }, or
 // { id, error } with a reason. In between it may send { id, step } to name
-// what it is working on, which a time-out then reports. The texts of the
+// what it is working on, which a time-out then reports, or { id, part } with
+// a first part of the answer. The texts of the
 // interface go along with the first request to each worker and again when the
 // language changes, as data, since a worker reads no module state of the page
 // (js/labels.js).
@@ -25,7 +26,7 @@ import { labelsData } from "../labels.js";
  *   `error`: the worker answered with a reason; `superseded`: a newer request
  *   of the same key took the place of this one before it was sent
  * @typedef {Checked | Unchecked} Answer
- * @typedef {{ id: number, message: object, limit: number, key: string, step: string, timer: any, resolve: (answer: Answer) => void }} Job
+ * @typedef {{ id: number, message: object, limit: number, key: string, step: string, timer: any, part?: (value: any) => void, resolve: (answer: Answer) => void }} Job
  */
 
 /**
@@ -73,6 +74,7 @@ export function createWorkerClient(spawn) {
     w.addEventListener("message", (/** @type {MessageEvent} */ e) => {
       if (w !== worker || !running || e.data?.id !== running.id) return;
       if ("step" in e.data) running.step = String(e.data.step);
+      else if ("part" in e.data) running.part?.(e.data.part);
       else if ("error" in e.data) {
         // A finding about the text is a value; an error is the worker failing, so the next request gets a fresh one.
         end();
@@ -131,14 +133,15 @@ export function createWorkerClient(spawn) {
     },
     /**
      * @param {object} message what the worker is asked, without the identifier
-     * @param {{ limit: number, key?: string }} options `limit` in milliseconds
+     * @param {{ limit: number, key?: string, part?: (value: any) => void }} options `limit` in milliseconds
      *   from the moment the request is sent to the worker; a request waiting
-     *   with the same non-empty `key` is answered as superseded
+     *   with the same non-empty `key` is answered as superseded; `part` takes
+     *   what the worker knows before the whole answer
      * @returns {Promise<Answer>} never rejects
      */
-    request(message, { limit, key = "" }) {
+    request(message, { limit, key = "", part }) {
       return new Promise((resolve) => {
-        const job = { id: ++serial, message, limit, key, step: "", timer: 0, resolve };
+        const job = { id: ++serial, message, limit, key, part, step: "", timer: 0, resolve };
         const old = key ? waiting.findIndex((j) => j.key === key) : -1;
         if (old >= 0) waiting.splice(old, 1)[0].resolve(unchecked(job, "superseded"));
         waiting.push(job);

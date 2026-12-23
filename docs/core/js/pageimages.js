@@ -303,14 +303,14 @@ export function createTeiFacsimile({ viewer, element, status, folderButton, fold
     made = [];
   };
 
-  /** Builds the pages of `text`, keeping the page in view; false where the document names no image. @param {string} text @param {string | null} base */
-  function build(text, base) {
+  /** Builds the pages of `text`, keeping the page in view or showing the one at `at` first; false where the document names no image. @param {string} text @param {string | null} base @param {number} [at] */
+  function build(text, base, at = 0) {
     const found = teiPages(text);
     if (!found) return false;
     surfaces = found.map((p) => p.surface);
     const key = JSON.stringify([found, base, folder?.files.length ?? -1]);
     if (shown?.key === key) return true;
-    const index = viewer.index;
+    const index = viewer.index >= 0 ? viewer.index : at;
     revoke();
     const built = viewerPages(found, base, folder, imageService);
     made = built.made;
@@ -318,8 +318,7 @@ export function createTeiFacsimile({ viewer, element, status, folderButton, fold
     shown = { base, key };
     folderButton.hidden = base !== null || !(built.needsFolder || built.folderHelps || folder);
     onLoaded(pages.map((p) => p.label));
-    viewer.load(pages);
-    if (index > 0) viewer.show(index);
+    viewer.load(pages, index);
     return true;
   }
 
@@ -339,11 +338,11 @@ export function createTeiFacsimile({ viewer, element, status, folderButton, fold
   });
 
   return {
-    /** Shows the pages the document names; false where it names none. @param {string} text @param {string | null} base */
-    show(text, base) {
+    /** Shows the pages the document names, the one at `at` first; false where it names none. @param {string} text @param {string | null} base @param {number} [at] */
+    show(text, base, at) {
       lastText = text;
       shown = null;
-      return build(text, base);
+      return build(text, base, at);
     },
     /** Builds the pages again after an edit, where this source shows and its pages changed. @param {string} text */
     refresh(text) {

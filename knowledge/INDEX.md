@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/index
 status: complete
 created: 2026-05-27
-updated: 2026-12-17
+updated: 2026-12-22
 language: en
 version: "0.23"
 topics: ["[[TEI XML]]", "[[Knowledge Base]]", "[[Promptotyping]]"]
@@ -48,6 +48,7 @@ This folder describes the editor core under `docs/core/`: how it works, why it i
 - What changed for an edition from one version to the next stands in the [changelog](../CHANGELOG.md), with the changes of the edition contract apart.
 - An edition takes over a newer core as [derivation](derivation.md#taking-over-a-newer-core) describes.
 - The limits of the core are what is [not part of version 1.0](specification.md#not-part-of-version-10), the [known deviations](specification.md#known-deviations) and what is [not checked](testing.md#not-checked-today).
+- Work of several persons on one document, and why it is not connected yet, stands in [working together](architecture.md#working-together) and in `## Open` of the [journal](journal.md#open).
 - A session re-enters through [AGENTS.md](../AGENTS.md), this index, `## Open` and the newest entry of the [journal](journal.md), and the [state](plan.md#state). Git shows the actual branch, revision and uncommitted changes.
 
 ## Frozen application and paused library

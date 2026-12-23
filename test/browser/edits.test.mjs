@@ -5,7 +5,7 @@
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { LETTER, launch, openLetter, sameWrites, save, startServer } from "./harness.mjs";
+import { launch, LETTER, openLetter, press, sameWrites, save, startServer } from "./harness.mjs";
 
 /** @type {Awaited<ReturnType<typeof startServer>>} */
 let server;
@@ -33,7 +33,7 @@ assert.notEqual(MIXED, LETTER.toString("utf8"));
  */
 async function selectAcrossTheDeviatingLineEnd(page) {
   // Without wrapping, a line of the file is one line on screen for the arrow keys.
-  await page.click("#wrap-toggle");
+  await press(page, "#wrap-toggle");
   const line = page.locator(".cm-line", { hasText: "Vor allem erinnere ich daran" }).first();
   await line.scrollIntoViewIfNeeded();
   await line.click();

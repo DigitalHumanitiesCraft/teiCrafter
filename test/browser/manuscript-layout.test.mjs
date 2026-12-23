@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { launch, openLetter, startServer } from "./harness.mjs";
+import { launch, openLetter, press, startServer } from "./harness.mjs";
 import { caretAt } from "./scenario.mjs";
 
 const EDITION = join(import.meta.dirname, "..", "editions", "manuscript");
@@ -76,7 +76,7 @@ test("the lines layout numbers the manuscript lines in the margin, labels the he
     assert.ok((await margin(page)).some((l) => l.label === "2" && l.text === "Xund hier steht die zweite"));
 
     // The flowing layout draws no numbers and keeps the dividers.
-    await page.click("#layout-flow");
+    await press(page, "#layout-flow");
     await page.waitForSelector(".cm-textview-flow");
     assert.equal(await page.locator(".cm-textview .tv-line").count(), 0);
     assert.equal(await page.locator(".cm-textview-numbered").count(), 0);

@@ -9,7 +9,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { SZD } from "../serve.mjs";
-import { launch, openLetter, startServer } from "./harness.mjs";
+import { launch, openLetter, press, startServer } from "./harness.mjs";
 import { selectText } from "./scenario.mjs";
 
 const LETTER = (await readFile(join(SZD, "data", "korrespondenzen", "o_szd.1207.tei.xml"), "utf8"));
@@ -137,12 +137,12 @@ test("TC-EXP-03 at 360 px the open spots, the check and the menu suggestion expl
         return r.left >= 0 && r.right <= document.documentElement.clientWidth && r.top >= 0 && r.bottom <= window.innerHeight;
       });
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "no width jump");
-    await page.locator(".doc-work .explain-button").click();
+    await press(page, "button[aria-label='So kommt das zustande: offene Stellen']");
     assert.match(String(await openText(page)), /Regeln der Edition/);
     assert.ok(await inside());
     await page.keyboard.press("Escape");
-    const check = page.locator("button[aria-label='So kommt das zustande: Prüfen']");
-    await check.click();
+    // The first Escape closed the text alone, so the menu still shows the other one.
+    await page.click("button[aria-label='So kommt das zustande: Prüfen']");
     assert.match(String(await openText(page)), /dem TEI-Schema TEI All \(P5 4\.11\.0\) folgt, das fast alles erlaubt/);
     assert.ok(await inside());
     await page.keyboard.press("Escape");

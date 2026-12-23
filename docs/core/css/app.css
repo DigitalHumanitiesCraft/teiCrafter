@@ -1,4 +1,6 @@
 @layer reset, base, tokens, layout, components, utilities;
+/* The sheet of an attached document, named here so that the page of an edition names one stylesheet. */
+@import url("images.css");
 
 @layer reset {
   *, *::before, *::after { box-sizing: border-box; }
@@ -25,6 +27,13 @@
     --accent: var(--blue);
     --ok: light-dark(oklch(45% 0.12 150), oklch(75% 0.13 150));
     --error: light-dark(oklch(50% 0.19 28), oklch(72% 0.16 28));
+    /* The outlines of the further kinds of zones lie on a photograph, not on
+       the surface, so they are the same in both schemes. */
+    --zone-dashed: oklch(48% 0.11 195);
+    --zone-dotted: oklch(46% 0.13 145);
+    --zone-dash-dot: oklch(48% 0.19 350);
+    --zone-long-dash: oklch(42% 0.09 65);
+    --zone-ground: oklch(97% 0.01 90);
     --hl-punct: color-mix(in oklch, var(--blue) 55%, var(--muted));
     --hl-value: color-mix(in oklch, var(--orange) 70%, var(--text));
     --hl-comment: var(--muted);
@@ -44,8 +53,8 @@
     --bar-alarm: #A3161A;
     --font-ui: system-ui, sans-serif;
     --font-code: ui-monospace, "Cascadia Mono", Consolas, monospace;
-    /* The text view reads in a book face. */
-    --font-text: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+    /* The text view reads in a book face. Cambria before Georgia, which sets a combining sign over v, w or n beside the letter. */
+    --font-text: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Cambria, Georgia, serif;
     --space-1: 0.25rem;
     --space-2: 0.5rem;
     --space-3: 1rem;
@@ -74,7 +83,7 @@
     border-radius: var(--radius);
     background: var(--surface);
     cursor: pointer;
-    &:disabled { cursor: default; opacity: 0.55; }
+    &:is(:disabled, .check[aria-disabled="true"]) { cursor: default; opacity: 0.55; }
   }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 }
@@ -86,8 +95,8 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--space-1) var(--space-3);
-    min-block-size: 3.3rem;
-    padding: var(--space-2) var(--space-3);
+    min-block-size: 2.75rem;
+    padding: var(--space-1) var(--space-3);
     background: var(--bar);
     color: var(--on-bar);
   }
@@ -125,25 +134,16 @@
     & .footer-links > :not(.footer-brand):first-of-type, & .footer-brand + :not(.footer-brand) { margin-inline-start: auto; }
     & .icon { inline-size: 1rem; block-size: 1rem; }
   }
-  /* The button of the shortcut overview stands quiet at the end of the footer. */
-  .footer-button {
-    min-block-size: 0;
-    padding: 0;
-    border: 0;
-    background: none;
-    color: inherit;
-    font: inherit;
-    text-decoration: underline;
-    &:hover { color: var(--text); }
-  }
+  /* While a document is open its links stand in the menu (js/app.js), so the footer gives its height to the text. */
+  :root:not([data-reading]) .app-footer:not(:has(.footer-links:not([hidden]))) { display: none; }
   .pane {
     container-type: inline-size;
     display: flex;
     flex-direction: column;
     min-block-size: 0;
     min-inline-size: 0;
-    gap: var(--space-2);
-    padding: var(--space-2) var(--space-3);
+    gap: var(--space-1);
+    padding: var(--space-1) var(--space-3);
   }
 
   /* Narrow screens stack text above image; the splitter has no role there. */
@@ -181,7 +181,7 @@
   }
   /* The title is the way to another document, so it reads as a heading and
      answers as a button. It keeps one line. */
-  .doc-id { flex: 1 1 20rem; min-inline-size: 0; font-size: 1.15rem; }
+  .doc-id { flex: 1 1 9rem; min-inline-size: 0; font-size: 1.15rem; }
   .doc-switch {
     max-inline-size: 100%;
     min-block-size: 2.25rem;
@@ -201,6 +201,8 @@
     }
   }
   .doc-work { display: flex; align-items: center; gap: var(--space-2); }
+  /* Unsaved work in words beside the save button, where the bar has the room (below). */
+  .save-state { flex: 0 1 auto; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.85rem; }
   /* File actions stay at the right edge, also when the header wraps. */
   .header-tools { flex-wrap: nowrap; margin-inline-start: auto; }
 
@@ -215,7 +217,7 @@
     clip-path: inset(50%);
     white-space: nowrap;
   }
-  .doc-work:has(.doc-state[data-state="approved"], #accept:not([hidden])) > :is(#work-button[data-state="ok"], #work-button[data-state="ok"] + .explain) { display: none; }
+  .doc-work:has(.doc-state[data-state="approved"], #accept:not([hidden])) > #work-button[data-state="ok"] { display: none; }
   .doc-state {
     display: inline-flex;
     align-items: baseline;
@@ -255,18 +257,43 @@
     stroke: var(--blue);
     stroke-width: 2.5;
   }
+  /* A region only shows: the image pans under it. Its kind differs in colour and in the dashes of its outline. */
+  .zones polygon[data-region] { cursor: auto; }
+  .zones polygon.zone-ground { pointer-events: none; }
+  /* Only the zones of the place in the text stand in the image, the others come under the pointer. */
+  .zone-layer[data-place] g:not(:hover, :has([data-current], [data-chosen])) > polygon { stroke: transparent; }
+  .zones polygon.zone-ground { stroke: color-mix(in oklch, var(--zone-ground) 75%, transparent); stroke-width: 4; }
+  .zone-sample { inline-size: 40px; block-size: 16px; border-radius: 2px; background: var(--zone-ground); & path { fill: none; stroke: light-dark(var(--blue), var(--bar)); stroke-width: 2; } }
+  .zones [data-style] polygon[data-region], .zone-sample[data-style] path { stroke-width: 2; }
+  [data-style="dashed"] > :is(path, [data-region]) { stroke: var(--zone-dashed); stroke-dasharray: 7 4; }
+  [data-style="dotted"] > :is(path, [data-region]) { stroke: var(--zone-dotted); stroke-dasharray: 0.1 4.500; stroke-linecap: round; }
+  [data-style="dash-dot"] > :is(path, [data-region]) { stroke: var(--zone-dash-dot); stroke-dasharray: 10 4 2 4; }
+  [data-style="long-dash"] > :is(path, [data-region]) { stroke: var(--zone-long-dash); stroke-dasharray: 16 5; }
+  .zones-panel {
+    padding-inline-start: calc(1.25rem + 2 * var(--space-2));
+    & label { display: flex; align-items: center; gap: var(--space-2); min-block-size: 2rem; }
+  }
+  /* The page field stands for the label of the page, so beside it only the position is shown. */
+  .page-form input { inline-size: 4.5rem; min-block-size: 2.25rem; padding-inline: var(--space-2); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+  #page-columns button { justify-content: center; }
+  #view-tools[data-page-field] {
+    & .page-short { display: inline; }
+    & .page-long { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+  }
   .facs-foot {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
     justify-content: flex-end;
     gap: var(--space-1) var(--space-3);
-    & .status { flex: 1 1 12rem; min-block-size: 0; }
+    /* One line stands ready, so a word about the page moves the image no more than a report moves the text. */
+    min-block-size: 1.3rem;
+    & .status { flex: 1 1 12rem; min-block-size: 0; &:empty { flex: 0 0 0; } }
   }
   .source-form { display: flex; flex: 1 1 100%; gap: var(--space-2); min-inline-size: 0; }
 
   /* The register in the right column (js/registerpanel.js): search and filter, the entries, and which file is read. */
-  .pane-image[data-register] :is(#view-tools, #source-toggle, .viewer, .facs-foot) { display: none; }
+  .pane-image:not([data-column="facsimile"], :not([data-column])) :is(#view-tools, #image-button, .viewer, .facs-foot) { display: none; }
   .register-panel { display: flex; flex: 1; flex-direction: column; gap: var(--space-2); min-block-size: 0; }
   .register-tools { flex-wrap: wrap; & .grow { flex: 1 1 10rem; } & input { inline-size: 100%; } }
   .register-list {
@@ -297,7 +324,7 @@
   @media (hover: none) { .register-edit { opacity: 1; } }
   @media (prefers-reduced-motion: reduce) { .register-edit { transition: none; } }
   .register-editing { display: block; padding-block: var(--space-2); }
-  .register-edit-form { display: grid; gap: var(--space-1); padding-inline-start: var(--space-2); border-inline-start: 2px solid var(--line); }
+  .register-edit-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); padding-inline-start: var(--space-2); border-inline-start: 2px solid var(--line); }
   .register-edit-field { display: block; & input { inline-size: 100%; } }
   .register-edit-actions { gap: var(--space-2); }
   /* Name, then kind and identifier, with the number of references at the end of the line. */
@@ -315,14 +342,111 @@
     & .register-count { grid-row: 1 / 3; grid-column: 2; align-self: center; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
     &:disabled { cursor: default; & .register-count { color: var(--muted); } }
   }
+  /* The comments in the right column (js/commentfield.js): the form or the comments at the caret, the search, and the list. */
+  .comment-panel {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-block-size: 0;
+    & h3 { font-size: 1rem; overflow-wrap: anywhere; &:focus-visible { outline: 0; } }
+    & .status { min-block-size: 0; margin: 0; &:empty { display: none; } }
+    & .link-button { min-block-size: 1.5rem; }
+  }
+  .comment-tabs { align-self: flex-start; max-inline-size: 100%; }
+  .comment-tools { display: flex; flex-wrap: wrap; gap: var(--space-2); & input[type="search"] { flex: 1 1 16rem; min-inline-size: 0; } & select { max-inline-size: 14rem; } }
+  .comment-done { display: inline-flex; align-items: center; gap: var(--space-1); min-block-size: 1.5rem; & input { inline-size: 1rem; block-size: 1rem; } }
+  .comment-count { font-size: 0.85rem; color: var(--muted); &:empty { display: none; } }
+  /* The words the form writes about, while the form has the focus. */
+  .cm-comment-place { background: color-mix(in oklch, var(--blue) 18%, transparent); border-block-end: 2px solid var(--blue); }
+  /* The passage and the form take their own height up to a share of the column, so the list below stays in sight. */
+  .comment-here, .comment-form { flex: none; max-block-size: 60%; overflow: auto; padding-block-end: var(--space-2); border-block-end: 1px solid var(--line); }
+  .comment-form { display: grid; gap: var(--space-2); max-block-size: 75%; padding-inline: 2px; }
+  .comment-here-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+  .comment-fields { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); }
+  .comment-field {
+    display: grid;
+    flex: 1 1 100%;
+    gap: var(--space-1);
+    font-size: 0.85rem;
+    font-weight: 600;
+    & :is(input, select, textarea) { font: 1rem/1.4 var(--font-ui); inline-size: 100%; }
+    & textarea { resize: vertical; padding: var(--space-1) var(--space-2); color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+    & textarea:read-only { background: none; color: var(--muted); }
+  }
+  .comment-field-small { flex: 1 1 9rem; }
+  .comment-form-actions, .comment-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .comment-card { padding-block: var(--space-2); overflow-wrap: anywhere; & + & { border-block-start: 1px solid var(--line); } & p { margin-block-end: var(--space-1); } }
+  .comment-full { white-space: pre-line; }
+  .comment-row-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--space-2); }
+  .comment-place, .comment-note-line { font-size: 0.85rem; font-weight: 400; color: var(--muted); }
+  .comment-before, .comment-missing { font-size: 0.85rem; color: var(--orange); }
+  .comment-missing { display: block; }
+  .comment-words { font-family: var(--font-text); }
+  .comment-list { flex: 1; min-block-size: 8rem; overflow: auto; }
+  .comment-document { position: sticky; inset-block-start: 0; z-index: 1; padding-block: var(--space-1); background: var(--bg); }
+  .comment-empty { padding-block: var(--space-2); color: var(--muted); }
+  .comment-row {
+    border-block-end: 1px solid var(--line);
+    border-inline-start: 3px solid transparent;
+    /* Marked on the page in view; assistive technology hears it in the description of the button. */
+    &[data-page] { border-inline-start-color: var(--accent); }
+    & .comment-actions { padding: 0 var(--space-2) var(--space-2); }
+  }
+  .comment-row-main {
+    display: grid;
+    inline-size: 100%;
+    gap: 2px;
+    justify-items: stretch;
+    border: 0;
+    border-radius: 0;
+    text-align: start;
+    background: none;
+    overflow-wrap: anywhere;
+    &:hover { background: var(--surface); }
+    &:focus-visible { outline-offset: -2px; }
+  }
+  .comment-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
   .register-foot { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); & .status { flex: 1 1 12rem; min-block-size: 0; } }
+  .register-row:has(.register-places-button) { grid-template-columns: 1fr auto auto; }
+  .register-row .register-places-button { min-block-size: 1.5rem; font-size: 0.85rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  /* The places of an entry take the room of the list (js/registerplaces.js). */
+  .register-panel[data-places] > :not(.register-places) { display: none; }
+  .register-places, .search-panel { display: flex; flex: 1; flex-direction: column; align-items: stretch; gap: var(--space-2); min-block-size: 0; &[hidden] { display: none; } & > .link { align-self: flex-start; min-block-size: 1.5rem; } & > .status { min-block-size: 0; } }
+  .places-title { font-size: 1.05rem; overflow-wrap: anywhere; }
+  .places-meta, .places-hint { color: var(--muted); font-size: 0.85rem; }
+  .places-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); padding-inline-start: var(--space-2); border-inline-start: 2px solid var(--line); &[hidden] { display: none; } & .field-message { font-size: 0.85rem; color: var(--error); &:empty { display: none; } } }
+  .places-field { display: flex; flex-direction: column; gap: var(--space-1); &[hidden] { display: none; } }
+  .search-form { flex-wrap: wrap; & .grow { flex: 1 1 10rem; } & [type="search"] { inline-size: 100%; } }
+  .search-exact { display: inline-flex; align-items: center; gap: var(--space-1); min-block-size: 1.5rem; font-size: 0.85rem; }
+  /* Places in the documents of a folder, by document (js/hitlist.js). */
+  .hit-list { flex: 1; min-block-size: 0; overflow: auto; & ul { list-style: none; padding: 0; } & li + li { border-block-start: 1px solid var(--line); } }
+  .hit-group { content-visibility: auto; contain-intrinsic-block-size: auto 20rem; & + & { margin-block-start: var(--space-3); } }
+  .hit-heading { display: flex; justify-content: space-between; gap: var(--space-2); padding-block: var(--space-1); font-size: 0.9rem; }
+  .hit-count { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .hit {
+    display: grid;
+    inline-size: 100%;
+    padding: var(--space-1) var(--space-2);
+    border: 0;
+    border-radius: 0;
+    background: none;
+    text-align: start;
+    &[aria-current] { box-shadow: inset 3px 0 0 var(--accent); }
+    & .hit-place, & .hit-reading { color: var(--muted); font-size: 0.85rem; }
+    & .hit-text { font-family: var(--font-text); overflow-wrap: anywhere; }
+    & mark { color: inherit; font-weight: 600; background: color-mix(in oklch, var(--bar-mark) 35%, transparent); }
+  }
   /* The form of a new register entry in the dialog of a reference. */
-  .new-entry { display: grid; gap: var(--space-2); padding: var(--space-2); border-inline-start: 2px solid var(--line); }
+  .new-entry { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); padding: var(--space-2); border-inline-start: 2px solid var(--line); }
+  /* The search for the identifier of an entry in the authorities (js/authoritysearch.js). */
+  .authority-search { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); padding-block: var(--space-1); &[hidden] { display: none; } & .grow { flex: 1 1 10rem; } & input { inline-size: 100%; } & .status:empty { display: none; } }
 
   /* Action menu at the selection. */
+  /* Above the panels of the editor, such as its search, which lie at 300. */
   .actions {
     position: fixed;
-    z-index: 20;
+    z-index: 400;
     display: flex;
     gap: 2px;
     padding: 3px;
@@ -345,6 +469,7 @@
     padding: 2px 6px;
     font-size: 0.85rem;
   }
+  .actions-hint { color: var(--muted); }
   .actions-quote {
     flex-basis: 100%;
     padding: 2px 6px;
@@ -380,20 +505,124 @@
     gap: var(--space-2);
   }
   .toolbar-gap { flex: 1; }
-  /* The font size panel opens below its button, which anchors it as the
-     invoker of the popover. A browser without anchor positioning gets the
-     place from js/app.js. */
-  .size-panel {
+  .palette-button { font-size: 1.15rem; .word-line > & { margin-inline-start: auto; } }
+  /* In the XML view the menu of the files needs the room of the bar; the key opens the palette there as well. */
+  #file-button:not([hidden]) ~ .palette-button { display: none; }
+  /* The palette of signs at the caret, placed by js/palette.js. */
+  .palette {
+    position: fixed;
     inset: auto;
-    margin: var(--space-1) 0;
-    position-area: block-end span-inline-start;
-    padding: var(--space-1);
+    margin: 0;
+    padding: var(--space-2);
+    inline-size: min(24rem, calc(100vi - 1rem));
+    max-block-size: min(28rem, calc(100vb - 1rem));
+    overflow: auto;
     border: 1px solid var(--line);
     border-radius: var(--radius);
     background: var(--surface);
     color: inherit;
     box-shadow: 0 4px 16px rgb(0 0 0 / 0.18);
-    &:popover-open { display: flex; gap: var(--space-1); }
+    & h3 { margin: var(--space-2) 0 2px; font-size: 0.85rem; font-weight: 600; color: var(--muted); }
+    & h3:first-child { margin-block-start: 0; }
+    & .palette-signs { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: 2px; }
+    & .palette-signs button { display: flex; align-items: center; gap: var(--space-2); min-block-size: 1.9rem; text-align: start; border-color: transparent; background: none; font-size: 0.9rem; }
+    /* The palette opens with the focus on a sign, which the browser rings only after some keys. */
+    & .palette-signs button:focus { outline: 2px solid var(--blue); outline-offset: -2px; }
+    & .palette-signs button:hover:enabled { background: color-mix(in oklch, var(--blue) 12%, transparent); }
+    & .palette-sign { min-inline-size: 1.4rem; text-align: center; font-family: var(--font-code); font-size: 1.2rem; line-height: 1; }
+    & .palette-text { display: flex; flex-wrap: wrap; gap: var(--space-1); & input { flex: 1 1 8rem; min-inline-size: 0; } }
+    & .palette-asked { display: contents; }
+    & .palette-note { margin: var(--space-1) 0 0; font-size: 0.85rem; }
+    & .palette-note:empty { display: none; }
+  }
+  /* A menu opens below its button, which anchors it as the invoker of the
+     popover, and turns to the side that has room. A browser without anchor
+     positioning gets the place from js/menus.js. */
+  .menu-button { gap: 0.2rem; white-space: nowrap; & .icon { inline-size: 1rem; block-size: 1rem; } }
+  .menu-button:has(+ :popover-open), .menu-button[aria-expanded="true"] { background: color-mix(in oklch, var(--blue) 18%, var(--surface)); border-color: var(--blue); }
+  .menu-panel {
+    inset: auto;
+    margin: var(--space-1) 0;
+    position-area: block-end span-inline-end;
+    position-try-fallbacks: flip-inline, flip-block, flip-block flip-inline;
+    min-inline-size: 13rem;
+    max-inline-size: min(26rem, calc(100vi - 1rem));
+    max-block-size: calc(100dvb - 7rem);
+    overflow: auto;
+    padding: var(--space-1);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: 0 4px 16px rgb(0 0 0 / 0.18);
+    &:popover-open { display: flex; flex-direction: column; }
+    /* A row of a menu: icon and words over the whole width, a pressed switch with a tick at its end. */
+    & > button, & .menu-group > button, & .explain > button {
+      inline-size: 100%;
+      min-block-size: 2.25rem;
+      padding-inline: var(--space-2);
+      gap: var(--space-2);
+      border-color: transparent;
+      background: none;
+      color: inherit;
+      text-align: start;
+      justify-content: flex-start;
+      &:hover { background: color-mix(in oklch, var(--blue) 10%, transparent); }
+      &[aria-pressed="true"] { font-weight: 600; &::after { content: "✓" / ""; margin-inline-start: auto; } }
+    }
+    & .menu-group { display: flex; flex-direction: column; }
+    & > .menu-group:not(:first-child, :empty) { margin-block-start: var(--space-1); padding-block-start: var(--space-1); border-block-start: 1px solid var(--line); }
+    & .explain { display: block; }
+  }
+  .menu-row { display: flex; align-items: center; gap: var(--space-1); min-block-size: 2.5rem; padding-inline: var(--space-2); & .menu-label { flex: 1; } }
+  .menu-note { margin-inline-start: auto; color: var(--muted); font-size: 0.85rem; font-weight: 400; overflow-wrap: anywhere; }
+  .menu-panel .footer-links { display: flex; flex-direction: column; & a { display: flex; align-items: center; gap: var(--space-2); min-block-size: 2.25rem; padding-inline: var(--space-2); color: inherit; } & .icon { inline-size: 1.25rem; block-size: 1.25rem; } & img { inline-size: auto; block-size: 1.25rem; } }
+  .pane-image:has(#view-tools[hidden]) #image-tools { display: none; }
+  .diff-panel {
+    /* To the side with the room, since lines of the source stand in it. */
+    position-area: block-end span-inline-start;
+    inline-size: max-content;
+    max-inline-size: min(56rem, calc(100vi - 1rem));
+    padding: var(--space-3);
+    gap: var(--space-2);
+    & h2 { font-size: 1.05rem; }
+  }
+
+  /* What is not there yet, or not at all, is said where it would stand. */
+  .workspace[data-opening] #editor > .cm-editor { opacity: 0; }
+  .workspace[data-opening] #editor::after, .pane-image:has(#view-tools[hidden]) .viewer::after {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-content: center;
+    padding: var(--space-3);
+    color: var(--muted);
+    text-align: center;
+  }
+  .workspace[data-opening] #editor::after { content: attr(data-loading); }
+  .pane-image:has(#view-tools[hidden]) .viewer { position: relative; &::after { content: attr(data-empty); } }
+
+  /* The line about the word at the caret. Its height is fixed, so the text above it never moves. */
+  .word-line {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-3);
+    block-size: 2.25rem;
+    white-space: nowrap;
+    & > :not(button, form) { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
+    /* The mark and the comment take what the word, its value and the proposal leave, so those are cut last. */
+    & > .link { flex: 1 1 0; display: block; min-inline-size: 3rem; max-inline-size: max-content; min-block-size: 1.5rem; overflow: hidden; text-overflow: ellipsis; font-weight: 400; text-align: start; }
+    & [aria-disabled="true"] { color: var(--muted); cursor: default; }
+  }
+  .word-now { flex: 0 1 auto; font-family: var(--font-text); font-size: 1.1rem; font-weight: 600; &[data-none] { font: inherit; color: var(--muted); } }
+  .word-field {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: var(--space-2);
+    min-inline-size: 0;
+    & input { flex: 1; min-inline-size: 4rem; max-inline-size: 24rem; min-block-size: 2rem; padding-inline: var(--space-2); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); font-family: var(--font-text); font-size: 1.05rem; }
   }
   /* The check button gives way before the row wraps, whatever font the system
      gives it: the row breaks on its smallest size, and the room left lets it
@@ -446,6 +675,16 @@
     & kbd { margin-inline-start: auto; padding-inline: 0.3rem; border: 1px solid color-mix(in oklch, var(--bg) 45%, transparent); border-radius: 3px; background: none; font: inherit; font-weight: 400; font-size: 0.75rem; white-space: nowrap; }
   }
   .app-header button, .pane > .toolbar > button { min-block-size: 2.25rem; }
+  @media (width < 64rem) {
+    .save-state {
+      position: absolute;
+      inline-size: 1px;
+      block-size: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+  }
   .doc-work .count { display: none; }
 
   /* Check buttons carry their state in icon shape and label, colour adds to it. */
@@ -470,10 +709,9 @@
     /* CodeMirror fills the code box; colours inside come from its theme in editor.js. */
     & .cm-editor { block-size: 100%; outline: none; }
   }
-  .toolbar-sep { inline-size: 1px; align-self: stretch; margin-inline: var(--space-1); background: var(--line); }
   .zoom-label { min-inline-size: 4rem; justify-content: center; font-variant-numeric: tabular-nums; }
-  /* A pressed switch, an open field and the button of the open size panel look alike. */
-  :is([aria-pressed="true"], [aria-expanded="true"], :has(+ :popover-open)).icon-button { background: color-mix(in oklch, var(--blue) 18%, var(--surface)); border-color: var(--blue); }
+  /* A pressed switch and an open field look alike. */
+  :is([aria-pressed="true"], [aria-expanded="true"]).icon-button { background: color-mix(in oklch, var(--blue) 18%, var(--surface)); border-color: var(--blue); }
 
   dialog {
     padding: var(--space-3);
@@ -499,9 +737,10 @@
   .iiif-field { flex: 1 1 12rem; display: flex; }
   .iiif-field input { background: var(--surface); }
   /* The field that goes to a passage by its identifier stays narrow in the toolbar. */
-  .goto input,
-  .word-field input {
-    inline-size: 9rem;
+  /* Counts with its smallest width where the row would break, and takes the room there is before the gap does. */
+  .goto { flex: 100 1 4.5rem; min-inline-size: 4.5rem; max-inline-size: 8rem; }
+  .goto input {
+    inline-size: 100%;
     min-block-size: 2.25rem;
     padding-inline: var(--space-2);
     border: 1px solid var(--line);
@@ -509,10 +748,20 @@
     background: var(--surface);
     font-family: var(--font-code);
   }
-  .word-field input[aria-disabled="true"] {
-    color: var(--muted);
-    background: var(--bg);
-    cursor: default;
+  /* A proposed value stands in the line about the word, set apart from the value the word has by its dashed line. */
+  .word-proposal { flex: 0 1 auto; display: inline-flex; align-items: center; gap: var(--space-1); min-inline-size: 6rem; &[hidden] { display: none; } }
+  .word-proposal > #word-proposal {
+    display: block;
+    min-inline-size: 0;
+    max-inline-size: 16rem;
+    min-block-size: 2rem;
+    padding-inline: var(--space-2);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    border: 1px dashed var(--blue);
+    border-radius: var(--radius);
+    background: var(--surface);
   }
   /* Pointer targets inside the text view keep at least 24 by 24 CSS pixels and 4.5:1 contrast. */
   .tv-line, .tv-page, .tv-column {
@@ -563,7 +812,7 @@
     & .field-hint:empty { display: none; }
   }
   .new-dialog .status:empty { display: none; }
-  .diff-dialog {
+  .rules-dialog {
     inline-size: min(64rem, calc(100vi - 2rem));
     max-block-size: calc(100dvb - 4rem);
     & form { max-block-size: calc(100dvb - 6rem); }
@@ -581,18 +830,6 @@
     & code { font-family: var(--font-code); font-size: 0.85rem; }
   }
   .rules-dialog .status:empty, .rules-phase[hidden] { display: none; }
-  /* The entries of an apparatus that cover a place (js/apparatusdialog.js): type, texts and actions per entry, separated by hairlines. */
-  .apparatus-list {
-    display: flex;
-    flex-direction: column;
-    margin-block-end: var(--space-3);
-    & article { padding-block: var(--space-2); border-block-end: 1px solid var(--line); overflow-wrap: anywhere; }
-    & article p { margin-block: var(--space-1); }
-    & .apparatus-note { color: var(--muted); font-size: 0.85rem; }
-    & .apparatus-actions { display: flex; flex-wrap: wrap; gap: var(--space-3); }
-  }
-  .apparatus-dialog textarea { font: inherit; font-weight: 400; resize: vertical; }
-  .apparatus-dialog .mark-fields:empty { display: none; }
   /* The overview of the keyboard shortcuts (js/shortcuts.js): keys left, what they do right. */
   .keys-dialog {
     inline-size: min(34rem, calc(100vi - 2rem));
@@ -702,6 +939,11 @@
     overflow: auto;
     & li + li { border-block-start: 1px solid var(--line); }
   }
+  .linked-before {
+    & .linked-head { display: flex; align-items: center; gap: var(--space-1); }
+    & .results { max-block-size: none; }
+    & kbd { margin-inline-start: var(--space-1); }
+  }
   .result {
     display: flex;
     flex-direction: column;
@@ -715,23 +957,29 @@
     /* The name first, then one quiet line that tells entries apart; the whole line shows on focus, hover or choice. */
     & span { color: var(--muted); font-size: 0.85rem; }
     &:not(.doc-item) > span { max-inline-size: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-    &:not(.doc-item):is(:hover, :focus-visible, [aria-pressed="true"]) > span { white-space: normal; }
+    &:not(.doc-item):is(:hover, :focus-visible, [aria-pressed="true"], .linked-before *) > span { white-space: normal; }
     &[aria-pressed="true"] { background: color-mix(in oklch, var(--blue) 15%, transparent); }
   }
   button.primary { background: var(--blue); color: var(--bg); border-color: var(--blue); font-weight: 600; }
 
-  /* Without a message the room belongs to the text and the facsimile. */
-  .pane > .status:empty { min-block-size: 0; margin-block-start: calc(-1 * var(--space-2)); }
   .status {
     font-size: 0.9rem;
     min-block-size: 1.4em;
-    max-block-size: 9rem;
+    max-block-size: min(9rem, 25dvb);
     overflow: auto;
+    & summary { color: var(--text); cursor: pointer; min-block-size: 1.5rem; }
     &[data-state="ok"] { color: var(--ok); }
     &[data-state="error"] { color: var(--error); }
     & ul { padding-inline-start: 1.2rem; }
     & li + li { margin-block-start: 0.15rem; }
+    /* What an edit did that is to be checked stands left of the findings in one line, and takes its own lines only when a person asks for the whole note (js/status.js). */
+    & .status-note { display: flex; align-items: start; gap: var(--space-1); color: var(--text); & p { flex: 1; min-inline-size: 0; } & .icon-button { flex: none; inline-size: 1.5rem; min-block-size: 1.5rem; } & [aria-expanded="true"] .icon { rotate: 180deg; } }
+    &:not([data-whole]) .status-note p { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    &:not([data-whole]):has(.status-note + *) { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-content: start; column-gap: var(--space-3); & .status-note { grid-row: 1 / span 9; } & > :not(.status-note) { grid-column: 2; } }
   }
+  /* The row has the height of the buttons of a note before one stands there. */
+  .pane-text > .status { min-block-size: 1.5rem; }
+  .pane > .status { flex: none; }
   .link {
     display: inline;
     min-block-size: 0;
@@ -785,9 +1033,6 @@
     & button[aria-pressed="true"] { background: color-mix(in oklch, var(--blue) 18%, var(--surface)); color: var(--text); font-weight: 600; }
     & button[aria-disabled="true"] { color: var(--muted); cursor: not-allowed; }
   }
-  .segmented-icons button { gap: 0.3rem; }
-  /* The document and its companion files above the XML view, the one shown pressed. */
-  .file-switch { align-self: flex-start; max-inline-size: 100%; flex-wrap: wrap; margin-block-end: var(--space-1); }
 
   .actions-items { display: flex; flex-wrap: wrap; gap: 2px; }
   /* The parts of a text, apart from the passages before them. */
@@ -827,7 +1072,7 @@
   /* The card of a marked passage in the text view. */
   .mark-card {
     position: fixed;
-    z-index: 25;
+    z-index: 401;
     display: flex;
     flex-direction: column;
     gap: var(--space-1);
@@ -851,6 +1096,58 @@
   .proposal-card { border-color: var(--violet); }
   .proposal-card-label { font-size: 0.75rem; color: var(--violet); font-weight: 600; }
   .proposal-card-basis { font-size: 0.8rem; margin: 0; padding-inline-start: 1.1rem; }
+
+  /* The rows of the counted passages stand in place of the editor (js/numberingview.js). */
+  .pane-text[data-numbering] > :is(.code, .word-line), .pane-text[data-numbering] > .toolbar > #file-button, .pane-text[data-numbering] #view-panel > :is(#layout-switch, #wrap-toggle, #ids-toggle) { display: none; }
+  .numbering {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    flex: 1;
+    min-block-size: 0;
+    & :is(select, input[type="text"]) { min-block-size: 2.25rem; padding-inline: var(--space-2); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+    & input[type="text"] { inline-size: 3rem; }
+    & select { field-sizing: content; max-inline-size: 100%; }
+  }
+  /* In the place and height of the line about the word, which these controls replace. */
+  .numbering-line { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--space-1); min-block-size: 2.25rem; &[hidden] { display: none; } }
+  /* What this row says follows the word pointed at, so it keeps its size: a row that grew would move the words away from under the pointer. */
+  .numbering-next { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); margin-inline-end: auto; & > span { min-inline-size: 5.7rem; } & select { field-sizing: fixed; } }
+  .numbering-likely[aria-pressed="true"] { background: color-mix(in oklch, var(--blue) 18%, var(--surface)); border-color: var(--blue); }
+  .numbering-rows {
+    flex: 1;
+    min-block-size: 0;
+    overflow: auto;
+    margin: 0;
+    padding: var(--space-2) var(--space-3);
+    list-style: none;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+  }
+  .numbering-row { display: grid; grid-template-columns: 3.25rem minmax(0, 1fr); gap: var(--space-2); align-items: start; padding-block: 0.15rem; }
+  .numbering-head { display: flex; align-items: center; gap: var(--space-1); padding-block-end: var(--space-1); & select { font-weight: 600; } }
+  .numbering-number { justify-content: end; min-block-size: calc(1.75rem * max(var(--size, 1), 1)); padding-block: 0; border-color: transparent; background: none; color: var(--blue); font-variant-numeric: tabular-nums; }
+  .numbering-number:hover { border-color: var(--line); }
+  .numbering-text { font-family: var(--font-text); font-size: calc(1.05rem * var(--size, 1)); line-height: calc(1.75rem * max(var(--size, 1), 1)); }
+  /* The line height makes each word a target of more than 24 pixels; the words stand as close as in running text. */
+  .numbering-word {
+    display: inline;
+    min-block-size: 0;
+    padding: 0 0.12rem;
+    line-height: inherit;
+    border: 0;
+    background: none;
+    text-align: center;
+    &:hover { background: color-mix(in oklch, var(--blue) 12%, transparent); box-shadow: -2px 0 0 var(--blue); }
+    &:focus-visible { outline-offset: -1px; }
+    .numbering-rows[data-likely] &[data-likely]:not([data-first]) { text-decoration: underline 2px var(--orange); text-underline-offset: 0.25em; }
+    .numbering-rows[data-moving] &:hover { box-shadow: -2px 0 0 var(--orange); }
+  }
+  .numbering-break, .numbering-aside, .numbering-note { color: var(--muted); font-size: 0.8rem; font-family: var(--font-ui); }
+  .numbering-foot { padding-block: var(--space-2); & .link-button { min-block-size: 1.5rem; } }
+  .numbering-card { inset: auto; margin: 0; color: inherit; &:not(:popover-open) { display: none; } }
+  .numbering-form { display: flex; flex-direction: column; gap: var(--space-2); }
 
   .dialog-hint { font-size: 0.85rem; color: var(--muted); }
   .check-row { display: flex; align-items: center; gap: var(--space-2); & input { inline-size: auto; min-block-size: 0; } }
@@ -914,13 +1211,16 @@
     &[data-state="open"], &[data-state="unchecked"] { color: var(--orange); }
   }
   .page-short { display: none; }
-  /* A narrow pane keeps one toolbar row: the layout control falls back to its
-     icons, the page label to its short form, and the full words stay
-     readable to assistive technology. These queries follow the rules they
-     override, because source order decides within a layer. */
+  /* A narrow pane keeps one toolbar row: the page label falls back to its
+     short form, and the full words stay readable to assistive technology.
+     These queries follow the rules they override, because source order
+     decides within a layer. */
+  @container (width < 40rem) {
+    .pane-text > .toolbar { gap: var(--space-1); }
+  }
   @container (width < 38rem) {
     .page-short { display: inline; }
-    .page-long, .segmented-icons .label {
+    .page-long {
       position: absolute;
       inline-size: 1px;
       block-size: 1px;
@@ -929,29 +1229,31 @@
       white-space: nowrap;
     }
   }
-  /* In a narrow pane the layout control keeps only its icons. */
-  @container (width < 46rem) {
-    .segmented-icons .label {
-      position: absolute;
-      inline-size: 1px;
-      block-size: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
+  /* With the page field the bar holds more, so it stands closer before it wraps, and the position of the page goes first. */
+  @container (width < 42rem) {
+    #view-tools[data-page-field] {
+      gap: var(--space-1);
     }
-  }
-  /* An icon alone does not say that it shows the changes, so the word stays as long as it fits. */
-  @container (width < 36rem) {
-    #diff-button { inline-size: 2.25rem; padding: 0; justify-content: center; }
-    #diff-button > span { display: none; }
   }
   @container (width < 30rem) {
-    /* The wheel zooms text and image here. */
-    #img-out, #img-in { display: none; }
-    .segmented button { padding-inline: 0.4rem; }
-    .toolbar-sep { display: none; }
+    #view-tools[data-page-field], .facs-bar:has(> #view-tools[data-page-field]) { flex-wrap: wrap; }
+  }
+  @container (width < 36rem) {
+    #view-tools[data-page-field] .page-short {
+      position: absolute;
+      inline-size: 1px;
+      block-size: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+    #page-columns button { padding-inline: 0.4rem; }
+    .page-form input { inline-size: 3.5rem; }
     .toolbar { gap: var(--space-1); }
-    .icon-button, #diff-button { inline-size: 2rem; }
+  }
+  @container (width < 30rem) {
+    .segmented button { padding-inline: 0.4rem; }
+    .toolbar > .icon-button { inline-size: 2rem; }
     /* The check button may shrink to the size of the icon buttons here. */
     .pane-text > .toolbar > .check { --check-min: 2rem; padding-inline: var(--space-1); }
   }
@@ -961,6 +1263,9 @@
   @media (width < 50rem) {
     .code { flex: none; block-size: 60dvb; }
     .viewer { flex: none; block-size: 70dvb; }
+    .numbering { flex: none; block-size: 80dvb; }
+    /* Stacked, the page scrolls, so the form and the passage take the height they need. */
+    .comment-panel { flex: none; & :is(.comment-here, .comment-form) { max-block-size: none; } & .comment-list { flex: none; block-size: 70dvb; } }
     /* The header takes two rows: the title, and below it the work and the
        tools. The wordmark gives the title its room while a document is open
        and stands beside the name of the editor while none is. */
@@ -969,7 +1274,7 @@
     body:not([data-empty]) .wordmark { display: none; }
     /* Where both do not fit, the name takes a row of its own instead of shrinking to an invisible button. */
     body[data-empty] .doc-id { flex-basis: calc(100% - 10rem); min-inline-size: 6rem; }
-    .doc-work .check > .label, .word-button > span {
+    .doc-work .check > .label {
       position: absolute;
       inline-size: 1px;
       block-size: 1px;
@@ -1043,7 +1348,7 @@
     clip-path: inset(50%);
     white-space: nowrap;
   }
-  body[data-empty] :is(#workspace, .doc-work, #tei-save, #proposals-button, #proposals-log, #reading-switch) { display: none; }
+  body[data-empty] :is(#workspace, .doc-work, .save-state, #tei-save, #diff-button, #proposals-button, #proposals-log, #rules-button, #reading-switch) { display: none; }
   /* An edition that fails its check: the problems instead of the editor (js/boot.js). */
   .edition-problems {
     max-inline-size: 48rem;
@@ -1074,6 +1379,7 @@
     & :focus-visible { outline-color: var(--on-bar); }
     & :is(.doc-switch, .quiet-button) { background: none; border-color: transparent; color: var(--on-bar); }
     & :is(.doc-switch, .quiet-button):hover:not(:disabled) { background: var(--bar-fill-hover); color: var(--on-bar); }
+    & .menu-button:has(+ :popover-open), & .menu-button[aria-expanded="true"] { background: var(--bar-fill-hover); }
     & .check[data-state] { color: var(--on-bar); border-color: var(--bar-edge); }
     & .check[data-state="error"] { background: var(--on-bar); border-color: var(--on-bar); color: var(--bar-alarm); }
     & .check[data-state="error"]:hover:not(:disabled) { background: var(--on-bar); }
@@ -1095,9 +1401,7 @@
   :root:not([data-reading]) :is(.reading-only, .reading-switch, .reading-note) { display: none; }
   :root[data-reading] {
     & body { block-size: 100dvb; }
-    /* Another facsimile by address is work at a computer; without one the address field stays open here too. */
-    & #source-toggle[aria-expanded="false"] { display: none; }
-    & :is(.edit-only, .header-tools, #work-button, #accept, .pane-text > .toolbar, #xml-status, .splitter, #facs-hide, #facs-show, #img-out, #img-in, #tei-open, .mark-card .toolbar, #mark-card-note) { display: none; }
+    & :is(.edit-only, .header-tools, #work-button, #accept, .pane-text > .toolbar, #xml-status, .splitter, #facs-show, #image-button, .word-line, .save-state, #tei-open, .mark-card .toolbar, #mark-card-note) { display: none; }
     & .app-header { flex-wrap: wrap; padding-block: var(--space-1) var(--space-2); }
     & .doc-id { flex-basis: 100%; font-size: 1.05rem; }
     & .doc-switch {
@@ -1120,9 +1424,22 @@
     & .pane-text { border: 0; }
     & .code { flex: 1; block-size: auto; border: 0; &:focus-within { outline: 0; } }
     & .viewer { flex: 1; block-size: auto; }
-    & :is(.icon-button, .facs-bar button) { inline-size: 2.75rem; min-block-size: 2.75rem; }
+    & .icon-button { inline-size: 2.75rem; min-block-size: 2.75rem; }
+    & .facs-bar button { min-inline-size: 2.75rem; min-block-size: 2.75rem; }
+    & .facs-bar { flex-wrap: wrap; }
+    & .column-switch {
+      flex: 1 0 100%;
+      & button { flex: 1; inline-size: auto; justify-content: center; }
+    }
     & .chip, & .docs-filter select, & #docs-close { min-block-size: 2.75rem; }
     & .app-footer { padding-block: var(--space-2); & a { padding-block: var(--space-2); } }
+    /* A large touch screen has the room for both panes, as a screen at a desk (readingVersion). */
+    @media (width >= 50rem) and (height > 37.5rem) {
+      & .reading-switch { display: none; }
+      & .workspace { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      & .workspace > .pane.pane-text { grid-area: 1 / 1; visibility: visible; }
+      & .workspace > .pane.pane-image { grid-area: 1 / 2; visibility: visible; }
+    }
   }
 }
 

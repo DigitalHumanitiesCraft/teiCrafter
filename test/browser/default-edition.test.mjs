@@ -6,7 +6,7 @@
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { caretAfter, launch, openEditor, openLetter, sameWrites, save, startServer, status } from "./harness.mjs";
+import { caretAfter, launch, offered, openEditor, openLetter, sameWrites, save, startServer, status } from "./harness.mjs";
 import { DEFAULT } from "../serve.mjs";
 
 /** @type {Awaited<ReturnType<typeof startServer>>} */
@@ -50,9 +50,9 @@ test("an absent slot switches its feature off without an error: no actions, prop
     // The header shows the wordmark once; the name of the editor stays the accessible name of the document switch.
     assert.ok((await app.page.locator("#doc-title").evaluate((el) => el.getBoundingClientRect().width)) <= 1, "the name of the editor stands beside the wordmark");
     assert.equal(await app.page.locator("#docs-button").getAttribute("aria-label") ?? (await app.page.textContent("#docs-button"))?.trim(), "teiCrafter");
-    assert.ok(await app.page.isHidden("#actions-button"), "the actions control is off");
-    assert.ok(await app.page.isHidden("#proposals-button"), "loading proposals is off");
-    assert.ok(await app.page.isHidden("#editor-button"), "the editor code is off");
+    assert.ok(!(await offered(app.page, "#actions-button")), "the actions control is off");
+    assert.ok(!(await offered(app.page, "#proposals-button")), "loading proposals is off");
+    assert.ok(!(await offered(app.page, "#editor-button")), "the editor code is off");
     assert.ok(await app.page.isHidden("#start-docs"), "the document list offers no documents");
     assert.equal(await status(app.page), "");
     assert.deepEqual(app.errors, []);

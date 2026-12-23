@@ -9,6 +9,7 @@ import "./german.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { companionEdit, companionOf, companionsExtension, companionsOf, companionText, loadCompanions } from "../../docs/core/js/companions.js";
+import { createCrossFiles } from "../../docs/core/js/crossfiles.js";
 import { crossFileFindings, derivedNames, includesOf, inPlace, isBareName, locate, renamedIncludes, rootOf } from "../../docs/core/js/includes.js";
 import { mainOf, matchCompanions } from "../../docs/core/js/files.js";
 import { workingState } from "../../docs/core/js/state.js";
@@ -174,9 +175,9 @@ test("TC-VAL-07 unresolved @facs pointers in the main document with companions a
   assert.match(problems[0].message, /#line_missing/);
   assert.match(problems[1].message, /#page_missing/);
 
-  // As acceptance.js wires open = spots + referenceProblems(error) + othersOpen, these errors keep workingState in "draft" and block acceptance.
-  const open = problems.filter((p) => p.severity === "error").length;
-  const blocked = workingState({ wellFormed: true, valid: true, open, status: "", changedSinceAcceptance: false });
+  // As acceptance.js counts them, these errors are faults and keep workingState in "draft" and block acceptance.
+  const faults = problems.filter((p) => p.severity === "error").length;
+  const blocked = workingState({ wellFormed: true, valid: true, open: 0, faults, status: "", changedSinceAcceptance: false });
   assert.equal(blocked.state, "draft");
 
   // Once the companion declares both targets with the right kinds, referenceProblems is empty and workingState becomes "ready".
@@ -185,4 +186,49 @@ test("TC-VAL-07 unresolved @facs pointers in the main document with companions a
   assert.deepEqual(resolved, []);
   const ready = workingState({ wellFormed: true, valid: true, open: 0, status: "", changedSinceAcceptance: false });
   assert.equal(ready.state, "ready");
+});
+
+test("TC-NFR-01 what the files say about each other follows every edit of an identifier, a pointer or an include, and an edit of the text reads nothing", () => {
+  const book = BOOK.replace("<text>", '<anchor xml:id="a1"/><text>').replace('facs="#p1"/>', 'facs="#p1"/>Der Garten');
+  const app = '<standOff xmlns="http://www.tei-c.org/ns/1.0"><note target="#a1"/></standOff>';
+  let state = EditorState.create({ doc: book, extensions: [companionsExtension(() => {})] });
+  state = state.update(loadCompanions([companionOf({ name: "b.facs.xml", role: "", text: FACS }), companionOf({ name: "b.app.xml", role: "", text: app })])).state;
+  let read = 0;
+  const texts = () => ({ doc: state.doc, files: companionsOf(state) });
+  const cross = createCrossFiles({ onRead: () => read++ });
+  const fresh = () => crossFileFindings(state.doc.toString(), companionsOf(state).map((c) => ({ name: c.name, text: companionText(c) })));
+  const edit = (/** @type {string} */ was, /** @type {string} */ is) => {
+    const from = state.doc.toString().indexOf(was);
+    assert.ok(from >= 0, was);
+    const before = state.doc;
+    const tr = state.update({ changes: { from, to: from + was.length, insert: is } });
+    state = tr.state;
+    cross.onChange(tr.changes, before, state.doc);
+  };
+  assert.deepEqual(cross.findings(texts()), []);
+  edit("Garten", "Gärten");
+  assert.deepEqual(cross.findings(texts()), []);
+  assert.equal(read, 1);
+  for (const [was, is, found] of /** @type {[string, string, number][]} */ ([
+    ['xml:id="a1"', 'xml:id="a2"', 1],
+    ['"a2"', '"a1"', 0],
+    ['xml:id="a1"', 'xml:id="p1"', 2],
+    ['xml:id="p1"', 'xml:id="a1"', 0],
+    ["<text>", '<xi:include href="b.app.xml"/><text>', 1],
+  ])) {
+    edit(was, is);
+    assert.equal(cross.findings(texts()).length, found, is);
+    assert.deepEqual(cross.findings(texts()), fresh());
+  }
+  // A document that comes to name a file that is not loaded says nothing until it is.
+  edit('href="b.app.xml"/><text>', 'href="b.neu.xml"/><text>');
+  assert.equal(cross.companions(texts()), null);
+  assert.deepEqual(cross.findings(texts()), []);
+  // An edit of a companion gives a new list of them, which is read again.
+  edit('<xi:include href="b.neu.xml"/><text>', "<text>");
+  const [, second] = companionsOf(state);
+  const from = app.indexOf("#a1") + 1;
+  state = state.update({ effects: companionEdit(second, [{ from, to: from + 2, insert: "a3" }]) }).state;
+  assert.equal(cross.findings(texts()).length, 1);
+  assert.deepEqual(cross.findings(texts()), fresh());
 });

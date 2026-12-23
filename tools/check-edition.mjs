@@ -244,6 +244,18 @@ export async function checkEditionFolder(dir, { annotation, requireAnnotation = 
     results.push({ check: "registry", problems: loaded.filter((/** @type {any} */ a) => a.refused).map((/** @type {any} */ a) => `${a.id ?? "?"}: ${a.refused}`), notes });
   } else results.push({ check: "registry", problems: [], notes: ["the edition names no registry, so it offers no actions"] });
 
+  // The forms of new text against the schema, which the editor writes without asking it.
+  if (slots.insertions?.forms) {
+    const { formProblem } = await import(pathToFileURL(join(core, "js", "insert.js")).href);
+    const { schemaReader } = await import(pathToFileURL(join(core, "js", "schema.js")).href);
+    const chosen = slots.schemas.find((/** @type {{ url: string }} */ s) => !/^[a-z]+:/i.test(s.url) && existsSync(fileOf(s.url)));
+    const reader = chosen ? schemaReader(readFileSync(fileOf(chosen.url), "utf8")) : null;
+    const { from, to } = slots.insertions.exchange ?? {};
+    const forms = Object.entries({ ...slots.insertions.forms, ...(from ? { "exchange.from": { elements: [from] }, "exchange.to": { elements: [to] } } : {}) });
+    const problems = reader ? forms.map(([name, form]) => [name, formProblem(form, reader)]).filter(([, why]) => why).map(([name, why]) => `${name}: ${why}`) : [];
+    results.push({ check: "insertions", problems, notes: [reader ? `${forms.length} forms of new text, checked against ${chosen.label}` : "no schema of the edition lies in the folder, so the forms of new text were not checked"] });
+  }
+
   // The registry against the annotation document of the project.
   const file = annotation ? resolve(annotation) : join(root, "knowledge", "annotation.md");
   if (!existsSync(file)) {

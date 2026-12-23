@@ -1992,6 +1992,50 @@ test("incremental checkpoint updates handle single edits, multi-change mark remo
   assert.equal(cachedTv.drawn(mounted), freshFollowedTv.drawn(freshFollowed));
 });
 
+test("a document with open spots is updated in place away from them, draws them as a full build does, and is built anew only where they lie or change", () => {
+  const paras = Array.from({ length: 80 }, (_, i) => `      <p><lb/>Absatz ${i + 1} mit <persName ref="#p${i}">Person ${i + 1}</persName>${i === 2 || i === 77 ? " und [offen]" : ""} im Dokument.</p>`).join("\n");
+  const doc = teiDoc(`\n${paras}\n    `);
+  const again = StateEffect.define();
+  const spotsOf = (/** @type {EditorState} */ state) => [...state.doc.toString().matchAll(/\[\w+\]/g)].map((m) => ({ from: m.index, to: m.index + m[0].length, key: "unclear" }));
+  const made = () => textView(source.textView, /** @type {any} */ ({ openWork: (/** @type {string} */ _, /** @type {any} */ state) => spotsOf(state), refresh: (/** @type {any} */ tr) => tr.effects.some((/** @type {any} */ e) => e.is(again)), onRefuse: () => {}, onPage: () => {}, onMarkKey: () => {} }), "lines");
+  const drawn = (/** @type {any} */ built) => {
+    const list = [];
+    for (const c = built.deco.iter(); c.value; c.next()) list.push(`${c.from}-${c.to} ${c.value.spec.class ?? ""}`);
+    return list.sort();
+  };
+  const same = (/** @type {any} */ tv, /** @type {EditorState} */ state, /** @type {string} */ name) => {
+    const fresh = made();
+    const freshState = EditorState.create({ doc: state.doc, extensions: [fresh.extension] });
+    assert.deepEqual(drawn(tv.info(state)), drawn(fresh.info(freshState)), name);
+    assert.equal(tv.drawn(state), fresh.drawn(freshState), name);
+  };
+  const tv = made();
+  let state = EditorState.create({ doc, extensions: [tv.extension] });
+  const type = (/** @type {string} */ at, /** @type {string} */ insert) => {
+    const from = state.doc.toString().indexOf(at) + 2;
+    state = state.update({ changes: { from, insert }, userEvent: "input.type" }).state;
+    return /** @type {any} */ (tv.info(state)).regions;
+  };
+  assert.equal(type("Person 40", "X")?.length, 1, "an edit away from the spots is placed in the view that stands");
+  same(tv, state, "away");
+  const built = tv.info(state);
+  state = state.update({ effects: again.of(null) }).state;
+  assert.equal(tv.info(state), built, "an answer with the same spots builds nothing");
+  assert.equal(type("[offen]", "y"), undefined, "an edit in a spot builds the view anew");
+  same(tv, state, "inside");
+
+  // The view kept beside the XML view follows as well, and is taken as it is.
+  const kept = made();
+  const xml = EditorState.create({ doc });
+  kept.prepare(xml.doc, xml);
+  const from = doc.indexOf("Person 40") + 2;
+  const tr = xml.update({ changes: { from, insert: "Y" } });
+  kept.follow(tr.changes, xml.doc, tr.state.doc);
+  const mounted = EditorState.create({ doc: tr.state.doc, extensions: [kept.extension] });
+  assert.equal(/** @type {any} */ (kept.info(mounted)).regions?.length, 1);
+  same(kept, mounted, "followed");
+});
+
 test("hasLineBreaksIn detects line breaks via windowed scan without reading a whole large document", () => {
   const pad = `<p>${"wort ".repeat(20000)}</p>`;
   const withLb = teiDoc(`<p><lb/>Anfang</p>${pad}`);
@@ -2080,6 +2124,20 @@ test("prepare and field.create rebuild when open spots change without a doc edit
   const mounted0 = EditorState.create({ doc: cleared.doc, extensions: [spotsField.init(() => cleared.field(spotsField)), tv.extension] });
   const delims0 = /** @type {any} */ (tv.info(mounted0)).hidden.filter((/** @type {any} */ h) => h.kind === "delimiter");
   assert.equal(delims0.length, 0, "cleared open spots remove stale delimiters");
+});
+
+test("TC-NFR-01 a letter typed anywhere updates the view from a small part of the text, wherever that part ends", () => {
+  // Names and values of many lengths, so that the parts read end inside tags, attribute names and values and between them.
+  const doc = teiDoc(Array.from({ length: 1500 }, (_, i) => `<p><lb/><persName ref="#${"p".repeat(1 + (i % 37))}" xml:id="n${i}">Person${i}</persName> kommt.</p>`).join("\n"));
+  const tv = textView(source.textView, { openWork: () => [], onRefuse: () => {}, onPage: () => {}, onMarkKey: () => {} }, "lines");
+  const opened = EditorState.create({ doc, extensions: [tv.extension] });
+  assert.ok(tv.info(opened), "the view is built");
+  for (const m of [...doc.matchAll(/>Person\d+</g)].slice(100, 1300)) {
+    const state = opened.update({ changes: { from: m.index + 4, insert: "e" }, userEvent: "input.type" }).state;
+    const { regions } = /** @type {any} */ (tv.info(state));
+    assert.equal(regions?.length, 1, `built anew for a letter at ${m.index}`);
+    assert.ok(regions[0].newTo - regions[0].newFrom < 16384, `${regions[0].newTo - regions[0].newFrom} characters built again for a letter at ${m.index}`);
+  }
 });
 
 test("incremental builds link via numeric prevId without retaining prevBuilt, and dispose() removes field and clears cached state", () => {

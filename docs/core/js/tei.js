@@ -1,6 +1,7 @@
 // Generic TEI reading: well-formedness, header facts and page breaks. Nothing
 // here knows about a particular edition; its specifics live in the edition.
 
+import { faultKey } from "./faults.js";
 import { decodeValue } from "./lib/escape.js";
 import { t } from "./labels.js";
 
@@ -567,7 +568,7 @@ export const pointerTargets = (text) => readPointers(text).ids;
  */
 
 /**
- * @typedef {{ kind: "problem", key: string, message: string, severity: "error" | "warning" | "info", line: number, column: number }
+ * @typedef {{ kind: "problem", keys: string[], message: string, severity: "error" | "warning" | "info", line: number, column: number }
  *   | { kind: "pbFacs", value: string, token: string, line: number, column: number }
  *   | { kind: "check", local: string, attr: string, line: number, column: number, tokens: [string, boolean][] }} ReferenceEntry
  */
@@ -600,12 +601,12 @@ export function scanReferences(text) {
   for (const { local, attr, value, offset } of pointers.sort((a, b) => a.offset - b.offset)) {
     const tokens = value.split(XML_WS).filter(Boolean);
     if (attr === "ref") {
-      if (!tokens.length) entries.push({ kind: "problem", key: JSON.stringify([local, attr, ""]), message: t("references.emptyRef"), severity: "warning", ...place(offset) });
+      if (!tokens.length) entries.push({ kind: "problem", keys: [faultKey(local, attr, "")], message: t("references.emptyRef"), severity: "warning", ...place(offset) });
       continue;
     }
     if (attr === "facs" && local === "pb") {
       if (tokens.length !== 1) {
-        entries.push({ kind: "problem", key: JSON.stringify([local, attr, value]), message: t("references.pbFacs"), severity: "error", ...place(offset) });
+        entries.push({ kind: "problem", keys: tokens.length ? [...new Set(tokens)].map((token) => faultKey(local, attr, token)) : [faultKey(local, attr, value)], message: t("references.pbFacs"), severity: "error", ...place(offset) });
         continue;
       }
       if (!tokens[0].startsWith("#")) {
@@ -631,7 +632,7 @@ export function scanReferences(text) {
     if (!hasUnknown) {
       const names = kept.map(([tok]) => tok).join(", ");
       const target = attr === "resp" ? "references.noRole" : local === "pb" ? "references.noSurface" : "references.noZone";
-      entries.push({ kind: "problem", key: JSON.stringify([local, attr, names]), message: t(target, { attribute: attr, names }), severity: "error", ...place(offset) });
+      entries.push({ kind: "problem", keys: kept.map(([tok]) => faultKey(local, attr, tok)), message: t(target, { attribute: attr, names }), severity: "error", ...place(offset) });
     } else {
       entries.push({ kind: "check", local, attr, tokens: kept, ...place(offset) });
     }
@@ -643,37 +644,35 @@ export function scanReferences(text) {
  * Finishes resolving the entries produced by `scanReferences` against the
  * edition's `external` predicate and companion `targets`.
  * @param {ReferenceEntry[]} entries @param {ReferenceOptions} [options]
- * @returns {{ key: string, message: string, line: number, column: number, severity: "error" | "warning" | "info" }[]}
+ * @returns {{ keys: string[], message: string, line: number, column: number, severity: "error" | "warning" | "info" }[]}
  */
 export function resolveReferences(entries, { external = null, targets = null } = {}) {
   // Only a plain true counts, so a rule that answers with a promise hides no error.
   const outside = (/** @type {string} */ pointer, /** @type {{ element: string, attribute: string }} */ where) => external?.(pointer, where) === true;
-  /** @type {{ key: string, message: string, line: number, column: number, severity: "error" | "warning" | "info" }[]} */
+  /** @type {{ keys: string[], message: string, line: number, column: number, severity: "error" | "warning" | "info" }[]} */
   const problems = [];
   /** The finding for the pointers that were not checked, made at the first of them. @type {{ message: string } | null} */
   let unchecked = null;
   const notChecked = [];
-  const addProblem = (/** @type {string} */ local, /** @type {string} */ attr, /** @type {string} */ token, /** @type {number} */ line, /** @type {number} */ column, /** @type {string} */ message, /** @type {"error" | "warning" | "info"} */ severity) => {
-    // One finding stands for every pointer that was not checked, so its key holds while their number changes.
-    const key = JSON.stringify(local === "external" ? ["external"] : [local, attr, token]);
-    return problems.push({ key, message, severity, line, column }) - 1;
+  const addProblem = (/** @type {string} */ local, /** @type {string} */ attr, /** @type {string[]} */ tokens, /** @type {number} */ line, /** @type {number} */ column, /** @type {string} */ message, /** @type {"error" | "warning" | "info"} */ severity) => {
+    return problems.push({ keys: tokens.map((token) => faultKey(local, attr, token)), message, severity, line, column }) - 1;
   };
   for (const entry of entries) {
     if (entry.kind === "problem") {
-      problems.push({ key: entry.key, message: entry.message, severity: entry.severity, line: entry.line, column: entry.column });
+      problems.push({ keys: entry.keys, message: entry.message, severity: entry.severity, line: entry.line, column: entry.column });
       continue;
     }
     if (entry.kind === "pbFacs") {
       const where = { element: "pb", attribute: "facs" };
       if (!outside(entry.token, where)) {
-        addProblem("pb", "facs", entry.value, entry.line, entry.column, t("references.pbFacs"), "error");
+        addProblem("pb", "facs", [entry.value], entry.line, entry.column, t("references.pbFacs"), "error");
         continue;
       }
       if (targets) {
         const other = entry.token.includes("#") ? targets.get(entry.token.slice(entry.token.indexOf("#") + 1)) : undefined;
-        if (other !== "surface") addProblem("pb", "facs", entry.token, entry.line, entry.column, t("references.noSurface", { attribute: "facs", names: entry.token }), "error");
+        if (other !== "surface") addProblem("pb", "facs", [entry.token], entry.line, entry.column, t("references.noSurface", { attribute: "facs", names: entry.token }), "error");
       } else {
-        if (!unchecked) unchecked = problems[addProblem("external", "", "", entry.line, entry.column, "", "info")];
+        if (!unchecked) unchecked = problems[addProblem("external", "", [], entry.line, entry.column, "", "info")];
         notChecked.push(entry.token);
       }
       continue;
@@ -691,7 +690,7 @@ export function resolveReferences(entries, { external = null, targets = null } =
           const other = token.includes("#") ? targets.get(token.slice(token.indexOf("#") + 1)) : undefined;
           if (other === undefined || !allowed.includes(other)) invalid.push(token);
         } else {
-          if (!unchecked) unchecked = problems[addProblem("external", "", "", line, column, "", "info")];
+          if (!unchecked) unchecked = problems[addProblem("external", "", [], line, column, "", "info")];
           notChecked.push(token);
         }
       } else if (token.startsWith("#") || attr === "resp") {
@@ -701,10 +700,10 @@ export function resolveReferences(entries, { external = null, targets = null } =
     if (invalid.length) {
       const names = invalid.join(", ");
       const target = attr === "resp" ? "references.noRole" : local === "pb" ? "references.noSurface" : "references.noZone";
-      addProblem(local, attr, names, line, column, t(target, { attribute: attr, names }), "error");
+      addProblem(local, attr, invalid, line, column, t(target, { attribute: attr, names }), "error");
     }
   }
-  if (unchecked) unchecked.message = t("references.external", { count: notChecked.length, first: notChecked[0] });
+  if (unchecked) unchecked.message = t("references.external", { count: notChecked.length });
   return problems;
 }
 
@@ -716,22 +715,10 @@ export function resolveReferences(entries, { external = null, targets = null } =
  * not known, is not checked: all of them together are one finding of the
  * severity "info" at the first, which counts as no open work.
  * @param {string} text @param {ReferenceOptions} [options]
- * @returns {{ key: string, message: string, line: number, column: number, severity: "error" | "warning" | "info" }[]}
+ * @returns {{ keys: string[], message: string, line: number, column: number, severity: "error" | "warning" | "info" }[]}
  */
 export function referenceProblems(text, options = {}) {
   return resolveReferences(scanReferences(text), options);
-}
-
-/** Mark which findings were present in the opened copy, including repeated pointers. */
-export function labelReferenceProblems(problems, initial) {
-  const remaining = new Map();
-  for (const { key } of initial) remaining.set(key, (remaining.get(key) ?? 0) + 1);
-  return problems.map((problem) => {
-    const count = remaining.get(problem.key) ?? 0;
-    if (count) remaining.set(problem.key, count - 1);
-    const origin = count ? t("references.inherited") : t("references.added");
-    return { ...problem, inherited: count > 0, message: problem.message + " " + origin };
-  }).sort((a, b) => Number(a.inherited) - Number(b.inherited));
 }
 
 /** The attribute values of a text; a value that is none only keeps a mark that could go. */
@@ -754,12 +741,24 @@ const percentDecoded = (/** @type {string} */ pointer) => {
  * @param {string} text @param {string} id
  */
 export function pointsTo(text, id) {
+  for (const names of pointedNames(text)) if (names.includes(id)) return true;
+  return false;
+}
+
+/** Every identifier a source points to as pointsTo reads it, in one pass. @param {string} text @returns {Set<string>} */
+export function pointedIds(text) {
+  const ids = new Set();
+  for (const names of pointedNames(text)) for (const name of names) ids.add(name);
+  return ids;
+}
+
+/** What each attribute value of a text that holds a pointer may name. @param {string} text @returns {Generator<string[]>} */
+function* pointedNames(text) {
   for (const [, double, single] of text.matchAll(VALUES)) {
     const value = decodeValue(double ?? single);
     if (!value.includes("#")) continue;
     const pointers = value.split(/\s+/).map(percentDecoded);
-    if (pointers.some((p) => p.includes("#") && p.slice(p.indexOf("#") + 1) === id)) return true;
-    if (/#[A-Za-z][\w-]*\(/.test(value) && pointers.join(" ").split(/[\s,()'"/@=[\]#]+/).includes(id)) return true;
+    const names = pointers.filter((p) => p.includes("#")).map((p) => p.slice(p.indexOf("#") + 1));
+    yield /#[A-Za-z][\w-]*\(/.test(value) ? [...names, ...pointers.join(" ").split(/[\s,()'"/@=[\]#]+/)] : names;
   }
-  return false;
 }

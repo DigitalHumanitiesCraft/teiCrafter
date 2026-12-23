@@ -108,6 +108,8 @@ export function jumpLine(group) {
 export function conflictMarkers(text) {
   /** @type {{ line: number, kind: "start" | "middle" | "end" }[]} */
   const found = [];
+  // Most texts hold none, and splitting a large one into lines takes longer than finding that out.
+  if (!text.includes("<<<<<<<") && !text.includes(">>>>>>>")) return found;
   let inside = false;
   text.split(/\r\n|\r|\n/).forEach((l, i) => {
     if (/^<{7}(?: |$)/.test(l)) {

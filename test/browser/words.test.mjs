@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { after, before, test } from "node:test";
-import { openEditor, openLetter, launch, sameWrites, save, startServer, status } from "./harness.mjs";
+import { launch, offered, openEditor, openLetter, press, sameWrites, save, startServer, status } from "./harness.mjs";
 import { caretAt, editorText, selectText, selection } from "./scenario.mjs";
 
 const EDITION = fileURLToPath(new URL("../editions/words/", import.meta.url));
@@ -219,12 +219,12 @@ test("TC-EDT-18 the XML view folds xml:id and facs into a # on their element, sh
     await caretAt(page, 'lemma="Karl">karl', 'lemma="Karl">ka'.length);
     await page.waitForFunction(() => document.querySelector(".cm-content")?.textContent?.includes('xml:id="w3"'));
     assert.ok(!(await visible()).includes('xml:id="w4"'));
-    await page.click("#ids-toggle");
+    await press(page, "#ids-toggle");
     assert.equal(await page.getAttribute("#ids-toggle", "aria-pressed"), "true");
     assert.ok((await visible()).includes('xml:id="w4"'));
     assert.equal(await editorText(page), TEXT, "folding changes the display only");
     await page.click("#view-text");
-    assert.ok(await page.isHidden("#ids-toggle"));
+    assert.ok(!(await offered(page, "#ids-toggle")));
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();

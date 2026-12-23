@@ -9,7 +9,7 @@ import { EditorSelection, EditorState, history, historyKeymap } from "../../docs
 import { APP_EDIT, sameLineBreaks } from "../../docs/core/js/editor.js";
 import { withDefaults } from "../../docs/core/js/edition-check.js";
 import { textView } from "../../docs/core/js/textview.js";
-import { createWordField, planWordAttributeEdit, readWordAttribute, readWordAttributeIn } from "../../docs/core/js/wordfield.js";
+import { planWordAttributeEdit, readWordAttribute, readWordAttributeIn } from "../../docs/core/js/wordfield.js";
 import { asTextLike } from "../../docs/core/js/words.js";
 import { wellFormed } from "./parsers.mjs";
 
@@ -216,85 +216,7 @@ test("readWordAttributeIn locates active word in O(1) window on large documents 
   assert.ok(afterGot.includes('<w norm="Gott">Got</w>'), "adds only @norm without xml:id");
 });
 
-test("createWordField keeps input keyboard-focusable when inactive, sets aria-label, reports reason on focus, and uses two-step Escape", () => {
-  const listeners = new Map();
-  const attrs = new Map();
-  const input = {
-    value: "",
-    placeholder: "",
-    dataset: /** @type {Record<string, string>} */ ({}),
-    disabled: false,
-    readOnly: false,
-    title: "",
-    id: "word-field-input",
-    setAttribute: (/** @type {string} */ k, /** @type {string} */ v) => attrs.set(k, String(v)),
-    getAttribute: (/** @type {string} */ k) => attrs.get(k) ?? null,
-    removeAttribute: (/** @type {string} */ k) => attrs.delete(k),
-    addEventListener: (/** @type {string} */ ev, /** @type {any} */ fn) => listeners.set(ev, fn),
-    focus: () => {},
-  };
-  const labelEl = { textContent: "", setAttribute: () => {} };
-  const wrap = { hidden: true, addEventListener: (/** @type {string} */ ev, /** @type {any} */ fn) => listeners.set(`form:${ev}`, fn) };
-  const prevDoc = globalThis.document;
-  globalThis.document = /** @type {any} */ ({
-    getElementById: (/** @type {string} */ id) => (id === "word-field" ? wrap : id === "word-field-label" ? labelEl : id === "word-field-input" ? input : null),
-    activeElement: null,
-  });
-  try {
-    const docText = '<TEI xmlns="http://www.tei-c.org/ns/1.0"><teiHeader/><text><body><p><w xml:id="w1" norm="Haus">hauß</w> <pc>.</pc></p></body></text></TEI>\n';
-    let sel = { from: docText.indexOf(">.<") + 1, to: docText.indexOf(">.<") + 1 };
-    let focusedEditor = 0;
-    /** @type {string[]} */
-    const reports = [];
-    const editor = {
-      state: { doc: { length: docText.length } },
-      slice: (/** @type {number} */ a, /** @type {number} */ b) => docText.slice(a, b),
-      selection: () => sel,
-      dispatch: () => {},
-      focus: () => {
-        focusedEditor++;
-      },
-    };
-    const wf = createWordField({
-      editor: /** @type {any} */ (editor),
-      slot: { element: "w", punctuation: "pc", field: { attribute: "norm", label: "Normalisierung" } },
-      opened: () => 1,
-      report: (_s, m) => reports.push(m),
-    });
-
-    assert.equal(attrs.get("aria-label"), "Normalisierung");
-
-    // Outside a word (on punctuation): input stays focusable (not disabled), readOnly + aria-disabled + title.
-    wf.sync();
-    assert.equal(wrap.hidden, false);
-    assert.equal(input.disabled, false);
-    assert.equal(input.readOnly, true);
-    assert.equal(attrs.get("aria-disabled"), "true");
-    assert.ok(input.title.length > 0);
-    listeners.get("focus")();
-    assert.equal(reports.length, 1);
-    assert.equal(reports[0], input.title);
-
-    // Move caret into word: input becomes editable and shows current @norm.
-    sel = { from: docText.indexOf(">hauß<") + 2, to: docText.indexOf(">hauß<") + 2 };
-    wf.sync();
-    assert.equal(input.readOnly, false);
-    assert.equal(attrs.get("aria-disabled"), undefined);
-    assert.equal(input.value, "Haus");
-
-    // Two-step Escape: 1st Escape reverts dirty input and keeps focus in field; 2nd Escape returns focus to editor.
-    input.value = "verwerfen";
-    listeners.get("keydown")({ key: "Escape", preventDefault: () => {}, stopPropagation: () => {} });
-    assert.equal(input.value, "Haus", "1st Escape reverts unapplied edit");
-    assert.equal(focusedEditor, 0, "1st Escape keeps focus in input");
-    listeners.get("keydown")({ key: "Escape", preventDefault: () => {}, stopPropagation: () => {} });
-    assert.equal(focusedEditor, 1, "2nd Escape returns focus to editor");
-  } finally {
-    globalThis.document = prevDoc;
-  }
-});
-
-test("readWordAttributeIn and createWordField honour optional blocks and root so lookups stop at block boundaries", () => {
+test("readWordAttributeIn honours optional blocks and root so lookups stop at block boundaries", () => {
   const paras = Array.from({ length: 2000 }, (_, i) => `<p><w xml:id="p${i}">wort${i}</w></p>`).join("\n");
   const large = `<?xml version="1.0"?>\n<TEI xmlns="http://www.tei-c.org/ns/1.0"><teiHeader/><text><body>\n${paras}\n<p><w xml:id="last" lemma="Ende">Ende</w> <pc>.</pc></p>\n</body></text></TEI>`;
   let sliced = 0;

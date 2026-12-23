@@ -14,7 +14,8 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { launch, openEditor, startServer } from "./harness.mjs";
+import { launch, openEditor, press, startServer } from "./harness.mjs";
+import { caretAt, selection, selectText } from "./scenario.mjs";
 
 const CODEX = join(import.meta.dirname, "..", "editions", "codex");
 const IMAGES = join(import.meta.dirname, "..", "editions", "images");
@@ -138,7 +139,7 @@ const declined = (context) => context.addInitScript(() => sessionStorage.setItem
 async function openBook(page) {
   await page.click("#start-open");
   await page.waitForFunction(() => document.getElementById("doc-meta")?.textContent?.startsWith("kodex-buch.xml"), null, { timeout: 15000 });
-  await page.waitForFunction(() => !document.getElementById("file-switch")?.hidden, null, { timeout: 15000 });
+  await page.waitForFunction(() => !document.getElementById("file-button")?.hidden, null, { timeout: 15000 });
   await page.waitForFunction(() => document.getElementById("wf-label")?.textContent === "Wohlgeformt", null, { timeout: 15000 });
 }
 /** The names of the files written so far, in order. @param {import("playwright").Page} page */
@@ -157,7 +158,73 @@ const statusShows = async (page, pattern) => {
   }
 };
 /** The names on the file switch. @param {import("playwright").Page} page */
-const switchNames = (page) => page.locator("#file-switch button").allTextContents();
+const switchNames = (page) => page.locator("#file-switch button .menu-note").allTextContents();
+
+test("the bar of the text stays one row at 1366 and 1280 pixels in all three views with the file menu, a passage field, the buttons of the apparatus and of the signs and the counted view", async () => {
+  const server = await startServer(CODEX);
+  const own = await readFile(join(CODEX, "edition", "edition.js"), "utf8");
+  const body = own.replace("export default {", 'export default {\n  goTo: { element: "w", attribute: "xml:id", label: "Stelle" },\n  numbering: { label: "Verse", within: { element: "div" }, levels: [{ element: "l", label: "Vers" }] },\n  insertions: { groups: [{ label: "Buchstaben", signs: [{ sign: "ſ", label: "langes s" }] }] },');
+  const app = await openEditor(browser, server.origin, {
+    path: "/?doc=data/kodex-buch.xml",
+    expected: [],
+    device: { viewport: { width: 1366, height: 768 } },
+    prepare: async (context) => {
+      await imageService(context);
+      await context.route(`${server.origin}/edition/edition.js`, (route) => route.fulfill({ status: 200, contentType: "text/javascript", body }));
+    },
+  });
+  const { page } = app;
+  try {
+    await page.waitForSelector("#file-button");
+    for (const id of ["goto-input", "apparatus-button", "check-button", "view-button", "view-numbering"]) assert.ok(await page.isVisible(`#${id}`), `${id} does not show`);
+    for (const width of [1366, 1280]) {
+      await page.setViewportSize({ width, height: 768 });
+      for (const view of ["#view-text", "#view-numbering", "#view-xml"]) {
+        await page.click(view);
+        await page.waitForTimeout(150);
+        const { height, over, sign } = await page.locator(".pane-text > .toolbar").evaluate((e) => ({
+          height: e.getBoundingClientRect().height,
+          over: Math.max(...[...e.querySelectorAll("button, input")].filter((c) => c.checkVisibility()).map((c) => c.getBoundingClientRect().right)) - e.getBoundingClientRect().right,
+          sign: document.getElementById("palette-button")?.checkVisibility(),
+        }));
+        assert.ok(height < 45 && over <= 0, `at ${width} px in ${view} the bar is ${height} px high and passes its edge by ${over} px`);
+        // The menu of files takes the room of the button in the XML view.
+        assert.equal(sign, view !== "#view-xml", view);
+      }
+    }
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
+test("TC-EDT-15 companion choices belong to XML only", async () => {
+  const server = await startServer(CODEX);
+  const app = await openEditor(browser, server.origin, { path: "/?doc=data/kodex-buch.xml", expected: [], prepare: imageService });
+  const { page } = app;
+  try {
+    await page.waitForSelector("#file-button");
+    await selectText(page, "zweite");
+    const word = await selection(page);
+    await press(page, '#file-switch button[data-file="kodex-buch.app.xml"]');
+    assert.ok(await page.isVisible("#companion-editor"));
+    await page.click("#view-text");
+    await page.waitForSelector('#workspace[data-view="text"]');
+    assert.ok(await page.isVisible("#editor"));
+    assert.ok(await page.isHidden("#companion-editor"));
+    assert.ok(await page.isHidden("#file-button"));
+    assert.deepEqual(await selection(page), word);
+    await page.setViewportSize({ width: 360, height: 740 });
+    await page.click("#view-xml");
+    await page.waitForSelector("#file-button");
+    assert.ok(await page.isVisible("#editor"));
+    assert.deepEqual(await selection(page), word);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
 /** The text of the companion shown, as its view holds it. @param {import("playwright").Page} page */
 const companionShown = (page) =>
   page.evaluate(async () => {
@@ -198,7 +265,7 @@ test("TC-EDT-15 TC-VAL-07 TC-FAC-03 a book file opens with its companions in one
   const app = await openEditor(browser, server.origin, { path: "/?doc=data/kodex-buch.xml", expected: [], prepare: imageService });
   const { page } = app;
   try {
-    await page.waitForFunction(() => !document.getElementById("file-switch")?.hidden, null, { timeout: 15000 });
+    await page.waitForFunction(() => !document.getElementById("file-button")?.hidden, null, { timeout: 15000 });
     assert.deepEqual(await switchNames(page), ["kodex-buch.xml", "kodex-buch.facs.xml", "kodex-buch.app.xml"]);
     // The page break names a surface of the facsimile companion, whose image the service shows.
     await page.waitForFunction(() => /Seite 1v, Bild 00000010\.jpg/.test(document.getElementById("viewer")?.getAttribute("aria-label") ?? ""), null, { timeout: 15000 });
@@ -212,7 +279,7 @@ test("TC-EDT-15 TC-VAL-07 TC-FAC-03 a book file opens with its companions in one
     await page.waitForFunction(() => document.getElementById("valid-label")?.textContent === "TEI-konform", null, { timeout: 60000 });
     await statusShows(page, /Projektregeln: nichts gefunden\./);
 
-    await page.click('#file-switch button[data-file="kodex-buch.facs.xml"]');
+    await press(page, '#file-switch button[data-file="kodex-buch.facs.xml"]');
     assert.ok(await page.isVisible("#companion-editor"), "the companion is shown");
     assert.ok(await page.isHidden("#editor"), "the document gives way to it");
     assert.equal(await companionShown(page), FACS);
@@ -249,7 +316,7 @@ test("TC-EDT-15 TC-VAL-07 TC-FAC-03 a book file opens with its companions in one
     assert.ok(await page.isHidden("#companion-editor"));
     await selectWord(page, "#editor", "zweite");
     await page.keyboard.type("[?]");
-    await page.click('#file-switch button[data-file="kodex-buch.app.xml"]');
+    await press(page, '#file-switch button[data-file="kodex-buch.app.xml"]');
     assert.ok(await page.isHidden("#editor"));
     await page.waitForFunction(() => document.getElementById("work-count")?.textContent === "1", null, { timeout: 15000 });
     await page.click("#work-button");
@@ -264,12 +331,12 @@ test("TC-EDT-15 TC-VAL-07 TC-FAC-03 a book file opens with its companions in one
     await page.keyboard.press("Escape");
 
     // A companion that is not well-formed is named with its file.
-    await page.click('#file-switch button[data-file="kodex-buch.facs.xml"]');
+    await press(page, '#file-switch button[data-file="kodex-buch.facs.xml"]');
     await selectWord(page, "#companion-editor", "surface");
     await page.keyboard.type("<");
     await statusShows(page, /kodex-buch\.facs\.xml, Zeile 3: nicht wohlgeformt/);
 
-    await page.click('#file-switch button[data-file=""]');
+    await press(page, '#file-switch button[data-file=""]');
     assert.ok(await page.isVisible("#editor"));
     assert.ok(await page.isHidden("#companion-editor"));
   } finally {
@@ -292,7 +359,7 @@ test("TC-SAV-08 a save writes only the files whose text changed, the document la
     assert.deepEqual(await writes(), []);
 
     // An edit of the apparatus writes the apparatus alone.
-    await page.click('#file-switch button[data-file="kodex-buch.app.xml"]');
+    await press(page, '#file-switch button[data-file="kodex-buch.app.xml"]');
     await selectWord(page, "#companion-editor", "erfundene");
     await page.keyboard.type("ausgedachte");
     await page.click("#tei-save");
@@ -302,10 +369,10 @@ test("TC-SAV-08 a save writes only the files whose text changed, the document la
     assert.equal(await page.textContent("#save-state"), "");
 
     // An edit of the facsimile and of the document writes both, the document last.
-    await page.click('#file-switch button[data-file="kodex-buch.facs.xml"]');
+    await press(page, '#file-switch button[data-file="kodex-buch.facs.xml"]');
     await selectWord(page, "#companion-editor", "00000011");
     await page.keyboard.type("00000012");
-    await page.click('#file-switch button[data-file=""]');
+    await press(page, '#file-switch button[data-file=""]');
     await selectWord(page, "#editor", "zweite");
     await page.keyboard.type("letzte");
     await page.click("#tei-save");
@@ -315,10 +382,10 @@ test("TC-SAV-08 a save writes only the files whose text changed, the document la
     assert.equal(await written("kodex-buch.facs.xml"), FACS.replace("00000011", "00000012"));
 
     // The document changed on disk: the question comes before any file is written, and keeping the file writes none.
-    await page.click('#file-switch button[data-file="kodex-buch.facs.xml"]');
+    await press(page, '#file-switch button[data-file="kodex-buch.facs.xml"]');
     await selectWord(page, "#companion-editor", "00000010");
     await page.keyboard.type("00000013");
-    await page.click('#file-switch button[data-file=""]');
+    await press(page, '#file-switch button[data-file=""]');
     await selectWord(page, "#editor", "beginnt");
     await page.keyboard.type("startet");
     await page.evaluate(() => /** @type {any} */ (window).__files.tamper("kodex-buch.xml", "<TEI/>"));
@@ -347,7 +414,7 @@ test("TC-SAV-08 without File System Access a book from the site hands the docume
   const app = await openEditor(browser, server.origin, { path: "/?doc=data/kodex-buch.xml", expected: [], picker: false, prepare: async (context) => (await imageService(context), await declined(context)) });
   const { page } = app;
   try {
-    await page.waitForFunction(() => !document.getElementById("file-switch")?.hidden, null, { timeout: 15000 });
+    await page.waitForFunction(() => !document.getElementById("file-button")?.hidden, null, { timeout: 15000 });
     await page.waitForFunction(() => document.getElementById("wf-label")?.textContent === "Wohlgeformt", null, { timeout: 15000 });
     /** @type {string[]} */
     const names = [];
@@ -372,7 +439,7 @@ test("TC-SAV-08 a book from the site is saved with its companions into one folde
   const { page } = app;
   const writes = () => writesOf(page);
   try {
-    await page.waitForFunction(() => !document.getElementById("file-switch")?.hidden, null, { timeout: 15000 });
+    await page.waitForFunction(() => !document.getElementById("file-button")?.hidden, null, { timeout: 15000 });
     await page.waitForFunction(() => document.getElementById("wf-label")?.textContent === "Wohlgeformt", null, { timeout: 15000 });
     await page.click("#tei-save");
     await page.waitForSelector("#ask-dialog[open]");
@@ -409,7 +476,7 @@ test("TC-EDT-15 an edition without the slot opens the book file as one document,
   const { page } = app;
   try {
     await statusShows(page, /Keine eindeutige Faksimilefläche für den Seitenwechsel für #page_10/);
-    assert.ok(await page.isHidden("#file-switch"));
+    assert.ok(await page.isHidden("#file-button"));
     assert.equal(await page.evaluate(() => /** @type {HTMLInputElement} */ (document.getElementById("tei-file")).multiple), false);
     assert.equal(await app.text(), BOOK);
   } finally {
@@ -445,7 +512,7 @@ async function retype(page, selector, word, by) {
 
 test("TC-SAV-08 an edit of a companion alone asks for the editor and writes the record into the document after the companion", { timeout: 60000 }, async () => {
   await withBook({ code: "KX" }, async (page) => {
-    await page.click('#file-switch button[data-file="kodex-buch.app.xml"]');
+    await press(page, '#file-switch button[data-file="kodex-buch.app.xml"]');
     await retype(page, "#companion-editor", "erfundene", "ausgedachte");
     await page.click("#tei-save");
     await statusShows(page, /^Gespeichert in kodex-buch\.app\.xml und kodex-buch\.xml\./);
@@ -456,9 +523,9 @@ test("TC-SAV-08 an edit of a companion alone asks for the editor and writes the 
 
 test("TC-SAV-08 a refused permission for one file writes none", { timeout: 60000 }, async () => {
   await withBook({}, async (page) => {
-    await page.click('#file-switch button[data-file="kodex-buch.app.xml"]');
+    await press(page, '#file-switch button[data-file="kodex-buch.app.xml"]');
     await retype(page, "#companion-editor", "erfundene", "ausgedachte");
-    await page.click('#file-switch button[data-file=""]');
+    await press(page, '#file-switch button[data-file=""]');
     await retype(page, "#editor", "zweite", "letzte");
     await diskSwitch(page, "refused", ["kodex-buch.xml"]);
     await page.click("#tei-save");
@@ -471,9 +538,9 @@ test("TC-SAV-08 a refused permission for one file writes none", { timeout: 60000
 test("TC-SAV-08 a save that stops after a companion names the files written, and the next opening finds the pointer the companion left", { timeout: 60000 }, async () => {
   await withBook({}, async (page) => {
     // The anchor of the apparatus entry is renamed in both files, as a new comment would write both.
-    await page.click('#file-switch button[data-file="kodex-buch.app.xml"]');
+    await press(page, '#file-switch button[data-file="kodex-buch.app.xml"]');
     await retype(page, "#companion-editor", "stelle_1", "stelle_2");
-    await page.click('#file-switch button[data-file=""]');
+    await press(page, '#file-switch button[data-file=""]');
     await retype(page, "#editor", "stelle_1", "stelle_2");
     await diskSwitch(page, "failing", ["kodex-buch.xml"]);
     await page.click("#tei-save");
@@ -492,7 +559,7 @@ test("TC-SAV-08 a save that stops after a companion names the files written, and
 
 test("TC-SAV-05 TC-SAV-08 a write of a companion that is not confirmed is named, and the next save asks about that file", { timeout: 60000 }, async () => {
   await withBook({ limit: 1500 }, async (page) => {
-    await page.click('#file-switch button[data-file="kodex-buch.facs.xml"]');
+    await press(page, '#file-switch button[data-file="kodex-buch.facs.xml"]');
     await retype(page, "#companion-editor", "00000011", "00000012");
     await diskSwitch(page, "hanging", ["kodex-buch.facs.xml"]);
     await page.click("#tei-save");
@@ -512,7 +579,7 @@ test("TC-SAV-04 TC-SAV-08 an acceptance covers the companions: an edit of one af
     await page.click("#check-button");
     await page.waitForFunction(() => document.getElementById("valid-label")?.textContent === "TEI-konform", null, { timeout: 60000 });
     // A companion that is not well-formed takes the acceptance away.
-    await page.click('#file-switch button[data-file="kodex-buch.app.xml"]');
+    await press(page, '#file-switch button[data-file="kodex-buch.app.xml"]');
     await selectWord(page, "#companion-editor", "listBibl");
     await page.keyboard.type("<");
     await statusShows(page, /kodex-buch\.app\.xml, Zeile \d+: nicht wohlgeformt/);
@@ -524,7 +591,7 @@ test("TC-SAV-04 TC-SAV-08 an acceptance covers the companions: an edit of one af
     await page.waitForFunction(() => document.getElementById("doc-state")?.dataset.state === "approved", null, { timeout: 60000 });
 
     // An edit of a companion after the acceptance is a change since, and saving writes the withdrawal into the document.
-    await page.click('#file-switch button[data-file="kodex-buch.app.xml"]');
+    await press(page, '#file-switch button[data-file="kodex-buch.app.xml"]');
     await retype(page, "#companion-editor", "erfundene", "ausgedachte");
     await page.waitForFunction(() => document.getElementById("doc-state")?.dataset.state === "changed", null, { timeout: 15000 });
     await page.click("#tei-save");
@@ -546,14 +613,14 @@ test("TC-SAV-08 a dropped book with its companions is saved with them into one f
       },
       { files: { "kodex-buch.xml": BOOK, "kodex-buch.facs.xml": FACS, "kodex-buch.app.xml": APP } },
     );
-    await page.waitForFunction(() => !document.getElementById("file-switch")?.hidden, null, { timeout: 15000 });
+    await page.waitForFunction(() => !document.getElementById("file-button")?.hidden, null, { timeout: 15000 });
     await page.waitForFunction(() => document.getElementById("wf-label")?.textContent === "Wohlgeformt", null, { timeout: 15000 });
     await retype(page, "#editor", "zweite", "letzte");
     await page.click("#tei-save");
     await statusShows(page, /^Gespeichert in kodex-buch\.facs\.xml, kodex-buch\.app\.xml und kodex-buch\.xml\./);
     assert.deepEqual(await writesOf(page), ["kodex-buch.facs.xml", "kodex-buch.app.xml", "kodex-buch.xml"]);
     // Saved once, each file has its place, and the next save writes only what changed.
-    await page.click('#file-switch button[data-file="kodex-buch.app.xml"]');
+    await press(page, '#file-switch button[data-file="kodex-buch.app.xml"]');
     await retype(page, "#companion-editor", "erfundene", "ausgedachte");
     await page.click("#tei-save");
     await statusShows(page, /^Gespeichert in kodex-buch\.app\.xml\./);
@@ -567,7 +634,7 @@ test("TC-SAV-08 a dropped book with its companions is saved with them into one f
 test("TC-EDT-15 a companion with CRLF line endings keeps them when lines are added in its view", { timeout: 60000 }, async () => {
   const crlf = FACS.replace(/\n/g, "\r\n");
   await withBook({ files: { "kodex-buch.xml": BOOK, "kodex-buch.facs.xml": crlf, "kodex-buch.app.xml": APP } }, async (page) => {
-    await page.click('#file-switch button[data-file="kodex-buch.facs.xml"]');
+    await press(page, '#file-switch button[data-file="kodex-buch.facs.xml"]');
     await selectWord(page, "#companion-editor", "00000011");
     await page.keyboard.press("End");
     await page.keyboard.press("Enter");
@@ -583,9 +650,9 @@ test("TC-EDT-15 a companion with CRLF line endings keeps them when lines are add
 
 test("TC-SAV-08 a book saved as a new file takes its companions along under derived names, rewrites its includes and changes nothing of the old files", { timeout: 60000 }, async () => {
   await withBook({}, async (page) => {
-    await page.click('#file-switch button[data-file="kodex-buch.facs.xml"]');
+    await press(page, '#file-switch button[data-file="kodex-buch.facs.xml"]');
     await retype(page, "#companion-editor", "00000011", "00000012");
-    await page.click('#file-switch button[data-file=""]');
+    await press(page, '#file-switch button[data-file=""]');
     await retype(page, "#editor", "zweite", "letzte");
     await page.evaluate(() => /** @type {any} */ (window).__files.tamper("kodex-buch.xml", "<TEI/>"));
     await page.click("#tei-save");
@@ -612,7 +679,7 @@ test("TC-SAV-08 a book saved as a new file takes its companions along under deri
     assert.equal(await page.textContent("#save-state"), "");
 
     // The new files are those of the document now: an edit of a companion goes into its new file.
-    await page.click('#file-switch button[data-file="neu.app.xml"]');
+    await press(page, '#file-switch button[data-file="neu.app.xml"]');
     await retype(page, "#companion-editor", "erfundene", "ausgedachte");
     await page.click("#tei-save");
     await statusShows(page, /^Gespeichert in neu\.app\.xml\./);
@@ -624,7 +691,7 @@ test("TC-SAV-08 a book saved as a new file takes its companions along under deri
     // And an edit of a companion made before the new name: undo passes the edit of the document to reach it.
     await page.keyboard.press("Control+z");
     await page.keyboard.press("Control+z");
-    await page.click('#file-switch button[data-file="neu.facs.xml"]');
+    await press(page, '#file-switch button[data-file="neu.facs.xml"]');
     assert.equal(await companionShown(page), FACS);
     // The includes keep naming the new files, since their rename lies outside the history.
     assert.match((await documentText(page)) ?? "", /href="neu\.facs\.xml"[\s\S]*href="neu\.app\.xml"/);
@@ -668,4 +735,225 @@ test("TC-SAV-08 saved as new files, a name that meets a file of the opened docum
     assert.deepEqual(await writesOf(page), []);
     assert.equal(await page.evaluate(() => /** @type {any} */ (window).__files.text("kodex-buch.xml")), "<TEI/>");
   });
+});
+
+test("TC-EDT-18 a word at which a passage of a companion ends is deleted with a note that names the companion, and undo brings the word back", { timeout: 60000 }, async () => {
+  const book = BOOK.replace("mitten im Kodex.", '<w xml:id="w_1">mitten</w> <w xml:id="w_2">im</w> <w xml:id="w_3">Kodex</w>.');
+  const facs = FACS.replace('<zone xml:id="line_10_2"', '<zone xml:id="bild_1" start="#w_1" end="#w_2" points="10,50 90,50 90,60 10,60"/>\n    <zone xml:id="line_10_2"');
+  const server = await startServer(CODEX);
+  const app = await openEditor(browser, server.origin, {
+    expected: [],
+    prepare: async (context) => {
+      await imageService(context);
+      await folder(context, { files: { "kodex-buch.xml": book, "kodex-buch.facs.xml": facs, "kodex-buch.app.xml": APP } });
+      await context.route("**/edition/edition.js", async (route) => {
+        const response = await route.fetch();
+        await route.fulfill({ response, body: (await response.text()).replace("export default {", 'export default {\n  words: { element: "w" },') });
+      });
+    },
+  });
+  const { page } = app;
+  try {
+    await openBook(page);
+    await page.click("#view-text");
+    await page.getByText("mitten im Kodex").waitFor();
+    await selectWord(page, "#editor", ">im<");
+    await page.keyboard.press("Delete");
+    await statusShows(page, /„im“.*kodex-buch\.facs\.xml/);
+    assert.equal((await documentText(page)).includes("w_2"), false);
+    await page.keyboard.press("Control+z");
+    assert.equal(await documentText(page), book);
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
+test("TC-SAV-04 a pointer that already lacked its target in the opened files is named and accepted only by a second step, and one that is new stands against the acceptance", { timeout: 120000 }, async () => {
+  const files = { "kodex-buch.xml": BOOK.replace('facs="#page_11"', 'facs="#page_99"'), "kodex-buch.facs.xml": FACS, "kodex-buch.app.xml": APP.replace('corresp="#stelle_1"', 'corresp="#stelle_9"') };
+  await withBook({ files }, async (page) => {
+    const state = () => page.evaluate(() => [document.getElementById("doc-state")?.dataset.state, document.getElementById("doc-state-detail")?.textContent, document.getElementById("work-button")?.innerText]);
+    const accept = () => page.locator("#accept");
+    await page.click("#check-button");
+    await accept().waitFor({ state: "visible", timeout: 60000 });
+    assert.deepEqual((await state()).slice(0, 2), ["ready", "mit 2 bekannten Fehlern"]);
+
+    // The question names both, and leaving it accepts nothing.
+    await accept().click();
+    const said = await page.locator("#ask-dialog").innerText();
+    assert.ok(said.includes("#page_99") && said.includes("#stelle_9") && said.includes("kodex-buch.app.xml"), said);
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Abbrechen", "the safe answer has the focus");
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => !(/** @type {HTMLDialogElement} */ (document.getElementById("ask-dialog")).open));
+    assert.equal((await state())[0], "ready");
+    assert.equal(await documentText(page), files["kodex-buch.xml"]);
+
+    // A pointer broken since the opening is counted beside no open place and withholds the acceptance.
+    await selectWord(page, "#editor", "line_11_1");
+    await page.keyboard.type("line_77");
+    await page.waitForFunction(() => document.getElementById("doc-state-detail")?.textContent === "1 ungelöster Fehler", null, { timeout: 15000 });
+    assert.equal(await accept().isHidden(), true);
+    for (let i = 0; i < 7 && (await documentText(page)) !== files["kodex-buch.xml"]; i++) await page.keyboard.press("Control+z");
+    assert.equal(await documentText(page), files["kodex-buch.xml"]);
+
+    await page.click("#check-button");
+    await accept().waitFor({ state: "visible", timeout: 60000 });
+    await accept().click();
+    await page.click('#ask-dialog button[value="accept"]');
+    await page.waitForFunction(() => document.getElementById("doc-state")?.dataset.state === "approved", null, { timeout: 60000 });
+    assert.match(String(await documentText(page)), /status="approved"[^>]*>[^<]*2 bekannte Fehler/, "the record says that faults were taken along");
+  });
+});
+
+/** Replaces a passage of a view as one edit. @param {import("playwright").Page} page @param {string} selector @param {string} from @param {string} to */
+const swap = (page, selector, from, to) =>
+  page.evaluate(
+    async ([selector, from, to]) => {
+      const { EditorView } = await import("./core/vendor/codemirror/codemirror.js");
+      const view = /** @type {any} */ (EditorView.findFromDOM(/** @type {HTMLElement} */ (document.querySelector(`${selector} .cm-editor`))));
+      const at = view.state.doc.toString().indexOf(from);
+      if (at < 0) throw new Error(`${from} is not in the text`);
+      view.dispatch({ changes: { from: at, to: at + from.length, insert: to }, userEvent: "input" });
+    },
+    [selector, from, to],
+  );
+/** Waits for the state of the document and its detail. @param {import("playwright").Page} page @param {string} state @param {string} detail */
+async function stateIs(page, state, detail) {
+  const read = () => page.evaluate(() => [document.getElementById("doc-state")?.dataset.state, document.getElementById("doc-state-detail")?.textContent]);
+  await page.waitForFunction(([s, d]) => document.getElementById("doc-state")?.dataset.state === s && document.getElementById("doc-state-detail")?.textContent === d, [state, detail], { timeout: 30000 }).catch(async () => assert.deepEqual([...(await read()), await page.textContent("#xml-status")], [state, detail]));
+}
+// Both includes stand before the damage, so both companions open with the book.
+const APPARATUS = '<xi:include href="kodex-buch.app.xml"/>';
+const damaged = { "kodex-buch.xml": BOOK.replace(APPARATUS, "").replace("<text>", `${APPARATUS}<text>`).replace('facs="#page_11"', 'facs="#page_99"').replace("<body>", "<body><p <"), "kodex-buch.facs.xml": FACS, "kodex-buch.app.xml": APP };
+
+test("TC-SAV-04 the faults of a file that opened damaged are known from its first readable state on, and a later one is new", { timeout: 120000 }, async () => {
+  const server = await startServer(CODEX);
+  const app = await openEditor(browser, server.origin, { expected: [], prepare: async (context) => (await imageService(context), await folder(context, { files: damaged })) });
+  const { page } = app;
+  try {
+    await page.click("#start-open");
+    await statusShows(page, /Die Datei kodex-buch\.xml ist beschädigt/);
+    assert.doesNotMatch((await page.textContent("#xml-status")) ?? "", /stelle_1/, "a damaged file is not read for what it lacks");
+    await swap(page, "#editor", "<body><p <", "<body>");
+    await page.waitForFunction(() => document.getElementById("wf-label")?.textContent === "Wohlgeformt", null, { timeout: 15000 });
+    await statusShows(page, /#page_99\. Ob das schon beim Öffnen vorhanden war, ist nicht bekannt\./);
+    await page.click("#check-button");
+    await stateIs(page, "ready", "mit einem bekannten Fehler");
+    // The anchor stood behind the damage, so its loss is new whatever the damaged text seemed to lack.
+    await swap(page, "#editor", '<anchor xml:id="stelle_1"/>', "");
+    await stateIs(page, "draft", "1 ungelöster Fehler");
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
+test("TC-SAV-04 the faults of a document whose companion opened damaged are known once the companion can be read", { timeout: 120000 }, async () => {
+  const files = { "kodex-buch.xml": BOOK.replace('facs="#page_11"', 'facs="#page_99"'), "kodex-buch.facs.xml": FACS, "kodex-buch.app.xml": APP.replace("#stelle_1", "#stelle_9").replace("<listBibl>", "<listBibl><p <") };
+  await withBook({ files }, async (page) => {
+    await statusShows(page, /kodex-buch\.app\.xml.*nicht wohlgeformt/i);
+    await press(page, '#file-switch button[data-file="kodex-buch.app.xml"]');
+    await swap(page, "#companion-editor", "<listBibl><p <", "<listBibl>");
+    await press(page, '#file-switch button[data-file=""]');
+    await statusShows(page, /#stelle_9.*Ob das schon beim Öffnen vorhanden war/);
+    await page.click("#check-button");
+    await stateIs(page, "ready", "mit 2 bekannten Fehlern");
+  });
+});
+
+test("TC-SAV-04 the faults of the opened files are known also where the person typed before the first check answered", { timeout: 120000 }, async () => {
+  const files = { "kodex-buch.xml": BOOK.replace('facs="#page_11"', 'facs="#page_99"'), "kodex-buch.facs.xml": FACS, "kodex-buch.app.xml": APP.replace("#stelle_1", "#stelle_9") };
+  const server = await startServer(CODEX);
+  const app = await openEditor(browser, server.origin, {
+    expected: [],
+    prepare: async (context) => {
+      await imageService(context);
+      await folder(context, { files });
+      const js = (/** @type {string} */ body) => (/** @type {any} */ route) => route.fulfill({ status: 200, contentType: "text/javascript", body });
+      await context.route(`${server.origin}/core/js/check-worker.js`, js(`import "./slow.js";\nimport "./check-worker.js?own";\n`));
+      // Every answer of the check waits, so both files are edited before the first one.
+      await context.route(`${server.origin}/core/js/slow.js`, js(`self.addEventListener("message", () => { for (const until = Date.now() + 700; Date.now() < until; ); });\n`));
+    },
+  });
+  const { page } = app;
+  try {
+    await page.click("#start-open");
+    // The companions are named after the text of the book has loaded.
+    await page.waitForSelector('#file-switch button[data-file="kodex-buch.app.xml"]', { state: "attached", timeout: 15000 });
+    await swap(page, "#editor", "Hier beginnt", "Da beginnt");
+    await press(page, '#file-switch button[data-file="kodex-buch.app.xml"]');
+    await swap(page, "#companion-editor", "erfundene", "ausgedachte");
+    assert.notEqual(await page.textContent("#wf-label"), "Wohlgeformt", "no check has answered yet");
+    await press(page, '#file-switch button[data-file=""]');
+    await statusShows(page, /#stelle_9.*Beim Öffnen vorhanden/);
+    await page.click("#check-button");
+    await stateIs(page, "ready", "mit 2 bekannten Fehlern");
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
+test("TC-SAV-04 TC-SAV-08 the known faults stay known once the book and its companions are saved under new names", { timeout: 120000 }, async () => {
+  const files = { "kodex-buch.xml": BOOK, "kodex-buch.facs.xml": FACS, "kodex-buch.app.xml": APP.replace("#stelle_1", "#stelle_9") };
+  await withBook({ files }, async (page) => {
+    await page.click("#check-button");
+    await stateIs(page, "ready", "mit einem bekannten Fehler");
+    await retype(page, "#editor", "zweite", "letzte");
+    await page.evaluate(() => /** @type {any} */ (window).__files.tamper("kodex-buch.xml", "<TEI/>"));
+    await page.click("#tei-save");
+    await page.click("#ask-actions button:text('Als neue Datei speichern')");
+    await page.fill("#asnew-name", "neu.xml");
+    await page.press("#asnew-name", "Enter");
+    await statusShows(page, /^Gespeichert in neu\.facs\.xml, neu\.app\.xml und neu\.xml\./);
+    await page.click("#check-button");
+    await stateIs(page, "ready", "mit einem bekannten Fehler");
+    assert.match((await page.textContent("#xml-status")) ?? "", /neu\.app\.xml.*Beim Öffnen vorhanden/);
+  });
+});
+
+test("TC-SAV-04 the faults of a book opened without one of its companions stay known when the include of the missing one goes", { timeout: 120000 }, async () => {
+  const server = await startServer(CODEX);
+  const files = { "kodex-buch.xml": BOOK, "kodex-buch.app.xml": APP.replace("#stelle_1", "#stelle_9") };
+  const app = await openEditor(browser, server.origin, { expected: [], prepare: async (context) => (await imageService(context), await folder(context, { files })) });
+  const { page } = app;
+  try {
+    await page.click("#start-open");
+    await page.waitForFunction(() => document.getElementById("wf-label")?.textContent === "Wohlgeformt", null, { timeout: 15000 });
+    await swap(page, "#editor", '<xi:include href="kodex-buch.facs.xml"/>', "");
+    await statusShows(page, /#stelle_9.*Beim Öffnen vorhanden/);
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});
+
+test("TC-EDT-18 the note on a split keeps what it says when letters typed on touch a passage of a companion", { timeout: 120000 }, async () => {
+  const server = await startServer(CODEX);
+  const files = { "kodex-buch.xml": BOOK.replace("Buches.", "").replace('<anchor xml:id="stelle_1"/>', '<w norm="Straße" orig="ſtraze">ſtraze</w><anchor xml:id="stelle_1"/>'), "kodex-buch.facs.xml": FACS, "kodex-buch.app.xml": APP };
+  const app = await openEditor(browser, server.origin, {
+    expected: [],
+    prepare: async (context) => {
+      await imageService(context);
+      await folder(context, { files });
+      const source = await readFile(join(CODEX, "edition", "edition.js"), "utf8");
+      const words = 'export default { ...base, words: { element: "w", readings: ["orig"], splitReset: ["norm"], firstChild: ["choice"] }, apparatus: base.apparatus };\n';
+      await context.route("**/edition/edition.js", (route) => route.fulfill({ contentType: "text/javascript", body: source.replace("export default {", "const base = {") + words }));
+    },
+  });
+  const { page } = app;
+  try {
+    await page.click("#start-open");
+    await page.waitForFunction(() => document.getElementById("wf-label")?.textContent === "Wohlgeformt", null, { timeout: 15000 });
+    await page.click("#view-text");
+    await caretAt(page, ">ſtraze<", 2);
+    await page.keyboard.press(" ");
+    await statusShows(page, /norm „Straße“/);
+    await page.keyboard.type("s");
+    await statusShows(page, /norm „Straße“.*kodex-buch\.app\.xml/);
+    assert.match((await page.textContent("#xml-status")) ?? "", /norm „Straße“/);
+  } finally {
+    await app.close();
+    await server.close();
+  }
 });

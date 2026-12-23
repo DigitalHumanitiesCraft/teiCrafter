@@ -1,0 +1,110 @@
+/* The sheet of the attached document beside the image (js/imagesheet.js), in
+   the layers of app.css, which imports this file. */
+
+/* The sheet takes its room from the image alone, below the bar of the pane, so
+   the text keeps its width and height and the bar its one row. */
+@layer layout {
+  .workspace[data-images] {
+    & .pane-image {
+      display: grid;
+      grid-template: auto minmax(0, 1fr) auto auto / minmax(0, 1fr) clamp(16rem, 45%, 20rem);
+      & > .toolbar { grid-column: 1 / -1; }
+      & > :is(.viewer, .register-panel) { grid-area: 2 / 1; }
+      & > .facs-foot { grid-area: 3 / 1; }
+      & > .image-sheet { grid-area: 2 / 2 / 4; }
+    }
+    &[data-facs="hidden"] {
+      grid-template-columns: minmax(0, 1fr) 20rem;
+      & .pane-image { display: grid; grid-template-columns: minmax(0, 1fr); }
+      & .image-sheet { grid-area: 1 / 1 / -1; }
+    }
+  }
+  /* A narrow pane has the sheet under the image. */
+  @container (width < 34rem) {
+    .workspace[data-images]:not([data-facs="hidden"]) .pane-image {
+      & > :is(.viewer, .register-panel, .facs-foot) { grid-column: 1 / -1; }
+      & > .image-sheet { grid-area: 4 / 1 / auto / -1; block-size: 42dvb; }
+    }
+  }
+  @media (width < 50rem) {
+    .workspace[data-images][data-facs="hidden"] { grid-template-columns: minmax(0, 1fr); }
+    .workspace[data-images] .pane-image > .image-sheet.image-sheet { block-size: auto; }
+  }
+}
+
+@layer components {
+  .workspace[data-images][data-facs="hidden"] .pane-image > :not(.image-sheet) { display: none; }
+  .image-sheet {
+    padding: 0;
+    & h2 { font-size: 1.05rem; margin: 0; }
+    & h3 { font-size: 0.9rem; margin: 0; color: var(--muted); font-weight: 600; }
+    & :is(p, ul) { margin: 0; }
+    & h2:focus { outline: none; }
+  }
+  .image-scroll {
+    flex: 1;
+    min-block-size: 0;
+    overflow: auto;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    /* Room for the focus ring of what stands at the edge. */
+    padding: 3px;
+    & > div { display: flex; flex-direction: column; gap: var(--space-2); }
+    & > div:empty { display: none; }
+  }
+  .image-list { list-style: none; padding: 0; & li + li { border-block-start: 1px solid var(--line); } }
+  :is(.image-item, .image-quote) {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.1rem;
+    inline-size: 100%;
+    min-block-size: 2.25rem;
+    padding: var(--space-1) var(--space-2);
+    border: 0;
+    background: none;
+    color: var(--text);
+    font: inherit;
+    text-align: start;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    &:hover { background: color-mix(in oklch, var(--blue) 10%, transparent); }
+  }
+  /* The passage has the background its words have in the text. */
+  .image-quote, .cm-image-passage { background: color-mix(in oklch, var(--bar-mark) 20%, transparent); }
+  .image-quote:hover { background: color-mix(in oklch, var(--bar-mark) 32%, transparent); }
+  .image-more { font-size: 0.85rem; color: var(--muted); &:empty { display: none; } }
+  .image-note { color: var(--muted); }
+  /* What is still to be done stands out by its bar, not by colour alone. */
+  .image-open { padding-inline-start: var(--space-2); border-inline-start: 3px solid var(--orange); overflow-wrap: anywhere; }
+  .image-tools { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+  .image-repeats { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); padding: 0 var(--space-2) var(--space-1); font-size: 0.85rem; color: var(--muted); }
+  .image-repeat { min-inline-size: 1.75rem; min-block-size: 1.75rem; padding: 0 var(--space-1); }
+  .image-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    & :is(h3, legend, label:not(.image-choice)) { padding: 0; font-size: 0.9rem; font-weight: 600; color: var(--muted); }
+    & :is(input[type="text"], textarea, select) { inline-size: 100%; }
+    & textarea { field-sizing: content; min-block-size: 4.5em; max-block-size: 24em; resize: vertical; font: inherit; }
+    & p { overflow-wrap: anywhere; }
+  }
+  .image-choice { display: flex; align-items: center; gap: var(--space-2); min-block-size: 1.75rem; }
+
+  /* The region a sheet shows is marked by a heavy unbroken line; a fill would lie over the picture being described. */
+  .zones polygon[data-pick] { cursor: pointer; }
+  .zones [data-style] polygon[data-region][data-chosen] {
+    fill: transparent;
+    stroke: var(--bar);
+    stroke-width: 4;
+    stroke-dasharray: none;
+  }
+  .zones polygon[data-pick]:hover { fill: color-mix(in oklch, var(--bar-mark) 14%, transparent); }
+  /* Where the zones are switched off the chosen one shows alone. */
+  .zones g[data-only] polygon:not([data-chosen]) { display: none; }
+}

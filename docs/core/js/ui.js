@@ -37,8 +37,10 @@ export function preferences(prefix) {
     set: (/** @type {string} */ key, /** @type {string} */ value) => {
       try {
         localStorage.setItem(`${prefix}:${key}`, value);
+        return true;
       } catch {
         // Not persisted; the choice holds for this session.
+        return false;
       }
     },
   };
@@ -87,17 +89,24 @@ export function arrowNavigation(container, itemSelector, field) {
 /**
  * Asks a question in a modal dialog and resolves to the value of the chosen
  * button, or "" when it is dismissed with Escape or while another question is
- * open. The first choice is the safe one and receives the focus.
- * @param {{ title: string, text: string, choices: { value: string, label: string, primary?: boolean }[] }} question
+ * open. The first choice is the safe one and receives the focus. `items` are
+ * listed below the text, all of them, since the answer speaks of each.
+ * @param {{ title: string, text: string, items?: string[], choices: { value: string, label: string, primary?: boolean }[] }} question
  * @returns {Promise<string>}
  */
-export function ask({ title, text, choices }) {
+export function ask({ title, text, items = [], choices }) {
   const box = /** @type {HTMLDialogElement} */ ($("ask-dialog"));
   // One question at a time: a second one while the first is open would replace
   // its buttons, so it is answered as dismissed, the safe answer.
   if (box.open) return Promise.resolve("");
   $("ask-title").textContent = title;
   $("ask-text").textContent = text;
+  box.querySelector("ul")?.remove();
+  if (items.length) {
+    const list = document.createElement("ul");
+    list.append(...items.map((item) => Object.assign(document.createElement("li"), { textContent: item })));
+    $("ask-text").after(list);
+  }
   $("ask-actions").replaceChildren(
     ...choices.map((c) => Object.assign(document.createElement("button"), { type: "submit", value: c.value, textContent: c.label, className: c.primary ? "primary" : "" })),
   );

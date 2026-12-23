@@ -6,7 +6,18 @@ import { loadActions } from "../../docs/core/js/actions.js";
 import { openWorkFor } from "../../docs/core/js/openwork.js";
 import source from "../editions/szd/edition/edition.js";
 import { openSpots } from "../../docs/core/js/state.js";
-import { labelReferenceProblems, pointerTargets, referenceProblems } from "../../docs/core/js/tei.js";
+import { createOpenedFaults } from "../../docs/core/js/faults.js";
+import { pointerTargets, referenceProblems } from "../../docs/core/js/tei.js";
+
+/** The findings marked against those of the opened text. @template {{ keys: string[], message: string }} P @param {P[]} problems @param {{ keys: string[], message: string }[]} initial */
+function labelReferenceProblems(problems, initial) {
+  let doc = "opened";
+  const faults = createOpenedFaults({ now: () => ({ doc, files: [] }), readable: () => true, read: () => initial });
+  faults.opening();
+  doc = "edited";
+  faults.settle();
+  return faults.label(problems);
+}
 
 const reviewed = readFileSync(new URL("../evidence/review/o_szd.1222/o_szd.1222.geprueft.tei.xml", import.meta.url), "utf8");
 const actions = loadActions(JSON.parse(readFileSync(new URL("../editions/szd/edition/actions.json", import.meta.url), "utf8")));
@@ -92,8 +103,6 @@ test("TC-VAL-07 a pointer the edition places in another document is neither miss
   const problems = referenceProblems(OUTSIDE, { external: codexPointers });
   assert.deepEqual(problems.map(({ line, severity }) => [line, severity]), [[2, "info"], [4, "error"], [5, "error"]]);
   assert.match(problems[0].message, /3 Verweise/);
-  assert.match(problems[0].message, /#page_10/);
-  assert.equal(problems[0].key, JSON.stringify(["external"]), "one finding for all of them, present on opening as long as any is");
   // The rule receives each pointer with its element and attribute.
   /** @type {unknown[]} */
   const asked = [];

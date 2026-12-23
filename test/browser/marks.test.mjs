@@ -175,3 +175,30 @@ test("TC-FID-01 an element and an attribute the registry does not name are shown
     await app.close();
   }
 });
+
+test("TC-EDT-06 the card opened by the pointer leaves the line of the mark under the pointer free, also on the last line of a long mark", async () => {
+  const text = BYTES.toString("utf8");
+  const long = text.replace("</body>", `<p><persName key="long">${"Anna von der langen Zeile ".repeat(24).trim()}</persName></p></body>`);
+  const app = await openLetter(browser, server.origin, { ...options, bytes: Buffer.from(long, "utf8") });
+  try {
+    const { page } = app;
+    await page.click("#view-text");
+    const mark = page.locator(".cm-content .tv-mark", { hasText: "langen Zeile" }).last();
+    await mark.scrollIntoViewIfNeeded();
+    const rects = await mark.evaluate((el) => [...el.getClientRects()].map((r) => ({ left: r.left, right: r.right, top: r.top, bottom: r.bottom })));
+    assert.ok(rects.length > 3, `the mark runs over ${rects.length} lines`);
+    for (const line of [rects[rects.length - 1], rects[1]]) {
+      await page.mouse.move(0, 0);
+      await page.waitForSelector("#mark-card", { state: "hidden" });
+      await page.mouse.move(line.left + 20, (line.top + line.bottom) / 2);
+      await page.waitForSelector("#mark-card:not([hidden])");
+      const box = /** @type {{ y: number, height: number }} */ (await page.locator("#mark-card").boundingBox());
+      assert.ok(box.y >= line.bottom - 1 || box.y + box.height <= line.top + 1, JSON.stringify({ box, line }));
+      const gap = Math.min(Math.abs(box.y - line.bottom), Math.abs(line.top - box.y - box.height));
+      assert.ok(gap < 30, `the card stands ${gap} px from the line`);
+    }
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});

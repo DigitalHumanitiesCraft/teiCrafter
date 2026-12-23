@@ -23,19 +23,20 @@ import { scan } from "./lib/xmlscan.js";
  * since an end tag could then belong to another element.
  * @param {string} text @param {number} from @param {number} to
  * @param {LoadedAction[]} actions all entries: the most specific one describes an element, also where it is switched off
- * @param {(element: string) => boolean} isMark whether the text view draws an element as a mark
+ * @param {(element: string, attrs?: string) => boolean} isMark whether the text view draws an element with this text after its name in the tag as a mark, without it whether it draws every element of the name so
  * @param {string | null} [empty] the element counted where the selection is exactly one empty element of it, as the word element of the word model
  * @returns {Around[]}
  */
 export function elementsAround(text, from, to, actions, isMark, empty = null) {
-  const usable = (/** @type {LoadedAction} */ a) => a.enabled && !a.refused && a.fields.length > 0 && !a.replaces && !isMark(a.element);
-  if (!actions.some(usable)) return [];
+  const usable = (/** @type {LoadedAction} */ a, /** @type {string | undefined} */ attrs = undefined) => a.enabled && !a.refused && a.fields.length > 0 && !a.replaces && !isMark(a.element, attrs);
+  if (!actions.some((a) => usable(a))) return [];
   const s = scan(text);
   if (s.error) return [];
   /** @type {import("./lib/xmlscan.js").Token[]} */
   const stack = [];
   /** @type {Around[]} */
   const found = [];
+  const written = (/** @type {import("./lib/xmlscan.js").Token} */ tag) => text.slice(tag.from + 1 + tag.name.length, tag.to - 1);
   for (const token of s.tokens) {
     if (token.kind === "empty" && token.name === empty && token.from === from && token.to === to) {
       const attrs = attributesOf(text.slice(token.from, token.to));
@@ -56,7 +57,7 @@ export function elementsAround(text, from, to, actions, isMark, empty = null) {
     if (open.to > from || token.from < to) continue;
     const attrs = attributesOf(text.slice(open.from, open.to));
     const entry = entryFor(actions, open.name, attrs, stack.at(-1)?.name ?? "");
-    if (entry && usable(entry) && !found.some((f) => f.entry === entry)) found.push({ entry, attrs, openFrom: open.from, openTo: open.to, closeFrom: token.from, closeTo: token.to });
+    if (entry && usable(entry, written(open)) && !found.some((f) => f.entry === entry)) found.push({ entry, attrs, openFrom: open.from, openTo: open.to, closeFrom: token.from, closeTo: token.to });
   }
   return found;
 }

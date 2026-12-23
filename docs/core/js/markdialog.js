@@ -45,6 +45,14 @@ const DATE_NAMES = ["when", "from", "to", "notBefore", "notAfter"];
 
 /**
  * @typedef {import("./actions.js").LoadedAction} LoadedAction
+ * @typedef {{
+ *   label: string, value: string, change: boolean, source: { from: number, to: number, text: string },
+ *   outcome: (value: string) => import("./pairs.js").PairOutcome, preview: (value: string) => string,
+ *   note: (outcome: import("./pairs.js").PairOutcome) => string, done: (outcome: import("./pairs.js").PairOutcome) => void,
+ * }} Second the second reading of a pair: its label and the value to start
+ *   from, whether the pair stands already, the source its positions belong
+ *   to, what a value writes, how it is previewed, what it does to the word
+ *   and what is said once it is written
  * @typedef {import("./valueeditors.js").ValueEditor} ValueEditor
  * @param {{
  *   editor: ReturnType<typeof import("./editor.js").createEditor>,
@@ -53,13 +61,17 @@ const DATE_NAMES = ["when", "from", "to", "notBefore", "notAfter"];
  *   tagsOf: (action: LoadedAction, attrs: Record<string, string>, quiet?: boolean) => { open: string, close: string } | null,
  *   onStale: (message: string) => void,
  *   reader?: () => ReturnType<typeof import("./schema.js").schemaReader> | null,
+ *   order?: import("./actions.js").AttributeOrder,
+ *   wrap?: (from: number, to: number, t: { open: string, close: string }, kept?: [number, number]) => { from: number, to: number, insert: string }[],
  *   guard?: (action: LoadedAction, changes: { from: number, to: number, insert: string }[], effects: any[] | undefined, force: boolean) => Promise<{ state: "ok" | "refused" | "unchecked" | "stale", message: string }>,
  *   parentAt?: (pos: number) => string,
  * }} options `check` gives the reason the schema refuses a value, or "";
  * `tagsOf` the tags of the action with these values, or null with the reason
  * reported unless asked `quiet` for a preview; `onStale` reports that the
  * marked text changed while the dialog was open; `reader` the schema, from
- * which an element outside the registry is chosen; `guard` writes the
+ * which an element outside the registry is chosen; `order` is the order of
+ * the attributes the preview shows, `wrap` gives the changes that write the
+ * tags in the form of the edition; `guard` writes the
  * changes of such an element once the schema allows them, or with `force`
  * without asking it, and says what happened; `parentAt` names the element
  * that encloses a position
@@ -71,7 +83,7 @@ const DATE_NAMES = ["when", "from", "to", "notBefore", "notAfter"];
  * `other` opens it for an element of the schema outside the registry: to
  * choose one for a selection, or for the attributes of such a mark
  */
-export function createMarkDialog({ editor, sources, check, tagsOf, onStale, reader = () => null, guard, parentAt = () => "" }) {
+export function createMarkDialog({ editor, sources, check, tagsOf, onStale, reader = () => null, order = "given", wrap = wrapChanges, guard, parentAt = () => "" }) {
   const dialog = /** @type {HTMLDialogElement} */ ($("mark-dialog"));
   const status = $("mark-status");
   /** @type {{ from: number, to: number, text: string, effects?: any[] }} */
@@ -84,6 +96,8 @@ export function createMarkDialog({ editor, sources, check, tagsOf, onStale, read
   let changedTag = "";
   /** @type {ValueEditor[]} */
   let editors = [];
+  /** The second reading the dialog asks for, null for attributes. @type {Second | null} */
+  let second = null;
   /** Whether the schema check gave no answer and the person may write without it. */
   let unchecked = false;
   /** Whether a guarded write is running, so a second submit waits for it. */
@@ -121,7 +135,7 @@ export function createMarkDialog({ editor, sources, check, tagsOf, onStale, read
   }
 
   function update() {
-    for (const m of dialog.querySelectorAll(".field-message")) m.textContent = "";
+    for (const m of dialog.querySelectorAll(".field-message, .field-hint[data-second]")) m.textContent = "";
     const r = read();
     if (r.error) {
       $("mark-preview").textContent = "";
@@ -131,8 +145,15 @@ export function createMarkDialog({ editor, sources, check, tagsOf, onStale, read
       return;
     }
     if (status.dataset.state === "error") setStatus(status, "", "");
+    if (second) {
+      const { value } = r.attrs;
+      $("mark-preview").textContent = shortened(second.preview(value));
+      const hint = dialog.querySelector(".field-hint[data-second]");
+      if (hint) hint.textContent = second.note(second.outcome(value));
+      return;
+    }
     // A change shows the whole tag as it will stand, with the attributes the dialog does not edit.
-    const changed = changedTag && withAttributes(changedTag, asChanges(r.attrs)).tag;
+    const changed = changedTag && withAttributes(changedTag, asChanges(r.attrs), order).tag;
     const t = changed ? { open: changed, close: `</${action?.element}>` } : action ? tagsOf(action, written(r.attrs), true) : null;
     const { from, to } = target();
     $("mark-preview").textContent = t ? t.open + shortened(editor.slice(from, to)) + t.close : "";
@@ -158,6 +179,7 @@ export function createMarkDialog({ editor, sources, check, tagsOf, onStale, read
       r.at?.focus();
       return false;
     }
+    if (second) return writeSecond(second, r.attrs.value);
     const later = withoutLink ? linkLater() : null;
     if (later) r.attrs[later.name] = "";
     const gaps = missing(action, r.attrs).filter((g) => !(later && g.length === 1 && g[0] === later.name));
@@ -177,12 +199,12 @@ export function createMarkDialog({ editor, sources, check, tagsOf, onStale, read
       onStale(t("mark.stale"));
       return true;
     }
-    const t = tagsOf(action, written(r.attrs));
-    if (!t) return true;
+    const tags = tagsOf(action, written(r.attrs));
+    if (!tags) return true;
     const { from, to } = target();
     // Two point changes, so the text of the selection keeps every byte; a marker the menu read keeps only its text.
     const whole = from === pending.from && to === pending.to;
-    const changes = wrapChanges(from, to, t, whole ? pending.kept : undefined);
+    const changes = wrap(from, to, tags, whole ? pending.kept : undefined);
     // An element outside the registry, and one around a passage that holds markup, is written only where the schema allows it; the latter not at all without the check.
     if (pending.markup && !guard) {
       setStatus(status, "error", noPlaceCheck());
@@ -196,12 +218,62 @@ export function createMarkDialog({ editor, sources, check, tagsOf, onStale, read
     return true;
   }
 
+  /** Writes the second reading of a pair, a new one around markup only once the schema allows it. @param {Second} pair @param {string} value */
+  function writeSecond(pair, value) {
+    const { from, to, text } = pair.source;
+    if (editor.slice(from, to) !== text) {
+      onStale(t("mark.stale"));
+      return true;
+    }
+    const outcome = pair.outcome(value);
+    // read() has shown the reason of a refusal.
+    if ("refused" in outcome) return false;
+    if (pending.markup && !guard) {
+      setStatus(status, "error", noPlaceCheck());
+      return false;
+    }
+    if (pending.markup) {
+      guarded(outcome.changes, () => pair.done(outcome));
+      return false;
+    }
+    // The same reading is no edit.
+    if (outcome.changes.length) editor.apply(outcome.changes);
+    pair.done(outcome);
+    return true;
+  }
+
+  /** The line for the second reading of a pair, below it what the word reads with it. @param {Second} pair @returns {ValueEditor} */
+  function secondEditor(pair) {
+    const id = fieldId("second");
+    const input = Object.assign(document.createElement("input"), { type: "text", id, autocomplete: "off", spellcheck: false, value: pair.value });
+    const hint = Object.assign(document.createElement("p"), { className: "field-hint", id: `${id}-hint` });
+    hint.dataset.second = "";
+    const message = Object.assign(document.createElement("p"), { className: "field-message" });
+    message.setAttribute("role", "status");
+    input.setAttribute("aria-describedby", hint.id);
+    const label = Object.assign(document.createElement("label"), { className: "field" });
+    label.append(Object.assign(document.createElement("span"), { className: "field-label", textContent: pair.label }), input);
+    const element = Object.assign(document.createElement("div"), { className: "field-box" });
+    element.append(label, message, hint);
+    input.addEventListener("input", update);
+    return {
+      names: ["value"],
+      element,
+      read() {
+        const value = input.value.trim();
+        const outcome = pair.outcome(value);
+        return { attrs: { value }, error: "refused" in outcome ? outcome.refused : "" };
+      },
+      focus: () => input.select(),
+    };
+  }
+
   /**
    * Writes an element outside the registry once the schema allows it where it
    * would stand; the dialog stays open with the reason when it does not.
-   * @param {{ from: number, to: number, insert: string }[]} changes
+   * @param {{ from: number, to: number, insert: string }[]} changes @param {() => void} [done] called once they are written
    */
-  async function guarded(changes) {
+  async function guarded(changes, done = () => {}) {
     if (writing || !guard || !action) return;
     writing = true;
     setStatus(status, "", OTHER.checking);
@@ -211,6 +283,7 @@ export function createMarkDialog({ editor, sources, check, tagsOf, onStale, read
       if (!dialog.open) return;
       if (r.state === "ok" || r.state === "stale") {
         if (r.message) onStale(r.message);
+        else done();
         dialog.close();
         return;
       }
@@ -257,10 +330,12 @@ export function createMarkDialog({ editor, sources, check, tagsOf, onStale, read
    * Fills the dialog for an action and opens it, unless it is open already.
    * @param {{ from: number, to: number, text: string, effects?: any[], markup?: boolean, kept?: [number, number], unchecked?: string }} sel @param {LoadedAction} chosen
    * @param {{ current: Record<string, string>, tag: string, apply: ((changes: Record<string, string | null>) => void) | null }} [changing]
+   * @param {Second} [pair] the second reading asked for in place of attributes
    */
-  function show(sel, chosen, changing) {
+  function show(sel, chosen, changing, pair) {
     pending = sel;
     action = chosen;
+    second = pair ?? null;
     unchecked = false;
     change = changing?.apply ?? null;
     changedTag = changing?.tag ?? "";
@@ -269,7 +344,7 @@ export function createMarkDialog({ editor, sources, check, tagsOf, onStale, read
     $("mark-attribute-row").hidden = true;
     $("mark-title").textContent = chosen.label;
     $("mark-text").textContent = shortened(drawnQuote(editor.state, sel.from, sel.to) || sources.searchText(sel.text));
-    $("mark-apply").textContent = change ? t("mark.change") : t("mark.apply");
+    $("mark-apply").textContent = change || pair?.change ? t("mark.change") : t("mark.apply");
     $("mark-unlinked").hidden = !linkLater();
     setStatus(status, "", "");
     /** @type {import("./valueeditors.js").Context} */
@@ -293,6 +368,7 @@ export function createMarkDialog({ editor, sources, check, tagsOf, onStale, read
       }
       editors.push(editorFor([f], ctx));
     }
+    if (pair) editors.push(secondEditor(pair));
     $("mark-fields").replaceChildren(...editors.map((e) => e.element));
     // A date inferred rather than read is proposed as uncertain where the entry records certainty.
     const cert = /** @type {HTMLInputElement | HTMLSelectElement | null} */ (dialog.querySelector(`#${fieldId("cert")}`));
@@ -396,6 +472,7 @@ export function createMarkDialog({ editor, sources, check, tagsOf, onStale, read
     }
     action = null;
     change = null;
+    second = null;
     unchecked = false;
     editors = [];
     $("mark-title").textContent = OTHER.title;

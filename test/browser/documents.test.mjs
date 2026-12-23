@@ -77,7 +77,7 @@ test("the documents dialog: counts per collection, state icons, the collection s
     check("Escape takes the tooltip away", (await page.locator("#tooltip:popover-open").count()) === 0 && (await page.getAttribute("#work-button", "aria-describedby")) === null);
     await page.mouse.move(5, 500);
     await page.focus("#view-text");
-    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Tab");
     check("the keyboard shows a tooltip too", (await page.locator("#tooltip:popover-open").innerText()) === "TEI-Quelltext");
     check("no console errors (documents dialog run)", errors.length === 0, errors.slice(0, 3).join(" | "));
   });

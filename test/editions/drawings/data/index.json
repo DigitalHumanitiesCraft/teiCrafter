@@ -1,0 +1,26 @@
+{
+  "collections": [
+    {
+      "key": "garden",
+      "label": "Garden notebook",
+      "documents": [
+        {
+          "path": "data/garden-1.xml",
+          "title": "Garden notebook, part 1",
+          "objectId": "garden-1",
+          "pages": 2,
+          "open": 0,
+          "status": "draft"
+        },
+        {
+          "path": "data/garden-2.xml",
+          "title": "Garden notebook, part 2",
+          "objectId": "garden-2",
+          "pages": 1,
+          "open": 0,
+          "status": "draft"
+        }
+      ]
+    }
+  ]
+}

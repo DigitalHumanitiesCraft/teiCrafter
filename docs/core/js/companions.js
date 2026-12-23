@@ -6,6 +6,9 @@
 // the state of the document; the view keeps no history. Each companion keeps
 // the line endings of its file as the document does (js/editor.js). Typing
 // in a companion joins one undo step as typing in the document does.
+// The attached document (slot attached) stands in a field of its own beside
+// them, since the document does not name it and no check reads it with the
+// document, and its edits enter the same history.
 
 import {
   ChangeSet,
@@ -28,6 +31,9 @@ import {
 import { APP_EDIT, lineEndings, sameLineBreaks, sourceLook } from "./editor.js";
 import { $ } from "./ui.js";
 import { t } from "./labels.js";
+import { decodeValue } from "./lib/escape.js";
+import { readTag, scan } from "./lib/xmlscan.js";
+import { pointedIds } from "./tei.js";
 
 /**
  * @typedef {{ key: string, name: string, role: string, separator: string, doc: Text }} Companion
@@ -53,8 +59,25 @@ const field = StateField.define({
   update(value, tr) {
     for (const e of tr.effects) {
       if (e.is(setCompanions)) value = e.value;
-      else if (e.is(editCompanion)) value = value.map((c) => (c.key === e.value.key ? { ...c, doc: e.value.changes.apply(c.doc) } : c));
+      else if (e.is(editCompanion) && value.some((c) => c.key === e.value.key)) value = value.map((c) => (c.key === e.value.key ? { ...c, doc: e.value.changes.apply(c.doc) } : c));
       else if (e.is(renameCompanions)) value = value.map((c) => ({ ...c, name: e.value.get(c.key) ?? c.name }));
+    }
+    return value;
+  },
+});
+
+/** The key of the attached document in its edits, which no file name can be, with a number for each text loaded: the undo history of one text never reaches into the next. */
+const ATTACHED = "\0attached";
+let texts = 0;
+/** Puts the attached document into a state, outside the undo history. @type {import("../vendor/codemirror/codemirror.js").StateEffectType<Companion | null>} */
+const setAttached = StateEffect.define();
+/** @type {StateField<Companion | null>} */
+const attachedField = StateField.define({
+  create: () => null,
+  update(value, tr) {
+    for (const e of tr.effects) {
+      if (e.is(setAttached)) value = e.value;
+      else if (value && e.is(editCompanion) && e.value.key === value.key) value = { ...value, doc: e.value.changes.apply(value.doc) };
     }
     return value;
   },
@@ -80,7 +103,8 @@ const steps = StateField.define({
 // inverse of each later keystroke into it.
 const undoable = invertedEffects.of((tr) => {
   if (!tr.effects.some((e) => e.is(editCompanion))) return [];
-  const docs = new Map(tr.startState.field(field).map((c) => [c.key, c.doc]));
+  const attached = tr.startState.field(attachedField, false);
+  const docs = new Map([...(tr.startState.field(field, false) ?? []), ...(attached ? [attached] : [])].map((c) => [c.key, c.doc]));
   /** @type {StateEffect<any>[]} */
   const inverse = [];
   for (const e of tr.effects) {
@@ -100,6 +124,40 @@ export const companionsOf = (state) => state.field(field, false) ?? [];
 
 /** A companion's text as its file holds it. @param {Companion} c */
 export const companionText = (c) => c.doc.sliceString(0, c.doc.length, c.separator);
+
+/** The identifiers each companion points to, by its text, so a large companion is read once. @type {WeakMap<Text, Set<string>>} */
+const pointed = new WeakMap();
+/** Every identifier a companion points to. @param {Companion} c */
+export function pointedOf(c) {
+  let ids = pointed.get(c.doc);
+  if (!ids) pointed.set(c.doc, (ids = pointedIds(c.doc.toString())));
+  return ids;
+}
+
+/** The anchors at which the entries of an apparatus begin and end, by the text of their companion. @type {WeakMap<Text, { start: Set<string>, end: Set<string> }>} */
+const borders = new WeakMap();
+/**
+ * Whether a passage of a companion lies on this side of an anchor: it begins
+ * at one it names as start and ends at one it names as end. An anchor no
+ * entry of the apparatus names, as one of another pointer, counts on both.
+ * @param {Companion} c @param {{ entry: string, from: string, to: string }} slot the apparatus of the edition @param {string} id @param {"start" | "end"} side
+ */
+export function bordersPassage(c, slot, id, side) {
+  let ids = borders.get(c.doc);
+  if (!ids) {
+    ids = { start: new Set(), end: new Set() };
+    const text = c.doc.toString();
+    for (const tok of scan(text).tokens) {
+      if (tok.name !== slot.entry || (tok.kind !== "start" && tok.kind !== "empty")) continue;
+      for (const a of readTag(text, tok.from).tag?.attributes ?? []) {
+        const value = decodeValue(text.slice(a.valueFrom, a.valueTo)).trim();
+        if (value.startsWith("#") && (a.name === slot.from || a.name === slot.to)) ids[a.name === slot.from ? "start" : "end"].add(value.slice(1));
+      }
+    }
+    borders.set(c.doc, ids);
+  }
+  return ids[side].has(id) || !ids[side === "start" ? "end" : "start"].has(id);
+}
 
 /**
  * A companion as the state holds it, split at the majority line ending of
@@ -126,6 +184,22 @@ export function renameSpec(names, companions, changes) {
 
 /** The transaction spec that loads companions into a state, outside the undo history. @param {readonly Companion[]} companions */
 export const loadCompanions = (companions) => ({ effects: setCompanions.of(companions), annotations: Transaction.addToHistory.of(false) });
+
+/** The attached document of a state, null where none is open. @param {EditorState} state @returns {Companion | null} */
+export const attachedOf = (state) => state.field(attachedField, false) ?? null;
+
+/** The transaction spec that puts an attached document into a state, outside the undo history. @param {{ name: string, text: string }} file */
+export const loadAttached = ({ name, text }) => ({ effects: setAttached.of({ ...companionOf({ name, role: "", text }), key: `${ATTACHED}${++texts}` }), annotations: Transaction.addToHistory.of(false) });
+
+/** The state field of the attached document and its history, with a listener told after every update that changed it. @param {() => void} onChange */
+export const attachedExtension = (onChange) => [
+  attachedField,
+  steps,
+  undoable,
+  EditorView.updateListener.of((u) => {
+    if (u.startState.field(attachedField) !== u.state.field(attachedField)) onChange();
+  }),
+];
 
 /**
  * The effect that applies edits to a companion, at positions of its current
@@ -181,7 +255,7 @@ const JOIN_MS = 500;
  *   editor: ReturnType<typeof import("./editor.js").createEditor>,
  *   main: HTMLElement,
  *   parent: HTMLElement,
- *   switcher: HTMLElement,
+ *   switcher: HTMLElement, opener: HTMLElement, label: HTMLElement,
  *   name: () => string,
  *   save: () => void,
  *   readOnly: boolean,
@@ -189,7 +263,7 @@ const JOIN_MS = 500;
  * }} options `main` holds the view of the document, `parent` takes the view of
  *   a companion, `name` gives the file name of the document, `save` saves
  */
-export function createCompanionView({ editor, main, parent, switcher, name, save, readOnly, onShow }) {
+export function createCompanionView({ editor, main, parent, switcher, opener, label, name, save, readOnly, onShow }) {
   /** The key of the companion shown, or "" for the document. */
   let shown = "";
   /**
@@ -274,27 +348,27 @@ export function createCompanionView({ editor, main, parent, switcher, name, save
     main.hidden = !!shown;
     parent.hidden = !shown;
     for (const b of switcher.querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.file === (companion?.name ?? "")));
+    label.textContent = companion?.role ?? t("companions.document");
     onShow?.(companion?.name ?? "");
   }
 
   /** Draws the switch for the companions now loaded, hidden where there are none. */
   function draw() {
     const companions = companionsOf(editor.state);
-    switcher.hidden = !companions.length;
-    const button = (/** @type {string} */ file, /** @type {string} */ label, /** @type {string} */ tip) => {
-      const b = Object.assign(document.createElement("button"), { type: "button", textContent: label });
+    // The files are a matter of the XML view; the text view shows the document.
+    opener.hidden = !companions.length || $("workspace").dataset.view === "text";
+    const button = (/** @type {string} */ file, /** @type {string} */ role, /** @type {string} */ fileName) => {
+      const b = Object.assign(document.createElement("button"), { type: "button" });
+      b.append(Object.assign(document.createElement("span"), { textContent: role }), Object.assign(document.createElement("span"), { className: "menu-note", textContent: fileName }));
       b.dataset.file = file;
-      b.dataset.tip = tip;
+      b.dataset.closes = "";
       b.addEventListener("click", () => {
         show(file);
         (file ? view : editor).focus();
       });
       return b;
     };
-    switcher.replaceChildren(
-      button("", name(), t("companions.documentTip")),
-      ...companions.map((c) => button(c.name, c.name, t("companions.companionTip", { role: c.role }))),
-    );
+    switcher.replaceChildren(...(companions.length ? [button("", t("companions.document"), name()), ...companions.map((c) => button(c.name, c.role, c.name))] : []));
     show(companions.find((c) => c.key === shown)?.name ?? "");
   }
 
@@ -323,4 +397,4 @@ export function createCompanionView({ editor, main, parent, switcher, name, save
 }
 
 /** Where the switch and the view of a companion stand in the shell. */
-export const companionElements = () => ({ main: $("editor"), parent: $("companion-editor"), switcher: $("file-switch") });
+export const companionElements = () => ({ main: $("editor"), parent: $("companion-editor"), switcher: $("file-switch"), opener: $("file-button"), label: $("file-label") });

@@ -115,3 +115,17 @@ test("without the slot the whole document keeps its state in revisionDesc/@statu
   assert.deepEqual(changes(accepted), ['<change when="2026-12-17" status="approved">Abgenommen.</change>']);
   assert.equal(WHOLE.status(accepted), "approved");
 });
+
+// Both copies are right by themselves: one was accepted, the other, never accepted, was edited, so its save wrote no
+// withdrawal. The two changes stand on different lines, so they are brought together without a conflict. The recorded
+// acceptance holds no trace of the text it was given for, so nothing in the merged file contradicts it.
+test("TC-SAV-04 a text brought together from an accepted copy and an edited one does not count as accepted", { todo: "an acceptance records no checksum of the text it covers; the check record of the work file is to replace it" }, () => {
+  const line = "Mit der dritten Zeile beginnt ein neues Kapitel.";
+  const edited = "Mit der dritten Zeile endet ein altes Kapitel.";
+  assert.ok(FIRST.includes(line));
+  const accepted = apply(FIRST, scope.acceptance(FIRST, CHANGE));
+  assert.equal(scope.status(accepted), "approved");
+  assert.deepEqual(scope.withdrawal(FIRST.replace(line, edited), CHANGE).edits, [], "the edited copy has no acceptance to withdraw");
+  const merged = accepted.replace(line, edited);
+  assert.notEqual(scope.status(merged), "approved");
+});

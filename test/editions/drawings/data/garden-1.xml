@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TEI xmlns="http://www.tei-c.org/ns/1.0">
+  <teiHeader>
+    <fileDesc>
+      <titleStmt>
+        <title>A garden notebook, first part, invented for the tests</title>
+      </titleStmt>
+      <publicationStmt>
+        <p>Test data of teiCrafter, CC BY 4.0.</p>
+      </publicationStmt>
+      <sourceDesc>
+        <p>Invented.</p>
+      </sourceDesc>
+    </fileDesc>
+  </teiHeader>
+  <facsimile>
+    <surface xml:id="s1" ulx="0" uly="0" lrx="400" lry="560">
+      <graphic url="images/page-1.png"/>
+      <zone xml:id="z_rose" type="Drawing" subtype="plant" points="205,45 375,45 375,295 205,295"/>
+      <zone xml:id="z_beetle" type="Drawing" subtype="plant" points="240,80 300,80 300,140 240,140"/>
+      <zone xml:id="z_mark_1" type="Drawing" subtype="margin" points="20,60 60,60 60,120 20,120"/>
+      <zone xml:id="z_mark_2" type="Drawing" subtype="margin" points="20,300 60,300 60,360 20,360"/>
+      <zone xml:id="z_new" type="Drawing" subtype="plant" points="220,380 360,380 360,520 220,520"/>
+    </surface>
+    <surface xml:id="s2" ulx="0" uly="0" lrx="400" lry="560">
+      <graphic url="images/page-2.png"/>
+      <zone xml:id="z_tree" type="Drawing" subtype="plant" points="205,45 375,45 375,295 205,295"/>
+      <zone xml:id="z_barrel" type="Drawing" subtype="plant" points="205,345 375,345 375,505 205,505"/>
+    </surface>
+  </facsimile>
+  <text>
+    <body>
+      <pb n="1" facs="#s1"/>
+      <p><lb/><w xml:id="w1">The</w> <w xml:id="w2">rose</w> <w xml:id="w3">stands</w>
+        <lb/><w xml:id="w4">by</w> <w xml:id="w5">the</w> <w xml:id="w6">wall</w>.</p>
+      <p><lb/><w xml:id="w7">A</w> <w xml:id="w8">beetle</w> <w xml:id="w9">sits</w> <w xml:id="w10">there</w>.</p>
+      <p><lb/><w xml:id="w11">The</w> <w xml:id="w12">old</w>
+      <pb n="2" facs="#s2"/>
+        <lb/><w xml:id="w13">pear</w> <w xml:id="w14">tree</w> <w xml:id="w15">leans</w>.</p>
+    </body>
+  </text>
+</TEI>

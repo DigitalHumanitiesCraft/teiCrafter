@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TEI xmlns="http://www.tei-c.org/ns/1.0">
+  <teiHeader>
+    <fileDesc>
+      <titleStmt>
+        <title>Der Berg</title>
+      </titleStmt>
+      <publicationStmt>
+        <p>Erfundener Text für die Tests von teiCrafter, CC BY 4.0.</p>
+      </publicationStmt>
+      <sourceDesc>
+        <p>Keine Vorlage.</p>
+      </sourceDesc>
+    </fileDesc>
+  </teiHeader>
+  <text>
+    <body>
+      <div type="book" xml:id="Berg">
+        <p>
+          <pb n="1r"/>
+          <cb/>
+          <lb/>
+          <w xml:id="w1">Der</w>
+          <w xml:id="w2">Berg</w>
+          <w xml:id="w3">stand</w>
+          <w xml:id="w4">über</w>
+          <w xml:id="w5">dem</w>
+          <w xml:id="w6">Tal</w>
+          <pc>.</pc>
+          <w xml:id="w7">Er</w>
+          <w xml:id="w8">war</w>
+          <lb/>
+          <w xml:id="w9">alt</w>
+          <w xml:id="w10">und</w>
+          <w xml:id="w11">schlief</w>
+          <pc>,</pc>
+          <w xml:id="w12">und</w>
+          <w xml:id="w13">der</w>
+          <w xml:id="w14">Schnee</w>
+          <w xml:id="w15">lag</w>
+          <w xml:id="w16">auf</w>
+          <lb/>
+          <w xml:id="w17">ihm</w>
+          <pc>.</pc>
+          <w xml:id="w18">Da</w>
+          <w xml:id="w19">kam</w>
+          <w xml:id="w20">der</w>
+          <w xml:id="w21">Wind</w>
+          <pc>,</pc>
+          <w xml:id="w22">der</w>
+          <w xml:id="w23">sprach</w>
+          <pc>:</pc>
+          <w xml:id="w24">Wach</w>
+          <lb/>
+          <w xml:id="w25">auf</w>
+          <pc>.</pc>
+          <w xml:id="w26">Der</w>
+          <w xml:id="w27">Berg</w>
+          <w xml:id="w28">er<lb break="no"/>wachte</w>
+          <w xml:id="w29">nicht</w>
+          <pc>.</pc>
+          <lb/>
+          <w xml:id="w30">Im</w>
+          <w xml:id="w31">Frühling</w>
+          <w xml:id="w32">schmolz</w>
+          <w xml:id="w33">der</w>
+          <w xml:id="w34">Schnee</w>
+          <pc>.</pc>
+          <hi>
+            <w xml:id="w35">Das</w>
+            <lb/>
+            <w xml:id="w36">Wasser</w>
+          </hi>
+          <w xml:id="w37">lief</w>
+          <w xml:id="w38">ins</w>
+          <w xml:id="w39">Tal</w>
+          <w xml:id="w40">und</w>
+          <w xml:id="w41">der</w>
+          <w xml:id="w42">Berg</w>
+          <w xml:id="w43">sah</w>
+          <w xml:id="w44">ihm</w>
+          <w xml:id="w45">nach</w>
+          <pc>.</pc>
+        </p>
+      </div>
+    </body>
+  </text>
+</TEI>

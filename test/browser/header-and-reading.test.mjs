@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { caretAfter, launch, openEditor, openLetter, started, startServer } from "./harness.mjs";
+import { caretAfter, launch, offered, openEditor, openLetter, press, started, startServer } from "./harness.mjs";
 import { ACTIONS_TEXT, ORIGINAL, doubleClickWord } from "./scenario.mjs";
 
 /** @type {Awaited<ReturnType<typeof startServer>>} */
@@ -44,7 +44,7 @@ test("the first save without a code asks for one: cancelling saves nothing and k
   try {
     const { page } = app;
     await page.waitForFunction(() => document.getElementById("wf-label")?.textContent === "Wohlgeformt", null, { timeout: 15000 });
-    assert.equal(await page.isHidden("#editor-button"), true, "the header shows a code before one is set");
+    assert.equal(!(await offered(page, "#editor-button")), true, "the header shows a code before one is set");
     await caretAfter(page, "Liebe Frau Meingast!");
     await page.keyboard.type("x");
     const edited = await app.text();
@@ -66,7 +66,7 @@ test("the first save without a code asks for one: cancelling saves nothing and k
     assert.equal(writes.length, 1);
     assert.match(writes[0].toString("utf8"), /<change when="[\d-]+" who="#editor-E01">/);
     assert.deepEqual(await page.evaluate(() => /** @type {any} */ (window).__pickerActive), [true], "the picker was called without the activation of the click");
-    assert.deepEqual([await page.isVisible("#editor-button"), (await page.textContent("#editor-label"))?.trim()], [true, "E01"]);
+    assert.deepEqual([await offered(page, "#editor-button"), (await page.textContent("#editor-label"))?.trim()], [true, "Kürzel E01"]);
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();
@@ -180,7 +180,7 @@ test("on a phone the document is read: nothing is editable, nothing saves, and o
     await page.waitForFunction(() => document.getElementById("workspace")?.dataset.view === "text", null, { timeout: 15000 });
     assert.equal(await page.getAttribute(".cm-content", "contenteditable"), "false");
     for (const id of ["tei-save", "view-switch", "check-button", "proposals-button", "actions-button", "work-button", "diff-button", "editor-button", "xml-status", "keys-button"]) {
-      assert.equal(await page.isHidden(`#${id}`), true, `#${id} shows on the phone`);
+      assert.equal(await offered(page, `#${id}`), false, `#${id} shows on the phone`);
     }
     assert.equal(await page.isVisible(".app-footer .reading-only"), true, "the sentence about editing on a computer is missing");
     assert.ok(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight + 1), "the page scrolls around the text");
@@ -241,7 +241,7 @@ test("a 360 px desktop window stays a full editor", async () => {
     const { page } = app;
     await page.waitForFunction(() => document.getElementById("wf-label")?.textContent === "Wohlgeformt", null, { timeout: 15000 });
     assert.equal(await page.evaluate(() => "reading" in document.documentElement.dataset), false);
-    for (const id of ["tei-save", "view-switch", "check-button", "actions-button", "work-button"]) assert.equal(await page.isVisible(`#${id}`), true, `#${id} is missing`);
+    for (const id of ["tei-save", "view-switch", "check-button", "actions-button", "work-button"]) assert.equal(await offered(page, `#${id}`), true, `#${id} is missing`);
     await caretAfter(page, "Liebe Frau Meingast!");
     await page.keyboard.type("x");
     const typed = await app.text();

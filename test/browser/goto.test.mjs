@@ -79,3 +79,35 @@ test("an edition without the slot shows no field", async () => {
     await server.close();
   }
 });
+
+test("TC-EDT-16 the field is empty after another document is opened and offers the passages of that one, a passage without identifier by its line", { timeout: 60000 }, async () => {
+  const server = await startServer(BOOKS);
+  const app = await openLetter(browser, server.origin, {
+    bytes: CODEX,
+    name: "kodex.xml",
+    expected: [],
+    prepare: (context) =>
+      context.route("**/edition/edition.js", async (route) => {
+        const response = await route.fetch();
+        await route.fulfill({ response, body: (await response.text()).replace("goTo: {", "goTo: {\n    includeUnidentified: true,") });
+      }),
+  });
+  try {
+    const { page } = app;
+    await goTo(page, "Anf 2,1");
+    assert.equal(await page.inputValue("#goto-input"), "Anf 2,1");
+    const other = CODEX.toString("utf8").replace(' xml:id="Weg.1.2"', "");
+    await page.setInputFiles("#tei-file", { name: "anderer.xml", mimeType: "application/xml", buffer: Buffer.from(other) });
+    await page.waitForFunction(() => document.getElementById("doc-meta")?.textContent?.startsWith("anderer.xml"));
+    assert.equal(await page.inputValue("#goto-input"), "", "an entry for the document before names nothing here");
+    await page.focus("#goto-input");
+    const offered = await page.$$eval("#goto-list option", (options) => options.map((o) => /** @type {HTMLOptionElement} */ (o).value));
+    const line = offered.at(-1) ?? "";
+    assert.match(line, /^Zeile \d+$/);
+    await goTo(page, line);
+    assert.ok((await atCaret(page)).startsWith("Es endet mit dieser Zeile."), await atCaret(page));
+  } finally {
+    await app.close();
+    await server.close();
+  }
+});

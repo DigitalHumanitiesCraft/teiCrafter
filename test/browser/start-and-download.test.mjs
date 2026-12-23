@@ -6,7 +6,7 @@
 import { after, before, test } from "node:test";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { launch, started, startServer } from "./harness.mjs";
+import { launch, press, started, startServer } from "./harness.mjs";
 import { ORIGINAL, REICHNER_URL, checkSelection, docStateText, doubleClickWord, editorText, label, scenario, unsavedDot } from "./scenario.mjs";
 
 /** @type {Awaited<ReturnType<typeof startServer>>} */
@@ -70,9 +70,9 @@ test("download path without the File System Access API: annotating persons, vali
     check("facsimile toolbar on one row at half width", (await rowHeight(".pane-image .toolbar")) < 50);
     check("viewer's own buttons replaced", (await page.locator("#viewer [title='Zoom in']").count()) === 0);
     check("image source hidden at start", await page.isHidden("#iiif-url"));
-    await page.click("#source-toggle");
+    await press(page, "#source-toggle");
     check("image source opens on demand", await page.isVisible("#iiif-url"));
-    await page.click("#source-toggle");
+    await press(page, "#source-toggle");
     check("image source closes again", await page.isHidden("#iiif-url"));
     await checkSelection(check, page, "dark");
 
@@ -135,7 +135,7 @@ test("download path without the File System Access API: annotating persons, vali
       await label(page, "#diff-summary"),
     );
     await page.keyboard.press("Escape");
-    check("Escape closes the changes view", !(await page.isVisible("#diff-dialog")));
+    check("Escape closes the changes view", !(await page.isVisible("#diff-panel")));
 
     const [download] = await Promise.all([page.waitForEvent("download"), page.click("#tei-save")]);
     const saved = readFileSync(await download.path(), "utf8");
@@ -208,8 +208,7 @@ test("download path without the File System Access API: annotating persons, vali
     for (let i = 0; i < 5; i++) await page.keyboard.press("Backspace");
 
     const before = await page.evaluate(() => Number.parseFloat(getComputedStyle(document.querySelector(".cm-editor")).fontSize));
-    await page.click("#size-button");
-    await page.click("#zoom-in");
+    await press(page, "#zoom-in");
     const after = await page.evaluate(() => Number.parseFloat(getComputedStyle(document.querySelector(".cm-editor")).fontSize));
     check("code zoom enlarges the code", after > before);
 

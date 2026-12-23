@@ -178,3 +178,19 @@ test("TC-VAL-04 cancel ends the worker and answers the running and the waiting r
   assert.deepEqual(await client.request({ text: "fine" }, { limit: 500 }), { ok: true, value: "checked" });
   assert.equal(workers.length, 2);
 });
+
+test("TC-VAL-04 a worker may send a first part of its answer, which its request hears before the whole and no other request hears", async () => {
+  /** @type {any[]} */
+  const parts = [];
+  const { client } = clientOver((w, m) => {
+    w.answer({ id: m.id, part: { state: "ok" } });
+    setTimeout(() => {
+      parts.push("whole");
+      w.answer({ id: m.id, value: m.text });
+      w.answer({ id: m.id, part: "late" });
+    }, 10);
+  });
+  assert.deepEqual(await client.request({ text: "a" }, { limit: 500, part: (value) => parts.push(value) }), { ok: true, value: "a" });
+  assert.deepEqual(await client.request({ text: "b" }, { limit: 500 }), { ok: true, value: "b" });
+  assert.deepEqual(parts, [{ state: "ok" }, "whole", "whole"]);
+});

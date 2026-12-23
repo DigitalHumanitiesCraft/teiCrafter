@@ -8,7 +8,7 @@
 // scenario of checks use scenario.mjs, whose docStateText returns one string.
 
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { afterEach } from "node:test";
 import { join } from "node:path";
 import { chromium } from "playwright";
@@ -140,6 +140,8 @@ export async function openEditor(browser, origin, { bytes = LETTER, name = "o_sz
         await new Promise((resolve) => setTimeout(resolve, 50));
         had?.focus();
         await new Promise((resolve) => setTimeout(resolve, 50));
+        // The browser empties the chosen file before it hands it over (File System Access, showSaveFilePicker).
+        disk.bytes = new Uint8Array();
         return handle;
       };
     },
@@ -170,6 +172,81 @@ export async function openEditor(browser, origin, { bytes = LETTER, name = "o_sz
     close: () => context.close(),
   };
 }
+
+/**
+ * A directory picker that hands over a folder held in the page, whose files
+ * record what is written to them in `__folderWrites`. A path in `__folderFail`
+ * refuses the write, one in `__folderHang` never ends it, and `__folderEdit`
+ * changes a file as another program does. `__folderKeep` keeps the files as
+ * they are for the next load of the page.
+ * @param {import("playwright").BrowserContext} context @param {Record<string, string>} files
+ */
+export const folderPicker = (context, files) =>
+  context.addInitScript((files) => {
+    const w = /** @type {any} */ (window);
+    w.__folderWrites = {};
+    w.__folderFail = [];
+    w.__folderHang = [];
+    Object.assign(files, JSON.parse(sessionStorage.getItem("test-folder") ?? "{}"));
+    w.__folderKeep = () => sessionStorage.setItem("test-folder", JSON.stringify(files));
+    /** @type {Record<string, number>} */
+    const times = {};
+    const put = (/** @type {string} */ path, /** @type {Uint8Array} */ bytes) => {
+      files[path] = btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(""));
+      times[path] = (times[path] ?? 1761800000000) + 1000;
+    };
+    w.__folderEdit = (/** @type {string} */ path, /** @type {string} */ text) => put(path, new TextEncoder().encode(text));
+    w.__folderRead = (/** @type {string} */ path) => new TextDecoder().decode(Uint8Array.from(atob(files[path]), (c) => c.charCodeAt(0)));
+    /** @param {string} prefix @param {string} name */
+    const dir = (prefix, name) => {
+      const names = () => new Set(Object.keys(files).filter((p) => p.startsWith(prefix)).map((p) => p.slice(prefix.length).split("/")[0]));
+      const isDir = (/** @type {string} */ n) => Object.keys(files).some((p) => p.startsWith(`${prefix}${n}/`));
+      /** @param {string} n */
+      const file = (n) => {
+        const path = prefix + n;
+        return {
+          kind: "file",
+          name: n,
+          path,
+          isSameEntry: async (/** @type {any} */ other) => other?.path === path,
+          getFile: async () => new File([Uint8Array.from(atob(files[path]), (c) => c.charCodeAt(0))], n, { lastModified: times[path] ?? 1761800000000 }),
+          createWritable: async () => {
+            let pending = new Uint8Array();
+            return {
+              write: async (/** @type {any} */ data) => {
+                pending = typeof data === "string" ? new TextEncoder().encode(data) : new Uint8Array(data instanceof Blob ? await data.arrayBuffer() : data);
+              },
+              close: async () => {
+                if (w.__folderHang.includes(path)) await new Promise(() => {});
+                if (w.__folderFail.includes(path)) throw new DOMException("The disk refused the write.", "NoModificationAllowedError");
+                put(path, pending);
+                w.__folderWrites[path] = new TextDecoder().decode(pending);
+              },
+              abort: async () => {},
+            };
+          },
+        };
+      };
+      return {
+        kind: "directory",
+        name,
+        async *values() {
+          for (const n of names()) yield isDir(n) ? dir(`${prefix}${n}/`, n) : file(n);
+        },
+        resolve: async (/** @type {any} */ handle) => (handle.path in files ? handle.path.split("/") : null),
+        getDirectoryHandle: async (/** @type {string} */ n) => {
+          if (!isDir(n)) throw new DOMException("missing", "NotFoundError");
+          return dir(`${prefix}${n}/`, n);
+        },
+        getFileHandle: async (/** @type {string} */ n, { create = false } = {}) => {
+          if (create && !(prefix + n in files)) put(prefix + n, new Uint8Array());
+          if (!(prefix + n in files)) throw new DOMException("missing", "NotFoundError");
+          return file(n);
+        },
+      };
+    };
+    w.showDirectoryPicker = async () => dir("", "books");
+  }, files);
 
 /**
  * Opens the editor with a stubbed handle on `bytes` and opens that file
@@ -243,4 +320,44 @@ export async function caretAfter(page, text) {
   await line.scrollIntoViewIfNeeded();
   await line.click();
   await page.keyboard.press("End");
+}
+
+/** The files of a folder, by their path below it. @param {string} dir @returns {Promise<Record<string, string>>} */
+export async function filesOf(dir, prefix = "") {
+  /** @type {Record<string, string>} */
+  const files = {};
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    if (entry.isDirectory()) Object.assign(files, await filesOf(join(dir, entry.name), `${prefix}${entry.name}/`));
+    else files[prefix + entry.name] = (await readFile(join(dir, entry.name))).toString("base64");
+  }
+  return files;
+}
+
+/** Opens the menu that holds a control, as a person does before pressing it. @param {import("playwright").Page} page @param {string} selector */
+export async function openMenuOf(page, selector) {
+  const menu = await page.locator(selector).first().evaluate((el) => el.closest("[popover]:not(:popover-open)")?.id);
+  if (menu) await page.click(`[popovertarget="${menu}"]`);
+}
+
+/** Presses a control, in a menu or in a bar. @param {import("playwright").Page} page @param {string} selector */
+export async function press(page, selector) {
+  await openMenuOf(page, selector);
+  await page.click(selector);
+}
+
+/** Whether a person finds a control: visible in a bar, or in a menu whose button is visible. @param {import("playwright").Page} page @param {string} selector */
+export async function offered(page, selector) {
+  const menu = await page.locator(selector).first().evaluate((el) => el.closest("[popover]:not(:popover-open)")?.id);
+  if (!menu) return page.isVisible(selector);
+  const opener = `[popovertarget="${menu}"]`;
+  if (!(await page.isVisible(opener))) return false;
+  await page.click(opener);
+  const seen = await page.isVisible(selector);
+  await page.click(opener);
+  return seen;
+}
+
+/** Unfolds the findings below the text that stand folded, those a document came with. @param {import("playwright").Page} page */
+export async function unfoldFindings(page) {
+  for (const summary of await page.locator("#xml-status details:not([open]) > summary").all()) await summary.click();
 }

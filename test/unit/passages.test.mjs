@@ -105,6 +105,15 @@ test("TC-EDT-03 the scanner snaps over adjacent tags only and names a cut elemen
   assert.match(passageRange("<p><x>a</q>b</p>", 3, 12).reason, /does not close/);
 });
 
+test("TC-EDT-03 tags on lines of their own are snapped over as adjacent ones are, while a space between them is text and is not", () => {
+  const text = "<p>\n  <pc>.</pc>\n  <choice>\n    <abbr>\n      <w>Str</w>\n    </abbr>\n    <expan>Straße</expan>\n  </choice>\n  <w>acht</w>\n</p>";
+  const whole = text.slice(text.indexOf("<choice>"), text.indexOf("</choice>") + 9);
+  const more = passageRange(text, text.indexOf("<pc>") + 4, text.indexOf("Straße") + 6);
+  assert.deepEqual([text.slice(more.from, more.to), more.cut], [text.slice(text.indexOf("<pc>"), text.indexOf(whole)) + whole, ""]);
+  const spaced = text.replace(/\n +<\/choice>/, " </choice>");
+  assert.equal(passageRange(spaced, spaced.indexOf("<pc>") + 4, spaced.indexOf("Straße") + 6).cut, "choice");
+});
+
 test("TC-EDT-03 a boundary just inside a tag at the edge of the range moves inward over it, so a hidden start or end tag of the next word cuts nothing", () => {
   const text = "<p><w>karl</w> <w>der</w> <w>große</w></p>";
   const ends = passageRange(text, text.indexOf("der"), text.indexOf("große"));
@@ -234,4 +243,16 @@ test("TC-EDT-03 passageAt reads a scan it is given, so the menu scans a document
   const s = scan(TEXT);
   const w = wordText("w3");
   assert.deepEqual(passageAt(s, w.from, w.to, BLOCKS), passageAt(TEXT, w.from, w.to, BLOCKS));
+});
+
+test("TC-EDT-03 a selection that cuts an element holding another names the outer one, whose whole selection helps, whichever boundary cuts it", () => {
+  const text = "<p>vor <seg><hi>N.B.</hi> am Rand</seg> nach</p>";
+  const inHi = text.indexOf("B.");
+  const enters = passageAt(text, text.indexOf("vor"), inHi, { blocks: ["p"] });
+  assert.deepEqual([enters.problem, enters.element], ["cut", "seg"]);
+  const leaves = passageAt(text, inHi, text.indexOf(" nach") + 5, { blocks: ["p"] });
+  assert.deepEqual([leaves.problem, leaves.element], ["cut", "seg"]);
+  // Where the outer element is whole, the inner one is the one that is cut.
+  const inner = passageAt(text, inHi, text.indexOf("Rand"), { blocks: ["p"] });
+  assert.deepEqual([inner.problem, inner.element], ["cut", "hi"]);
 });

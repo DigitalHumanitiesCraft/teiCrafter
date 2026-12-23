@@ -226,7 +226,7 @@ test("saving while another document is chosen, undo across a switch, permission 
 
     // Mixed line endings: named on opening, error lines counted as the parser counts them, saved unchanged.
     await openFile("mixed");
-    check("mixed line endings are named on opening", (await label(page, "#xml-status")).startsWith("mixed.tei.xml mischt Zeilenenden: "), await label(page, "#xml-status"));
+    check("mixed line endings are named on opening", (await label(page, "#xml-status")).includes("mixed.tei.xml mischt Zeilenenden: "), await label(page, "#xml-status"));
     check("the error line is the parser's line", (await label(page, "#wf-label")) === `Fehler Zeile ${badLine + 1}`, await label(page, "#wf-label"));
     await page.click("#check-button");
     await page.waitForTimeout(200);

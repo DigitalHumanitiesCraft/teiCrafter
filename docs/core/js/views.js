@@ -118,6 +118,7 @@ export function createViews({ editor, checks, viewer, reading, prefs, config, ho
     $("layout-lines").setAttribute("aria-pressed", String(layout === "lines"));
     $("layout-flow").setAttribute("aria-pressed", String(layout === "flow"));
     $("wrap-toggle").hidden = next === "text";
+    if ($("file-switch").childElementCount) $("file-button").hidden = next === "text";
     // The folded identifiers belong to the XML view.
     if (editor.folds) $("ids-toggle").hidden = next === "text";
     onMode();
@@ -132,7 +133,7 @@ export function createViews({ editor, checks, viewer, reading, prefs, config, ho
   async function toText(chosen) {
     const choice = ++viewChoice;
     const lay = chosen ?? layoutFor(editor.doc);
-    const checking = checks.check();
+    const checking = checks.verdict();
     instanceFor(lay).prepare(editor.doc, editor.state);
     await checking;
     if (choice !== viewChoice) return false;
@@ -209,6 +210,7 @@ export function createViews({ editor, checks, viewer, reading, prefs, config, ho
 
   return {
     setView,
+    showInReading,
     updateViewSwitch,
     readingNote,
     open,

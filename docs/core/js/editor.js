@@ -3,6 +3,7 @@
 // editor only displays them and never runs a check of its own.
 
 import {
+  ChangeSet,
   autocompletion,
   bracketMatching,
   Compartment,
@@ -36,8 +37,11 @@ import {
 } from "../vendor/codemirror/codemirror.js";
 import { foldedIds } from "./folds.js";
 import { t } from "./labels.js";
+import { lineEndings } from "./lib/lineends.js";
 import { mapPageStarts, pageIndexAt, pageStarts } from "./tei.js";
 import { sameDoc } from "./ui.js";
+
+export { lineEndings };
 
 /** Ctrl+Shift+Z repeats as Ctrl+Y does, as many programs have it; on macOS the history binds it already. */
 export const redoAgain = { key: "Mod-Shift-z", run: /** @type {any} */ (historyKeymap.find((k) => k.key === "Mod-y")).run, preventDefault: true };
@@ -164,6 +168,8 @@ const chrome = EditorView.theme({
   ".tv-el-del": { textDecorationLine: "line-through", textDecorationStyle: "solid", textDecorationColor: "currentColor", textDecorationThickness: "1px" },
   ".tv-el-add": { textDecorationLine: "none", position: "relative", top: "-0.45em", fontSize: "0.85em" },
   ".tv-el-unclear": { textDecorationLine: "underline", textDecorationStyle: "dotted", textDecorationColor: "var(--text)", textDecorationThickness: "2px" },
+  // The second reading of a pair, as an expansion: a note beside the text that the manuscript has, so grey, slanted and between two thin lines.
+  ".tv-second": { color: "var(--muted)", fontStyle: "italic", fontSize: "0.9em", borderInline: "1px solid var(--muted)", paddingInline: "2px", marginInline: "1px" },
   // Not yet linked: grey and wavy over the line of its kind, so the difference does not rest on colour alone. It follows the kinds, so that it wins over them.
   ".tv-unlinked": { textDecorationColor: "var(--muted)", textDecorationStyle: "wavy", textDecorationThickness: "1px" },
   // Orange always means still open in the text view.
@@ -376,20 +382,6 @@ export const sameLineBreaks = EditorState.transactionFilter.of((tr) => {
 });
 
 /**
- * Line endings of a text: the separator the editor uses is the majority, and
- * the counts tell whether the file mixes them.
- * @param {string} text
- */
-export function lineEndings(text) {
-  const crlf = text.match(/\r\n/g)?.length ?? 0;
-  const lf = (text.match(/\n/g)?.length ?? 0) - crlf;
-  const cr = text.match(/\r(?!\n)/g)?.length ?? 0;
-  // A file whose lines end in CR alone (classic Mac OS) keeps CR; CodeMirror accepts it as separator.
-  const separator = cr > crlf && cr > lf ? "\r" : crlf > lf ? "\r\n" : "\n";
-  return { separator, crlf, lf, cr, mixed: [crlf, lf, cr].filter(Boolean).length > 1 };
-}
-
-/**
  * Characters that take no room on screen are drawn as a marked placeholder
  * that names their code point, in both views: control characters, the format
  * characters of Unicode, among them the zero-width and the bidirectional
@@ -501,7 +493,8 @@ const xmlGutters = [lineNumbers(), foldGutter(), lintGutter(), highlightActiveLi
 /**
  * @typedef {{ message: string, line: number, column: number, severity?: "error" | "warning" }} Problem
  * @param {HTMLElement} parent
- * @param {{ elements: any[], keys: { key: string, run: () => boolean }[], onChange: (changes: import("../vendor/codemirror/codemirror.js").ChangeSet, before: import("../vendor/codemirror/codemirror.js").Text) => void, onCaret: (offset: number) => void, onZoom: (percent: number) => void, onScroll: () => void, onPointerSelect: () => void, completeEndTags?: boolean, fold?: string[] | null, foldExtraTargets?: any, onFoldRefuse?: (message: string) => void, pageBreak?: string, extensions?: any[] }} options
+ * @param {{ elements: any[], keys: { key: string, run: () => boolean }[], onChange: (changes: import("../vendor/codemirror/codemirror.js").ChangeSet, before: import("../vendor/codemirror/codemirror.js").Text, stepped: boolean) => void, onCaret: (offset: number) => void, onZoom: (percent: number) => void, onScroll: () => void, onPointerSelect: () => void, completeEndTags?: boolean, fold?: string[] | null, foldExtraTargets?: any, onFoldRefuse?: (message: string) => void, pageBreak?: string, extensions?: any[] }} options
+ *   `onChange` is told the changes, the text before them and whether an undo or redo made them;
  *   `completeEndTags` false makes the XML view write exactly the typed characters, without the end tags of endTags;
  *   `fold` names the attributes the XML view folds into a marker on their element;
  *   `onFoldRefuse` hears why an edit that would remove a folded attribute was refused;
@@ -517,6 +510,7 @@ export function createEditor(parent, { elements, keys, onChange, onCaret, onZoom
   });
   const wrapping = new Compartment();
   const fontSize = new Compartment();
+  const undoing = new Compartment();
   // XML chrome or the text view; both work on the same state and history.
   const presentation = new Compartment();
   /** @type {any} */
@@ -541,7 +535,7 @@ export function createEditor(parent, { elements, keys, onChange, onCaret, onZoom
     EditorState.create({
       doc,
       extensions: [
-        history(),
+        undoing.of(history()),
         drawSelection(),
         bracketMatching(),
         // Typing writes the typed characters, and in the XML view the end tag of a
@@ -578,7 +572,7 @@ export function createEditor(parent, { elements, keys, onChange, onCaret, onZoom
         ]),
         EditorView.contentAttributes.of({ "aria-label": t("view.source"), spellcheck: "false" }),
         EditorView.updateListener.of((u) => {
-          if (u.docChanged) onChange(u.changes, u.startState.doc);
+          if (u.docChanged) onChange(u.changes, u.startState.doc, u.transactions.some((tr) => tr.isUserEvent("undo") || tr.isUserEvent("redo")));
           if (u.selectionSet || u.docChanged) onCaret(u.state.selection.main.head);
         }),
         // Ctrl + mouse wheel zooms the code only, not the page.
@@ -603,6 +597,18 @@ export function createEditor(parent, { elements, keys, onChange, onCaret, onZoom
 
   // Scroll events do not bubble, so they are taken from the scroll container.
   view.scrollDOM.addEventListener("scroll", onScroll, { passive: true });
+
+  // What opens below the text takes room from it; a caret that was in view stays in view.
+  let height = view.scrollDOM.clientHeight;
+  new ResizeObserver(() => {
+    const before = height;
+    height = view.scrollDOM.clientHeight;
+    if (!before || height >= before) return;
+    const { head } = view.state.selection.main;
+    const caret = view.coordsAtPos(head);
+    const { top } = view.scrollDOM.getBoundingClientRect();
+    if (caret && caret.top >= top && caret.bottom <= top + before && caret.bottom > top + height) view.dispatch({ effects: EditorView.scrollIntoView(head, { y: "end", yMargin: view.defaultLineHeight }) });
+  }).observe(view.scrollDOM);
 
   /**
    * Maps the line and column of a parser or the conflict scan to a document
@@ -630,8 +636,34 @@ export function createEditor(parent, { elements, keys, onChange, onCaret, onZoom
     return starts;
   };
 
+  /**
+   * The line and column of document positions as posOf reads them, the
+   * inverse of posOf for a whole list.
+   * @param {number[]} positions
+   */
+  const placesOf = (positions) => {
+    if (sameLines) {
+      return positions.map((pos) => {
+        const l = view.state.doc.lineAt(pos);
+        return { line: l.number, column: pos - l.from + 1 };
+      });
+    }
+    const starts = positions.length ? lineStarts() : [];
+    return positions.map((pos) => {
+      let lo = 0;
+      let hi = starts.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (starts[mid] <= pos) lo = mid + 1;
+        else hi = mid;
+      }
+      return { line: lo, column: pos - starts[lo - 1] + 1 };
+    });
+  };
+
   const api = {
     view,
+    placesOf,
     // The text as saved: sliceDoc joins lines with the configured separator,
     // where doc.toString() would always use LF.
     get text() {
@@ -757,6 +789,13 @@ export function createEditor(parent, { elements, keys, onChange, onCaret, onZoom
           else throw new Error(t("editor.changedBefore"));
         },
       };
+    },
+    /** A text of the editor with changes, as the saved one after a step wrote the file. @param {any} doc @param {{ from: number, to: number, insert: string }[]} list */
+    changedDoc: (doc, list) => ChangeSet.of(list, doc.length).apply(doc),
+    /** Lets the undo history begin anew, where an earlier step would bring back what the files no longer hold. */
+    forgetHistory() {
+      view.dispatch({ effects: undoing.reconfigure([]) });
+      view.dispatch({ effects: undoing.reconfigure(history()) });
     },
     /** @param {number} direction +1 larger, -1 smaller, 0 reset */
     zoomBy(direction) {

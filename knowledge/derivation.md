@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/integration
 status: active
 created: 2026-10-30
-updated: 2026-12-21
+updated: 2026-12-22
 language: en
 topics: ["[[TEI XML]]", "[[Software Architecture]]"]
 related: [project, specification, architecture, data, plan, journal, variant-common-core]
@@ -33,13 +33,12 @@ teiCrafter
 
 Editions on the core, each in a repository of its own
   szd-teiCrafter            runs on a copy of the core since 2026-12-17
-  wenzelsbibel-teiCrafter   moves onto the core (operator, 2026-12-17)
+  wenzelsbibel-teiCrafter   an edition of the core (operator, 2026-12-17)
   account book              trial edition, set up from the guide and not kept
   language corpus           trial edition
   hersch-teiCrafter         after version 1.0
 
-Separate editors, copied from the SZD editor
-  wenzelsbibel-teiCrafter   its present editor, until the move is accepted
+Separate editor, copied from the SZD editor
   hersch-teiCrafter         local, until it takes over the core
 ```
 
@@ -65,6 +64,16 @@ Every place where a derivation has to change a core file is recorded with its re
 - a recorded rejection with its reason
 
 A special case for one edition does not enter the core. A finding from an edition repository reaches this repository as an item in `## Open` of the [journal](journal.md#open), and the change is made here ([changing the core](architecture.md#changing-the-core)). A setting enters version 1.0 only when one of its editions uses it ([specification](specification.md#edition-contract)).
+
+### Checking a revision across editions
+
+Start with one occurrence and predict the smallest change in the saved files. Use another occurrence of the same word or register entry as a control. These checks distinguish what the editor can preserve from what an edition needs to decide.
+
+- **Identification.** In the [reviewed letter](../test/evidence/review/o_szd.1222/), compare the place names Nizza and Nice. Withdrawing one authority link at Nizza should preserve the span, the other link and the occurrence at Nice. Removing the last link and removing the markup are separate operations. A remaining link can pass a presence check even if it came from the disputed source. Check the proposal history before inferring independent support.
+- **Image evidence.** Follow the text to the image and back at the precision the edition promises. A page, a line zone and an annotation about an image are distinct. Repeat with a missing target and with a zone shared by two lines. The previous line must not light up and a shared target cannot determine a unique return position. A successful round trip still requires visual comparison with the scan. See the [zone cases](../test/browser/facsimile-zones.test.mjs).
+- **Recovery.** Select the second of two identical words, switch views, then leave and return with a draft. Check the document version, occurrence and unsaved change together. Reopen the exported files independently and compare the intended change and untouched companions. A download request alone cannot establish that the copy was saved.
+
+Record which part was tested in the editor, which was simulated and which still needs editorial judgement. An absent identifier alone cannot distinguish a withdrawn identification from one never made.
 
 ## Trial editions
 
@@ -122,7 +131,9 @@ The editor for freely licensed Stefan Zweig Digital documents lives at [DigitalH
 
 The operator decided on 2026-12-17 that `wenzelsbibel-teiCrafter` moves onto the core and drops its copied editor code ([journal](journal.md#entries), [fixed decisions](project.md#fixed-decisions)). To cover what the edition needs without project-specific core code, the core gained general slots (each exercised by a second test or trial edition here) for passages of complete elements, manuscript layout, external documents and image services, project rules, companion documents, per-division working state, passage navigation, opened folders, words, stand-off apparatus, and a writable register ([changelog](../CHANGELOG.md), [specification](specification.md#requirements-of-the-core)).
 
-The move takes place in the edition repository using an unchanged copy of `docs/core/` and configured slots in `docs/edition/edition.js`. It is accepted when unedited and edited book saves in the core produce the same bytes as the present editor at its named baseline commit, subject to the [known deviations](specification.md#known-deviations). The edition team retains its data model, acceptance, and knowledge base as source of truth.
+The abilities added on 2026-12-22 for later needs of editions stand in the [specification](specification.md#requirements-of-the-core).
+
+The edition repository holds an unchanged copy of `docs/core/` and its slots in `docs/edition/edition.js`. The criterion of the move was that unedited and edited book saves in the core produce the same bytes as the earlier editor at its named baseline commit, subject to the [known deviations](specification.md#known-deviations). The journal of the edition records that saves stayed identical in this comparison, which covers the core of that day and no later state. The edition team retains its data model, acceptance, and knowledge base as source of truth.
 
 ### hersch-teiCrafter
 

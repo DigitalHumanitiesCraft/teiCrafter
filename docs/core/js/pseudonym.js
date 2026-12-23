@@ -25,12 +25,11 @@ export function createPseudonym({ recording, storageKey, prefs }) {
     }
   })();
 
-  /** The header shows a code once there is one, or that the person works without one, quietly, as the way to change it. */
+  /** The menu shows a code once there is one, or that the person works without one, quietly, as the way to change it. */
   function showPseudonym() {
-    const label = pseudonym || (declined ? t("pseudonym.without") : "");
+    const label = pseudonym ? t("pseudonym.code", { code: pseudonym }) : declined ? t("pseudonym.without") : "";
     $("editor-button").hidden = !recording || !label;
     $("editor-label").textContent = label;
-    $("editor-button").setAttribute("aria-label", pseudonym ? t("pseudonym.code", { code: pseudonym }) : label);
     $("editor-button").dataset.tip = pseudonym ? t("pseudonym.changeTip") : t("pseudonym.setTip");
   }
   showPseudonym();

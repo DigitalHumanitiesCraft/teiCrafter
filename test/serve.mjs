@@ -6,7 +6,7 @@
 // guide, and otherwise docs/editor.html. The browser cases, the fidelity
 // binding and a person trying an edition use it.
 //
-// Usage: node test/serve.mjs [--edition DIR] [--port N]
+// Usage: node test/serve.mjs [--edition DIR | --pages] [--port N]
 // DIR holds edition/ and data/, by default docs/ with the example edition.
 
 import { readFile } from "node:fs/promises";
@@ -34,6 +34,7 @@ const TYPES = {
   ".wasm": "application/wasm",
   ".svg": "image/svg+xml",
   ".png": "image/png",
+  ".webp": "image/webp",
   ".jpg": "image/jpeg",
   ".woff2": "font/woff2",
 };
@@ -64,13 +65,17 @@ function fileOf(path, edition, extra, page) {
 
 /**
  * Serves the core with an edition on a free port of 127.0.0.1, or on `port`.
- * @param {{ edition?: string, extra?: { prefix: string, dir: string }[], port?: number }} [options]
+ * @param {{ edition?: string, extra?: { prefix: string, dir: string }[], port?: number, pages?: boolean }} [options]
  * @returns {Promise<{ origin: string, close: () => Promise<void> }>}
  */
-export async function serve({ edition = SZD, extra = [], port = 0 } = {}) {
+export async function serve({ pages = false, edition = SZD, extra = [], port = 0 } = {}) {
+  if (pages) {
+    edition = DOCS;
+    extra = [{ prefix: "/site/", dir: join(DOCS, "site") }];
+  }
   // An edition's index.html may add its own stylesheet; another page there, as the start page of teiCrafter under docs/, starts no editor.
   const own = join(resolve(edition), "index.html");
-  const page = (await readFile(own, "utf8").catch(() => "")).includes("core/js/boot.js") ? own : join(DOCS, "editor.html");
+  const page = pages || (await readFile(own, "utf8").catch(() => "")).includes("core/js/boot.js") ? own : join(DOCS, "editor.html");
   const server = createServer(async (req, res) => {
     let path;
     try {
@@ -98,10 +103,12 @@ export async function serve({ edition = SZD, extra = [], port = 0 } = {}) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
-  const { values } = parseArgs({ options: { edition: { type: "string", default: DOCS }, port: { type: "string", default: "8000" } } });
-  const { origin } = await serve({ edition: values.edition, port: Number(values.port) }).catch((err) => {
+  const { values } = parseArgs({ options: { pages: { type: "boolean" }, edition: { type: "string" }, port: { type: "string", default: "8000" } } });
+  if (values.pages && values.edition) throw new Error("Choose either --pages or --edition.");
+  const edition = values.edition ?? DOCS;
+  const { origin } = await serve({ pages: values.pages, edition, port: Number(values.port) }).catch((err) => {
     console.error(err.code === "EADDRINUSE" ? `Port ${values.port} is in use. Choose another one with --port, such as --port 8010.` : err.message);
     process.exit(1);
   });
-  console.log(`${origin}/ serves docs/core with the edition in ${resolve(values.edition)}`);
+  console.log(values.pages ? `${origin}/ previews GitHub Pages` : `${origin}/ serves docs/core with the edition in ${resolve(edition)}`);
 }

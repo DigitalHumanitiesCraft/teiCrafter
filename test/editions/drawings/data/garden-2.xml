@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TEI xmlns="http://www.tei-c.org/ns/1.0">
+  <teiHeader>
+    <fileDesc>
+      <titleStmt>
+        <title>A garden notebook, second part, invented for the tests</title>
+      </titleStmt>
+      <publicationStmt>
+        <p>Test data of teiCrafter, CC BY 4.0.</p>
+      </publicationStmt>
+      <sourceDesc>
+        <p>Invented.</p>
+      </sourceDesc>
+    </fileDesc>
+  </teiHeader>
+  <text>
+    <body>
+      <p><w xml:id="v1">The</w> <w xml:id="v2">barrel</w> <w xml:id="v3">leaks</w>.</p>
+    </body>
+  </text>
+</TEI>

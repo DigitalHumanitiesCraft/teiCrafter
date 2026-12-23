@@ -311,9 +311,9 @@ test("Ctrl+Shift+Z repeats as Ctrl+Y does, and closing the changes view gives th
     await page.keyboard.press("Control+Shift+z");
     assert.equal(await app.text(), typed, "Ctrl+Shift+Z did not repeat");
     await page.click("#diff-button");
-    await page.waitForSelector("#diff-dialog[open]");
+    await page.waitForSelector("#diff-panel:popover-open");
     await page.keyboard.press("Escape");
-    await page.waitForSelector("#diff-dialog[open]", { state: "detached" });
+    await page.waitForSelector("#diff-panel:popover-open", { state: "detached" });
     assert.ok(await page.evaluate(() => !!document.activeElement?.closest(".cm-editor")), "the focus did not return to the text");
     await page.keyboard.press("Control+z");
     assert.equal(await app.text(), original, "undo did not reach the text after the changes view");

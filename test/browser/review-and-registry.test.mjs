@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { readFileSync } from "node:fs";
-import { launch, openLetter, started, startServer } from "./harness.mjs";
+import { launch, offered, openLetter, press, started, startServer } from "./harness.mjs";
 import { ACTIONS, ACTIONS_TEXT, editorText, label, scenario, validate } from "./scenario.mjs";
 
 /** @type {Awaited<ReturnType<typeof startServer>>} */
@@ -73,10 +73,10 @@ test("proposals: F8 walks to them, Delete rejects, Enter accepts with producer a
     check("Enter accepts: the markup names producer and review, and both roles are declared", (await editorText(page)) === expected);
     check(
       "no proposal remains, the count is back and the log can be saved",
-      (await page.locator(".cm-proposal").count()) === 0 && (await page.isVisible("#proposals-log")) && (await label(page, "#work-label")) === "7 offene Stellen",
+      (await page.locator(".cm-proposal").count()) === 0 && (await offered(page, "#proposals-log")) && (await label(page, "#work-label")) === "7 offene Stellen",
       `${await page.locator(".cm-proposal").count()} proposals, ${await label(page, "#work-label")}`,
     );
-    const [download] = await Promise.all([page.waitForEvent("download"), page.click("#proposals-log")]);
+    const [download] = await Promise.all([page.waitForEvent("download"), press(page, "#proposals-log")]);
     const log = JSON.parse(readFileSync(await download.path(), "utf8"));
     check(
       "the log names each decision",
@@ -105,7 +105,7 @@ test("the action registry: settings view, switching an action off and on, byte-s
       window.showDirectoryPicker = async () => root;
     }, ACTIONS_TEXT);
     check("the menu offers every action of the registry", (await page.locator("#actions-items button[data-action]").count()) === ACTIONS.length);
-    await page.click("#actions-button");
+    await press(page, "#actions-button");
     check("the settings list every action", (await page.locator("li.action-row").count()) === ACTIONS.length);
     check("without a change there is nothing to save, so neither saving nor the folder shows", (await page.isHidden("#actions-save")) && (await page.isHidden("#actions-folder")));
     await page.locator(".action-row", { has: page.locator("input[aria-label='Bezeichnung von del']") }).locator("input[type='checkbox']").uncheck();
@@ -125,9 +125,9 @@ test("the action registry: settings view, switching an action off and on, byte-s
       await page.keyboard.press("F8");
       await page.waitForTimeout(200);
     }
-    check("a marker of a switched-off action names the switch", (await label(page, "#actions-note")).includes("unter „Aktionen“ ausgeschaltet"), await label(page, "#actions-note"));
+    check("a marker of a switched-off action names the switch", (await label(page, "#actions-note")).includes("unter „Mehr“, „Annotationsaktionen“ ausgeschaltet"), await label(page, "#actions-note"));
     await page.keyboard.press("Escape");
-    await page.click("#actions-button");
+    await press(page, "#actions-button");
     await page.locator(".action-row", { has: page.locator("input[aria-label='Bezeichnung von del']") }).locator("input[type='checkbox']").check();
     await page.click("#actions-save");
     await page.waitForTimeout(300);
@@ -144,7 +144,7 @@ test("the action registry: settings view, switching an action off and on, byte-s
     await other.goto(startUrl);
     await started(other);
     await other.waitForTimeout(2500);
-    await other.click("#actions-button");
+    await press(other, "#actions-button");
     check(
       "an action with an unknown element is refused at load with the reason",
       (await other.locator(".action-refused", { hasText: "Das Schema kennt kein Element <foobar>." }).count()) === 1 && (await other.locator("#actions-items [data-action='foo']").count()) === 0,
@@ -193,7 +193,7 @@ test("TC-FID-04 accepting a proposal withdraws exactly that one, and „Alle ers
     await page.waitForFunction(() => document.getElementById("work-label")?.textContent === "9 offene Stellen", null, { timeout: 5000 }).catch(() => {});
     assert.match(await app.text(), /Liebe Frau\u00a0<persName ref="#SZDPER\.1575" resp="[^"]+">Meingast<\/persName>!/);
     assert.equal(await page.textContent("#work-label"), "9 offene Stellen", "another proposal was withdrawn with the accepted one");
-    const [download] = await Promise.all([page.waitForEvent("download"), page.click("#proposals-log")]);
+    const [download] = await Promise.all([page.waitForEvent("download"), press(page, "#proposals-log")]);
     const log = JSON.parse(readFileSync(/** @type {string} */ (await download.path()), "utf8"));
     assert.deepEqual(log.decisions.map((/** @type {any} */ d) => `${d.id}:${d.decision}`), ["v1:accepted"]);
     assert.deepEqual(app.errors, []);
@@ -238,7 +238,7 @@ async function loadProposals(page, proposals) {
 
 /** The decisions of the review log, as id:decision. @param {import("playwright").Page} page */
 async function decisions(page) {
-  const [download] = await Promise.all([page.waitForEvent("download"), page.click("#proposals-log")]);
+  const [download] = await Promise.all([page.waitForEvent("download"), press(page, "#proposals-log")]);
   return JSON.parse(readFileSync(/** @type {string} */ (await download.path()), "utf8")).decisions.map((/** @type {any} */ d) => `${d.id}:${d.decision}`);
 }
 

@@ -244,7 +244,8 @@ for (const language of ["de", "en"]) for (const wide of [false, true]) {
         await page.waitForFunction((v) => document.getElementById(`view-${v}`)?.getAttribute("aria-pressed") === "true", view, { timeout: 5000 });
         // Switching the view may let a check answer, so the narrowest words are written again.
         await put(narrowest);
-        for (let width = 320; width <= 1800; width += 2) {
+        // From below 320 px, since the bar holds so little that a label is short of room only there with English words.
+        for (let width = 280; width <= 1800; width += 2) {
           await page.setViewportSize({ width, height: 900 });
           await settled();
           // The buttons whose label shows and whose box is too narrow for the first three characters of the widest words.

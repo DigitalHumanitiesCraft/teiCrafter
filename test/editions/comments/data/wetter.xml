@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TEI xmlns="http://www.tei-c.org/ns/1.0" xmlns:xi="http://www.w3.org/2001/XInclude">
+  <teiHeader>
+    <fileDesc>
+      <titleStmt>
+        <title>Gartenbuch, Wetter</title>
+      </titleStmt>
+      <publicationStmt>
+        <p>Testdaten von teiCrafter, CC BY 4.0.</p>
+      </publicationStmt>
+      <sourceDesc>
+        <p>Erfunden.</p>
+      </sourceDesc>
+    </fileDesc>
+  </teiHeader>
+  <text>
+    <body>
+      <pb n="1"/>
+      <p>
+        <lb/><w xml:id="r1">Der</w>
+        <w xml:id="r2">Winter</w>
+        <w xml:id="r3">war</w>
+        <w xml:id="r4">lang</w>
+        <w xml:id="r5">und</w>
+        <anchor xml:id="start_r1"></anchor><w xml:id="r6">rau1]</w><pc join="left">,</pc>
+        <lb/><w xml:id="r7">im</w>
+        <w xml:id="r8">Mai</w>
+        <w xml:id="r9">kam</w>
+        <w xml:id="r10">noch</w>
+        <anchor xml:id="start_r2"></anchor><w xml:id="r11">Reif</w><anchor xml:id="end_r2"></anchor>
+        <w xml:id="r12">auf</w>
+        <w xml:id="r13">die</w>
+        <w xml:id="r14">Rüben</w><pc join="left">.</pc>
+      </p>
+    </body>
+  </text>
+  <xi:include href="wetter.app.xml"/>
+</TEI>

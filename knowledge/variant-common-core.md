@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/specification
 status: complete
 created: 2026-12-14
-updated: 2026-12-16
+updated: 2026-12-22
 language: en
 topics: ["[[Requirements Engineering]]", "[[TEI XML]]"]
 related: [project, specification, architecture, derivation, journal]
@@ -20,7 +20,7 @@ related: [project, specification, architecture, derivation, journal]
 
 # Decision: one editor core for editions
 
-This document records the decision of 2026-12-14 that the product of this repository is one editor core formed from the SZD editor, with its reasons, the alternatives, the strongest objection and what was given up. The goal, the breadth, the uses and the fixed decisions of the core stand in the [project](project.md), its requirements in the [specification](specification.md) and its adaptation contract in [derivation](derivation.md#setting-up-an-edition).
+This document records, as of its date, the decision of 2026-12-14 that the product of this repository is one editor core formed from the SZD editor, with its reasons, the alternatives, the strongest objection and what was given up. The goal, the breadth, the uses and the fixed decisions of the core stand in the [project](project.md), its requirements in the [specification](specification.md) and its adaptation contract in [derivation](derivation.md#setting-up-an-edition). "Present" and "today" mean December 2026 before the change, and "the application" is the one that left the current state with version 0.2.0.
 
 ## Why the product changed
 
@@ -66,7 +66,7 @@ Two alternatives follow from this objection. The first keeps `docs/` as the prod
 
 ## What is lost
 
-The following capabilities of the present application are not in the SZD editor. Each is either rebuilt in the core, left to an edition, or given up, and the choice is part of the decision.
+The following capabilities of the present application are not in the SZD editor. Each is either rebuilt in the core, left to an edition, or given up, and the choice is part of the decision. The core has since regained opening any TEI document through the default edition (TC-EDN-03) and Schematron rules in a stated subset (TC-VAL-02). A download path for other browsers exists, but the check in Firefox is still missing (TC-NFR-02).
 
 - Opening any TEI document without configuration and navigating it by its own structure, for example a dictionary, a play or a critical edition.
 - Starters for several genres, the metadata view of the whole header, and stand-off spans for discontinuous selections.

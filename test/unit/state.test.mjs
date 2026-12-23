@@ -206,6 +206,15 @@ test("TC-VAL-04 a text whose open spots were not checked is never ready, and the
   assert.equal(workingState({ ...unknown, open: 0 }).state, "ready");
 });
 
+test("TC-SAV-04 faults are no open places: new ones are counted by their own name and stand in the way, those that came with the file are named and leave the text ready", () => {
+  const clean = { wellFormed: true, valid: true, open: 0, status: "", changedSinceAcceptance: false };
+  assert.deepEqual(workingState({ ...clean, faults: 2 }), { state: "draft", label: "In Bearbeitung", detail: "2 ungelöste Fehler" });
+  assert.deepEqual(workingState({ ...clean, open: 1, faults: 1 }), { state: "draft", label: "In Bearbeitung", detail: "1 offene Stelle, 1 ungelöster Fehler" });
+  assert.deepEqual(workingState({ ...clean, known: 3 }), { state: "ready", label: workingState(clean).label, detail: "mit 3 bekannten Fehlern" });
+  assert.equal(workingState({ ...clean, known: 3, valid: false }).state, "draft", "a known fault replaces no check");
+  assert.equal(workingState({ ...clean, known: 3, faults: 1 }).state, "draft");
+});
+
 test("TC-VAL-04 a check that is running is named as running, states no count and is never ready, and differs from a check that ended without a result", () => {
   const known = { wellFormed: true, valid: true, open: 0, status: "", changedSinceAcceptance: false };
   assert.deepEqual(workingState({ ...known, wellFormed: "checking" }), { state: "checking", label: "In Bearbeitung", detail: "Wohlgeformtheit wird geprüft" });

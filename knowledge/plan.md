@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/plan
 status: active
 created: 2026-10-10
-updated: 2026-12-21
+updated: 2026-12-22
 language: en
 topics: ["[[Planning]]", "[[TEI XML]]", "[[Promptotyping]]"]
 related: [project, specification, architecture, testing, derivation, journal, INDEX]
@@ -24,15 +24,18 @@ This plan leads from the present state to version 1.0 of the editor core, whose 
 
 ## State
 
-Versions 0.2.0, 0.3.0 and 0.4.0 are built on main, and their delivered abilities and review status are recorded in [CHANGELOG.md](../CHANGELOG.md). `npm run check` passed on main after the version 0.4.0 packages landed on 2026-12-17. Version `0.5.0-dev` (Unreleased) on `main` adds declarative extensions for words, registers, folds, `goTo` and `front`/`back`, followed by the large-document incremental performance architecture (incremental `textview.js`, delta-synced `check-worker.js`, single-pass `readPointers`, logarithmic page tracking, bounded fold/apparatus/facsimile/word windows and memoized `Text.eq()` checks), unified libxml2 parse flags, and word-model, text-view and accessibility parity.
+Versions 0.2.0, 0.3.0 and 0.4.0 are built on main without a tag or a release. The state in work is `0.5.0-dev`. What each version adds and its review state stand in the [changelog](../CHANGELOG.md), the decisions behind it in the [journal](journal.md#entries), and the limits of the present code under [known deviations](specification.md#known-deviations).
 
-Since version 0.3.0 nothing is built into the core in advance. Work proceeds when an edition needs an ability, and the language corpus trial and the remaining steps to version 1.0 follow that rule. The [predecessor comparison](testing.md#predecessor-comparison) covers the scripted edits below. The [known deviations](specification.md#known-deviations) describe the limits of the checks.
+The modules for several persons on one document are built and not connected to the interface. An independent reading found faults in them that have to be corrected first ([journal](journal.md#open)).
+
+Since version 0.3.0 nothing is built into the core in advance. Work proceeds when an edition needs an ability, and the language corpus trial and the remaining steps to version 1.0 follow that rule.
 
 ## Next
 
-1. Publish versions 0.3.0, 0.4.0 and 0.5.0 once the operator chooses to set the Git tags and GitHub releases ([rules](../AGENTS.md#versions-issues-and-commits)).
-2. Verify `npm run browser` on Firefox alongside Chromium once a local Firefox Playwright binary is available (TC-NFR-02).
-3. Repeat the SZD comparison for each new core version and complete the language corpus trial and release candidate checks.
+1. Correct the faults of the modules for several persons, each with a test that fails before, then connect handing in to the interface and try the stores on a real server (TC-COL-01 to TC-COL-05). Before that the operator confirms that a draft may stand in the storage of the browser ([fixed decisions](project.md#fixed-decisions)).
+2. Close version 0.5.0 by the [rules](../AGENTS.md#versions-issues-and-commits). The operator sets the tags and releases, also for 0.2.0, 0.3.0 and 0.4.0.
+3. Verify `npm run browser` on Firefox alongside Chromium once a local Firefox Playwright binary is available (TC-NFR-02).
+4. Repeat the [SZD comparison](testing.md#predecessor-comparison) for each new core version and complete the language corpus trial and release candidate checks.
 
 ## Remaining for 1.0
 
@@ -47,7 +50,7 @@ The check `predecessor` runs a fixed list of scripted edits in this editor and i
 Two trial editions test the breadth of the core ([trial editions](derivation.md#trial-editions)). What a trial needs of the core enters it as a general ability, with small fixtures of its own.
 
 - The account book trial took place on 2026-12-16 and 2026-12-17, and what it showed stands in [derivation](derivation.md#account-book).
-- The language corpus trial needs proposals that set attributes (TC-PRO-01), reading direction (TC-EDT-09) and `front` and `back` (TC-EDT-10). Words joined by `@join` and empty word elements are already built with the word model (TC-EDT-18). An uninvolved agent sets up the ParlaMint session of the Israeli parliament from the guide and makes three edits fixed beforehand.
+- The language corpus trial needs proposals that set attributes (TC-PRO-01) and reading direction (TC-EDT-09). `front` and `back` (TC-EDT-10) and, with the word model, words joined by `@join` and empty word elements (TC-EDT-18) are built. An uninvolved agent sets up the ParlaMint session of the Israeli parliament from the guide and makes three edits fixed beforehand.
 
 Each observation of a trial ends as a correction of the guide, a slot, a correction of the core or a recorded rejection, and saving changes only the edits. The record of a trial shows that the file opens, that saving without an edit returns the same bytes, that given annotations yield their expected files, and which changes of the core it needed.
 
@@ -80,7 +83,7 @@ szd-teiCrafter reports its needs of the core here, and a later need arrives as a
 
 The set-up of two editions from the guide on 2026-12-17 raised these needs of the core without an operator decision. They wait until an edition needs them.
 
-- A slot that hides the facsimile pane for an edition without images, and one that names the view in which a document opens.
+- A slot that hides the facsimile pane for an edition without images. A person can hide the pane by hand.
 - Honouring `@join` and reaching empty elements in the text view outside the word model (TC-EDT-18).
 - Counting a page before the first `pb` in the document index and taking the title from an element the edition names.
 - A command that validates an encoding example with the parser the core ships, since the guide currently relies on lxml.

@@ -30,5 +30,7 @@ test("the prompt on the start page is the prompt of the guide and states the cor
   assert.ok(shown);
   const prompt = shown.replaceAll("\r\n", "\n").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&");
   assert.equal(prompt, /```text\r?\n([^]*?)\r?\n```/.exec(guide)?.[1].replaceAll("\r\n", "\n"));
-  assert.match(prompt, /Keep docs\/core unchanged and adapt only docs\/edition and knowledge\./);
+  assert.match(prompt, /build my edition in a separate repository following the guide\./);
+  assert.match(prompt, /Leave the clone and docs\/core unchanged\./);
+  assert.match(prompt, /ask before publishing anything\./);
 });

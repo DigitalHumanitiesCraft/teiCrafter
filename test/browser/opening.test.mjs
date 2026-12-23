@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { caretAfter, LETTER, LETTER_MANIFEST, launch, openEditor, openLetter, sameWrites, save, saveState, startServer, status } from "./harness.mjs";
+import { caretAfter, launch, LETTER, LETTER_MANIFEST, openEditor, openLetter, press, sameWrites, save, saveState, startServer, status } from "./harness.mjs";
 
 /** @type {Awaited<ReturnType<typeof startServer>>} */
 let server;
@@ -143,7 +143,8 @@ test("TC-FID-04 enclosing text by hand: a typed „</“ at the end of the line 
 });
 
 test("TC-FID-04 an end tag typed key by key after a completed „</“ stands as typed: around existing text, after deleting a completed end tag and after a mistyped one", async () => {
-  const app = await openLetter(browser, server.origin);
+  // Wide enough that no line wraps, since Home and End stop at the row the caret stands in.
+  const app = await openLetter(browser, server.origin, { device: { viewport: { width: 1700, height: 800 } } });
   try {
     const { page } = app;
     await caretAfter(page, "Liebe Frau Meingast!");
@@ -253,6 +254,8 @@ test("TC-FID-04 Enter while the list of suggestions is open breaks the line and 
     await app.page.waitForSelector(".cm-tooltip-autocomplete", { state: "detached", timeout: 3000 }).catch(() => {});
     await app.page.keyboard.type("N");
     await app.page.waitForSelector(".cm-tooltip-autocomplete", { timeout: 3000 });
+    // CodeMirror takes no choice within its interactionDelay after the list opens, so that nobody chooses by accident.
+    await app.page.waitForTimeout(300);
     await app.page.keyboard.press("ArrowDown");
     await app.page.keyboard.press("Enter");
     assert.equal(await app.text(), typed(ORIGINAL, "<persName"));
@@ -427,7 +430,7 @@ test("TC-FID-03 TC-FID-05 a dropped UTF-32 file with a byte order mark is refuse
 test("TC-FID-05 a file dropped while a dialog is open is refused, so the dialog never writes into a document that replaced its own", async () => {
   const app = await openLetter(browser, server.origin);
   try {
-    await app.page.click("#actions-button");
+    await press(app.page, "#actions-button");
     await app.page.waitForSelector("#actions-dialog[open]");
     await dropFiles(app.page, "#actions-dialog", [{ name: OTHER_NAME, bytes: OTHER }]);
     await says(app.page, /Nicht geöffnet/);

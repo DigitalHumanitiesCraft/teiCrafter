@@ -18,6 +18,10 @@
       "enum": ["en", "de"],
       "description": "The language of the interface, en for English or de for German, which the dates and numbers the editor shows follow as well. Absent, English."
     },
+    "readingVersion": {
+      "enum": ["small", "touch"],
+      "description": "The touch screens on which a document is read and not edited: small, those of the size of a phone, or touch, every device whose main pointer is a finger, where a large screen shows the text and the page beside each other. Absent, small."
+    },
     "labels": {
       "type": "object",
       "x-labels": true,
@@ -59,8 +63,12 @@
     "facsimileZones": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Draws the zones of the surface of the page shown over its image, from @points or from @ulx, @uly, @lrx and @lry in the coordinates of the surface's own @ulx, @uly, @lrx and @lry, or of the pixels of the image where the surface states none, and only for page images the document names in its facsimile. The zones of the lines the selection covers are marked: for the line of its start the zone the innermost element around it points to, otherwise the zone the last line break before it points to, and the zones every element inside the selection points to. A zone chosen in the image puts the caret after the element of the page that points to it, and where several do, the status line says so and the caret stays. Only the surface of the page shown is read. Absent, no zone is drawn.",
+      "description": "Draws the zones of the surface of the page shown over its image, from @points or from @ulx, @uly, @lrx and @lry in the coordinates of the surface's own @ulx, @uly, @lrx and @lry, or of the pixels of the image where the surface states none, and only for page images the document names in its facsimile. The zones of the lines the selection covers are marked: for the line of its start the zone the innermost element around it points to, otherwise the zone the last line break before it points to, and the zones every element inside the selection points to. The marked zones are brought into the visible part of the image when the selection reaches another line. A button switches the zones. A zone chosen in the image puts the caret after the element of the page that points to it, and where several do, the status line says so and the caret stays. Only the surface of the page shown is read. Absent, no zone is drawn.",
       "properties": {
+        "placeOnly": {
+          "type": "boolean",
+          "description": "Whether the image first shows only the zones marked for the place in the text and a region that was chosen, and every other one under the pointer. A button in the menu of the image switches between this and all zones, in every edition. Absent, all zones show first."
+        },
         "lineBreak": {
           "type": "string",
           "minLength": 1,
@@ -74,7 +82,37 @@
         "type": {
           "type": "array",
           "items": { "type": "string", "minLength": 1 },
-          "description": "The values of zone/@type whose zones are drawn and marked, such as Line. Absent, every zone."
+          "description": "The values of zone/@type of the zones of lines, which are marked and lead to the text, such as Line. Absent, every zone that no entry of kinds names."
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The name of the zones of lines in the menu that chooses the zones shown, offered where kinds names further ones. Absent, the core's word for lines."
+        },
+        "kinds": {
+          "type": "array",
+          "minItems": 1,
+          "description": "Further kinds of zones, drawn below the zones of lines to be looked at. A click on one does nothing. A zone belongs to the first kind it fits, and one of a type in the property type stays a zone of a line. Such a zone needs no xml:id. Absent, only the zones of lines are drawn.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["type", "label", "style"],
+            "properties": {
+              "type": { "type": "string", "minLength": 1, "description": "The value of zone/@type, such as TextRegion." },
+              "subtype": {
+                "type": "array",
+                "minItems": 1,
+                "items": { "type": "string", "minLength": 1 },
+                "description": "The values of zone/@subtype that belong to this kind. Absent, every zone of the type."
+              },
+              "label": { "type": "string", "minLength": 1, "description": "The name of the kind in the menu." },
+              "style": {
+                "type": "string",
+                "enum": ["dashed", "dotted", "dash-dot", "long-dash"],
+                "description": "The outline of the kind, a pattern of dashes with a colour of its own. Kinds of one style look alike. The zones of lines have a solid outline."
+              }
+            }
+          }
         }
       }
     },
@@ -98,14 +136,24 @@
     },
     "apparatus": {
       "type": "object",
-      "description": "A stand-off apparatus of entries, such as comments or notes, each of which points with two attributes to a pair of anchors in the text: standOff/listApp/app with @from and @to, or a noteGrp of note with @target and @targetEnd. The editor shows for the caret or a selection every entry whose range covers it, creates an entry over a selection with two new anchors in one undo step, also when the entries stand in a companion, edits a text of an entry by its difference and deletes an entry with the anchors no other pointer names. Ranges may nest and cross. With word, anchorForm and indent an edition writes a new entry as an editor of its own did. A pointer that names no anchor, a type outside the list and a @sameAs that names no entry are findings, and the editor changes none of them. Element names are written as in the files, without a namespace. Absent, the editor offers no apparatus.",
+      "description": "A stand-off apparatus of entries, such as comments or notes, each of which points with two attributes to a pair of anchors in the text: standOff/listApp/app with @from and @to, or a noteGrp of note with @target and @targetEnd. A field in the right column lists the entries in the order of the text, searches them, shows every entry whose range covers the caret or the selection, creates an entry over a selection with two new anchors in one undo step, also when the entries stand in a companion, edits an entry by its differences and deletes an entry with the anchors no other pointer names. Ranges may nest and cross. An entry begun can stay an open note, which stands in no document but in a work file beside it (name.work.json) and needs the slot folder and words with an xml:id. With word, anchorForm and indent an edition writes a new entry as an editor of its own did. A pointer that names no anchor, a type outside the list and a @sameAs that names no entry are findings, and the editor changes none of them. An anchor whose xml:id has the form of ids.start or ids.end and that no entry and no other pointer of the files names is a notice at its place, as a save leaves it that stopped after the file of the entries. The notice does not stand against acceptance. An edition that wants it to asserts it in the automatic phase of projectRules, which reads the companions in place. Element names are written as in the files, without a namespace. Absent, the editor offers no apparatus.",
       "additionalProperties": false,
       "required": ["label", "container", "entry", "from", "to", "anchor", "ids", "texts"],
       "properties": {
         "label": {
           "type": "string",
           "minLength": 1,
-          "description": "The name of the apparatus on its button, in its dialog and in its findings, such as \"Kommentare\"."
+          "description": "The name of the apparatus on its button, on its tab in the right column and in its findings, such as \"Kommentare\"."
+        },
+        "writer": {
+          "type": "object",
+          "description": "Who writes an entry, asked in the form of the comment field. The browser remembers the answer and proposes it for the next entry, and an open note carries it. Absent, the form asks under a label of its own and nothing is added to the texts.",
+          "additionalProperties": false,
+          "required": ["label"],
+          "properties": {
+            "label": { "type": "string", "minLength": 1, "description": "The label of the input, such as \"Kürzel\"." },
+            "append": { "type": "string", "pattern": "\\{writer\\}", "description": "What a new entry gets at the end of each of its texts, with {writer} for the answer, such as \" ({writer})\". A text that ends that way already stays as it is. The list reads the person of an entry from the same place." }
+          }
         },
         "in": {
           "type": "string",
@@ -135,7 +183,7 @@
         "sameAs": {
           "type": "string",
           "pattern": "^[A-Za-z_][A-Za-z0-9._:-]*$",
-          "description": "The attribute by which an entry names another entry whose texts it shares, such as \"sameAs\". Such an entry shows the texts of the other, neither is edited from the dialog, and the named entry is not deleted."
+          "description": "The attribute by which an entry names another entry whose texts it shares, such as \"sameAs\". Such an entry shows the texts of the other, neither is edited from the field, and the named entry is not deleted."
         },
         "anchor": {
           "type": "string",
@@ -150,6 +198,11 @@
           "type": "string",
           "pattern": "^[A-Za-z_][A-Za-z0-9._:-]*$",
           "description": "The element of a word, such as \"w\". Named, a new entry covers every word the selection touches, or the word of the caret, whole, with its anchors outside the word elements, and a selection that touches no word is refused. Absent, the anchors stand at the ends of the selection."
+        },
+        "outside": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9._:-]*$" },
+          "description": "Elements in which no new anchor stands, such as [\"surplus\", \"sic\"]. An anchor whose place lies inside one goes before its start tag or behind its end tag, so that both anchors stand on one level and the range takes the element whole. Absent, the anchors stand where the selection or the words end."
         },
         "indent": {
           "type": "string",
@@ -188,7 +241,7 @@
             "values": {
               "type": "array",
               "minItems": 1,
-              "description": "The types of the edition, each with the label the dialog shows.",
+              "description": "The types of the edition, each with the label the field shows.",
               "items": {
                 "type": "object",
                 "additionalProperties": false,
@@ -214,7 +267,7 @@
         "texts": {
           "type": "array",
           "minItems": 1,
-          "description": "The texts of an entry the dialog shows and edits, each a child element told apart by an attribute value, such as { \"label\": \"Deutsch\", \"element\": \"note\", \"attribute\": \"xml:lang\", \"value\": \"de\", \"required\": true }, or the content of the entry itself where element is absent, which then is the only text.",
+          "description": "The texts of an entry the comment field shows and edits, each a child element told apart by an attribute value, such as { \"label\": \"Deutsch\", \"element\": \"note\", \"attribute\": \"xml:lang\", \"value\": \"de\", \"required\": true }, or the content of the entry itself where element is absent, which then is the only text.",
           "items": {
             "type": "object",
             "additionalProperties": false,
@@ -242,10 +295,92 @@
               "always": {
                 "type": "boolean",
                 "description": "Whether a new entry writes the element of this text also when it stays empty. Absent, an empty text that is not required is left out."
+              },
+              "wanted": {
+                "type": "boolean",
+                "description": "Whether an entry in which this text is empty counts among the open places. F8 and the button of the open places go to it and open the text for writing, also where the entry has no element for it yet. The entry can be saved without the text. Absent, an empty text is no open place."
               }
             }
           }
         }
+      }
+    },
+    "attached": {
+      "type": "object",
+      "description": "An attached document: a second TEI file with one entry for each region of a page image, holding descriptions and the passage of the text the region belongs to. It stays open while documents change, shares the undo history of the open document and is written only when it changed. A sheet beside the image lists the regions of the page, shows and edits the entry of the chosen one and marks its passage in the text; with the caret in a passage it names the regions that belong to it. The file is read from the top of the opened folder or from beside a document of the site, and is otherwise opened by hand. Regions come from the slot facsimileZones. What stands in an entry beside these keys is kept. The reading version leaves the sheet out. Absent, no region of an image can be chosen.",
+      "additionalProperties": false,
+      "required": ["label", "file", "entry", "zone", "word", "kinds"],
+      "properties": {
+        "label": { "type": "string", "minLength": 1, "description": "The name of the sheet on its button and above it, such as \"Images\"." },
+        "file": { "type": "string", "pattern": "^(?!\\.)[^/\\\\:?#%]+\\.xml$", "description": "The file name of the attached document, such as \"drawings.xml\"." },
+        "entry": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9._:-]*$", "description": "The element of an entry, a child of a list of its kind, such as \"item\"." },
+        "zone": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9._:-]*$", "description": "The attribute of an entry that points to its region by a fragment, such as \"corresp\". Regions are matched by identifier alone, so one identifier has to mean the same region in every document." },
+        "sameAs": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9._:-]*$", "description": "The attribute by which an entry of a repeated figure names the entry whose texts and passage it shares, such as \"sameAs\". Such an entry shows those and leads to the other, where they are edited." },
+        "kinds": {
+          "type": "array",
+          "minItems": 1,
+          "description": "The kinds of entries, each in a list of its own.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "label", "list", "zones", "id", "template", "fields", "passage"],
+            "properties": {
+              "name": { "type": "string", "minLength": 1, "description": "The name of one of them, such as \"Drawing\"." },
+              "label": { "type": "string", "minLength": 1, "description": "The name of all of them, such as \"Drawings\"." },
+              "list": { "$ref": "#/$defs/match", "description": "The element that holds the entries of this kind, the first that fits." },
+              "zones": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["type"],
+                "description": "The @type and @subtype of the zones these entries describe, which an entry of facsimileZones.kinds names as well.",
+                "properties": { "type": { "type": "string", "minLength": 1 }, "subtype": { "type": "string", "minLength": 1 } }
+              },
+              "id": { "type": "string", "minLength": 1, "description": "The xml:id of a new entry with the place {number}, which takes the highest number in the file and one more, such as \"drawing_{number}\"." },
+              "digits": { "type": "integer", "minimum": 1, "maximum": 9, "description": "The least digits of that number. Absent, 1." },
+              "template": { "type": "array", "minItems": 1, "items": { "type": "string" }, "description": "The lines of a new entry in the form of the existing ones, indented from the entry on, with the places {id}, {zone} and {page} for the label of its page. It also says which fields an entry of this kind offers, and where an element goes that an older entry lacks." },
+              "fields": {
+                "type": "array",
+                "minItems": 1,
+                "description": "The texts and values of an entry of this kind, in the order of the sheet. The first one names the entry in lists.",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["label", "element"],
+                  "properties": {
+                    "label": { "type": "string", "minLength": 1 },
+                    "element": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9._:-]*$" },
+                    "attributes": { "type": "object", "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9._:-]*$" }, "additionalProperties": { "type": ["string", "null"] }, "description": "The attribute values the element has; null asks for an element without the attribute." },
+                    "within": { "$ref": "#/$defs/match", "description": "The child of the entry that holds the element. Absent, the element is a child of the entry." },
+                    "attribute": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9._:-]*$", "description": "The attribute that holds the value. Absent, the text of the element." },
+                    "many": { "type": "boolean", "description": "Whether the field holds any number of its values, each in an element of its own. Absent, false." },
+                    "long": { "type": "boolean", "description": "Whether the field takes a text of several lines. Absent, false." },
+                    "values": {
+                      "type": "array",
+                      "minItems": 1,
+                      "description": "The values offered. Another value of the file stays and is shown as it is. Absent, any text.",
+                      "items": { "type": "object", "additionalProperties": false, "required": ["value", "label"], "properties": { "value": { "type": "string", "minLength": 1 }, "label": { "type": "string", "minLength": 1 } } }
+                    }
+                  }
+                }
+              },
+              "passage": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["element", "attribute", "form"],
+                "description": "Where an entry names its passage by the xml:id of the first and the last word.",
+                "properties": {
+                  "element": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9._:-]*$" },
+                  "attributes": { "type": "object", "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9._:-]*$" }, "additionalProperties": { "type": ["string", "null"] }, "description": "The attribute values the element has; null asks for an element without the attribute." },
+                  "attribute": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9._:-]*$" },
+                  "form": { "type": "string", "minLength": 1, "description": "The value with the places {first} and {last}, such as \"#range({first},{last})\". Both empty, it names no passage yet." },
+                  "optional": { "type": "boolean", "description": "Whether an entry without a passage is usual. Absent, false: it is open work and named as such." },
+                  "none": { "type": "string", "minLength": 1, "description": "The text of the element that says that the region was examined and belongs to no passage. Absent, the sheet does not offer to say so." }
+                }
+              }
+            }
+          }
+        },
+        "word": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9._:-]*$", "description": "The element of a word of the text, such as \"w\"." }
       }
     },
     "documentDate": {
@@ -344,9 +479,22 @@
     "folder": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Offers in the document list to open a folder, such as a clone of a repository whose documents the site does not serve. Its documents stand in the list before those of the index, each with the working state and the open spots read from its file, and a document opens from there with its companions beside it and, where the browser offers File System Access, saves in place. Absent, the list offers no folder.",
+      "description": "Offers in the document list to open a folder, such as a clone of a repository whose documents the site does not serve. Its documents stand in the list before those of the index, each with the working state and the open spots read from its file, and a document opens from there with its companions beside it and, where the browser offers File System Access, saves in place. The right column then searches all its documents, and the register panel shows and changes the links to an entry in all of them. Absent, the list offers no folder.",
       "properties": {
+        "open": { "x-function": "(work: FolderWork) => Promise<FileSystemDirectoryHandle>", "description": "Gives the folder when the editor starts, for a program around the editor that knows where the documents lie. The list then offers no other folder. The result may be any object that answers as a directory handle, with values(), getDirectoryHandle(), getFileHandle() and resolve(), and its files are written in place in every browser. `work` opens a document of the folder by its path and holds what only the interface knows of unfinished work, so the program can keep a draft (js/folderwork.js). Absent, the person chooses the folder." },
         "index": { "type": "string", "minLength": 1, "pattern": "^(?!/)(?!.*(^|/)\\.\\.?(/|$)).+\\.json$", "description": "The path of a document index in the folder, such as data/index.json, in the form of the served one, which gives collections, order and titles; its paths are read from the folder as those of the served index are read from the site, so the folder to open is the one the site serves. Absent, or where the folder lacks it, every XML file at the top of the folder that is no companion is a document." }
+      }
+    },
+    "pageNavigation": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Adds a field to the bar above the page image that goes to a page in image and text by its label, the @n of its page break or the label of the image, with or without the words of textView.placeLabels.page around it. Where textView.columnBreak names the element of a column break and the page shown has several columns, a button for each puts the caret at the first text of the column. The page shown and the column of the caret stand in the hash of the address, as in #page=5v&column=b, while ?doc= names the open document, and opening that address goes there. A hash of another form is left as it is. Absent, there is no field and no column button, and the address keeps no place.",
+      "properties": {
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "description": "What a page is called in the name of the field, such as Folio. Absent, the core's word for a page."
+        }
       }
     },
     "goTo": {
@@ -360,6 +508,45 @@
         "label": { "type": "string", "minLength": 1, "description": "What a passage is called, the placeholder of the field and the word of its messages, such as Vers." },
         "identifier": { "x-function": "(typed: string) => string | null", "description": "Turns a typed reference into the value of the attribute, such as a citation of a verse into its xml:id; null or an empty string looks up the typed text as it is. Absent, the typed text is looked up." },
         "includeUnidentified": { "type": "boolean", "description": "Whether elements of the passage element that lack the identifying attribute are offered as well, by their source line number, so they can be jumped to. Absent or false, only elements carrying the attribute are offered." }
+      }
+    },
+    "numbering": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "within", "levels"],
+      "description": "Sets, moves and removes the beginnings of counted passages, such as the chapters and verses of a book: a view in rows of one passage each, in which a word is chosen as the first of the next passage and the passage is written around the text with its number in its identifier. Only the tags of the passages, of the paragraphs an outer passage divides and the lines these tags stand on change. Absent, there is no such view.",
+      "properties": {
+        "label": { "type": "string", "minLength": 1, "description": "The name of the view on its button, such as Verse." },
+        "within": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["element"],
+          "description": "The part of the document whose passages are counted; a document may hold several. With attribute and values only the elements whose attribute has one of the values.",
+          "properties": { "element": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9._:-]*$" }, "attribute": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9._:-]*$" }, "values": { "type": "array", "minItems": 1, "items": { "type": "string" } } }
+        },
+        "levels": {
+          "type": "array",
+          "minItems": 1,
+          "description": "The levels that are counted, the outer one first, at most two, such as chapter and verse.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["element", "label"],
+            "properties": {
+              "element": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9._:-]*$", "description": "The element of a passage of this level, such as l." },
+              "label": { "type": "string", "minLength": 1, "description": "What a passage of this level is called, such as Vers." },
+              "attributes": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Attributes with a fixed value that a new passage gets and by which an existing one is recognised, such as type=\"chapter\"." },
+              "holds": { "type": "string", "enum": ["words", "paragraphs"], "description": "Whether the element stands inside a paragraph around words or holds whole paragraphs. Absent, the innermost level holds words and the outer one paragraphs." }
+            }
+          }
+        },
+        "attribute": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9._:-]*$", "description": "The attribute that holds the number. Absent, xml:id, whose values stay unique in the document and are not changed where something points to them." },
+        "form": { "type": "string", "minLength": 1, "description": "The form of the attribute, with {n} for the number and {parent} for the value on the passage or part around it. Absent, {parent}.{n}, such as Gen.1.4." },
+        "paragraphs": { "type": "array", "items": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9._:-]*$" }, "description": "The elements the beginning of an outer passage may divide; the second half repeats the start tag without its xml:id. Absent, p." },
+        "leads": { "type": "array", "items": { "$ref": "#/$defs/sign" }, "description": "The elements directly before the first word that belong to the passage beginning with it, such as the line break or the start anchor of a comment. Absent, the line break of the text view." },
+        "between": { "type": "array", "items": { "$ref": "#/$defs/sign" }, "description": "The elements that stay between two passages where one begins right behind them, such as a page break with its running head. Nothing begins inside them. The first passage of an outer one takes them in. Absent, the page and column break of the text view." },
+        "counts": { "type": "object", "additionalProperties": { "type": ["integer", "array"], "minimum": 1, "items": { "type": "integer", "minimum": 0 } }, "description": "How many passages are expected, by the value of the attribute that identifies the counted part: with two levels a list with one number for each outer passage, with one level a number. After the last one the next outer passage is expected, and missing passages are named. Absent, the number goes up by one." },
+        "likelyAfter": { "type": "string", "description": "The characters behind which a passage often begins. On request the view marks the words behind them; it sets none by itself. Absent, the view offers no such marks." }
       }
     },
     "review": {
@@ -378,6 +565,7 @@
       "additionalProperties": false,
       "description": "How the text view draws the document. Each absent property keeps the value of the core.",
       "properties": {
+        "first": { "enum": ["xml", "text"], "description": "The view a document opens in for a person who has not chosen one yet; from then on the browser keeps the choice. A document that is not well-formed opens as XML. Absent, xml." },
         "root": { "type": "string", "minLength": 1 },
         "lineBreak": { "type": "string", "minLength": 1 },
         "pageBreak": { "type": "string", "minLength": 1 },
@@ -385,7 +573,7 @@
         "lineNumbers": {
           "type": "object",
           "additionalProperties": false,
-          "description": "Numbers the lines of the lines layout in the margin, one per line break element. The numbers are no text of the document: they are not copied, quoted or compared when an edit is checked. The flowing layout draws none. Absent, no line carries a number.",
+          "description": "Numbers the lines of the lines layout in the margin, one per line break element. The numbers are no text of the document: they are not copied, quoted or compared when an edit is checked. The flowing layout draws none. With them a finding inside the shown text is named by its page, column and line as the text view labels them, with the line of the file after its message, and a finding outside the shown text or in a companion keeps its line of the file. Absent, no line carries a number and every finding is named by its line of the file.",
           "properties": {
             "restartAt": {
               "type": "array",
@@ -425,8 +613,17 @@
         },
         "marks": {
           "type": "object",
-          "additionalProperties": { "type": "string" },
-          "description": "Elements drawn as marks, with the name a mark without registry entry shows. Absent, every element that is no block, line break or page break is a mark, named by its element name."
+          "additionalProperties": {
+            "type": ["string", "object"],
+            "additionalProperties": false,
+            "required": ["label", "attribute"],
+            "properties": {
+              "label": { "type": "string", "minLength": 1, "description": "The name a mark without registry entry shows." },
+              "attribute": { "type": "string", "minLength": 1, "description": "The attribute that decides whether the element is drawn, such as rend. Its value stands on the drawn mark as data-value, for the stylesheet of the edition." },
+              "except": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 }, "description": "The values of the attribute whose elements are drawn as text and not as marks. An element that has several values, separated by white space, stays undrawn only where every one of them is named here, and one without the attribute is drawn. Absent, every element is drawn." }
+            }
+          },
+          "description": "Elements drawn as marks, with the name a mark without registry entry shows, or with an object where the stylesheet of the edition tells the values of an attribute apart, or where only some of them make the element a mark. Absent, every element that is no block, line break or page break is a mark, named by its element name."
         },
         "delimiters": {
           "type": "array",
@@ -474,14 +671,122 @@
         "element": { "type": "string", "minLength": 1, "description": "The word element, such as w. A word element inside another is a part of the word around it." },
         "punctuation": { "type": "string", "minLength": 1, "description": "The punctuation element outside words, such as pc." },
         "readings": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "The attributes of a word that hold its reading and are kept in step with its text where they equalled it before an edit, such as orig in a project schema or lemma." },
-        "splitReset": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Attributes of a word that a split resets to each part's own text even when their value differed from the word before splitting, and that a join combines like readings." },
+        "splitReset": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Attributes of a word that a split resets to each part's own text even when their value differed from the word before splitting, and that a join combines like readings. The status area names a differing value that is given up. An attribute whose values are to be kept stands in splitKeep." },
+        "splitKeep": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Attributes of a word that a split leaves whole on the first part where their value differed from the text of the word, while the second part gets its own text as the value; one that equalled the text follows the text of each part. A join leaves the value of the first word alone where it differs from the text of that word and the second word has only its own text as value, and puts the two values together otherwise. The status area says after every join what the attribute holds. An attribute stands in splitKeep or in splitReset, not in both." },
         "firstChild": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Elements of which only the first child counts for the reading, such as choice, whose abbreviation counts and whose expansion does not." },
-        "keep": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Elements a deleted word may not take with it, such as the line break, a comment anchor or a milestone. Absent, the line-break element of the text view." },
+        "keep": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Elements a word never loses in the text view, empty or with content, such as the line break, a comment anchor, a milestone or a note inside the word. A word that holds one is not deleted, cut or written over, letters selected across one stay, a split does not cut one or leave it without a letter beside it, and one with content is not emptied. Backspace and Delete beside a line break inside a word still remove the line break. Absent, the line-break element of the text view, which protects letters selected across a line break inside a word." },
         "join": { "type": "boolean", "description": "Whether the text view draws no space between two elements where the first has join right, both or overlap, or the second join left, both or overlap." },
         "newId": { "x-function": "(context: { id: string, lineBreak: Record<string, string> | null, ids: string[], text: string, reserved: Record<string, number | number[]> | null }) => string | null | false", "description": "The xml:id of the second part of a divided word that has one, from the identifier of the word, the attributes of the line break before the new part, every xml:id of the document as the scanner reads it, the whole text and the indices other files reserve (reserved), null where none were read. Absent, or returning null, the second part receives no identifier; returning false refuses the split, for an identifier the function cannot prove free." },
+        "newBreakId": { "x-function": "(context: { id: string, lineBreak: Record<string, string> | null, ids: string[], text: string, reserved: Record<string, number | number[]> | null }) => string | null | false", "description": "The xml:id of a line break that Enter or pasted lines write in the text view, from the same values as newId, where lineBreak holds the attributes of the line break before the new one, also of one the same edit wrote, and id is empty. Absent, or returning null, the line break receives no identifier; returning false writes nothing, for an identifier the function cannot prove free." },
         "breakInside": { "type": ["boolean", "object"], "additionalProperties": false, "required": ["attribute", "value"], "description": "Whether Enter writes a line break inside a word: true writes the bare line-break element, an object with attribute and value marks it such as break=\"no\", and false or absent refuses Enter inside a word.", "properties": { "attribute": { "type": "string", "minLength": 1 }, "value": { "type": "string" } } },
-        "field": { "type": "object", "additionalProperties": false, "required": ["attribute", "label"], "description": "A field in the toolbar of the text pane that shows and edits one attribute of the active word (Enter applies, Escape reverts, clearing removes the attribute). Absent, no field is shown.", "properties": { "attribute": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9._:-]*$", "description": "The attribute edited on the word element, such as lemma or norm." }, "label": { "type": "string", "minLength": 1, "description": "The label and placeholder of the field." } } },
-        "reserved": { "type": "object", "additionalProperties": false, "required": ["file", "path"], "description": "A JSON file beside the document that reserves indices other files of the project use, and the path of keys to an object of names to whole numbers or lists of them, which newId receives as reserved; what a number or a list means, such as the next free index or the indices in use, is the function's to decide. A document of the site fetches it from its folder, a document of an opened folder reads it beside it there, and a document opened or dropped from the computer reads it when it is chosen with it. A file that is missing, larger than 4 MiB, not JSON or of another shape gives null, with the reason a refused split names. Absent, newId always receives null.", "properties": { "file": { "type": "string", "pattern": "^[^/\\\\?#%:]+\\.json$", "description": "The bare file name, such as books.json." }, "path": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "The keys from the top of the file to the object, such as [\"tokens\"]." } } }
+        "field": { "type": "object", "additionalProperties": false, "required": ["attribute", "label"], "description": "A line below the text about the word at the caret: the word as written, one attribute of it with the way to change it (the button of the line or F2; Enter applies, Escape reverts, clearing removes the attribute), the mark around the caret and, with the slot apparatus, the entry over it. Absent, there is no such line.", "properties": { "attribute": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9._:-]*$", "description": "The attribute edited on the word element, such as lemma or norm." }, "label": { "type": "string", "minLength": 1, "description": "What the attribute is called, such as Lemma." } } },
+        "normalised": { "type": "object", "additionalProperties": false, "required": ["attribute"], "description": "The attribute that holds the normalised reading of a word, which follows the second child of the elements in firstChild, such as an expansion or a correction. When a pair of readings is set, changed or removed, or its second reading is typed, the attribute takes the new reading where it held the one before, compared once without and once with the text of punctuation inside the word. A value that differed, an empty one or an absent attribute stays, and the status area then says what the word reads. The attribute stands in normalised or in readings, not in both. Absent, a second reading changes no attribute.", "properties": { "attribute": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9._:-]*$" },
+          "letters": { "type": "object", "additionalProperties": { "type": "string" }, "propertyNames": { "pattern": "^\\P{M}\\p{M}*$" }, "description": "What a letter with its marks becomes in the normalised spelling, by the letter, such as ſ to s. A plain letter the table does not name stays. A letter with marks that is to stay names itself, and one that is to be left out has an empty text. Where words.field edits the same attribute, a word that was changed or written since the document was opened also gets a proposed value from this table in the line about the word, written only when the person takes it over. A word with a sign that is neither a plain letter nor named here, or with one of the elements of firstChild, receives no proposal. Absent, the text stands as it is and nothing is proposed." },
+          "searchLetters": { "type": "object", "additionalProperties": { "type": "string" }, "propertyNames": { "pattern": "^\\P{M}\\p{M}*$" }, "description": "The plain form of a letter with its marks in the search over the documents of a folder, where it is another one than letters gives. A word is then found by this form as well as by its letters as written. Marks and capitals never count in the search, so ŏ is found as o unless letters names another form. No proposal and no reading is written from it. Absent, the search takes the forms of letters." },
+          "except": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Elements inside a word that leave its value to the person, such as a note whose text is no part of the reading, so that no value is proposed." }
+        } },
+        "reserved": { "type": "object", "additionalProperties": false, "required": ["file", "path"], "description": "A JSON file beside the document that reserves indices other files of the project use, and the path of keys to an object of names to whole numbers or lists of them, which newId and newBreakId receive as reserved; what a number or a list means, such as the next free index or the indices in use, is the function's to decide. A document of the site fetches it from its folder, a document of an opened folder reads it beside it there, and a document opened or dropped from the computer reads it when it is chosen with it. A file that is missing, larger than 4 MiB, not JSON or of another shape gives null, with the reason, which a refused split names and also a split that receives an identifier without the indices. Absent, newId always receives null.", "properties": { "file": { "type": "string", "pattern": "^[^/\\\\?#%:]+\\.json$", "description": "The bare file name, such as books.json." }, "path": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "The keys from the top of the file to the object, such as [\"tokens\"]." } } }
+      }
+    },
+    "writtenForm": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "How the elements stand in the file that an action, the dialog of an element or an accepted proposal writes. Nothing that already stands in the file is rewritten. Absent, the tags stand in the line and the attributes in the order of the registry.",
+      "properties": {
+        "attributeOrder": { "type": "string", "enum": ["given", "alphabetical"], "description": "The order of the attributes of a new element: given, the fixed values first and then the order of the registry, or alphabetical by their qualified names. Under alphabetical an attribute added to a tag that stands in the file goes before the first one whose name follows it, and the others keep their places. Absent, given." },
+        "block": { "type": "boolean", "description": "Whether the start tag and the end tag of a new element take lines of their own, with the indentation of the first line they enclose, where it stands around whole words or punctuation marks of the slot words that fill lines of their own. The enclosed lines are not indented further, so only the tags are the difference. Removing the mark removes these lines again. Needs the slot words. Absent, false." }
+      }
+    },
+    "insertions": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Signs and texts a person enters that no key has or that stand in the file in an element of their own, as a punctuation mark or one the editors supply. The text view offers them at the caret in a palette, with a key and a button. A sign with a form is written in the elements of the form wherever it is typed, pasted or chosen, and never as a letter of a word. Absent, there is no palette, and every typed sign goes into the text as it is.",
+      "properties": {
+        "groups": {
+          "type": "array",
+          "description": "The signs of the palette in groups, in this order. Those used last stand before them.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["label", "signs"],
+            "properties": {
+              "label": { "type": "string", "minLength": 1, "description": "The heading of the group." },
+              "form": { "type": "string", "minLength": 1, "description": "The form of every sign of the group that names none itself. Absent, a sign is typed as a plain character, in the XML view as well." },
+              "signs": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["sign", "label"],
+                  "properties": {
+                    "sign": { "type": "string", "minLength": 1, "description": "The characters it writes." },
+                    "label": { "type": "string", "minLength": 1, "description": "Its name, shown beside it." },
+                    "form": { "type": "string", "minLength": 1, "description": "The form it is written in, a key of forms. The same sign may stand in the slot with several forms." },
+                    "typed": { "type": "boolean", "description": "Whether typing the sign on the keyboard writes it in this form at once. A sign that fits the place in several forms, or in none that is typed, opens the palette with its forms for a choice. The status area names the form each time." }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "forms": {
+          "type": "object",
+          "description": "How a text stands in the file, by a name the signs refer to.",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["label", "place", "elements"],
+            "properties": {
+              "label": { "type": "string", "minLength": 1, "description": "What the text is in this form, as the status area says it after writing." },
+              "place": { "type": "string", "enum": ["beside", "inside"], "description": "beside puts it before or after a word, outside the marks that begin or end there, and inside at the caret in a word of the slot words." },
+              "elements": {
+                "type": "array",
+                "minItems": 1,
+                "description": "The elements around the text, the outermost first. A form with the word element takes several words, each in one of its own.",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["element"],
+                  "properties": {
+                    "element": { "type": "string", "minLength": 1 },
+                    "attributes": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Attributes with their values. {text} stands for the text and {normalised} for the text as the table words.normalised.letters spells it, or unchanged without one." },
+                    "id": { "type": "boolean", "description": "Whether the element gets an identifier from words.newId." },
+                    "ask": {
+                      "type": "array",
+                      "description": "Attributes whose value the person chooses in the palette or leaves open.",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["name", "label", "values"],
+                        "properties": {
+                          "name": { "type": "string", "minLength": 1 },
+                          "label": { "type": "string", "minLength": 1 },
+                          "values": { "type": "array", "minItems": 1, "items": { "type": "object", "additionalProperties": false, "required": ["value", "label"], "properties": { "value": { "type": "string", "minLength": 1 }, "label": { "type": "string", "minLength": 1 } } } }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "text": { "type": "boolean", "description": "Whether the palette offers the form for a text the person types, as a supplied word. Absent, only the signs that name the form use it." },
+              "counts": { "type": "boolean", "description": "Whether a text inside a word becomes part of its readings (words.readings). Absent, they stay as they are." }
+            }
+          }
+        },
+        "within": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Elements a new text beside their last or first word stays in, such as a number whose signs belong to it. It leaves every other mark that ends or begins there." },
+        "exchange": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["from", "to"],
+          "description": "How two words the source has in the wrong order are marked. The menu of a selection of several words offers it, and at one of the two marks it takes both back. Needs the slot words. Absent, there is no such entry.",
+          "properties": {
+            "from": { "$ref": "#/$defs/marked", "description": "The element around the text in the wrong place." },
+            "to": { "$ref": "#/$defs/marked", "description": "The element around the repeated text in the right place." },
+            "repeats": { "type": "string", "enum": ["first", "all"], "description": "first marks the first selected word and repeats it after the last, all marks the selection and repeats it with its first and last word exchanged. Absent, first." },
+            "id": { "type": "boolean", "description": "Whether the repeated words get identifiers of their own from words.newId. Absent, they have none." }
+          }
+        }
       }
     },
     "xmlView": {
@@ -511,7 +816,7 @@
     },
     "footer": {
       "type": "array",
-      "description": "The links of the site that serves the editor, shown in the footer: a link with `image`, a file of the edition such as a logo, stands first, the others after it, with `icon`, the name of a symbol of the core such as github, before their label. Absent, the editor shows no footer.",
+      "description": "The links of the site that serves the editor, shown in the footer of the start page and, while a document is open, in the menu of the bar: a link with `image`, a file of the edition such as a logo, stands first, the others after it, with `icon`, the name of a symbol of the core such as github, before their label. Absent, the editor shows no footer.",
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -591,6 +896,29 @@
     }
   },
   "$defs": {
+    "match": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["element"],
+      "properties": {
+        "element": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9._:-]*$" },
+        "attributes": { "type": "object", "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9._:-]*$" }, "additionalProperties": { "type": ["string", "null"] }, "description": "The attribute values the element has; null asks for an element without the attribute." }
+      }
+    },
+    "marked": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["element"],
+      "properties": { "element": { "type": "string", "minLength": 1 }, "attributes": { "type": "object", "additionalProperties": { "type": "string" } } }
+    },
+    "sign": {
+      "type": ["string", "object"],
+      "pattern": "^[A-Za-z_][A-Za-z0-9._:-]*$",
+      "additionalProperties": false,
+      "required": ["element", "attribute", "pattern"],
+      "description": "An element by its name, or only those whose attribute fits a regular expression.",
+      "properties": { "element": { "type": "string", "minLength": 1 }, "attribute": { "type": "string", "minLength": 1 }, "pattern": { "type": "string", "minLength": 1, "x-regex": true } }
+    },
     "pattern": {
       "type": "object",
       "additionalProperties": false,
@@ -618,7 +946,8 @@
         "explain": { "type": "string", "minLength": 1, "description": "How a search here comes about, at most three short sentences: where it looks and what it sends where. Shown behind the (i) beside the search of a reference." },
         "where": { "type": "string", "minLength": 1, "description": "The lookup after the word suchen, as in der Normdatei. Absent, in and the label." },
         "idExample": { "type": "string", "minLength": 1 },
-        "search": { "x-function": "(query: string, type: string, helpers: { fold }) => Promise<{ id, name, dates?, info? }[]>" },
+        "host": { "type": "string", "pattern": "^[a-z0-9.-]+$", "description": "The host the search asks, such as example.org. The person reads it before the search of a register sends anything, and helpers.json asks this host alone, over https, without cookies or the address of the page, with a time limit and with every failure said in plain words. A register that names the authority in its authorities needs it." },
+        "search": { "x-function": "(query: string, type: string, helpers: { fold, language: string, json: (url: string) => Promise<any> }) => Promise<{ id, name, dates?, info? }[] | { hits: { id, name, dates?, info? }[], total: number }>", "description": "The hits for a name, with the number of all hits where the answer gives it. The core knows no service itself; template/edition/authorities.js of the core repository holds two to copy." },
         "isId": { "x-function": "(value: string) => boolean" },
         "ref": { "x-function": "(id: string) => string" },
         "idOf": { "x-function": "(ref: string) => string" },
@@ -637,6 +966,7 @@
         "file": { "type": "string", "minLength": 1 },
         "local": { "type": "string", "pattern": "^[^/\\\\]+\\.json$", "description": "The file name of a register file of the data the person works on, such as register.json in a clone of a data repository. It is read from the top of a folder the person opens for its documents (slot folder), or opened from the computer in the register panel or while adding an entry; it is then read instead of `file`, and new entries are written into it with the next save of the document, after the same comparison with the disk and reading back. Absent, the register is read only." },
         "prefix": { "type": "string", "description": "What a reference writes before the identifier, such as # for #id. Absent, a register file writes the bare identifier and a register of the document #id. A function `ref` or `idOf` takes precedence." },
+        "spacedIds": { "type": "boolean", "description": "Whether identifiers of the register may hold spaces, as names used as identifiers do. An attribute that names an entry of it then holds one reference, read, shown, counted and written as a whole. Absent or false, white space parts the references of an attribute, and a new entry with a space in its identifier is refused." },
         "fields": {
           "type": "object",
           "additionalProperties": false,
@@ -675,6 +1005,21 @@
               "label": { "type": "string", "minLength": 1 },
               "pattern": { "type": "string", "minLength": 1 },
               "required": { "type": "boolean" }
+            }
+          }
+        },
+        "authorities": {
+          "type": "array",
+          "minItems": 1,
+          "description": "The authorities a person can search for the identifier of an entry, in the form of a new entry and while editing an entry in the register panel. Nothing is asked before the person starts the search, and only the name in its field is sent. The chosen identifier is kept in a field of the entry. Needs `local`. Absent, no such search is offered.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["authority", "field"],
+            "properties": {
+              "authority": { "type": "string", "minLength": 1, "description": "The key of the authority in the slot authorities, which has a search and a host." },
+              "field": { "type": "string", "minLength": 1, "description": "The field of an entry that keeps the identifier, one of newEntry where the register has it." },
+              "types": { "type": "object", "additionalProperties": { "type": "string", "minLength": 1 }, "description": "What the search is asked for by the kind of the entry, such as person to Person. A kind left out is not searched in this authority. Absent, every search asks without a type." }
             }
           }
         },

@@ -1,0 +1,454 @@
+{
+ "search": {
+  "searchinfo": {
+   "search": "Goethe"
+  },
+  "search": [
+   {
+    "id": "Q5879",
+    "label": "Johann Wolfgang von Goethe",
+    "description": "deutscher Dichter, Dramatiker, Naturforscher und Politiker (1749–1832)"
+   },
+   {
+    "id": "Q50662",
+    "label": "Goethe-Universität Frankfurt am Main",
+    "description": "Universität in Frankfurt am Main"
+   },
+   {
+    "id": "Q36955661",
+    "label": "Goethe",
+    "description": "Familienname"
+   },
+   {
+    "id": "Q157033",
+    "label": "Goethe-Institut",
+    "description": "deutsche kulturelle Organisation"
+   },
+   {
+    "id": "Q1396769",
+    "label": "Goethe-Medaille für Kunst und Wissenschaft",
+    "description": "Auszeichnung"
+   },
+   {
+    "id": "Q106372867",
+    "label": "Goethe",
+    "description": "Skulptur von Rauch, Musée de la Vie romantique"
+   },
+   {
+    "id": "Q1534159",
+    "label": "Goethe",
+    "description": "Schiff"
+   },
+   {
+    "id": "Q1534158",
+    "label": "Goethe",
+    "description": "Familie des deutschen Dichters Johann Wolfgang von Goethe"
+   },
+   {
+    "id": "Q19208901",
+    "label": "Goethe",
+    "description": "Artikel in: Die Gartenlaube, 1873, Heft 2, 5, 8, 12, 15, 18, 22, 26, 29, 32, 36, 41, 46, 52"
+   },
+   {
+    "id": "Q99962973",
+    "label": "Goethe",
+    "description": "Tuschzeichnung von Johann Heinrich Lips"
+   }
+  ],
+  "success": 1
+ },
+ "entities": {
+  "entities": {
+   "Q5879": {
+    "id": "Q5879",
+    "claims": {
+     "P31": [
+      {
+       "rank": "normal",
+       "mainsnak": {
+        "datavalue": {
+         "value": {
+          "entity-type": "item",
+          "numeric-id": 5,
+          "id": "Q5"
+         },
+         "type": "wikibase-entityid"
+        }
+       }
+      }
+     ],
+     "P569": [
+      {
+       "rank": "preferred",
+       "mainsnak": {
+        "datavalue": {
+         "value": {
+          "time": "+1749-08-28T00:00:00Z",
+          "timezone": 0,
+          "before": 0,
+          "after": 0,
+          "precision": 11,
+          "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+         },
+         "type": "time"
+        }
+       }
+      },
+      {
+       "rank": "deprecated",
+       "mainsnak": {
+        "datavalue": {
+         "value": {
+          "time": "+1749-08-22T00:00:00Z",
+          "timezone": 0,
+          "before": 0,
+          "after": 0,
+          "precision": 11,
+          "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+         },
+         "type": "time"
+        }
+       }
+      },
+      {
+       "rank": "normal",
+       "mainsnak": {
+        "datavalue": {
+         "value": {
+          "time": "+1749-00-00T00:00:00Z",
+          "timezone": 0,
+          "before": 0,
+          "after": 0,
+          "precision": 9,
+          "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+         },
+         "type": "time"
+        }
+       }
+      }
+     ],
+     "P570": [
+      {
+       "rank": "normal",
+       "mainsnak": {
+        "datavalue": {
+         "value": {
+          "time": "+1832-03-22T00:00:00Z",
+          "timezone": 0,
+          "before": 0,
+          "after": 0,
+          "precision": 11,
+          "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+         },
+         "type": "time"
+        }
+       }
+      }
+     ]
+    }
+   },
+   "Q50662": {
+    "id": "Q50662",
+    "claims": {
+     "P31": [
+      {
+       "rank": "normal",
+       "mainsnak": {
+        "datavalue": {
+         "value": {
+          "entity-type": "item",
+          "numeric-id": 875538,
+          "id": "Q875538"
+         },
+         "type": "wikibase-entityid"
+        }
+       }
+      },
+      {
+       "rank": "normal",
+       "mainsnak": {
+        "datavalue": {
+         "value": {
+          "entity-type": "item",
+          "numeric-id": 641347,
+          "id": "Q641347"
+         },
+         "type": "wikibase-entityid"
+        }
+       }
+      },
+      {
+       "rank": "normal",
+       "mainsnak": {
+        "datavalue": {
+         "value": {
+          "entity-type": "item",
+          "numeric-id": 1767829,
+          "id": "Q1767829"
+         },
+         "type": "wikibase-entityid"
+        }
+       }
+      }
+     ],
+     "P625": [
+      {
+       "rank": "normal",
+       "mainsnak": {
+        "datavalue": {
+         "value": {
+          "latitude": 50.12791,
+          "longitude": 8.66944,
+          "altitude": null,
+          "precision": 1e-05,
+          "globe": "http://www.wikidata.org/entity/Q2"
+         },
+         "type": "globecoordinate"
+        }
+       }
+      }
+     ]
+    }
+   },
+   "Q36955661": {
+    "id": "Q36955661",
+    "claims": {
+     "P31": [
+      {
+       "rank": "normal",
+       "mainsnak": {
+        "datavalue": {
+         "value": {
+          "entity-type": "item",
+          "numeric-id": 101352,
+          "id": "Q101352"
+         },
+         "type": "wikibase-entityid"
+        }
+       }
+      }
+     ]
+    }
+   },
+   "Q157033": {
+    "id": "Q157033",
+    "claims": {
+     "P31": [
+      {
+       "rank": "normal",
+       "mainsnak": {
+        "datavalue": {
+         "value": {
+          "entity-type": "item",
+          "numeric-id": 3152824,
+          "id": "Q3152824"
+         },
+         "type": "wikibase-entityid"
+        }
+       }
+      },
+      {
+       "rank": "normal",
+       "mainsnak": {
+        "datavalue": {
+         "value": {
+          "entity-type": "item",
+          "numeric-id": 2385804,
+          "id": "Q2385804"
+         },
+         "type": "wikibase-entityid"
+        }
+       }
+      },
+      {
+       "rank": "normal",
+       "mainsnak": {
+        "datavalue": {
+         "value": {
+          "entity-type": "item",
+          "numeric-id": 484652,
+          "id": "Q484652"
+         },
+         "type": "wikibase-entityid"
+        }
+       }
+      },
+      {
+       "rank": "normal",
+       "mainsnak": {
+        "datavalue": {
+         "value": {
+          "entity-type": "item",
+          "numeric-id": 708676,
+          "id": "Q708676"
+         },
+         "type": "wikibase-entityid"
+        }
+       }
+      },
+      {
+       "rank": "normal",
+       "mainsnak": {
+        "datavalue": {
+         "value": {
+          "entity-type": "item",
+          "numeric-id": 163740,
+          "id": "Q163740"
+         },
+         "type": "wikibase-entityid"
+        }
+       }
+      }
+     ]
+    }
+   },
+   "Q1396769": {
+    "id": "Q1396769",
+    "claims": {
+     "P31": [
+      {
+       "rank": "normal",
+       "mainsnak": {
+        "datavalue": {
+         "value": {
+          "entity-type": "item",
+          "numeric-id": 1792571,
+          "id": "Q1792571"
+         },
+         "type": "wikibase-entityid"
+        }
+       }
+      },
+      {
+       "rank": "normal",
+       "mainsnak": {
+        "datavalue": {
+         "value": {
+          "entity-type": "item",
+          "numeric-id": 131647,
+          "id": "Q131647"
+         },
+         "type": "wikibase-entityid"
+        }
+       }
+      }
+     ]
+    }
+   },
+   "Q106372867": {
+    "id": "Q106372867",
+    "claims": {
+     "P31": [
+      {
+       "rank": "normal",
+       "mainsnak": {
+        "datavalue": {
+         "value": {
+          "entity-type": "item",
+          "numeric-id": 860861,
+          "id": "Q860861"
+         },
+         "type": "wikibase-entityid"
+        }
+       }
+      },
+      {
+       "rank": "normal",
+       "mainsnak": {
+        "datavalue": {
+         "value": {
+          "entity-type": "item",
+          "numeric-id": 241045,
+          "id": "Q241045"
+         },
+         "type": "wikibase-entityid"
+        }
+       }
+      }
+     ]
+    }
+   },
+   "Q1534159": {
+    "id": "Q1534159",
+    "claims": {
+     "P31": [
+      {
+       "rank": "normal",
+       "mainsnak": {
+        "datavalue": {
+         "value": {
+          "entity-type": "item",
+          "numeric-id": 2055880,
+          "id": "Q2055880"
+         },
+         "type": "wikibase-entityid"
+        }
+       }
+      }
+     ]
+    }
+   },
+   "Q1534158": {
+    "id": "Q1534158",
+    "claims": {
+     "P31": [
+      {
+       "rank": "normal",
+       "mainsnak": {
+        "datavalue": {
+         "value": {
+          "entity-type": "item",
+          "numeric-id": 8436,
+          "id": "Q8436"
+         },
+         "type": "wikibase-entityid"
+        }
+       }
+      }
+     ]
+    }
+   },
+   "Q19208901": {
+    "id": "Q19208901",
+    "claims": {
+     "P31": [
+      {
+       "rank": "normal",
+       "mainsnak": {
+        "datavalue": {
+         "value": {
+          "entity-type": "item",
+          "numeric-id": 191067,
+          "id": "Q191067"
+         },
+         "type": "wikibase-entityid"
+        }
+       }
+      }
+     ]
+    }
+   },
+   "Q99962973": {
+    "id": "Q99962973",
+    "claims": {
+     "P31": [
+      {
+       "rank": "normal",
+       "mainsnak": {
+        "datavalue": {
+         "value": {
+          "entity-type": "item",
+          "numeric-id": 93184,
+          "id": "Q93184"
+         },
+         "type": "wikibase-entityid"
+        }
+       }
+      }
+     ]
+    }
+   }
+  },
+  "success": 1
+ }
+}

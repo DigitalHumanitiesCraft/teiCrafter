@@ -254,6 +254,8 @@ export function createDocumentList({ index, collections: configured, current, ch
   }
 
   return {
+    /** The documents of the opened folder and of the index. @returns {DocEntry[]} */
+    documents: () => collections.flatMap((c) => c.documents),
     /**
      * Shows the documents of an opened folder before those of the index, in
      * place of an earlier folder, with the sentence on what could not be read.

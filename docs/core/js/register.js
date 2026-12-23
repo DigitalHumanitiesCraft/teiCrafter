@@ -28,10 +28,11 @@ export function fold(/** @type {string} */ s) {
  * `search` the folded words it is found by; a register file may carry more
  * fields, which the edition reads
  * @typedef {{
- *   label?: string, file?: string, local?: string, element?: string, name?: string, prefix?: string,
+ *   label?: string, file?: string, local?: string, element?: string, name?: string, prefix?: string, spacedIds?: boolean,
  *   fields?: { id?: string, name?: string },
  *   kinds?: { field: string, attribute: string, values: { value: string, label: string }[], caseInsensitive?: boolean },
  *   newEntry?: { field: string, label: string, pattern?: string, required?: boolean }[],
+ *   authorities?: { authority: string, field: string, types?: Record<string, string> }[],
  *   ref?: (id: string) => string, idOf?: (ref: string) => string, isId?: (value: string) => boolean,
  * }} RegisterSource a register as the edition declares it (edition.schema.json),
  *   as far as this module reads it
@@ -162,6 +163,9 @@ export async function registerEntries(source) {
   return entriesOf(await load(r.file), r);
 }
 
+/** The file a register reads from the computer alone, while it is not open there; "" otherwise. @param {RegisterSource} r */
+export const missingFile = (r) => (r.local && !r.file && localText(r.local) === null ? r.local : "");
+
 /**
  * The entries of a register file as far as they are read already, for a
  * question that must be answered at once, as whether a typed identifier
@@ -180,6 +184,14 @@ export const isFileRegister = (r) => !!(r.file || r.local);
 
 /** The prefix of a reference before the identifier: "#" for a register of the document, none for a register file, unless the edition names one. @param {RegisterSource} r */
 const prefixOf = (r) => r.prefix ?? (isFileRegister(r) ? "" : "#");
+
+/**
+ * The references a value holds: each word one, or the whole value where one
+ * of the registers it may name an entry of has identifiers with spaces,
+ * since such a value cannot be told apart into several.
+ * @param {string} value @param {(RegisterSource | undefined)[]} registers
+ */
+export const referencesOf = (value, registers) => (registers.some((r) => r?.spacedIds) ? [value.trim()] : value.split(/\s+/)).filter(Boolean);
 
 /** The reference an identifier of the register is written as. @param {RegisterSource} r @param {string} id */
 export const refOf = (r, id) => (r.ref ? r.ref(id) : `${prefixOf(r)}${id}`);
@@ -365,8 +377,9 @@ export function newEntryProblem(r, values, entries) {
     if (field.pattern && !new RegExp(`^(?:${field.pattern})$`, "u").test(value)) return t("register.fieldPattern", { label: field.label, value });
   }
   if (!values[f.id]) return t("register.fieldRequired", { label: f.id });
-  // A reference holds its pointers apart by white space, so an identifier with a space could never be named.
-  if (/\s/.test(values[f.id])) return t("register.idSpace", { id: values[f.id] });
+  // A reference holds its pointers apart by white space, so an identifier with a space could never be named, unless the register says so.
+  if (!r.spacedIds && /\s/.test(values[f.id])) return t("register.idSpace", { id: values[f.id] });
+  if (/[^\S ]/.test(values[f.id])) return t("register.idOtherSpace", { id: values[f.id] });
   const kind = r.kinds ? canonicalKind(r, values[f.kind]) : undefined;
   if (r.kinds && !r.kinds.values.some((v) => v.value === kind)) return t("register.fieldRequired", { label: f.kind });
   if (entries.some((e) => e.id === values[f.id] && (kind === undefined || canonicalKind(r, e.kind) === kind))) return t("register.exists", { id: values[f.id] });
@@ -549,13 +562,14 @@ function skipValue(text, i) {
 }
 
 /**
- * Finds the raw JSON string token span `[from, to)` (including quotes) of
- * direct property `fieldName` on element `targetIndex` of top-level array
- * `listKey`, or null.
- * @param {string} text @param {string} listKey @param {number} targetIndex @param {string} fieldName
- * @returns {{ from: number, to: number } | null}
+ * Where the element `targetIndex` of top-level array `listKey` stands, with the
+ * end of the element before it and the start of the one after it, -1 for
+ * none, and the offset behind the opening bracket of the list. Null where the
+ * list has no such element.
+ * @param {string} text @param {string} listKey @param {number} targetIndex
+ * @returns {{ start: number, end: number, before: number, after: number, open: number } | null}
  */
-function fieldValueSpan(text, listKey, targetIndex, fieldName) {
+function elementSpan(text, listKey, targetIndex) {
   let i = skipWs(text, 0);
   if (text[i] !== "{") return null;
   i = skipWs(text, i + 1);
@@ -577,27 +591,42 @@ function fieldValueSpan(text, listKey, targetIndex, fieldName) {
   }
   if (listStart < 0) return null;
   i = skipWs(text, listStart + 1);
-  let idx = 0;
-  let entryStart = -1;
-  while (i < text.length && text[i] !== "]") {
-    const valStart = i;
-    const valEnd = skipValue(text, valStart);
-    if (valEnd < 0) return null;
-    if (idx === targetIndex) {
-      entryStart = valStart;
-      break;
-    }
-    idx++;
-    i = skipWs(text, valEnd);
-    if (text[i] === ",") i = skipWs(text, i + 1);
+  let before = -1;
+  for (let idx = 0; i < text.length && text[i] !== "]"; idx++) {
+    const start = i;
+    const end = skipValue(text, start);
+    if (end < 0) return null;
+    i = skipWs(text, end);
+    const more = text[i] === ",";
+    if (more) i = skipWs(text, i + 1);
     else if (text[i] !== "]") return null;
+    if (idx === targetIndex) return { start, end, before, after: more ? i : -1, open: listStart + 1 };
+    before = end;
   }
+  return null;
+}
+
+/**
+ * The change that gives direct property `fieldName` of element `targetIndex`
+ * of top-level array `listKey` a text: its JSON string token replaced, or,
+ * where the element lacks the property, added after its last one with the
+ * white space of that one. Null where the value is no text or the list has
+ * no such element.
+ * @param {string} text @param {string} listKey @param {number} targetIndex @param {string} fieldName @param {string} value
+ * @returns {{ from: number, to: number, insert: string } | null}
+ */
+function fieldChange(text, listKey, targetIndex, fieldName, value) {
+  const entryStart = elementSpan(text, listKey, targetIndex)?.start ?? -1;
   if (entryStart < 0 || text[entryStart] !== "{") return null;
-  i = skipWs(text, entryStart + 1);
-  /** @type {{ from: number, to: number } | null} */
+  let i = skipWs(text, entryStart + 1);
+  /** @type {{ from: number, to: number, insert: string } | null} */
   let found = null;
+  let present = false;
+  let last = { before: "", between: "", to: -1 };
+  let beforeKey = entryStart + 1;
   while (i < text.length && text[i] !== "}") {
     if (text[i] !== '"') return null;
+    const keyStart = i;
     const keyEnd = skipString(text, i);
     if (keyEnd < 0) return null;
     const key = JSON.parse(text.slice(i, keyEnd));
@@ -606,42 +635,55 @@ function fieldValueSpan(text, listKey, targetIndex, fieldName) {
     const valStart = skipWs(text, i + 1);
     const valEnd = skipValue(text, valStart);
     if (valEnd < 0) return null;
-    if (key === fieldName && text[valStart] === '"') found = { from: valStart, to: valEnd };
+    if (key === fieldName) present = true;
+    if (key === fieldName && text[valStart] === '"') found = { from: valStart, to: valEnd, insert: JSON.stringify(value) };
+    last = { before: text.slice(beforeKey, keyStart), between: text.slice(keyEnd, valStart), to: valEnd };
     i = skipWs(text, valEnd);
-    if (text[i] === ",") i = skipWs(text, i + 1);
-    else if (text[i] !== "}") return null;
+    if (text[i] === ",") {
+      beforeKey = i + 1;
+      i = skipWs(text, i + 1);
+    } else if (text[i] !== "}") return null;
   }
-  return found;
+  if (present || last.to < 0) return found;
+  return { from: last.to, to: last.to, insert: `,${last.before}${JSON.stringify(fieldName)}${last.between}${JSON.stringify(value)}` };
 }
 
 /**
- * Replaces only the name/label JSON string token of the entry matching `(kind, id)`
- * in a raw register JSON file, preserving indentation, line endings, key order,
- * all other fields and all untouched bytes. Read back and verified against the
- * parsed structure before returning.
+ * Replaces only the JSON string tokens of the name and of other text fields
+ * of the entry matching `(kind, id)` in a raw register JSON file, preserving
+ * indentation, line endings, key order, all other fields and all untouched
+ * bytes. A field the entry lacks is added after its last one, unless it stays
+ * empty. Read back and verified against the parsed structure before returning.
  * @param {string} text @param {RegisterSource} r @param {string | undefined} kind @param {string} id @param {string} nextName
+ * @param {Record<string, string>} [others] further fields, such as the identifier of an authority
  * @returns {{ text: string, entry: RegisterPerson }}
  * @throws {Error} with the reason the entry could not be updated
  */
-export function updateEntry(text, r, kind, id, nextName) {
+export function updateEntry(text, r, kind, id, nextName, others = {}) {
   const f = fieldsOf(r);
-  const nameSpec = r.newEntry?.find((x) => x.field === f.name);
-  const nameLabel = nameSpec?.label ?? f.name;
-  if (typeof nextName !== "string" || !nextName.trim()) throw new Error(t("register.fieldRequired", { label: nameLabel }));
-  if (nextName !== nextName.trim()) throw new Error(t("register.fieldSpace", { label: nameLabel }));
-  if (nameSpec?.pattern && !new RegExp(`^(?:${nameSpec.pattern})$`, "u").test(nextName)) throw new Error(t("register.fieldPattern", { label: nameLabel, value: nextName }));
+  for (const [field, value] of Object.entries({ ...others, [f.name]: nextName })) {
+    const spec = r.newEntry?.find((x) => x.field === field);
+    const label = spec?.label ?? field;
+    if (typeof value !== "string" || (!value.trim() && (field === f.name || (spec && spec.required !== false)))) throw new Error(t("register.fieldRequired", { label }));
+    if (value !== value.trim()) throw new Error(t("register.fieldSpace", { label }));
+    if (value && spec?.pattern && !new RegExp(`^(?:${spec.pattern})$`, "u").test(value)) throw new Error(t("register.fieldPattern", { label, value }));
+  }
   const { json, list } = parseRegisterFile(text, r);
   const wantedKind = r.kinds ? canonicalKind(r, kind) : undefined;
   const index = list.findIndex((x) => String(x[f.id] ?? "") === id && (!r.kinds || canonicalKind(r, String(x[f.kind] ?? "")) === wantedKind));
   if (index < 0) throw new Error(t("register.notFound", { id }));
-  if (list[index][f.name] === nextName) return { text, entry: entriesOf([list[index]], r)[0] };
+  const wanted = Object.entries({ [f.name]: nextName, ...others }).filter(([field, value]) => (list[index][field] ?? "") !== value);
+  if (!wanted.length) return { text, entry: entriesOf([list[index]], r)[0] };
   const listKey = Array.isArray(json?.persons) ? "persons" : "entries";
-  const span = fieldValueSpan(text, listKey, index, f.name);
-  if (!span) throw new Error(t("register.notUpdated"));
-  const next = text.slice(0, span.from) + JSON.stringify(nextName) + text.slice(span.to);
+  let next = text;
+  for (const [field, value] of wanted) {
+    const change = fieldChange(next, listKey, index, field, value);
+    if (!change) throw new Error(t("register.notUpdated"));
+    next = next.slice(0, change.from) + change.insert + next.slice(change.to);
+  }
   const nextJson = JSON.parse(next);
   const read = listOf(nextJson);
-  const expectedList = list.map((item, i) => (i === index ? { ...item, [f.name]: nextName } : item));
+  const expectedList = list.map((item, i) => (i === index ? { ...item, ...Object.fromEntries(wanted) } : item));
   if (!read || JSON.stringify(read) !== JSON.stringify(expectedList) || JSON.stringify({ ...nextJson, entries: 0, persons: 0 }) !== JSON.stringify({ ...json, entries: 0, persons: 0 })) {
     throw new Error(t("register.notUpdated"));
   }
@@ -649,19 +691,42 @@ export function updateEntry(text, r, kind, id, nextName) {
 }
 
 /**
- * Updates the name of an existing entry in an open local register file and hands
+ * The register file without one entry, which goes with the comma and the
+ * white space that part it from its neighbour, so every other byte stays.
+ * Read back and verified against the parsed structure before returning.
+ * @param {string} text @param {RegisterSource} r @param {string | undefined} kind @param {string} id
+ * @returns {string}
+ * @throws {Error} with the reason the entry could not be taken out
+ */
+export function removeEntry(text, r, kind, id) {
+  const f = fieldsOf(r);
+  const { json, list } = parseRegisterFile(text, r);
+  const wanted = r.kinds ? canonicalKind(r, kind) : undefined;
+  const index = list.findIndex((x) => x[f.id] === id && (!r.kinds || canonicalKind(r, x[f.kind]) === wanted));
+  if (index < 0) throw new Error(t("register.notFound", { id }));
+  const span = elementSpan(text, Array.isArray(json?.persons) ? "persons" : "entries", index);
+  if (!span) throw new Error(t("register.notUpdated"));
+  const [from, to] = span.after >= 0 ? [span.start, span.after] : [span.before >= 0 ? span.before : span.open, span.end];
+  const next = text.slice(0, from) + text.slice(to);
+  const read = JSON.parse(next);
+  if (JSON.stringify(listOf(read)) !== JSON.stringify(list.filter((_, i) => i !== index)) || JSON.stringify({ ...read, entries: 0, persons: 0 }) !== JSON.stringify({ ...json, entries: 0, persons: 0 })) throw new Error(t("register.notUpdated"));
+  return next;
+}
+
+/**
+ * Updates the name, and further text fields where given, of an existing entry in an open local register file and hands
  * the byte-preserving updated text to the writer for the next guarded save.
  * @param {RegisterSource} r @param {string | undefined} kind @param {string} id @param {string} nextName
- * @param {(name: string, text: string) => void} [write]
+ * @param {(name: string, text: string) => void} [write] @param {Record<string, string>} [others]
  * @returns {{ text: string, entry: RegisterPerson }}
  */
-export function editLocalEntry(r, kind, id, nextName, write) {
+export function editLocalEntry(r, kind, id, nextName, write, others = {}) {
   if (!r.local) throw new Error(t("data.notOpen", { name: "" }));
   const text = localText(r.local);
   if (text === null) throw new Error(t("data.notOpen", { name: r.local }));
   const writer = write ?? writeLocalText;
   if (!writer) throw new Error(t("data.notOpen", { name: r.local }));
-  const updated = updateEntry(text, r, kind, id, nextName);
+  const updated = updateEntry(text, r, kind, id, nextName, others);
   if (updated.text !== text) writer(r.local, updated.text);
   return updated;
 }
@@ -669,31 +734,90 @@ export function editLocalEntry(r, kind, id, nextName, write) {
 /**
  * The places where an attribute rule of the action registry points into a
  * register: the element of the action, its fixed values and the attribute.
- * @typedef {{ element: string, fixed: Record<string, string>, attribute: string }} ReferenceForm
+ * @typedef {{ element: string, fixed: Record<string, string>, attribute: string, registers?: (RegisterSource | undefined)[] }} ReferenceForm
+ *   `registers` are all the registers the attribute may name an entry of, which decide whether white space parts its value
  * @param {{ element: string, fixed?: Record<string, string>, fields: { name: string, registers?: string[] }[] }[]} actions
- * @param {string} key the register
+ * @param {string} key the register @param {Record<string, RegisterSource>} [registers]
  * @returns {ReferenceForm[]}
  */
-export function referenceForms(actions, key) {
+export function referenceForms(actions, key, registers = {}) {
   /** @type {ReferenceForm[]} */
   const forms = [];
   for (const a of actions) {
     for (const f of a.fields ?? []) {
       if (!f.registers?.includes(key)) continue;
-      if (!forms.some((x) => x.element === a.element && x.attribute === f.name && JSON.stringify(x.fixed) === JSON.stringify(a.fixed ?? {}))) forms.push({ element: a.element, fixed: a.fixed ?? {}, attribute: f.name });
+      const named = f.registers.map((k) => registers[k]);
+      const form = forms.find((x) => x.element === a.element && x.attribute === f.name && JSON.stringify(x.fixed) === JSON.stringify(a.fixed ?? {}));
+      if (form) form.registers?.push(...named);
+      else forms.push({ element: a.element, fixed: a.fixed ?? {}, attribute: f.name, registers: named });
     }
   }
   return forms;
 }
 
 /**
+ * Every element of a document with one of the names, in the order they end:
+ * its name, the values of its attributes, where its tag begins, and the range of its content, which
+ * is empty for an empty tag. A text the scanner cannot read to its end yields
+ * the elements that end before.
+ * @param {string} text @param {Set<string>} names
+ * @returns {{ name: string, value: (attribute: string) => string | null, at: number, from: number, to: number }[]}
+ */
+export function elementsNamed(text, names) {
+  /** @type {{ name: string, value: (attribute: string) => string | null, at: number, from: number, to: number }[]} */
+  const found = [];
+  /** Per open element: what is found once it ends, or null for one of another name. @type {(typeof found[number] | null)[]} */
+  const open = [];
+  for (const token of scan(text).tokens) {
+    if (token.kind === "end") {
+      const closed = open.pop();
+      if (closed) found.push({ ...closed, to: token.from });
+      continue;
+    }
+    if (token.kind !== "start" && token.kind !== "empty") continue;
+    const tag = names.has(token.name) ? readTag(text, token.from).tag : null;
+    const value = (/** @type {string} */ name) => {
+      const a = tag?.attributes.find((x) => x.name === name);
+      return a ? decodeValue(text.slice(a.valueFrom, a.valueTo)) : null;
+    };
+    const element = tag ? { name: token.name, value, at: token.from, from: token.to, to: token.to } : null;
+    if (token.kind === "start") open.push(element);
+    else if (element) found.push(element);
+  }
+  return found;
+}
+
+/**
+ * The keys (entryKey) of the entries an element names in a register, each
+ * once: by every form it has, whose attribute names an identifier, each
+ * pointer of a value of several counting. The kind is the value of the
+ * attribute the register names for kinds, on the element or fixed by the form.
+ * @param {RegisterSource} r @param {ReferenceForm[]} forms @param {string} name @param {(attribute: string) => string | null} value
+ * @returns {string[]}
+ */
+export function referenceKeys(r, forms, name, value) {
+  /** @type {Set<string>} */
+  const keys = new Set();
+  const matchesFixed = (/** @type {string} */ n, /** @type {string} */ v) => {
+    const actual = value(n);
+    if (actual === null) return false;
+    return n === r.kinds?.attribute ? canonicalKind(r, actual) === canonicalKind(r, v) : actual === v;
+  };
+  for (const form of forms) {
+    if (form.element !== name || Object.entries(form.fixed).some(([n, v]) => !matchesFixed(n, v))) continue;
+    const kind = r.kinds ? canonicalKind(r, value(r.kinds.attribute) ?? form.fixed[r.kinds.attribute] ?? "") : undefined;
+    for (const ref of referencesOf(value(form.attribute) ?? "", [r, ...(form.registers ?? [])])) {
+      const id = idOfRef(r, ref);
+      if (id) keys.add(entryKey(kind, id));
+    }
+  }
+  return [...keys];
+}
+
+/**
  * The references of a document into a register, by the key of the entry
- * they name (entryKey): every element of one of the forms whose attribute
- * names an identifier, each pointer of a value of several counting once,
- * nested elements each on their own. The kind of a reference is the value
- * of the attribute the register names for kinds, on the element or fixed by
- * its form. Each reference holds the range of the content of its element.
- * A text the scanner cannot read to its end yields the references before.
+ * they name (referenceKeys), nested elements each on their own. Each
+ * reference holds the range of the content of its element.
  * @param {string} text @param {RegisterSource} r @param {ReferenceForm[]} forms
  * @returns {Map<string, { from: number, to: number, element: string }[]>}
  */
@@ -701,57 +825,11 @@ export function referencesIn(text, r, forms) {
   /** @type {Map<string, { from: number, to: number, element: string }[]>} */
   const found = new Map();
   if (!forms.length) return found;
-  const names = new Set(forms.map((f) => f.element));
-  const { tokens } = scan(text);
-  /** The open elements that are references, with what they name. @type {{ name: string, keys: string[], from: number }[]} */
-  const open = [];
-  /** @type {string[]} */
-  const stack = [];
-  const add = (/** @type {string} */ key, /** @type {number} */ from, /** @type {number} */ to, /** @type {string} */ element) => {
-    const list = found.get(key) ?? [];
-    list.push({ from, to, element });
-    found.set(key, list);
-  };
-  for (const token of tokens) {
-    if (token.kind === "end") {
-      const name = stack.pop();
-      if (name !== undefined && open.length && open.at(-1)?.depth === stack.length) {
-        const o = /** @type {any} */ (open.pop());
-        for (const key of o.keys) add(key, o.from, token.from, o.name);
-      }
-      continue;
+  for (const { name, value, from, to } of elementsNamed(text, new Set(forms.map((f) => f.element))))
+    for (const key of referenceKeys(r, forms, name, value)) {
+      const list = found.get(key) ?? [];
+      list.push({ from, to, element: name });
+      found.set(key, list);
     }
-    if (token.kind !== "start" && token.kind !== "empty") continue;
-    const depth = stack.length;
-    if (token.kind === "start") stack.push(token.name);
-    if (!names.has(token.name)) continue;
-    const { tag } = readTag(text, token.from);
-    if (!tag) continue;
-    const value = (/** @type {string} */ name) => {
-      const a = tag.attributes.find((x) => x.name === name);
-      return a ? decodeValue(text.slice(a.valueFrom, a.valueTo)) : null;
-    };
-    /** @type {string[]} */
-    const keys = [];
-    const matchesFixed = (/** @type {string} */ n, /** @type {string} */ v) => {
-      const actual = value(n);
-      if (actual === null) return false;
-      return n === r.kinds?.attribute ? canonicalKind(r, actual) === canonicalKind(r, v) : actual === v;
-    };
-    for (const form of forms) {
-      if (form.element !== token.name || Object.entries(form.fixed).some(([n, v]) => !matchesFixed(n, v))) continue;
-      const pointers = value(form.attribute);
-      if (pointers === null) continue;
-      const kind = r.kinds ? canonicalKind(r, value(r.kinds.attribute) ?? form.fixed[r.kinds.attribute] ?? "") : undefined;
-      for (const ref of pointers.split(/\s+/).filter(Boolean)) {
-        const id = idOfRef(r, ref);
-        const key = id ? entryKey(kind, id) : "";
-        if (key && !keys.includes(key)) keys.push(key);
-      }
-    }
-    if (!keys.length) continue;
-    if (token.kind === "empty") for (const key of keys) add(key, token.to, token.to, token.name);
-    else open.push(/** @type {any} */ ({ name: token.name, keys, from: token.to, depth }));
-  }
   return found;
 }

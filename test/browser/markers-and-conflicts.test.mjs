@@ -4,7 +4,8 @@
 
 import { after, before, test } from "node:test";
 import { readFileSync } from "node:fs";
-import { launch, startServer, openFromDisk } from "./harness.mjs";
+import assert from "node:assert/strict";
+import { launch, openFromDisk, openLetter, press, startServer } from "./harness.mjs";
 import { ACTIONS, ORIGINAL, label, scenario } from "./scenario.mjs";
 
 /** @type {Awaited<ReturnType<typeof startServer>>} */
@@ -96,8 +97,8 @@ for (const view of ["xml", "text"]) {
       const saved = readFileSync(await download.path(), "utf8");
       check("saved file equals the rule-transformed original", saved === expected, `${saved.length} vs ${expected.length}`);
 
-      await page.click("#img-in");
-      await page.click("#img-fit");
+      await press(page, "#img-in");
+      await press(page, "#img-fit");
       check("no console errors (marker run)", errors.length === 0, errors.slice(0, 3).join(" | "));
     });
   });
@@ -150,4 +151,27 @@ test("a file with Git conflict markers is explained and can be resolved", async 
     check("the resolved file keeps exactly the chosen version", written === resolved, `${written?.length} vs ${resolved.length}`);
     check("no console errors (conflict run)", errors.length === 0, errors.slice(0, 3).join(" | "));
   });
+});
+
+test("TC-VAL-01 a damaged file opens at the damaged line and the message names the file, whether a wrong end tag or a Git conflict damaged it, and an edit ends the note about the opening", { timeout: 60000 }, async () => {
+  const lines = ORIGINAL.split("\n");
+  const at = lines.findIndex((l) => l.includes("Herr Reichner"));
+  const cases = [
+    { name: "endtag.xml", text: ORIGINAL.replace("Herr Reichner", "Herr Reichner</hi>"), shows: "</hi>" },
+    { name: "konflikt.xml", text: [...lines.slice(0, at), "<<<<<<< HEAD", lines[at], "=======", lines[at], ">>>>>>> origin/main", ...lines.slice(at + 1)].join("\n"), shows: "<<<<<<< HEAD" },
+  ];
+  for (const { name, text, shows } of cases) {
+    assert.notEqual(text, ORIGINAL);
+    const app = await openLetter(browser, server.origin, { bytes: Buffer.from(text), name, expected: [] });
+    try {
+      const { page } = app;
+      const said = await page.locator("#xml-status").innerText();
+      assert.ok(said.includes(name), said);
+      assert.ok((await page.locator("#editor .cm-activeLine").textContent())?.includes(shows), String(await page.locator("#editor .cm-activeLine").textContent()));
+      await page.keyboard.type("x");
+      await page.waitForFunction((n) => !document.getElementById("xml-status")?.textContent?.includes(n), name, { timeout: 5000 });
+    } finally {
+      await app.close();
+    }
+  }
 });

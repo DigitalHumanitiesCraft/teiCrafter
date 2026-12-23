@@ -4,14 +4,17 @@
 const button = /** @type {HTMLButtonElement} */ (document.getElementById("copy"));
 const prompt = /** @type {HTMLElement} */ (document.getElementById("prompt"));
 
+const feedback = document.getElementById("copy-status");
 button.hidden = false;
 button.addEventListener("click", async () => {
   try {
     await navigator.clipboard.writeText(prompt.textContent ?? "");
-    button.textContent = "Copied";
+    feedback.textContent = "Copied";
   } catch {
-    getSelection()?.selectAllChildren(prompt);
-    button.textContent = "Selected, copy with Ctrl+C";
+    const selection = getSelection();
+    selection?.selectAllChildren(prompt);
+    feedback.textContent = selection?.toString() === prompt.textContent
+      ? "Prompt selected. Use Copy."
+      : "Select the prompt and copy it.";
   }
-  setTimeout(() => (button.textContent = "Copy prompt"), 2500);
 });

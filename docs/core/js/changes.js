@@ -1,4 +1,4 @@
-// The changes since opening or saving, as a line comparison before a commit.
+// The changes since opening or saving, as a line comparison in the menu beside the save button.
 
 import { hunks, jumpLine, lineDiff } from "./diff.js";
 import { t } from "./labels.js";
@@ -11,8 +11,7 @@ const SIGN = { same: ["", ""], del: ["−", "changes.removed"], add: ["+", "chan
  * @param {{ before: string, after: string, since: string, jumpTo: (line: number) => void }} options
  * `since` names the event `before` stems from, "opening", "creating" or "saving".
  */
-export function showChanges({ before, after, since, jumpTo }) {
-  const dialog = /** @type {HTMLDialogElement} */ ($("diff-dialog"));
+export function fillChanges({ before, after, since, jumpTo }) {
   const lines = lineDiff(before, after);
   const groups = hunks(lines);
   const removed = lines.filter((l) => l.kind === "del").length;
@@ -28,7 +27,7 @@ export function showChanges({ before, after, since, jumpTo }) {
     const line = jumpLine(group);
     const jump = Object.assign(document.createElement("button"), { type: "button", className: "link", textContent: t("common.line", { line }) });
     jump.addEventListener("click", () => {
-      dialog.close();
+      $("diff-panel").hidePopover();
       jumpTo(line);
     });
     section.append(jump);
@@ -50,5 +49,4 @@ export function showChanges({ before, after, since, jumpTo }) {
     }
     body.append(section);
   }
-  dialog.showModal();
 }

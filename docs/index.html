@@ -21,7 +21,8 @@
     <div class="hero">
       <div>
         <h1>A TEI XML editor you adapt to your edition</h1>
-        <p class="lede">teiCrafter is an open source editor for TEI XML that runs in the browser. You use it to correct and annotate texts. When you save, only the passages you edited change in the file, and the rest of your encoding stays as it was.</p>
+        <p class="lede">Correct and annotate TEI XML in your browser. When you save, teiCrafter preserves the rest of your file byte for byte, apart from any edit or approval records your edition updates in the header.</p>
+        <p>teiCrafter is open source. Its use in everyday editorial work still needs testing.</p>
         <p class="open">
           <a class="button" href="https://dhcraft.org/szd-teiCrafter/?doc=data/o_szd.1222.tei.xml">Open the demo</a>
           <a class="button second" href="https://github.com/DigitalHumanitiesCraft/teiCrafter"><svg viewBox="0 0 16 16" aria-hidden="true"><use href="#github"/></svg>Repository on GitHub</a>
@@ -49,10 +50,13 @@
           <li>Copy the prompt from this page and paste it there as your first message.</li>
           <li>Answer the agent's questions. It proposes a TEI encoding and builds the editor once you agree.</li>
         </ol>
-        <p>The core stays unchanged so later core updates apply cleanly, while the agent builds only your edition folder and project knowledge. You do not need to program, and the finished editor works without the agent. The <a href="https://github.com/DigitalHumanitiesCraft/teiCrafter/blob/main/guide.md">guide</a> describes each step, including how you open the editor later and publish it.</p>
+        <p>The <a href="https://github.com/DigitalHumanitiesCraft/teiCrafter/blob/main/guide.md">guide</a> shows how to set up a separate repository for your edition, check a saved file and reopen the editor. The editor runs without the agent.</p>
       </div>
       <div class="prompt">
-        <button id="copy" type="button" hidden>Copy prompt</button>
+        <div class="copy-tools">
+          <span id="copy-status" role="status"></span>
+          <button id="copy" type="button" hidden>Copy prompt</button>
+        </div>
         <pre id="prompt" tabindex="0" aria-label="Prompt">Adapt teiCrafter to my edition:
 https://github.com/DigitalHumanitiesCraft/teiCrafter
 
@@ -64,7 +68,7 @@ Then ask me, one step at a time:
 - Do I already have ideas for the encoding in TEI?
 Where I have none, make a proposal with examples from my texts and links to the TEI Guidelines.
 
-Build the editor when I agree. Keep docs/core unchanged and adapt only docs/edition and knowledge. Keep your messages short and in plain words, and publish nothing without asking me.</pre>
+Once I agree, build my edition in a separate repository following the guide. Leave the clone and docs/core unchanged. Use plain words, keep replies short and ask before publishing anything.</pre>
       </div>
     </section>
   </main>

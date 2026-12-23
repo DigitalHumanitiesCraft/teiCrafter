@@ -109,6 +109,8 @@ test("a closed list of several values takes only its values, and a typed label b
   assert.match(listValue(f, "account clerk").error, /„clerk“/);
   assert.deepEqual(listValue(f, "account old", "old"), { value: "account old", error: "" }, "a value of the file stays unless changed");
   assert.deepEqual(listValue({ ...f, closed: false }, " Konto "), { value: "Konto", error: "" });
+  assert.deepEqual(listValue({ ...f, closed: false }, "Kontoinhaber"), { value: "account", error: "" }, "a label of an open list is not taken for text of its own");
+  assert.deepEqual(listValue({ ...f, closed: false, values: [{ value: "a", label: "b", meaning: "" }] }, "b", "b"), { value: "b", error: "" }, "a value of the file stays also where it is the label of another");
 });
 
 test("a reference into a register of the document must name an entry the document holds", () => {
@@ -123,9 +125,26 @@ test("a reference is named by the register of the document that holds it, also w
   const registers = { persons: { label: "Persons", element: "person", name: "persName" }, accounts: { label: "Accounts", element: "org", name: "orgName" } };
   const field = /** @type {any} */ ({ name: "ref", registers: ["persons", "accounts"], authorities: {} });
   const sources = /** @type {any} */ ({ registers, authorities: {}, docText: () => text });
-  assert.equal(await identify(field, "#cash", sources), "Cash | cash");
-  assert.equal(await identify(field, "#lucy", sources), "Lucy | lucy");
+  assert.equal(await identify(field, "#cash", sources), "Cash (Kennung cash)");
+  assert.equal(await identify(field, "#lucy", sources), "Lucy (Kennung lucy)");
   assert.equal(await identify(field, "#nobody", sources), "nobody");
+  assert.equal(await identify(field, "#cash #lucy", sources), "Cash (Kennung cash); Lucy (Kennung lucy)");
+  assert.equal(await identify(field, "#cash #nobody", sources), "Cash (Kennung cash); nobody");
+});
+
+test("an identifier with a space is one entry, named once where name and identifier are the same, and an unknown one stands as written", async () => {
+  const people = { label: "Personen", idOf: (/** @type {string} */ ref) => (/^[a-z]+:/.test(ref) ? "" : ref), element: "person", name: "persName" };
+  const text = '<listPerson><person xml:id="Karl der Große"><persName>Karl der Große</persName></person></listPerson>';
+  const field = /** @type {any} */ ({ name: "target", registers: ["people"], authorities: { gnd: {} } });
+  const sources = /** @type {any} */ ({ registers: { people }, authorities: { gnd: { label: "GND", idOf: (/** @type {string} */ ref) => /^gnd:(\d+)/.exec(ref)?.[1] ?? "" } }, docText: () => text });
+  assert.equal(await identify(field, "Karl der Große", sources), "Karl der Große");
+  assert.equal(await identify(field, "Otto der Große", sources), "Otto der Große");
+  assert.equal(await identify(field, "gnd:1 gnd:2", sources), "GND 1; GND 2");
+  // The register that declares such identifiers never reads the parts, and the whole is named in both.
+  const named = (/** @type {boolean | undefined} */ spacedIds) => ({ ...sources, registers: { people: { ...people, spacedIds } }, docText: () => '<listPerson><person xml:id="K I"><persName>Karl</persName></person><person xml:id="K"><persName>Konrad</persName></person></listPerson>' });
+  for (const spaced of [true, undefined]) assert.equal(await identify(field, "K I", named(spaced)), "Karl (Kennung K I)");
+  assert.equal(await identify(field, "K II", named(true)), "K II");
+  assert.equal(await identify(field, "K II", named(undefined)), "Konrad (Kennung K); II");
 });
 
 test("a mark whose xml:id the document points to is changed and not removed", async () => {

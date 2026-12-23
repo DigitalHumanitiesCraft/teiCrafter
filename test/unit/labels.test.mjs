@@ -56,12 +56,16 @@ const BUILT = {
   "view.": ["xml", "text"],
   "textview.nothing.": ["written", "deleted", "replaced", "moved"],
   "textview.inside.": ["comment", "pi", "cdata", "reference", "badge", "delimiter"],
+  "textview.stays.": ["line", "page", "column"],
+  "textview.breakGone.": ["line", "page", "column"],
   "textview.quiet.": ["comment", "pi", "cdata"],
   "textview.beside.": ["comment", "pi", "cdata"],
   "textview.forbidden.": ["typed", "pasted", "dropped"],
   "textview.forbiddenAt.": ["typed", "pasted", "dropped"],
   "date.form.": ["when", "range", "span"],
   "date.caption.": ["when", "from", "to", "notBefore", "notAfter"],
+  "handin.": ["word", "entry", "place", "mark", "removed", "emptied", "file", "unreadable", "broken", "doubleId", "lostPointer", "record", "takenOver", "worksOn", "sectionTaken", "changedByOthers"],
+  "store.": ["changed", "signIn", "offline", "forbidden", "missing", "tooLarge", "busy", "unavailable", "encoding", "overtaken", "refused"],
 };
 const built = Object.entries(BUILT).flatMap(([prefix, values]) => values.map((v) => prefix + v));
 const shell = [...read("shell.html").replace(/<!--[\s\S]*?-->/g, "").matchAll(/\{\{([\w.]+)\}\}/g)].map((m) => m[1]);

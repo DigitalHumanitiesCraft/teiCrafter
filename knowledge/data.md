@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/data
 status: active
 created: 2026-12-16
-updated: 2026-12-17
+updated: 2026-12-22
 language: en
 topics: ["[[TEI XML]]"]
 related: [specification, architecture, derivation, testing]
@@ -29,6 +29,10 @@ The raw XML string of a document is its canonical state. The editor holds it as 
 ## Companion documents
 
 Where the edition configures `companions` in [`edition.schema.json`](../docs/core/edition.schema.json), a document names its companions through `xi:include` elements in the XInclude namespace whose `@href` is a bare file name, such as `<xi:include href="kodex-buch.facs.xml"/>` in the book file of the trial edition `test/editions/codex/`. The local name of the companion's root element determines its role. Each companion keeps its own line endings and, like the main document, is read and written as UTF-8 only. The main document carries the working state and the editor record, and when saved as new files the companions take names derived from the new document name (TC-EDT-15, TC-SAV-08). An include of any other form is reported as unresolved.
+
+## The attached document
+
+Where the edition configures `attached` in [`edition.schema.json`](../docs/core/edition.schema.json), one further TEI file stays open beside whichever document is open. No document includes it. An entry of the file points to a zone of a facsimile with one attribute and to its passage with the identifiers of the first and last word, written in a form the edition names, so the file joins image and text without changing either. An entry may repeat another one through `@sameAs` and then holds no texts of its own (TC-FAC-06).
 
 ## Edition folder
 
@@ -55,10 +59,14 @@ The action registry is a JSON file whose path is set by the `actions` slot. It h
 
 - `id`, `label`, the letter `key` and optionally `icon`, a symbol of the core
 - `element` and optional `fixed` attribute values that distinguish this kind of mark from others of the same element so the most specific matching entry applies
-- `attributes`, one rule per attribute with `name` and optional `label`, `kind` (`text`, `list`, `reference`, `date`, `number`), `values` (a string or an object with `value`, `label` and `meaning`), `registers` (keys of the `registers` slot), `authorities` (keys of the `authorities` slot with the search type), `required`, and `ask` (prompted on creation), while omitted properties are derived from the RELAX NG schema ([attribute rules](architecture.md#attribute-rule-and-value-editor))
+- `attributes`, one rule per attribute with `name` and optional `label`, `kind` (`text`, `list`, `reference`, `date`, `number`), `values` (a string or an object with `value`, `label` and `meaning`), `registers` (keys of the `registers` slot), `authorities` (keys of the `authorities` slot with the search type), `open` (`values` are suggestions beside which any other text the schema allows may be typed), `required`, and `ask` (prompted on creation), while omitted properties are derived from the RELAX NG schema ([attribute rules](architecture.md#attribute-rule-and-value-editor))
 - `requireOne`, groups of attribute names of which at least one must be set
 - `replaces` and `within` for a structural part replacing a whole element such as a paragraph inside a parent, where `within` alone restricts the entry to marks inside that parent
 - `wraps`, which set to `false` restricts the entry to elements already present in the text whose attributes the action menu offers around the caret (TC-EDT-13)
+- `where`, for editions with the slot `words`, whether the action stands `around` whole words, `inside` a word or `both` (TC-EDT-02)
+- `roman` on an attribute of `attributes` with a line of text or a number as value, `true` or an object with `letters` and `skip`, for a number proposed from a Roman numeral (TC-EDT-24)
+- `holds`, the name of an element of which the passage holds exactly one with no text beside it, as one sign for each mark (TC-EDT-02)
+- `pair`, for an entry whose `element` holds the first of two readings that stand side by side in the element `within`, with the `element` of the second reading, its `label` in the dialog and `empty: true` where it may be empty (TC-EDT-02)
 - `views` (which views offer the entry), `suggest` (a pattern proposing it for a selection) and `enabled`
 - `resolves`, the transcription marker it turns into its element, with `kind`, `label` and `marker`, a regular expression string whose first capturing group is the text kept on wrapping
 
@@ -86,7 +94,7 @@ The working state lives in the TEI file. `revisionDesc/@status` holds `draft` or
 
 An edition that configures `acceptance` in [`edition.schema.json`](../docs/core/edition.schema.json) keeps the working state per division instead (TC-SAV-09). Divisions are the outermost elements of the configured local name in the TEI namespace outside `teiHeader`, each carrying an `xml:id`. Acceptance appends `<change when="..." status="approved" target="#a #b">` naming every division of the document, and saving changed text appends `<change when="..." status="draft" target="...">` naming the accepted divisions, leaving `revisionDesc/@status` untouched. A division counts as accepted when the last `change` in document order naming it in `@target` accepts it, and the document counts as accepted when all of its divisions are accepted. A codex whose books were split into files and accepted individually is therefore accepted once all book records stand in its header. Slot options in [`edition.schema.json`](../docs/core/edition.schema.json) control division scope, status lookup, withdrawal target and wording, and whether per-division state applies only to documents using `xi:include`, allowing an edition to continue records written by an earlier editor.
 
-The editor record identifies a pseudonymous editor when the edition configures `editorRecord` in [`edition.schema.json`](../docs/core/edition.schema.json). Each browser keeps a short code entered by the person editing, never a real name. When a code is set, a save that changes the text declares it once in `titleStmt` and appends one `change` with `@who` per editor and day, and an acceptance uses the same `@who`. Browser storage holds only preferences, the code and the chosen view under the edition's `storageKey`, and never document text.
+The editor record identifies a pseudonymous editor when the edition configures `editorRecord` in [`edition.schema.json`](../docs/core/edition.schema.json). Each browser keeps a short code entered by the person editing, never a real name. When a code is set, a save that changes the text declares it once in `titleStmt` and appends one `change` with `@who` per editor and day, and an acceptance uses the same `@who`. What else the browser keeps stands under [trust boundaries](architecture.md#trust-boundaries).
 
 ## Document index
 
@@ -97,6 +105,7 @@ The document index is a JSON file whose path is set by the `documents` slot. It 
 Registers configured in [`edition.schema.json`](../docs/core/edition.schema.json) take one of two data forms.
 
 - A register file is a JSON object whose `entries` (or `persons`) array holds objects with an identifier and a name (by default `id` and `name`), optional `dates`, an optional kind field when one file holds several entity kinds, and optional `search` folded words (derived from name and identifier when absent). Additional fields, such as authority identifiers, are preserved. A local writable register file is refused on opening if it is not valid JSON, lacks the entry array, holds an entry without a text identifier or name or with an unknown kind, or repeats an identifier within one kind. New entries are appended after the last entry with matching indentation and line endings, writing optional fields as `""` and leaving the rest of the file's bytes unchanged. Reference formatting, field mapping, multi-kind bindings and new-entry forms are configured in [`edition.schema.json`](../docs/core/edition.schema.json).
+- Identifiers of authorities stand in text fields of the entry named by `registers.<key>.authorities`, such as `"gnd": "118540238"` and `"wikidata": "Q5879"`, as bare identifiers without address (TC-REG-05). In a TEI export of the register each becomes an `idno` of the `person`, `place` or `personGrp`, such as `<idno type="GND">118540238</idno>` and `<idno type="Wikidata">Q5879</idno>`. The editor does not build that export. A script that regenerates the register file must carry these fields over.
 - A document-internal register consists of elements of a configured name with `xml:id` in the open document, each labelled by a configured child element, read live from the current text and referenced as `#<id>`. A name element in `standOff` acts as such a register entry rather than a mark lacking a reference.
 
 The SZD edition builds its registers with `build-person-index.mjs` and `build-organisation-index.mjs` in `test/editions/szd/tools/` from the indexes of Stefan Zweig Digital, with source and licence in `edition/register/NOTICE.md`. Its reference forms (`#SZDPER.n` for the person index, `http://d-nb.info/gnd/` for GND URIs, combined GND and GeoNames in one `@ref` for places, and GND or index URI for organisations) belong to that edition.
@@ -104,6 +113,76 @@ The SZD edition builds its registers with `build-person-index.mjs` and `build-or
 ## Reserved word indices
 
 Under the word model (`words.reserved` in [`edition.schema.json`](../docs/core/edition.schema.json)), an edition can place a JSON side file beside the document and point to an object inside it, such as `{ "tokens": { "w": 40 } }` at path `["tokens"]` in `test/editions/words/data/reserved.json`. That object maps names to whole numbers or lists of whole numbers, which the edition's `newId` function reads as indices reserved by other files. Loading rules, the size limit and fallback behaviour on missing or malformed files are specified in [TC-EDT-18](specification.md#tc-edt-18-word-model).
+
+## Work file
+
+A document can have a work file beside it, a JSON object that never enters the published edition (TC-COL-02). `js/workfile.js` reads, writes, merges and checks it. The comment field names it like the document with `.work.json` in place of `.xml` and writes only `notes` and `passages`. The interface does not write the other lists yet. It is written with two spaces of indentation and a line break at the end, so a comparison of lines stays readable.
+
+| Field | Content |
+| --- | --- |
+| `format`, `version`, `document` | `teicrafter-work`, the version of the format (1) and the file name of the document |
+| `sections` | `id`, `place` as `{ "element": "<xml:id>" }` or `{ "pages": ["<first>", "<last>"] }`, optional `label`, and `person` with `since` while somebody works on it |
+| `notes` | Open notes with `id`, `from` and `to` as identifiers of words, `text`, `by`, `at`, `state` (`open` or `settled`) and optional `for`, the person asked. The comment field adds `type` and `further` for the kind and the further texts of the later entry, `words` for the words as they were, and `near` where `from` and `to` only name the neighbourhood |
+| `passages` | The words a comment was written for or confirmed on, with `id` as the key of its entry, `words`, and optional `by` and `at` (TC-EDT-25) |
+| `places` | Words a comment refers to outside its passage, with `id`, `entry`, `from` and `to` |
+| `checks` | Records of checks with `id`, `who`, `at`, `what` (`kind` of `document`, `section` or `entry`, and `id`), `respect` (what was looked at), `state` (`checked`, or another result, which counts as rejected), `commit`, `checksum` and optional `faults`, the faults taken along |
+| `faults` | Faults that came with the data, by `id`, which no longer block a check |
+
+```json
+{
+  "format": "teicrafter-work",
+  "version": 1,
+  "document": "words.tei.xml",
+  "sections": [
+    { "id": "s1", "place": { "element": "part1" }, "label": "Part 1", "person": "anna", "since": "2026-12-22" },
+    { "id": "s2", "place": { "pages": ["2r", "4v"] } }
+  ],
+  "notes": [
+    { "id": "n1", "from": "w3", "to": "w4", "text": "Is this a name?", "by": "anna", "at": "2026-12-22T09:30:00Z", "for": "berta", "state": "open" }
+  ],
+  "places": [{ "id": "p1", "entry": "start_12", "from": "w9", "to": "w9" }],
+  "checks": [
+    { "id": "c1", "who": "berta", "at": "2026-12-22T10:00:00Z", "what": { "kind": "section", "id": "s1" }, "respect": "text", "state": "checked", "commit": "4f1c…", "checksum": "9b2e…" }
+  ],
+  "faults": [{ "id": "lost pointer #w99" }]
+}
+```
+
+The checksum is the SHA-256 of a list of pairs, a name and a value, that `contentOf` takes from the texts for what was checked. The caller defines each kind of `respect` by what it covers.
+
+| Part | Covers | Values |
+| --- | --- | --- |
+| `words` | Letters and readings of the words in the section or passage | The letters and the markup inside the word without anchors of comments, and its readings |
+| `elements` | Named elements, such as links of names | The tag with the identifiers of the words inside |
+| `entries` | Comments and what they point to | The text of the entry, the words and letters of its passage and the words at its places. A comment belongs to the section its passage begins in, and one without a place in the text to every section |
+| `whole` | Everything in the part | Every tag and all text |
+
+White space between and inside elements does not count, nor do the order of attributes, their quotes and white space in a tag. A change of any of these leaves a check valid, and every other change of what was covered ends it.
+
+A merge works record by record, and within a record field by field. It stops only where both persons gave the same field different values. A note follows its words when they are split or joined.
+
+## Documentation of the servers
+
+The stores rest on what the makers document. Where the documentation is silent, the stores read the branch again before they say that a file has changed.
+
+| Behaviour | Source |
+| --- | --- |
+| GitLab: one commit with several files, `last_commit_id` per file, 201 | `doc/api/commits.md` |
+| GitLab: the commits between two states, as `ref_name` with a range of revisions, with parents and message, in pages | `doc/api/commits.md` |
+| GitLab: a file at a commit to the byte, and its last commit in a header | `doc/api/repository_files.md` |
+| GitLab: sign-in by OAuth with PKCE and without a secret, renewal ends both former tokens, the scope `api` is needed to write over REST | `doc/api/oauth2.md`, `doc/integration/oauth_provider.md` |
+| GitLab: 401 for an expired or invalid token, 404 for a project the person may not see | `doc/api/rest/troubleshooting.md` |
+| GitLab: 413 above 300 MB, three requests in 30 seconds above 20 MB, 429 with `Retry-After` | `doc/administration/instance_limits.md`, `doc/security/rate_limits.md` |
+| GitLab: 400 with a message for a file that changed since, silence for an unknown `last_commit_id`, 400 for a branch that moved | Not documented. Read in the source, `app/services/files/multi_service.rb` and `base_service.rb` |
+| GitHub: blob, tree, commit and a move of the branch with `force: false`, 409 and 422 for a refused move | REST reference, Git database |
+| GitHub: the commits between two states, the oldest first, in pages | REST reference, Commits, Compare two commits |
+| GitLab: the commits from one commit back, as `ref_name` with that commit | `doc/api/commits.md` names a branch, a tag or a range of revisions. That a single commit is accepted is an assumption |
+| GitHub: the commits from one commit back, as `sha`, in pages | REST reference, Commits, List commits. The order is not stated there, and the newest first is an assumption |
+| GitHub: files from 1 to 100 MB only in the raw form | REST reference, Repository contents |
+| GitHub: 403 or 429 with a time to wait | Rate limits for the REST API |
+| GitHub: a key for one repository with the right to write contents is enough | Permissions required for fine-grained personal access tokens |
+
+The GitLab documents were read on 2026-12-22 in the public mirror of the source at commit `d7b9a6176ab4` (19.6.0-pre), the pages of GitHub on docs.github.com on the same day. A server of an institution can run an older version with other limits.
 
 <a id="licence-boundary"></a>
 

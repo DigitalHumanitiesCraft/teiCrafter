@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TEI xmlns="http://www.tei-c.org/ns/1.0" xmlns:xi="http://www.w3.org/2001/XInclude">
+  <teiHeader>
+    <fileDesc>
+      <titleStmt>
+        <title>Gartenbuch, erstes Blatt</title>
+      </titleStmt>
+      <publicationStmt>
+        <p>Testdaten von teiCrafter, CC BY 4.0.</p>
+      </publicationStmt>
+      <sourceDesc>
+        <p>Erfunden.</p>
+      </sourceDesc>
+    </fileDesc>
+  </teiHeader>
+  <text>
+    <body>
+      <pb n="1"/>
+      <p>
+        <lb/><w xml:id="g1">Im</w>
+        <w xml:id="g2">März</w>
+        <w xml:id="g3">säten</w>
+        <w xml:id="g4">wir</w>
+        <anchor xml:id="start_g1"></anchor><w xml:id="g5">Pastinaken</w><anchor xml:id="end_g1"></anchor>
+        <w xml:id="g6">und</w>
+        <w xml:id="g7">Rüben</w><pc join="left">,</pc>
+        <lb/><w xml:id="g8">der</w>
+        <w xml:id="g9">Boden</w>
+        <w xml:id="g10">war</w>
+        <anchor xml:id="start_g2"></anchor><w xml:id="g11">noch</w>
+        <w xml:id="g12">klamm</w><anchor xml:id="end_g2"></anchor>
+        <w xml:id="g13">vom</w>
+        <w xml:id="g14">Schnee</w><pc join="left">.</pc>
+      </p>
+      <pb n="2"/>
+      <p>
+        <lb/><w xml:id="g15">Im</w>
+        <w xml:id="g16">Herbst</w>
+        <w xml:id="g17">wogen</w>
+        <w xml:id="g18">wir</w>
+        <w xml:id="g19">drei</w>
+        <w xml:id="g20"><choice><abbr>Ztr</abbr><expan>Zentner</expan></choice></w>
+        <w xml:id="g21">Rüben</w><pc join="left">,</pc>
+        <lb/><w xml:id="g22">die</w>
+        <anchor xml:id="start_g3"></anchor><w xml:id="g23">Miete</w><anchor xml:id="end_g3"></anchor>
+        <w xml:id="g24">lag</w>
+        <w xml:id="g25">hinter</w>
+        <w xml:id="g26">dem</w>
+        <w xml:id="g27">Haus</w><pc join="left">.</pc>
+        <lb/><w xml:id="g28">Den</w>
+        <w xml:id="g29">Rest</w>
+        <w xml:id="g30">bekam</w>
+        <w xml:id="g31">die</w>
+        <w xml:id="g32">Nachbarin</w><pc join="left">.</pc>
+      </p>
+    </body>
+  </text>
+  <xi:include href="garten.app.xml"/>
+</TEI>
