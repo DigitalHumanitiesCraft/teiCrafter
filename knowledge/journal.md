@@ -49,6 +49,20 @@ The entries record the triggers, decisions and reasons that explain teiCrafter's
 
 Entries up to 2026-12-21 are condensed into phase summaries. Those of 2026-12-22 stand in full except the one on pattern checks, because they hold the reasons, rejected alternatives and measurements of the abilities added that day. The full texts of the entries of 2026-12-17 to 2026-12-21, except three corrections of 2026-12-21 that stand here only in condensed form, are in this file at commit `2a7bdc0`. Full texts of entries up to 2026-12-15 stand in the [journal archive](https://github.com/DigitalHumanitiesCraft/teiCrafter/blob/73332944b5f3c9667bf0bb8184d2cc16572ac273/knowledge/journal-archive.md) at commit `7333294`.
 
+### 2026-12-25 | Compacted | Specification tightened
+
+The operator's session ordered that the [specification](specification.md) state each requirement once and briefly. An agent split long clauses into single conditions, grouped the word model (TC-EDT-18) by activity, named the slot at each requirement it switches, and split the long rows of the known deviations, now in the order of the requirements. Passages maintained elsewhere became links, among them the options of libxml2 and the list of scripted edits. No requirement was meant to change. A reader with a fresh context compared both versions and found places where a condition had lost its scope, which were corrected.
+
+Dated history left the specification. Its origin and reasons stood in these words, which this entry keeps. The full former text is `knowledge/specification.md` at commit `e6040ed`.
+
+> These requirements originate from operator decisions and LLM-agent reviews of the three edition editors. Requirements added or extended for the Wenzelsbibel (`TC-EDT-03`, `TC-EDT-14` to `TC-EDT-19`, `TC-SAV-08`, `TC-SAV-09`, `TC-VAL-02`, `TC-VAL-03`, `TC-VAL-07`, `TC-FAC-03`, `TC-FAC-04`, `TC-REG-03`, `TC-REG-04`) stem from an LLM-agent comparison of its editor with the core. Those built on 2026-12-22 (`TC-EDT-20` to `TC-EDT-25`, `TC-REG-05` to `TC-REG-07`, `TC-FAC-05`, `TC-FAC-06`, `TC-VAL-08` and `TC-COL-01` to `TC-COL-05`) answer needs that LLM agents derived from audits, trials and documents of editions ([journal](journal.md#entries)).
+
+> Because Chrome disabled native XSLT in stable on 2026-11-17 (and it only supported XSLT 1.0), the `projectRules` slot evaluates Schematron directly via libxml2's XPath 1.0 engine in the validation worker without compilation.
+
+> On 2026-12-16, the operator directed that the mandatory check retain only the [three proofs](project.md#completion-of-version-10) and save fidelity.
+
+> The SZD edition translated the pseudonymous editor's role in `respStmt/resp` in commit `a15088f`.
+
 ### 2026-12-25 | Integrated | Epics and user stories in the specification
 
 The operator ordered that the specification of every project holds epics and user stories. The [stories of the core](specification.md#epics-and-user-stories) name the scholarly need behind the requirements, which had been derived from decisions, audits and comparisons of editors. All of them are proposals of an agent, because no edition team has worked with the editor.
