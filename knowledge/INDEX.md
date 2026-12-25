@@ -28,7 +28,7 @@ This folder describes the editor core under `docs/core/`: how it works, why it i
 | Document | Owning question |
 | --- | --- |
 | [Project](project.md) | What is the core for, how broad is it, when is version 1.0 finished, who uses it, and which decisions are fixed? |
-| [Specification](specification.md) | Which requirements does the core meet, which check shows it, what is not part of version 1.0, and where does the present code deviate? |
+| [Specification](specification.md) | What do editors need the core for, which of these needs are unmet, which requirements does the core meet, which check shows it, what is not part of version 1.0, and where does the present code deviate? |
 | [Architecture](architecture.md) | With which concepts does the core work, which technologies does it use and why, how is it laid out, where do edition contract, save path, workers and trust boundaries run, and how is the core changed? |
 | [Data](data.md) | Which files does the core read and write, from the canonical XML string to the document index? |
 | [Design](design.md) | How does the interface look and behave, and what did the operator ask of it? |

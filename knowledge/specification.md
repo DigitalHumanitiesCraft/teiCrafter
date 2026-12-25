@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/specification
 status: active
 created: 2026-02-05
-updated: 2026-12-23
+updated: 2026-12-25
 language: en
 topics: ["[[Requirements Engineering]]", "[[TEI XML]]", "[[Decision Records]]"]
 related: [project, data, architecture, design, testing, derivation, plan, journal]
@@ -20,7 +20,249 @@ related: [project, data, architecture, design, testing, derivation, plan, journa
 
 # teiCrafter Specification
 
-This document specifies the editor core under [`docs/core/`](architecture.md#layout-of-the-core). Its purpose, scope and completion criteria live in [project.md](project.md), its internal design in [architecture.md](architecture.md), and its work order in [plan.md](plan.md). Explicit boundaries stand under [Not part of version 1.0](#not-part-of-version-10) and [Known deviations](#known-deviations).
+This document specifies the editor core under [`docs/core/`](architecture.md#layout-of-the-core). [Epics and user stories](#epics-and-user-stories) state what scholars who edit texts need the core for, and the [requirements](#requirements-of-the-core) state what the core does to meet these needs. The stories change when researchers confirm, correct or reject them, the requirements when a decision changes the core. Its purpose, scope and completion criteria live in [project.md](project.md), its internal design in [architecture.md](architecture.md), and its work order in [plan.md](plan.md). Explicit boundaries stand under [Not part of version 1.0](#not-part-of-version-10) and [Known deviations](#known-deviations).
+
+## Epics and user stories
+
+The stories hold needs that recur across editions with different sources. What only one edition needs stands in the repository of that edition, as the stories on the letters of Stefan Zweig stand in the [specification of szd-teiCrafter](https://github.com/DigitalHumanitiesCraft/szd-teiCrafter/blob/main/knowledge/specification.md#epics-and-user-stories).
+
+An LLM agent derived personas and stories from the documents of this repository and of editions on the core. No edition team has worked with the editor yet ([work of editors](project.md#work-of-editors)), so every story remains a proposal until researchers adopt it at their own material. No occasion for this is fixed.
+
+The line Today says whether the present core meets the acceptance criterion, read from the code and the named tests on 2026-12-25 without running them. Met means that tests cover the criterion, partly that a named part is missing, and not met that the interface offers no way to do it. The tests run in Chromium with stand-ins for files and image services ([not checked today](testing.md#not-checked-today)), so none of the three words says how well scholars work with the editor.
+
+### Personas
+
+#### Text editor
+
+Establishes the text of a source from its page images, often starting from a machine transcription. Knows the hand, the spelling and the abbreviations of the source, compares line by line and decides what stands there and what remains doubtful. The persona rests on the first of the [uses](project.md#users-and-uses) and on the letters of the [SZD edition](derivation.md#teicrafter-szd), whose transcriptions mark doubtful readings and gaps.
+
+#### Annotating editor
+
+Identifies the persons and places a text names and explains passages to later readers. Knows the people and events around the source, compares passages across documents and often settles a question only after other evidence has turned up. The persona rests on the [register and comment abilities](journal.md#entries) that editions needed and on the [check of a disputed identification](derivation.md#checking-a-revision-across-editions).
+
+#### Scholar responsible for an edition
+
+Decides which phenomena the edition distinguishes and how they are encoded, and answers for the published text. Knows the research questions the encoding has to serve and judges the work of colleagues and of programs. The persona rests on the second and fourth of the [uses](project.md#users-and-uses), on the people the [guide](../guide.md) asks for editorial decisions, and on the [trial editions](derivation.md#trial-editions) of an account book and a language corpus.
+
+### Epic 1: Establishing the text from the source
+
+#### US-01 Reading judged at the page
+
+*As a text editor, I want to see the place on the page where a passage stands, so that I can decide from the source whether a reading is right.*
+
+Acceptance criterion: In a document whose lines are linked to the page image, a chosen line of the text is found on the image and a chosen line of the image in the text. A line without a link is named as such, and no other line is shown in its place.
+
+Status: proposal (agent), 2026-12-25, occasion open
+
+Today: met (`test/browser/facsimile-zones.test.mjs`). Where an edition links only pages, the comparison ends at the page. Whether the outline fits a real scan has to be judged by eye.
+
+Derivation:
+
+- Requirements [TC-FAC-02](#tc-fac-02-local-page-images), [TC-FAC-04](#tc-fac-04-facsimile-page-zones)
+- Terms [page and page image](architecture.md#page-and-page-image)
+
+#### US-02 Own decisions alone in the file
+
+*As a text editor, I want every difference between the text I received and the text I return to be a decision of mine, so that colleagues can examine what I changed and I can answer for it.*
+
+Acceptance criterion: After one correction, a comparison of the saved file with the received one shows this correction and nothing else, apart from the record of the editor where the edition keeps one.
+
+Status: proposal (agent), 2026-12-25, occasion open
+
+Today: met (`test/browser/in-place-save.test.mjs`, `test/browser/start-and-download.test.mjs`, `test/fidelity/bind.mjs`).
+
+Derivation:
+
+- Requirements [TC-FID-01](#tc-fid-01-unchanged-bytes), [TC-FID-02](#tc-fid-02-minimal-edit-difference), [TC-TEAM-01](#tc-team-01-git-clone-awareness)
+- Component [operations and the save path](architecture.md#operations-and-the-save-path)
+
+#### US-03 Doubt kept visible
+
+*As a text editor, I want to find again every reading I could not settle, so that I can return to it with new evidence and nobody takes a guess for the text of the source.*
+
+Acceptance criterion: The open document states how many places are unsettled by the rules of the edition, each can be reached, and the document list shows which documents still hold some. A place leaves the count only when somebody decides it.
+
+Status: proposal (agent), 2026-12-25, occasion open
+
+Today: met (`test/browser/markers-and-conflicts.test.mjs`, `test/browser/data-safety.test.mjs`, `test/browser/state-and-acceptance.test.mjs`). The edition decides what counts. In the SZD edition a reading encoded as `unclear` counts as decided and stays visible only by its style.
+
+Derivation:
+
+- Requirements [TC-VAL-04](#tc-val-04-worker-time-limits-and-list-accuracy), [TC-VAL-06](#tc-val-06-required-attributes-as-open-work)
+- Terms [working state and acceptance](architecture.md#working-state-and-acceptance)
+
+#### US-04 Work interrupted at any point
+
+*As a text editor, I want to stop in the middle of a difficult passage and find it later as I left it, so that no reading I worked out is lost and nobody takes the unfinished text for a finished one.*
+
+Acceptance criterion: A document saved in the middle of a correction, even one that is no longer well-formed, opens again with the same text and is named as unfinished. The same holds after the browser was closed without saving.
+
+Status: proposal (agent), 2026-12-25, occasion open. The operator stated the need for the SZD editor on 2026-10-30 ([ADR-008](https://github.com/DigitalHumanitiesCraft/szd-teiCrafter/blob/main/knowledge/specification.md#adr-008-saving-is-always-possible-and-the-state-is-visible)), which does not confirm it for the core.
+
+Today: partly. Every state can be saved, and a damaged file is named when it opens (`test/browser/save.test.mjs`, `test/browser/markers-and-conflicts.test.mjs`). Work that was not saved is lost when the browser closes, unless a program around the editor keeps drafts, because `docs/core/js/draft.js` is not connected to the interface.
+
+Derivation:
+
+- Requirements [TC-SAV-01](#tc-sav-01-saving-in-every-state), [TC-COL-04](#tc-col-04-draft)
+- Boundary [not part of version 1.0](#not-part-of-version-10)
+
+### Epic 2: Identifying persons and places
+
+#### US-05 One identity across spellings
+
+*As an annotating editor, I want to see how a name was identified elsewhere in the edition before I decide whom it means, so that the same person is recognised under every spelling and two people of one name stay apart.*
+
+Acceptance criterion: For a spelling that was identified before, the person or place it was given to is shown with the number of its passages. Where it was given to several, all of them are shown, each with the words around one passage, and none is chosen.
+
+Status: proposal (agent), 2026-12-25, occasion open
+
+Today: met (`test/browser/register.test.mjs`, cases of TC-REG-06). Other documents count only when their folder is open.
+
+Derivation:
+
+- Requirements [TC-REG-03](#tc-reg-03-register-panel-beside-the-text), [TC-REG-06](#tc-reg-06-proposals-from-earlier-links)
+- Terms [register](architecture.md#register)
+
+#### US-06 Name without a known bearer
+
+*As an annotating editor, I want to record that a word names a person or a place although I do not know which, so that readers learn what is known and I am not forced into a guess.*
+
+Acceptance criterion: A name can be marked without an identification and is shown as not identified. It can be recorded that the search ended without a result, and the document can then be accepted.
+
+Status: proposal (agent), 2026-12-25, occasion open. The [README](../README.md#the-crafter-family) puts the question to edition teams as an example.
+
+Today: partly. A name without an identification is marked, shown and counted as open (`test/browser/text-view.test.mjs`), and a document with open places cannot be accepted (`docs/core/js/state.js`). An edition can let a second attribute record the search without a result, as one of a `requireOne` group (`docs/core/js/openwork.js`). No test edition shows this for names, and an edition that requires the identification alone keeps such a name open for good.
+
+Derivation:
+
+- Requirements [TC-VAL-03](#tc-val-03-acceptance-requirements), [TC-VAL-06](#tc-val-06-required-attributes-as-open-work)
+- Terms [mark](architecture.md#mark), [attribute rule](architecture.md#attribute-rule-and-value-editor)
+
+#### US-07 Identification revised
+
+*As an annotating editor, I want to review every passage that rests on an identification before I revise it, so that a corrected identity holds throughout the edition and no passage keeps the old error.*
+
+Acceptance criterion: For one person of the register, all passages of the edition that name this person are listed. When two entries turn out to be one person, joining them changes every one of these passages or none.
+
+Status: proposal (agent), 2026-12-25, occasion open
+
+Today: partly. Both work for a register in a JSON file within an opened folder (`test/browser/folder-wide.test.mjs`). A register kept in TEI cannot be changed this way, and links in files beside the open document stop the change ([TC-REG-07](#known-deviations)).
+
+Derivation:
+
+- Requirements [TC-REG-04](#tc-reg-04-writable-local-register-file), [TC-REG-07](#tc-reg-07-changes-of-a-register-entry-in-all-documents)
+- Terms [register](architecture.md#register), [collection](architecture.md#collection)
+
+### Epic 3: Explaining passages
+
+#### US-08 Comment that waits for evidence
+
+*As an annotating editor, I want to write down an explanation while I read the text and its page, and leave it open until I have the evidence, so that an observation is not lost and an unproven one is not published.*
+
+Acceptance criterion: A comment is begun with the text and the page image in view and left unfinished. After reopening the document it is listed as open at its passage, and the document itself does not contain it before it is finished.
+
+Status: proposal (agent), 2026-12-25, occasion open
+
+Today: partly. Open notes stand beside the document and are found again (`test/browser/comments.test.mjs`). The field for comments takes the place of the page image, since the right pane shows one content at a time (`docs/core/js/columns.js`). Notes are kept only for documents of an opened folder with write access.
+
+Derivation:
+
+- Requirements [TC-EDT-19](#tc-edt-19-stand-off-apparatus), [TC-EDT-25](#tc-edt-25-comments-beside-the-text)
+- Component [interface of the core](design.md#interface-of-the-core)
+
+#### US-09 Explanation of a changed reading
+
+*As an annotating editor, I want to learn when words I have explained were changed, so that I can judge whether my explanation still holds.*
+
+Acceptance criterion: After a commented word is corrected, its comment is listed for review with the earlier and the present words until a person confirms it.
+
+Status: proposal (agent), 2026-12-25, occasion open
+
+Today: met for changes made in the editor (`test/browser/comments.test.mjs`). A change made in another program is noticed only for comments whose words are already recorded.
+
+Derivation:
+
+- Requirement [TC-EDT-25](#tc-edt-25-comments-beside-the-text)
+- Component [work file](data.md#work-file)
+
+### Epic 4: Encoding what the edition distinguishes
+
+#### US-10 Distinctions of the edition
+
+*As the scholar responsible for an edition, I want my colleagues to choose among the distinctions our edition has decided on, in our own terms, so that the same phenomenon is encoded in the same way and can be compared across the texts.*
+
+Acceptance criterion: In an edition that distinguishes stanza, verse line and person, a selected passage is offered these three and nothing else, under the names the edition gave them.
+
+Status: proposal (agent), 2026-12-25, occasion open. The operator stated on 2026-12-16 that a project uses only what its texts need ([purpose and scope](project.md#purpose-and-scope)).
+
+Today: met (`test/browser/example-edition.test.mjs`).
+
+Derivation:
+
+- Requirements [TC-EDT-02](#tc-edt-02-registry-driven-actions), [TC-EDN-08](#tc-edn-08-minimal-edition-surface)
+- Terms [edition](architecture.md#edition), [action](architecture.md#action)
+
+#### US-11 Sources that are no running prose
+
+*As the scholar responsible for an edition of an account book or a language corpus, I want the text to be readable in the order and arrangement that give it meaning, so that amounts, columns and words can be checked against the source without reading XML.*
+
+Acceptance criterion: In an account book, the entry and its amounts stand apart in each row. A Hebrew text runs from right to left, and its punctuation stands at the word it belongs to.
+
+Status: proposal (agent), 2026-12-25, occasion open. Both kinds of source are [trial editions](derivation.md#trial-editions).
+
+Today: partly. Rows and cells are kept apart (`test/browser/facsimile-and-tables.test.mjs`). Blocks receive no writing direction, and punctuation joins its word only under the word model ([TC-EDT-09](#known-deviations)).
+
+Derivation:
+
+- Requirements [TC-EDT-05](#tc-edt-05-text-roles), [TC-EDT-09](#tc-edt-09-direction-and-joined-elements)
+- Terms [presentation and text role](architecture.md#presentation-and-text-role)
+
+### Epic 5: Judging and answering for the result
+
+#### US-12 Machine proposals judged one by one
+
+*As the scholar responsible for an edition, I want each statement a program proposes to be judged by a person at its passage, so that the edition can say what was examined and which statements began with a program.*
+
+Acceptance criterion: A proposal is shown at its passage with its grounds and doubts. While undecided it does not enter the saved file, and once accepted it names the program and the review. This holds for a proposed name and for a corrected value, such as the lemma of a word.
+
+Status: proposal (agent), 2026-12-25, occasion open
+
+Today: partly. It holds for proposed marks (`test/browser/review-and-registry.test.mjs`). Proposals that correct a value of an existing element are not built ([TC-PRO-01](#known-deviations)).
+
+Derivation:
+
+- Requirement [TC-PRO-01](#tc-pro-01-proposals)
+- Terms [proposal](architecture.md#proposal)
+
+#### US-13 Acceptance of the text that was examined
+
+*As the scholar responsible for an edition, I want an acceptance to hold only for the text that was examined, so that I can publish under the name of the edition what somebody has answered for.*
+
+Acceptance criterion: When one word of an accepted document is changed and saved, the document no longer counts as accepted. The same holds when an accepted copy is brought together with one that a colleague has changed.
+
+Status: proposal (agent), 2026-12-25, occasion open
+
+Today: partly. The first half is met (`test/browser/save.test.mjs`). The second is a pending case in `test/unit/scope.test.mjs`, because an acceptance does not record which text it covers ([TC-SAV-04](#known-deviations)).
+
+Derivation:
+
+- Requirements [TC-SAV-04](#tc-sav-04-truthful-acceptance-state), [TC-VAL-03](#tc-val-03-acceptance-requirements)
+- Terms [working state and acceptance](architecture.md#working-state-and-acceptance)
+
+#### US-14 Two editors at one text
+
+*As a text editor, I want to work on a text while a colleague comments on it or corrects it, so that both of us can follow our own questions and no judgement of either is overwritten.*
+
+Acceptance criterion: Two persons change different words of one document, and afterwards it holds both changes. Where both changed the same word, both readings are shown and a person decides.
+
+Status: proposal (agent), 2026-12-25, occasion open
+
+Today: not met. The modules exist with unit tests (`test/unit/merge.test.mjs`, `test/unit/handin.test.mjs`), are not connected to the interface and have known faults ([open points](journal.md#open)). Teams divide their documents or merge with Git, whose conflict markers the editor explains (`test/browser/markers-and-conflicts.test.mjs`).
+
+Derivation:
+
+- Requirements [TC-COL-01](#tc-col-01-merging-own-changes-into-the-newest-state), [TC-COL-05](#tc-col-05-handing-in), [TC-TEAM-01](#tc-team-01-git-clone-awareness)
+- Component [working together](architecture.md#working-together)
 
 ## Requirements of the core
 

@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/journal
 status: active
 created: 2026-02-05
-updated: 2026-12-23
+updated: 2026-12-25
 language: en
 topics: ["[[Decision Log]]", "[[Promptotyping]]"]
 related: [project, specification, architecture, data, design, testing, derivation, plan]
@@ -48,6 +48,14 @@ The entries record the triggers, decisions and reasons that explain teiCrafter's
 ## Entries
 
 Entries up to 2026-12-21 are condensed into phase summaries. Those of 2026-12-22 stand in full except the one on pattern checks, because they hold the reasons, rejected alternatives and measurements of the abilities added that day. The full texts of the entries of 2026-12-17 to 2026-12-21, except three corrections of 2026-12-21 that stand here only in condensed form, are in this file at commit `2a7bdc0`. Full texts of entries up to 2026-12-15 stand in the [journal archive](https://github.com/DigitalHumanitiesCraft/teiCrafter/blob/73332944b5f3c9667bf0bb8184d2cc16572ac273/knowledge/journal-archive.md) at commit `7333294`.
+
+### 2026-12-25 | Integrated | Epics and user stories in the specification
+
+The operator ordered that the specification of every project holds epics and user stories. The [stories of the core](specification.md#epics-and-user-stories) name the scholarly need behind the requirements, which had been derived from decisions, audits and comparisons of editors. All of them are proposals of an agent, because no edition team has worked with the editor.
+
+The former application had moved its user stories into its specification on 2026-06-12 as acceptance scenarios. In the last version read they were technical conditions without a person or a benefit, and they left with the documents of that application. Their conditions on unchanged bytes, review and work across structures live on in requirements of the core, so the scenarios were not restored. Two of their subjects, the inventory of the whole header and stand-off groups for separated passages, were given up with the application ([decision record](variant-common-core.md#what-is-lost)) and got no story, because none of the edition documents read for the stories names the need.
+
+Checking the stories against code and tests showed two gaps that no known deviation names. A comment cannot be written with the page image in view (US-08), and no test edition shows how to record a name whose bearer was searched without a result (US-06).
 
 ### 2026-12-23 | Corrected | The question at a first save proposed the file it warned of
 
