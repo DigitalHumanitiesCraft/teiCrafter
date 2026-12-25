@@ -49,6 +49,12 @@ The entries record the triggers, decisions and reasons that explain teiCrafter's
 
 Entries up to 2026-12-21 are condensed into phase summaries. Those of 2026-12-22 stand in full except the one on pattern checks, because they hold the reasons, rejected alternatives and measurements of the abilities added that day. The full texts of the entries of 2026-12-17 to 2026-12-21, except three corrections of 2026-12-21 that stand here only in condensed form, are in this file at commit `2a7bdc0`. Full texts of entries up to 2026-12-15 stand in the [journal archive](https://github.com/DigitalHumanitiesCraft/teiCrafter/blob/73332944b5f3c9667bf0bb8184d2cc16572ac273/knowledge/journal-archive.md) at commit `7333294`.
 
+### 2026-12-25 | Corrected | Bars that broke with a wide system font
+
+The browser cases failed on the Linux runner and passed on Windows, because the system font there is wider than Segoe UI. A person with such a font sees the same faults, so the interface was corrected and the cases kept their limits. The bars took less room below pane widths given in `rem`, which do not follow the font. They now count in `ch`, converted so that nothing moves with Segoe UI. With the menu of the files this was not enough at 1280 px, and there the labels stand closer, under a condition only a wide font meets. Cutting a label or hiding the arrow of a menu was rejected, because both take away what the button says. In the image bar the position of the page goes earlier with a wide font, in the order already set for narrow panes.
+
+The choices above the list of comments were too low, not too wide: the browser takes the height of a select from the font, and the core had set none. The affected cases now also run with a wide font on every machine ([testing](testing.md#room-of-the-controls)).
+
 ### 2026-12-25 | Compacted | Specification tightened
 
 The operator's session ordered that the [specification](specification.md) state each requirement once and briefly. An agent split long clauses into single conditions, grouped the word model (TC-EDT-18) by activity, named the slot at each requirement it switches, and split the long rows of the known deviations, now in the order of the requirements. Passages maintained elsewhere became links, among them the options of libxml2 and the list of scripted edits. No requirement was meant to change. A reader with a fresh context compared both versions and found places where a condition had lost its scope, which were corrected.

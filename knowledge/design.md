@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/design
 status: active
 created: 2026-12-16
-updated: 2026-12-22
+updated: 2026-12-25
 language: en
 topics: ["[[Interface Design]]", "[[TEI XML]]"]
 related: [project, specification, architecture, testing]
@@ -42,7 +42,7 @@ Of the principles of the frozen application, these hold for the core.
 - Icons are one inline SVG sprite in `docs/core/shell.html`, stroke icons in `currentColor`.
 - One tooltip serves every control that carries `data-tip` (`docs/core/js/tooltip.js`). Its first line says what the control does, with the key from `data-key` beside it, and an optional second line says how things stand. The words also reach assistive technology as the description of the control while the tooltip shows, a tap names an icon on a touch screen, and nothing a task depends on stands only in a tooltip.
 - `--font-text` is a book face for the text view, controls keep the system face and the XML view the code face.
-- The workspace has two panes, text and facsimile, in a grid whose split the separator sets. Each pane is a size container with one row of controls, and the layout stacks below a narrow width. Header, bars and gaps stay low, because each line of height they give up is a line of the source.
+- The workspace has two panes, text and facsimile, in a grid whose split the separator sets. Each pane is a size container with one row of controls, and the layout stacks below a narrow width. The widths at which a bar takes less room count in `ch`, since what its labels need grows with the system font. Header, bars and gaps stay low, because each line of height they give up is a line of the source.
 - A bar holds what is pressed while reading and correcting (view, passage, comment, check, page). What sets up the work or is needed now and then stands in a menu of the bar it belongs to, More for the tool, Changes beside Save, View for the text pane and Image for the facsimile. A menu is a button with a popover (`docs/core/js/menus.js`), its rows carry words beside their icons, and a row that leads elsewhere closes it.
 
 ## Interface of the core

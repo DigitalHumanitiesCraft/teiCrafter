@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/testing
 status: active
 created: 2026-12-16
-updated: 2026-12-23
+updated: 2026-12-25
 language: en
 topics: ["[[Software Testing]]", "[[TEI XML]]"]
 related: [specification, architecture, plan, journal]
@@ -98,6 +98,10 @@ The time-limit cases of TC-VAL-04 count the turns of the event loop and the keys
 ## Adding a test
 
 A correction closes with a regression test that failed before the correction, and its title names the promise to the user. A unit test goes under `test/unit/` when the logic runs without a page, which holds for every module free of the DOM. A browser case goes under `test/browser/` when the behaviour needs keys, focus, a worker, or the save path, and it uses the server and the file-handle stand-in of `harness.mjs`. A test cites the identifier of the requirement it checks. A test fixture shows that the code does what the test says and nothing about real data.
+
+### Room of the controls
+
+A case that measures whether controls fit runs with the font of the machine and with `WIDE_FONT` of `harness.mjs`, because the system font of the Linux runner is wider than Segoe UI and a case that passes on Windows can fail there.
 
 ### Stand-ins for a server
 

@@ -27,6 +27,11 @@ export const startServer = (edition = SZD) => serve({ edition });
 
 export const launch = () => chromium.launch();
 
+/** The interface in a font about as wide as the system font of many Linux systems, for page.addStyleTag. */
+export const WIDE_FONT = ":root { --font-ui: Verdana, 'DejaVu Sans', sans-serif; }";
+/** The two fonts a case on the room of the controls runs with: what its title says, and whether to add WIDE_FONT. */
+export const FONTS = /** @type {const} */ ([["the font of this machine", false], ["a wide font", true]]);
+
 /**
  * Waits until the editor has started after a navigation, or the edition was
  * refused: boot.js starts the editor once the edition has passed its check,

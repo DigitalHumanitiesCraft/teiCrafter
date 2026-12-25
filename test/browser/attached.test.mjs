@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { filesOf, folderPicker, launch, openEditor, save, startServer } from "./harness.mjs";
+import { filesOf, folderPicker, FONTS, launch, openEditor, save, startServer, WIDE_FONT } from "./harness.mjs";
 
 const DRAWINGS = join(import.meta.dirname, "..", "editions", "drawings");
 const IMAGES = join(import.meta.dirname, "..", "editions", "images");
@@ -542,7 +542,7 @@ test("the attached file with unsaved work, also one still typed, opens as no doc
   }
 });
 
-test("at 1366 and 1280 px the image bar stays one row with the switch of the column and the page field, and the open sheet leaves the text, its bar and the word line as they were", { timeout: 60000 }, async () => {
+for (const [font, wide] of FONTS) test(`at 1366 and 1280 px the image bar stays one row with the switch of the column and the page field, and the open sheet leaves the text, its bar and the word line as they were, with ${font}`, { timeout: 60000 }, async () => {
   const more = `
   pageNavigation: { label: "Page" },
   registers: { people: { label: "Register", explain: "Names", file: "data/none.json", local: "none.json", fields: { id: "id", name: "name" }, panel: true } },
@@ -560,6 +560,7 @@ test("at 1366 and 1280 px the image bar stays one row with the switch of the col
     });
     const { page } = app;
     try {
+      if (wide) await page.addStyleTag({ content: WIDE_FONT });
       await page.waitForSelector("#viewer polygon[data-region]");
       await page.click("#view-text");
       await page.locator(".cm-line", { hasText: "stands" }).first().click();

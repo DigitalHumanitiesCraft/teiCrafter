@@ -91,6 +91,8 @@ test("the validation button tooltip does not overlap the header or document titl
     const { page } = app;
     await page.click("#check-button");
     await page.waitForFunction(() => document.getElementById("check-label")?.textContent === "Gültig", null, { timeout: 30000 });
+    // The press hid the tooltip, and only a pointer that comes anew brings it back.
+    await page.mouse.move(0, 0);
     await page.hover("#check-button");
     await page.waitForSelector("#tooltip:popover-open", { timeout: 3000 });
     const [tip, header, docsBtn, checkBtn] = await Promise.all([

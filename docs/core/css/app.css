@@ -72,6 +72,8 @@
     flex-direction: column;
   }
   button, input, select { font: inherit; color: inherit; }
+  /* The browser derives the height of a select from the font, which can fall below the smallest target. */
+  select { min-block-size: 1.5rem; }
   button {
     display: inline-flex;
     align-items: center;
@@ -1214,11 +1216,12 @@
   /* A narrow pane keeps one toolbar row: the page label falls back to its
      short form, and the full words stay readable to assistive technology.
      These queries follow the rules they override, because source order
-     decides within a layer. */
-  @container (width < 40rem) {
+     decides within a layer. They count in ch, since the room the labels need
+     grows with the font of the system, which rem does not follow. */
+  @container (width < 74.2ch) {
     .pane-text > .toolbar { gap: var(--space-1); }
   }
-  @container (width < 38rem) {
+  @container (width < 70.4ch) {
     .page-short { display: inline; }
     .page-long {
       position: absolute;
@@ -1230,15 +1233,15 @@
     }
   }
   /* With the page field the bar holds more, so it stands closer before it wraps, and the position of the page goes first. */
-  @container (width < 42rem) {
+  @container (width < 77.9ch) {
     #view-tools[data-page-field] {
       gap: var(--space-1);
     }
   }
-  @container (width < 30rem) {
+  @container (width < 55.6ch) {
     #view-tools[data-page-field], .facs-bar:has(> #view-tools[data-page-field]) { flex-wrap: wrap; }
   }
-  @container (width < 36rem) {
+  @container (width < 66.7ch) {
     #view-tools[data-page-field] .page-short {
       position: absolute;
       inline-size: 1px;
@@ -1251,7 +1254,11 @@
     .page-form input { inline-size: 3.5rem; }
     .toolbar { gap: var(--space-1); }
   }
-  @container (width < 30rem) {
+  /* Only a font wider than Segoe UI meets both conditions. The bar with the menu of the files then holds one row with less space around its labels. */
+  @container (36rem <= width < 66.7ch) {
+    .pane-text > .toolbar:has(> #file-button:not([hidden])) { & > button, & > .segmented > button { padding-inline: var(--space-1); } }
+  }
+  @container (width < 55.6ch) {
     .segmented button { padding-inline: 0.4rem; }
     .toolbar > .icon-button { inline-size: 2rem; }
     /* The check button may shrink to the size of the icon buttons here. */

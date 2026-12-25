@@ -14,7 +14,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { launch, openEditor, press, startServer } from "./harness.mjs";
+import { FONTS, launch, openEditor, press, startServer, WIDE_FONT } from "./harness.mjs";
 import { caretAt, selection, selectText } from "./scenario.mjs";
 
 const CODEX = join(import.meta.dirname, "..", "editions", "codex");
@@ -160,7 +160,7 @@ const statusShows = async (page, pattern) => {
 /** The names on the file switch. @param {import("playwright").Page} page */
 const switchNames = (page) => page.locator("#file-switch button .menu-note").allTextContents();
 
-test("the bar of the text stays one row at 1366 and 1280 pixels in all three views with the file menu, a passage field, the buttons of the apparatus and of the signs and the counted view", async () => {
+for (const [font, wide] of FONTS) test(`the bar of the text stays one row at 1366 and 1280 pixels in all three views with the file menu, a passage field, the buttons of the apparatus and of the signs and the counted view, with ${font}`, async () => {
   const server = await startServer(CODEX);
   const own = await readFile(join(CODEX, "edition", "edition.js"), "utf8");
   const body = own.replace("export default {", 'export default {\n  goTo: { element: "w", attribute: "xml:id", label: "Stelle" },\n  numbering: { label: "Verse", within: { element: "div" }, levels: [{ element: "l", label: "Vers" }] },\n  insertions: { groups: [{ label: "Buchstaben", signs: [{ sign: "ſ", label: "langes s" }] }] },');
@@ -175,6 +175,7 @@ test("the bar of the text stays one row at 1366 and 1280 pixels in all three vie
   });
   const { page } = app;
   try {
+    if (wide) await page.addStyleTag({ content: WIDE_FONT });
     await page.waitForSelector("#file-button");
     for (const id of ["goto-input", "apparatus-button", "check-button", "view-button", "view-numbering"]) assert.ok(await page.isVisible(`#${id}`), `${id} does not show`);
     for (const width of [1366, 1280]) {

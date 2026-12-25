@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { launch, openEditor, save, startServer } from "./harness.mjs";
+import { FONTS, launch, openEditor, save, startServer, WIDE_FONT } from "./harness.mjs";
 
 const DIR = join(import.meta.dirname, "..", "editions", "comments");
 const DATA = join(DIR, "data");
@@ -463,10 +463,11 @@ test("TC-EDT-25 comments that could not be read when the document opened are rea
   }
 });
 
-test("TC-EDT-25 at the width of a phone the button leads to the field below the text, and nothing is wider than the window", { timeout: 60000 }, async () => {
+for (const [font, wide] of FONTS) test(`TC-EDT-25 at the width of a phone the button leads to the field below the text, nothing is wider than the window and no control is lower than its smallest target, with ${font}`, { timeout: 60000 }, async () => {
   const app = await openGarden({}, { device: { viewport: { width: 360, height: 740 } } });
   const { page } = app;
   try {
+    if (wide) await page.addStyleTag({ content: WIDE_FONT });
     await selectWords(page, "g4");
     await page.click("#apparatus-button");
     await page.waitForFunction(() => {
