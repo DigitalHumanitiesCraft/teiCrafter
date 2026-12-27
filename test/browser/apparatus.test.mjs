@@ -337,7 +337,8 @@ test("TC-EDT-19 a note without a text the edition wants is an open place, which 
     await page.waitForFunction(() => !!document.activeElement?.closest("#editor"));
     const card = page.locator(".comment-here .comment-card");
     assert.match((await card.textContent()) ?? "", /first lesson[\s\S]*Translation: still missing/);
-    assert.equal(await page.locator(".comment-list .comment-missing").count(), 2, "the list says it of both");
+    // The list says it of both. It fills its rows once the browser reports them in view, which can be after the card is drawn.
+    await page.waitForFunction(() => document.querySelectorAll(".comment-list .comment-missing").length === 2);
     // An entered comment without a text is no note left open.
     assert.equal(await page.locator(".comment-list [data-note]").count(), 0);
     await page.keyboard.press("F8");

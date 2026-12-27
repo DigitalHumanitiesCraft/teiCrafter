@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/journal
 status: active
 created: 2026-02-05
-updated: 2026-12-25
+updated: 2026-12-27
 language: en
 topics: ["[[Decision Log]]", "[[Promptotyping]]"]
 related: [project, specification, architecture, data, design, testing, derivation, plan]
@@ -48,6 +48,10 @@ The entries record the triggers, decisions and reasons that explain teiCrafter's
 ## Entries
 
 Entries up to 2026-12-21 are condensed into phase summaries. Those of 2026-12-22 stand in full except the one on pattern checks, because they hold the reasons, rejected alternatives and measurements of the abilities added that day. The full texts of the entries of 2026-12-17 to 2026-12-21, except three corrections of 2026-12-21 that stand here only in condensed form, are in this file at commit `2a7bdc0`. Full texts of entries up to 2026-12-15 stand in the [journal archive](https://github.com/DigitalHumanitiesCraft/teiCrafter/blob/73332944b5f3c9667bf0bb8184d2cc16572ac273/knowledge/journal-archive.md) at commit `7333294`.
+
+### 2026-12-27 | Corrected | A browser case that read the list of comments too early
+
+The case for notes without a wanted text (TC-EDT-19) failed on the Linux runner, because it counted the rows of the list as soon as the card stood. F8 opens the form from the document itself, also before the comments are read. When the reading answers later, the card is drawn at once, while the rows follow when the browser reports them in view. Holding back both answers in the browser reproduced the failure. The case now waits for the rows, and the editor is unchanged.
 
 ### 2026-12-25 | Corrected | Bars that broke with a wide system font
 
