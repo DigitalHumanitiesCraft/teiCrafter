@@ -84,7 +84,6 @@ Of the principles of the frozen application, these hold for the core.
 - Compare the compact GND search result layout against a live authority service query.
 - Show the active sort order in the documents dialog.
 - Add document date and last edit date to the documents dialog metadata line beside shelfmark and page count.
-- Let the operator judge the action menu in named columns on a real letter.
 - Decide whether an uncertain reading that is marked as a name keeps its „[?]“ inside the new element. Outside it the sign stays in the text and no longer counts as open work.
 - Decide whether a selection starting or ending mid-word snaps to word boundaries before offering actions or whether the menu explains the mismatch instead.
 
@@ -92,7 +91,7 @@ Of the principles of the frozen application, these hold for the core.
 
 The wording is quoted as written, in German. An item is closed once the operator has seen the change.
 
-- 2026-12-28, message after creating a document: „diese text komtm woher? was it das? ich glauebd as kann man entfernen oder ist das sehr wichjtig?“ Rule: each fact once. Removed, open until seen.
-- 2026-12-28, check button: „prüfen der button ohn text. icon mit tool tip“ Rule: an icon alone is allowed in a row of tools with a tooltip and an accessible name. Changed, open until seen.
-- 2026-12-28, hit list, forms and menu: „ich denke diese lsigten kann man auch deutlich besser visuell gestalten oder ?“ Rule: one line per entry, no lines between entries of a short list. Hit list and menu changed, open until seen.
-- 2026-12-28, action menu: „auch das annotations tooltip kann man vl besser machen? aklss usn das mal durchdenken“ Rule: none for menus so far. A draft in named columns stands for his decision.
+- 2026-12-28, message after creating a document: „diese text komtm woher? was it das? ich glauebd as kann man entfernen oder ist das sehr wichjtig?“ Rule: each fact once. Removed, seen and accepted on 2026-12-28.
+- 2026-12-28, check button: „prüfen der button ohn text. icon mit tool tip“ Rule: an icon alone is allowed in a row of tools with a tooltip and an accessible name. Changed, seen and accepted on 2026-12-28.
+- 2026-12-28, hit list, forms and menu: „ich denke diese lsigten kann man auch deutlich besser visuell gestalten oder ?“ Rule: one line per entry, no lines between entries of a short list. Hit list and menu changed, seen and accepted on 2026-12-28.
+- 2026-12-28, action menu: „auch das annotations tooltip kann man vl besser machen? aklss usn das mal durchdenken“ Rule: none for menus so far. The named columns were shown as a draft and accepted on 2026-12-28.
