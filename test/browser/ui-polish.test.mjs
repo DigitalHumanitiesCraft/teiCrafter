@@ -1,5 +1,5 @@
 // UI polish regressions for 0.4.1-dev: initial loading indicator while booting
-// and loading ?doc=, AI proposals button ellipsis and cancel feedback,
+// and loading ?doc=, proposals button ellipsis and cancel feedback,
 // validation tooltip staying clear of the header title button, and clearing a
 // stale ?doc= query parameter when creating a new document or opening a local file.
 
@@ -71,14 +71,14 @@ test("loading indicator stays visible while ?doc= fetches and disappears once th
   }
 });
 
-test("AI proposals button carries an ellipsis and cancelling file selection reports status", async () => {
+test("proposals button carries an ellipsis and cancelling file selection reports status", async () => {
   const app = await openLetter(browser, server.origin);
   try {
     const { page } = app;
     const label = (await page.locator("#proposals-button").textContent())?.trim() ?? "";
-    assert.equal(label, "KI-Vorschläge …");
+    assert.equal(label, "Vorschläge …");
     await page.dispatchEvent("#proposals-file", "cancel");
-    assert.equal(await status(page), "Keine KI-Vorschläge geladen: Die Dateiauswahl wurde abgebrochen.");
+    assert.equal(await status(page), "Keine Vorschläge geladen: Die Dateiauswahl wurde abgebrochen.");
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();

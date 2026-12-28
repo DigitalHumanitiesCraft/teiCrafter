@@ -184,6 +184,22 @@ export function createReview({ editor, documentId, actions, passage, describe, v
     return p;
   }
 
+  /**
+   * The shown proposal once a decision may be taken, or null. An acceptance
+   * taken back with Escape still waits for the schema, so a new decision waits
+   * for its end instead of being lost.
+   */
+  async function decidable() {
+    if (deciding && !deciding.wanted && shown) {
+      const asked = shown.id;
+      report("", t("placement.checking", { element: shown.element }));
+      await deciding.done;
+      report("", "");
+      if (shown?.id !== asked) return null;
+    }
+    return deciding ? null : current();
+  }
+
   /** The proposal the walk comes to once `p` is decided, asked for before the decision. @param {Proposal} p */
   function following(p) {
     const order = walkOrder(pending(), pending());
@@ -200,7 +216,7 @@ export function createReview({ editor, documentId, actions, passage, describe, v
   }
 
   $("proposal-accept").addEventListener("click", async () => {
-    const p = !deciding && current();
+    const p = await decidable();
     if (!p) return;
     const from = loaded;
     const after = following(p);
@@ -232,8 +248,8 @@ export function createReview({ editor, documentId, actions, passage, describe, v
     if (!answer.moved) goOn(after());
     else if (!coming && shown?.id === p.id) close();
   });
-  const reject = () => {
-    const p = !deciding && current();
+  const reject = async () => {
+    const p = await decidable();
     if (!p) return;
     const after = following(p);
     known.delete(p.id);
@@ -243,8 +259,8 @@ export function createReview({ editor, documentId, actions, passage, describe, v
     goOn(after());
   };
   $("proposal-reject").addEventListener("click", reject);
-  $("proposal-change").addEventListener("click", () => {
-    const p = !deciding && current();
+  $("proposal-change").addEventListener("click", async () => {
+    const p = await decidable();
     if (!p) return;
     close();
     // What the dialog writes is the person's own annotation; the edit then

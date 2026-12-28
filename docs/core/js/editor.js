@@ -176,7 +176,7 @@ const chrome = EditorView.theme({
   // The second reading of a pair, as an expansion: a note beside the text that the manuscript has, so grey, slanted and between two thin lines.
   ".tv-second": { color: "var(--muted)", fontStyle: "italic", fontSize: "0.9em", borderInline: "1px solid var(--muted)", paddingInline: "2px", marginInline: "1px" },
   // Not yet linked: wavy in the colour of its kind. It follows the kinds, so that its line wins over theirs.
-  ".tv-unlinked": { textDecorationStyle: "wavy", textDecorationThickness: "1px" },
+  ".tv-unlinked": { textDecorationStyle: "wavy", textDecorationThickness: "1px", textDecorationColor: "var(--kind, var(--muted))" },
   // Orange means a reading still open in the text view.
   ".tv-open": {
     textDecorationLine: "underline",
@@ -202,24 +202,23 @@ const chrome = EditorView.theme({
   ".tv-meaning-del": { textDecorationLine: "line-through", textDecorationStyle: "solid", textDecorationColor: "var(--text)", textDecorationThickness: "1px" },
   ".tv-open-add": { position: "relative", top: "-0.45em", fontSize: "0.85em" },
   // An empty mark: a narrow empty box in the colour of its mark, so that it is
-  // seen; grey and dashed while not linked, orange while open.
+  // seen; dashed while not linked, orange while a reading in it is open.
   ".tv-empty": {
     display: "inline-block",
     width: "0.55em",
     height: "1.05em",
     verticalAlign: "-0.2em",
     marginInline: "1px",
-    border: "2px solid var(--blue)",
+    border: "2px solid var(--kind, var(--muted))",
     borderRadius: "2px",
     textDecorationLine: "none",
     position: "static",
   },
-  ".tv-empty.tv-el-date": { borderColor: "var(--muted)" },
   // An empty word, a part of a contraction: a small grey box beside the word it belongs to.
   ".tv-wordpart": { display: "inline-block", width: "0.4em", height: "0.7em", marginInline: "1px", border: "1px solid var(--muted)", borderRadius: "2px", verticalAlign: "0" },
   ".tv-empty.tv-el-del, .tv-empty.tv-el-add, .tv-empty.tv-el-unclear": { borderColor: "var(--text)" },
-  ".tv-empty.tv-unlinked": { borderColor: "var(--muted)", borderStyle: "dashed" },
-  ".tv-empty.tv-open": { borderColor: "var(--orange)", backgroundColor: "color-mix(in oklch, var(--orange) 10%, transparent)" },
+  ".tv-empty.tv-unlinked": { borderStyle: "dashed", backgroundColor: "color-mix(in oklch, var(--kind, var(--muted)) 11%, transparent)" },
+  ".tv-empty.tv-open:not(.tv-unlinked)": { borderColor: "var(--orange)", backgroundColor: "color-mix(in oklch, var(--orange) 10%, transparent)" },
   // The border between two cells of a table row, and an empty cell as a dotted
   // box of a cell's width, so that the columns of a row can be counted. The
   // border is a box with a background colour: the glyph it stands for keeps

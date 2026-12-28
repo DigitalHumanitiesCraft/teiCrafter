@@ -7,7 +7,7 @@
 
 import { askAuthority } from "./authority.js";
 import { list, t } from "./labels.js";
-import { arrowNavigation, renderResults, setStatus } from "./ui.js";
+import { arrowNavigation, factsOf, renderResults, setStatus } from "./ui.js";
 
 /** After this time without an answer the person reads that it takes longer, in milliseconds. */
 const SLOW = 4000;
@@ -85,7 +85,7 @@ export function createAuthoritySearch({ searches, fold, name, kind, choose, hold
       renderResults(
         p.hits,
         p.box,
-        hits.map((h) => ({ id: h.id, title: h.name, meta: [h.dates, h.info, h.id].filter(Boolean).join(", ") })),
+        hits.map((h) => ({ id: h.id, title: h.name, ...factsOf([h.dates, h.info, h.id], h.dates) })),
         (chosen) => {
           choose(p.field, chosen);
           const other = holder(p.field, chosen);

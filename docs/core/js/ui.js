@@ -117,10 +117,22 @@ export function ask({ title, text, items = [], choices }) {
 }
 
 /**
+ * What tells one entry of a register or an authority from another, whole and
+ * with the dates of the entry shortened to years, which are enough to choose
+ * by. An identifier that holds a date is no date and stays whole.
+ * @param {(string | undefined | null | false)[]} parts @param {string} [dates] the dates of the entry
+ */
+export function factsOf(parts, dates) {
+  const said = parts.filter(Boolean);
+  return { meta: said.join(", "), brief: said.map((x) => (x === dates ? dates.replace(/\b(\d{4})-\d\d-\d\d\b/g, "$1") : x)).join(", ") };
+}
+
+/**
  * Fills a result list with one button per item; choosing one marks it as
  * pressed, unmarks earlier choices within `scope`, and hands its id on with
- * the item, which may carry more than the list shows.
- * @template {{ id: string, title: string, meta: string }} Item
+ * the item, which may carry more than the list shows. `brief` stands in place of
+ * `meta`, whose whole text then shows on hover.
+ * @template {{ id: string, title: string, meta: string, brief?: string }} Item
  * @param {HTMLElement} list @param {HTMLElement} scope
  * @param {Item[]} items
  * @param {(id: string, item: Item) => void} onPick
@@ -130,8 +142,7 @@ export function renderResults(list, scope, items, onPick) {
   for (const item of items) {
     const b = Object.assign(document.createElement("button"), { type: "button", className: "result" });
     b.dataset.id = item.id;
-    // The years of a full date tell two entries apart; the whole fact shows on hover.
-    b.append(Object.assign(document.createElement("strong"), { textContent: item.title }), Object.assign(document.createElement("span"), { textContent: item.meta.replace(/\b(\d{4})-\d\d(?:-\d\d)?\b/g, "$1"), title: item.meta }));
+    b.append(Object.assign(document.createElement("strong"), { textContent: item.title }), Object.assign(document.createElement("span"), { textContent: item.brief ?? item.meta, title: item.meta }));
     b.addEventListener("click", () => {
       for (const other of scope.querySelectorAll(".result")) other.removeAttribute("aria-pressed");
       b.setAttribute("aria-pressed", "true");

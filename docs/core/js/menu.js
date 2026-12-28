@@ -295,7 +295,9 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
       b.dataset.tip = `${a.label}\n${t("menu.keyTip", { key: a.key.toUpperCase() })}`;
       return b;
     };
-    items = list.filter((a) => !a.replaces && a.wraps !== false).map(button);
+    // Those that resolve a sign stand in the second column, so they follow in the order of the keys as well.
+    const wrapping = list.filter((a) => !a.replaces && a.wraps !== false);
+    items = [...wrapping.filter((a) => !a.resolves), ...wrapping.filter((a) => a.resolves)].map(button);
     partItems = parts ? list.filter((a) => a.replaces).map(button) : [];
     draw();
     $("actions-empty").hidden = actions.length > 0 || !!other;

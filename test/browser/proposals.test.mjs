@@ -412,6 +412,25 @@ test("TC-PRO-01 Escape while the schema is asked takes the acceptance back, and 
   }
 });
 
+test("TC-PRO-01 an acceptance after one taken back waits for the schema and is not lost", { timeout: 60000 }, async () => {
+  const app = await walkFrom([REICHNER], "Reichner");
+  try {
+    const { page } = app;
+    await page.keyboard.press("Enter");
+    await says(page, /^Prüfe/);
+    await page.keyboard.press("Escape");
+    await page.click('[data-proposal="r"]');
+    await page.waitForSelector("#proposal-card:not([hidden])");
+    await page.focus("#proposal-accept");
+    await page.keyboard.press("Enter");
+    for (let i = 0; i < 300 && !(await editorText(page)).includes(">Reichner</persName>"); i++) await page.waitForTimeout(100);
+    assert.equal((await editorText(page)).split(">Reichner</persName>").length, 2);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
 test("TC-PRO-01 going on with F8 while the schema is asked keeps the card gone to", { timeout: 60000 }, async () => {
   const app = await walkFrom([REICHNER, { id: "h", text: "hat", context: { before: "Reichner " }, element: "orgName" }], "Reichner");
   try {

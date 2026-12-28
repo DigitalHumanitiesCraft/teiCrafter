@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { caretAfter, launch, offered, openEditor, openLetter, press, started, startServer } from "./harness.mjs";
-import { ACTIONS_TEXT, ORIGINAL, doubleClickWord } from "./scenario.mjs";
+import { ACTIONS_TEXT, ORIGINAL, doubleClickWord, selectText } from "./scenario.mjs";
 
 /** @type {Awaited<ReturnType<typeof startServer>>} */
 let server;
@@ -132,6 +132,47 @@ test("at an open spot the menu marks its action in its place, which has the focu
     assert.equal(await page.evaluate(() => /** @type {HTMLElement} */ (document.activeElement).dataset.action), order[at + 1]);
     await page.keyboard.press("Escape");
     assert.equal(await page.isHidden("#actions"), true);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("a menu of many actions with long labels stays inside its frame and the window, and the keys follow the columns where the registry names a sign first", async () => {
+  const registry = JSON.parse(ACTIONS_TEXT);
+  registry.actions.sort((/** @type {any} */ a, /** @type {any} */ b) => Number(!!b.resolves) - Number(!!a.resolves));
+  const keys = [..."abcdefghijklmnopqrstuvwxyz"].filter((k) => !registry.actions.some((/** @type {any} */ a) => a.key === k));
+  const elements = ["term", "name", "rs", "title", "foreign", "emph", "mentioned", "quote", "num", "measure", "abbr", "expan", "sic", "corr", "geogName"];
+  for (const [i, element] of elements.entries()) registry.actions.push({ id: `more${i}`, label: `Weitere Auszeichnung ${element}`, key: keys[i], element, views: ["xml", "text"], enabled: true });
+  const app = await openLetter(browser, server.origin, {
+    prepare: (context) => context.route(`${server.origin}/edition/actions.json`, (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(registry) })),
+  });
+  try {
+    const { page } = app;
+    for (const width of [1280, 360]) {
+      await page.setViewportSize({ width, height: 800 });
+      await selectText(page, "Reichner");
+      await page.keyboard.press("Control+.");
+      await page.waitForSelector("#actions:not([hidden])");
+      const outside = await page.evaluate(() => {
+        const menu = /** @type {HTMLElement} */ (document.getElementById("actions"));
+        const m = menu.getBoundingClientRect();
+        const buttons = [...menu.querySelectorAll("button[data-action]")].filter((b) => b.checkVisibility());
+        return { count: buttons.length, over: buttons.filter((b) => { const r = b.getBoundingClientRect(); return r.right > m.right || r.left < m.left || b.scrollWidth > b.clientWidth + 1; }).map((b) => b.textContent), window: m.left >= 0 && m.top >= 0 && m.right <= innerWidth && m.bottom <= innerHeight, sideways: menu.scrollWidth > menu.clientWidth };
+      });
+      assert.ok(outside.count > 15, `${outside.count} actions show`);
+      assert.deepEqual([outside.over, outside.window, outside.sideways], [[], true, false], `at ${width} px`);
+      if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/menu-many-${width}.png` });
+      const drawn = await page.evaluate(() => [...document.querySelectorAll("#actions button[data-action]")].filter((b) => b.checkVisibility() && !(/** @type {HTMLButtonElement} */ (b).disabled)).map((b) => /** @type {HTMLElement} */ (b).dataset.action));
+      await page.evaluate((id) => /** @type {HTMLElement} */ (document.querySelector(`#actions button[data-action="${id}"]`)).focus(), drawn[0]);
+      const walked = [];
+      for (const _ of drawn) {
+        walked.push(await page.evaluate(() => /** @type {HTMLElement} */ (document.activeElement).dataset.action));
+        await page.keyboard.press("ArrowDown");
+      }
+      assert.deepEqual(walked, drawn);
+      await page.keyboard.press("Escape");
+    }
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();

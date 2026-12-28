@@ -45,6 +45,18 @@ test("proposals: F8 walks to them, Delete rejects, Enter accepts with producer a
     await page.waitForTimeout(400);
     const loaded = await label(page, "#xml-status");
     check("a proposal file loads its proposals and refuses one that claims a review", loaded.startsWith("2 Vorschläge geladen") && loaded.includes("1 abgewiesen"), loaded);
+    const colours = await page.evaluate(() => {
+      // A probe of each kind beside the content, where the theme reaches it.
+      const of = (/** @type {string} */ cls, /** @type {"outlineColor" | "textDecorationColor"} */ property) => {
+        const probe = Object.assign(document.createElement("span"), { className: cls });
+        document.querySelector(".cm-editor")?.append(probe);
+        const value = getComputedStyle(probe)[property];
+        probe.remove();
+        return value;
+      };
+      return ["persName", "placeName", "date"].map((kind) => [of(`cm-proposal cm-proposal-${kind}`, "outlineColor"), of(`tv-mark tv-el-${kind}`, "textDecorationColor")]);
+    });
+    check("a proposal has the colour its mark keeps, and each kind has its own", colours.every(([proposed, marked]) => proposed === marked) && new Set(colours.flat()).size === 3, JSON.stringify(colours));
     check("proposals are framed without changing the text", (await page.locator(".cm-proposal").count()) >= 2 && (await editorText(page)) === before);
     check("pending proposals count as open spots", (await label(page, "#work-label")) === "9 offene Stellen", await label(page, "#work-label"));
     await page.keyboard.press("F8");
@@ -56,7 +68,7 @@ test("proposals: F8 walks to them, Delete rejects, Enter accepts with producer a
     );
     check(
       "the card explains where proposals come from beside its label",
-      (await page.locator("#proposal-card-head button[aria-label='So kommt das zustande: KI-Vorschläge']").count()) === 1,
+      (await page.locator("#proposal-card-head button[aria-label='So kommt das zustande: Vorschläge']").count()) === 1,
     );
     await page.keyboard.press("Delete");
     await page.waitForTimeout(400);

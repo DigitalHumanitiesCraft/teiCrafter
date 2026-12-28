@@ -69,6 +69,10 @@ The operator looked at the way on screen before the film and asked for fewer wor
 
 Recording the film found one more fault. F8 pressed at once after a click in the text opened the action menu under the card of the proposal, because the timer that follows a released pointer ran after the key. The acceptance then took the open menu for a person who had moved on and ended the walk. A key now cancels that timer.
 
+The operator saw in the film that every proposal looked the same, because violet said only that a mark was proposed. The colour now belongs to the kind, and the frame, the wavy line and the plain line say how far a mark has come. Unlinked names were orange before, like doubtful readings, so accepting a place took its colour away. Orange is left to the open places of the transcription. The word AI left the interface, since the operator found that it defines nothing.
+
+A reader with a fresh context examined the menu, the lists and the colours. The new lists had shortened every date in a line, also in identifiers and file names, so two entries could look alike. The key for a similarly spelled entry was lost when the search drew its hits. A registry with many actions ran out of the menu, the arrow keys jumped between columns, and an acceptance right after one taken back was ignored without a word. They are corrected, each with a test. An outdated result is shown by the icon and its border alone, which follows the operator's wish for a button without words.
+
 ### 2026-12-27 | Corrected | A browser case that read the list of comments too early
 
 The case for notes without a wanted text (TC-EDT-19) failed on the Linux runner, because it counted the rows of the list as soon as the card stood. F8 opens the form from the document itself, also before the comments are read. When the reading answers later, the card is drawn at once, while the rows follow when the browser reports them in view. Holding back both answers in the browser reproduced the failure. The case now waits for the rows, and the editor is unchanged.

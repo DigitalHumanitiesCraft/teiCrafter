@@ -13,7 +13,7 @@ import { explanation, WORDS } from "./explain.js";
 import { canonicalKind, cleanQuery, documentEntries, idOfRef, isFileRegister, isIdOf, knownEntries, missingFile, referencesOf, refOf, registerEntries, registerEntry, searchEntries, searchRegister, withEntry } from "./register.js";
 import { elementEnd, passageRange, readAttribute, scan } from "./lib/xmlscan.js";
 import { isMac, keyLabel } from "./shortcuts.js";
-import { arrowNavigation, renderResults, setStatus } from "./ui.js";
+import { arrowNavigation, factsOf, renderResults, setStatus } from "./ui.js";
 import { romanNumber } from "./numeral.js";
 import { PROPOSAL_KEY } from "./wordfield.js";
 import { list, t } from "./labels.js";
@@ -518,7 +518,8 @@ function referenceEditor(f, ctx) {
           return [heading, results];
         }),
       );
-      if (first) markFirst(registerLists.querySelector(".result"));
+      // Drawing the lists again took the key away from the entry it stood at.
+      if (says) markFirst((first ? registerLists : linkedList).querySelector(".result"));
     } catch (err) {
       setStatus(status, "error", err instanceof Error ? err.message : String(err));
     }
@@ -538,7 +539,7 @@ function referenceEditor(f, ctx) {
     try {
       const all = await Promise.all(searching.map(async (a) => ({ a, hits: (await askAuthority(a, cleaned, a.type, { fold: ctx.sources.fold })).hits })));
       if (mine !== asked) return;
-      const items = all.flatMap(({ a, hits }) => hits.map((h) => ({ id: a.choiceOf?.(h) ?? h.id, title: h.name, meta: (a.metaOf?.(h) ?? [h.dates, h.info, `${a.label} ${h.id}`]).filter(Boolean).join(", ") })));
+      const items = all.flatMap(({ a, hits }) => hits.map((h) => ({ id: a.choiceOf?.(h) ?? h.id, title: h.name, ...factsOf(a.metaOf?.(h) ?? [h.dates, h.info, `${a.label} ${h.id}`], h.dates) })));
       setStatus(status, "", items.length ? "" : t("reference.noHitsWhere", { where }));
       renderResults(authorityList, box, items, pick);
     } catch (err) {
@@ -573,7 +574,7 @@ function referenceEditor(f, ctx) {
     const at = found ? found.hits.findIndex((h) => h.id === best.entry.id && h.kind === best.entry.kind) : -1;
     if (found && at > 0) found.hits.unshift(...found.hits.splice(at, 1));
     drawLinks(links.list.filter((p) => !sections.some((s) => s.r.key === p.register && s.hits.some((h) => h.id === p.entry.id && h.kind === p.entry.kind))));
-    if (at >= 0 || (!best && sections.some((s) => s.hits.length))) registerLists.after(linkedList);
+    if (sections.some((s) => s.hits.length)) registerLists.after(linkedList);
     return at >= 0;
   }
   /** What earlier links propose for the marked text, and how it matched. @type {{ kind: string, list: import("./linkhistory.js").Proposal[] }} */
@@ -583,7 +584,7 @@ function referenceEditor(f, ctx) {
   /** What the status line says about the first proposal, "" without one. */
   let proposed = "";
   /** An entry as the lists show it: what tells it apart, after its kind where the register holds several. @param {any} r @param {any} h @param {string[]} [more] */
-  const itemOf = (r, h, more = []) => ({ id: r.choiceOf?.(h) ?? h.id, title: h.name, meta: [...(r.metaOf?.(h) ?? [r.kinds ? kindLabel(r, h.kind) : "", h.dates, h.id]), ...more].filter(Boolean).join(", "), kind: h.kind, attribute: r.kinds?.attribute });
+  const itemOf = (r, h, more = []) => ({ id: r.choiceOf?.(h) ?? h.id, title: h.name, ...factsOf([...(r.metaOf?.(h) ?? [r.kinds ? kindLabel(r, h.kind) : "", h.dates, h.id]), ...more], h.dates), kind: h.kind, attribute: r.kinds?.attribute });
   /** Shows what earlier links propose for the marked text above the hits of the search. */
   async function propose() {
     const history = ctx.sources.links;

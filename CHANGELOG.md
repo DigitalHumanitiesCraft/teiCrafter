@@ -61,7 +61,10 @@ Each version has a section with its number, its date and its review state. The r
 - Loading a proposal file names the proposals without a passage, those already marked and those that overlap. Loading another file asks before it replaces pending proposals or an unsaved review log.
 - A proposal for an action with `resolves` takes the sign of the transcription away.
 - F8 goes to a proposal before the open place it stands on.
-- Persons, places, organisations and dates each have one colour, which a mark keeps from the proposal to the link. A dashed frame shows that a mark is only proposed, and a wavy line on a light ground that it is not linked yet.
+- Persons, places, organisations and dates each have one colour, which a mark keeps from the proposal to the link. A dashed frame shows that a mark is only proposed, and a wavy line on a light ground that it is not linked yet. The interface speaks of proposals instead of AI proposals, because a script can make them too. The card names the producer where the file does.
+- A menu of many actions stays inside the window, and its keys follow the columns also where the registry mixes the kinds of actions.
+- Alt+Enter takes a similarly spelled entry also after the search has drawn its hits, which stand before the similar ones. Only the dates of an entry are shortened to years, no longer identifiers and file names.
+- An acceptance chosen right after one was taken back with Escape waits for the schema instead of being lost.
 - Removing a part is refused where attributes of its parent or a responsibility the editor did not write would be lost, and marking a part keeps two parents apart where the second has attributes of its own.
 - A new document from a plain text counts its page breaks once and continues the numbers of its page markers. The question about unsaved work comes after its template is loaded, so text typed meanwhile is not lost.
 - A corrected document identifier loads its own page images, and a facsimile added to the open document appears at once.

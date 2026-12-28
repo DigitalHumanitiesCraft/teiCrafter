@@ -163,7 +163,7 @@ An agent can suggest the marks of a document, and you decide on each one in the 
 
 1. Save the document as TEI in `docs/data/` ([step 10](#10-save-and-review-the-changes)).
 2. Write to the agent the following text, with the name of your file in place of LETTER. “Read `knowledge/annotation.md` and `docs/data/LETTER.tei.xml`. Propose the parts of the letter and the persons, places and dates that our rules name. Write them into `proposals/LETTER.json` in the form that the section Proposal file of `knowledge/data.md` in the clone of teiCrafter describes. Copy each passage from the file and give the words before and after it. Give a reason for each proposal and a doubt where you are not sure. Leave a reference out where you have not looked it up. Then run `tools/check-proposals.mjs` and correct the file until each proposal can be accepted.”
-3. Open the document in the editor, choose “AI proposals …” in the menu More and select the file. The proposed passages get a dashed outline, and the text stays as it is.
+3. Open the document in the editor, choose “Proposals …” in the menu More and select the file. The proposed passages get a dashed outline, and the text stays as it is.
 4. Press F8 until the card of a proposal opens. F8 also stops at other open places, such as a name without a reference. The card shows what would be marked, the reason and the doubt. Enter accepts and Delete rejects, and the next proposal opens by itself. For a name or a date, Change opens the dialog of the action, and F8 then leads on.
 5. Save the document. “Save review log” in the menu More keeps a list of your decisions.
 

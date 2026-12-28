@@ -583,6 +583,11 @@ test("TC-REG-06 the link dialog proposes the entry the spelling was linked to be
     assert.equal(close.heading, "Ähnlich geschrieben");
     assert.ok(close.ids.includes("Musterstadt"));
     await shot("linked-close");
+    // The search draws the lists again, after which the key still stands at the entry it takes.
+    await page.waitForTimeout(400);
+    assert.equal(await page.locator("#mark-dialog .result kbd").count(), 1, "no entry shows the key the status line names");
+    await page.keyboard.press("Alt+Enter");
+    assert.equal(await page.inputValue("#mark-ref"), "Musterstadt");
     await page.click("#mark-cancel");
     await link("Zyx");
     const recent = await proposed();

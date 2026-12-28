@@ -912,6 +912,14 @@ test("TC-SEC-02 an emptied mark stays as a box in its colour with a tooltip; typ
     assert.equal(await open.count(), 1);
     assert.match(/** @type {string} */ (await open.getAttribute("class")), /tv-open/);
     assert.match(/** @type {string} */ (await open.getAttribute("title")), /placeName/);
+    const [border, kind] = await open.evaluate((el) => {
+      const probe = Object.assign(document.createElement("i"), { style: "color: var(--kind-place)" });
+      el.parentElement?.append(probe);
+      const colours = [getComputedStyle(el).borderTopColor, getComputedStyle(probe).color];
+      probe.remove();
+      return colours;
+    });
+    assert.equal(border, kind, "an empty place has another colour than a place");
     await caretAt(page, "R</persName>", 1);
     await page.keyboard.press("Backspace");
     const box = page.locator(".tv-empty.tv-el-persName");
