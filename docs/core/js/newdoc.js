@@ -27,14 +27,16 @@ const FILE = {
  *   mayDiscard: () => Promise<boolean>,
  *   askedAgain: () => () => Promise<boolean>,
  *   create: (text: string, fileName: string, notice: string, caret: number | null) => void,
+ *   openText: (file: File) => void,
  *   report: (state: "ok" | "error" | "", message: string) => void,
  * }} options `lineBreak` and `pageBreak` are the elements of the text view
  *   of the edition, `mayDiscard` asks about unsaved work of the open
  *   document, `askedAgain` gives a question that comes again where the
- *   person worked on since it was called, and `create` shows the new document with the caret at the
- *   given offset, or where opening puts it when null
+ *   person worked on since it was called, `openText` opens a chosen text
+ *   file, which comes back to `start`, and `create` shows the new document
+ *   with the caret at the given offset, or where opening puts it when null
  */
-export function createNewDocument({ slot, lineBreak, pageBreak, mayDiscard, askedAgain, create, report }) {
+export function createNewDocument({ slot, lineBreak, pageBreak, mayDiscard, askedAgain, create, openText, report }) {
   const dialog = /** @type {HTMLDialogElement} */ ($("new-dialog"));
   const form = /** @type {HTMLFormElement} */ ($("new-form"));
   /** The template as read, kept for the session once it passed its check. @type {Promise<string> | null} */
@@ -161,6 +163,21 @@ export function createNewDocument({ slot, lineBreak, pageBreak, mayDiscard, aske
       const filled = fillTemplate(text, values, body);
       create(filled.text, name, notice(name), caret ? filled.bodyAt + "<p>".length : null);
     });
+  });
+  const file = /** @type {HTMLInputElement} */ ($("new-text-file"));
+  $("new-text").addEventListener("click", () => file.click());
+  file.addEventListener("change", () => {
+    const chosen = file.files?.[0];
+    // Cleared, so choosing the same file again fires change again.
+    file.value = "";
+    if (!chosen) return;
+    if (!/\.txt$/i.test(chosen.name)) {
+      $("new-error").textContent = t("newdoc.onlyText", { name: chosen.name });
+      return;
+    }
+    pending = null;
+    dialog.close();
+    openText(chosen);
   });
   $("new-cancel").addEventListener("click", () => {
     pending = null;

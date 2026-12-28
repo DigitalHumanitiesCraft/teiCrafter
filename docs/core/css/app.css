@@ -727,6 +727,20 @@
     & .grow { flex: 1; }
     & .dialog-actions { justify-content: flex-end; }
   }
+  /* The part of a dialog that scrolls in a low window, while its title, messages and buttons stay. The padding leaves room for the focus ring. */
+  :is(.mark-dialog, .new-dialog) {
+    max-block-size: calc(100dvb - 4rem);
+    & form { max-block-size: calc(100dvb - 6rem); }
+  }
+  .dialog-body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-block-size: 0;
+    overflow: auto;
+    margin: -4px -4px 0;
+    padding: 4px;
+  }
   /* Text fields and selects; the dialogs set them on the page colour. */
   :is(dialog, .iiif-field) :is(input, select) {
     inline-size: 100%;
@@ -814,6 +828,9 @@
     & .field-hint:empty { display: none; }
   }
   .new-dialog .status:empty { display: none; }
+  .new-from-text { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); & .dialog-hint { flex: 1 1 14rem; } }
+  /* A form that already came from a text file says so in its own line. */
+  #new-source:not([hidden]) ~ .dialog-body .new-from-text { display: none; }
   .rules-dialog {
     inline-size: min(64rem, calc(100vi - 2rem));
     max-block-size: calc(100dvb - 4rem);

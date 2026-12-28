@@ -4,7 +4,7 @@
 // the person can save beside the proposal file; the proposals themselves live
 // in the editor state (js/proposals.js).
 
-import { dropProposal, proposalField, readProposals, setProposals } from "./proposals.js";
+import { dropProposal, proposalField, readProposals, setProposals, walkOrder } from "./proposals.js";
 import { $, ask, placeAt } from "./ui.js";
 import { t } from "./labels.js";
 
@@ -17,14 +17,14 @@ import { t } from "./labels.js";
  *   passage: import("./menu.js").PassageRules,
  *   describe: (p: Proposal) => Promise<{ title: string, detail: string, unlinked: boolean }>,
  *   values: import("./proposals.js").ValuesCheck,
- *   accept: (p: Proposal) => Promise<string>,
+ *   accept: (p: Proposal) => Promise<{ why: string, moved: boolean }>,
  *   change: (p: Proposal) => void,
  *   report: (state: "" | "ok" | "error", message: string) => void,
  *   onDecided: () => void,
- *   next: () => void,
- * }} options `values` checks the values of a proposal by the rules of the dialog, `accept` writes the markup or says why it did not, `change`
+ *   next: (p: Proposal | null) => void,
+ * }} options `values` checks the values of a proposal by the rules of the dialog, `accept` writes the markup or says why it did not, and whether the person went on elsewhere meanwhile, `change`
  * opens the action's dialog on the passage, `onDecided` refreshes counters and
- * state, `next` moves on to the next proposal
+ * state, `next` moves on to the given proposal, or says that none is left
  */
 export function createReview({ editor, documentId, actions, passage, describe, values, accept, change, report, onDecided, next }) {
   const card = $("proposal-card");
@@ -38,8 +38,8 @@ export function createReview({ editor, documentId, actions, passage, describe, v
   let known = new Set();
   /** Whether the log holds decisions no saved file has. */
   let unsaved = false;
-  /** Whether an acceptance waits for the schema, during which no other decision is taken. */
-  let deciding = false;
+  /** The acceptance that waits for the schema, during which no other decision is taken and no other file is read. @type {{ id: string, done: Promise<void> } | null} */
+  let deciding = null;
 
   const pending = () => /** @type {Proposal[]} */ (editor.state.field(proposalField, false) ?? []);
   const byId = (/** @type {string} */ id) => pending().find((p) => p.id === id) ?? null;
@@ -82,6 +82,8 @@ export function createReview({ editor, documentId, actions, passage, describe, v
       report("error", t("proposals.notJson", { file: file.name }));
       return;
     }
+    // An acceptance still under way belongs to the proposals shown so far.
+    await deciding?.done;
     try {
       const read = readProposals(json, editor.docText(), { documentId: documentId(), actions: actions(), values, passage });
       // The text may change while the question is open, so the file is read for the text that stands then.
@@ -172,40 +174,59 @@ export function createReview({ editor, documentId, actions, passage, describe, v
     return p;
   }
 
+  /** The proposal the walk comes to once `p` is decided, asked for before the decision. @param {Proposal} p */
+  function following(p) {
+    const order = walkOrder(pending(), pending());
+    const at = order.findIndex((x) => x.id === p.id);
+    const ids = [...order.slice(at + 1), ...order.slice(0, at)].map((x) => x.id);
+    return () => ids.map(byId).find((x) => x !== null) ?? null;
+  }
+
+  /** Goes on to a proposal. The card and its focus stay until the next one shows, so a key pressed early never reaches the text. @param {Proposal | null} p */
+  function goOn(p) {
+    if (!p) close(true);
+    next(p);
+    if (p) $("proposal-accept").focus();
+  }
+
   $("proposal-accept").addEventListener("click", async () => {
     const p = !deciding && current();
     if (!p) return;
-    // The edit that accepts withdraws the proposal as well; it must not be
-    // logged as edited first.
-    known.delete(p.id);
     const from = loaded;
-    deciding = true;
-    let why;
+    const after = following(p);
+    let finish = () => {};
+    deciding = { id: p.id, done: new Promise((resolve) => (finish = () => resolve(undefined))) };
+    let answer;
     try {
-      why = await accept(p);
+      answer = await accept(p);
+    } catch (err) {
+      answer = { why: t("proposal.notTaken", { reason: err instanceof Error ? err.message : String(err) }), moved: false };
     } finally {
-      deciding = false;
+      deciding = null;
+      finish();
     }
-    // Another document or file took the place of this one while the schema was asked.
+    // Another document took the place of this one while the schema was asked.
     if (loaded !== from) return;
-    if (why) {
-      known.add(p.id);
-      report("error", why);
+    if (answer.why) {
+      report("error", answer.why);
+      if (!byId(p.id)) sync();
       return;
     }
     record(p.id, "accepted");
-    close(true);
     onDecided();
-    next();
+    // Who went on elsewhere while the schema was asked stays there.
+    if (answer.moved) close();
+    else goOn(after());
   });
   const reject = () => {
     const p = !deciding && current();
     if (!p) return;
+    const after = following(p);
+    known.delete(p.id);
     editor.dispatch({ effects: dropProposal.of(p.id) });
     record(p.id, "rejected");
-    close(true);
     onDecided();
-    next();
+    goOn(after());
   };
   $("proposal-reject").addEventListener("click", reject);
   $("proposal-change").addEventListener("click", () => {
@@ -254,17 +275,19 @@ export function createReview({ editor, documentId, actions, passage, describe, v
     setTimeout(() => URL.revokeObjectURL(url), 10000);
   });
 
+  /** Notes proposals an edit withdrew; called after each change of the text. The one an acceptance is writing is logged by that acceptance. */
+  function sync() {
+    const now = new Set(pending().map((p) => p.id));
+    for (const id of known) if (!now.has(id) && id !== deciding?.id) record(id, "edited");
+    known = now;
+    if (shown && !now.has(shown.id) && shown.id !== deciding?.id) close();
+  }
+
   return {
     open,
     close,
     pending,
-    /** Notes proposals an edit withdrew; called after each change of the text. */
-    sync() {
-      const now = new Set(pending().map((p) => p.id));
-      for (const id of known) if (!now.has(id)) record(id, "edited");
-      known = now;
-      if (shown && !now.has(shown.id)) close();
-    },
+    sync,
     /** Forgets the proposals of a document that is no longer open. */
     reset() {
       close();

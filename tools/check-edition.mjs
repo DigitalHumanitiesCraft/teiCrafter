@@ -276,7 +276,7 @@ export async function checkEditionFolder(dir, { annotation, requireAnnotation = 
         }
       }
     }
-    results.push({ check: "template", problems, notes: problems.length ? [] : [`${template} fits its ${fields.length} field${fields.length === 1 ? "" : "s"} and is well-formed. Whether it is valid shows the first new document`] });
+    results.push({ check: "template", problems, notes: problems.length ? [] : [`${template} fits its ${fields.length} field${fields.length === 1 ? "" : "s"} and is well-formed. The first new document shows whether it is valid`] });
   }
 
   // The registry against the annotation document of the project.

@@ -3601,6 +3601,39 @@ export function textView(config, hooks, layout) {
       const at = insertPlace(state, pos);
       return typeof at === "string" ? null : spotAt(state.doc, at, insertContext());
     },
+    /**
+     * A selection without the borders of blocks at its edges, as a triple click
+     * takes them along up to the first text of the next paragraph. Only white
+     * space and tags are passed, so a selection that reaches into the text of
+     * another block stays as it is.
+     * @param {EditorState} state @param {number} from @param {number} to
+     */
+    withinBlocks(state, from, to) {
+      const built = info(state);
+      if (!built?.root) return { from, to };
+      const isBorder = (/** @type {Token} */ tok) => isBlock(config, tok.name) || isCell(config, tok.name);
+      const isSpace = (/** @type {number} */ p) => /[ \t\r\n]/.test(state.doc.sliceString(p, p + 1));
+      const tokens = tokensIn(built, from, to);
+      let start = from;
+      let end = to;
+      let at = from;
+      for (const tok of tokens) {
+        while (at < tok.from && isSpace(at)) at++;
+        if (tok.from !== at || (tok.kind === "start" && !isBorder(tok))) break;
+        at = tok.to;
+        if (isBorder(tok)) start = at;
+      }
+      at = to;
+      for (const tok of tokens.reverse()) {
+        while (at > tok.to && isSpace(at - 1)) at--;
+        if (tok.to !== at || (tok.kind === "end" && !isBorder(tok))) break;
+        at = tok.from;
+        if (!isBorder(tok)) continue;
+        while (at > from && isSpace(at - 1)) at--;
+        end = at;
+      }
+      return start < end ? { from: start, to: end } : { from, to };
+    },
     /** Whether the selection is letters of a word chosen as such. @param {EditorState} state */
     letters: (state) => state.field(lettersField, false) ?? false,
     /** Releases the field registration and cached state when this view instance is discarded. */

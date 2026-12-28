@@ -17,7 +17,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { checkAgainstSchema, entryFor, loadActions, tags, wrapChanges, wrapping } from "../docs/core/js/actions.js";
 import { withDefaults } from "../docs/core/js/edition-check.js";
 import { paragraphAt, partChanges } from "../docs/core/js/parts.js";
-import { dropProposal, partEntries, proposalField, readProposals, setProposals, walkFrom } from "../docs/core/js/proposals.js";
+import { declarationEdits, dropProposal, partEntries, proposalField, readProposals, setProposals, walkOrder } from "../docs/core/js/proposals.js";
 import { schemaFindings } from "../docs/core/js/relaxng.js";
 import { schemaReader } from "../docs/core/js/schema.js";
 import { valuesProblem } from "../docs/core/js/valueeditors.js";
@@ -76,12 +76,15 @@ export async function checkProposals(dir, source, json) {
   let state = EditorState.create({ doc: text, extensions: [proposalField] }).update({ effects: setProposals.of(read.placed) }).state;
   let left = base.length;
   const { producer, reviewer } = edition.review;
-  const seen = new Set();
-  for (;;) {
-    const pending = state.field(proposalField);
-    if (!pending.length) break;
-    const p = walkFrom(pending, pending[0]);
-    seen.add(p.id);
+  const declared = declarationEdits(text, [producer, reviewer]);
+  if (declared.reason) results.push({ id: "", problem: "roles", line: `no proposal can be accepted, because the roles for @resp cannot be entered: ${declared.reason}` });
+  for (const { id } of walkOrder(read.placed, read.placed)) {
+    const p = state.field(proposalField).find((x) => x.id === id);
+    if (!p) {
+      const lost = /** @type {import("../docs/core/js/proposals.js").Proposal} */ (read.placed.find((x) => x.id === id));
+      results.push({ id, problem: "withdrawn", line: `<${lost.element}> ${short(lost.text)}: accepting another proposal withdraws it` });
+      continue;
+    }
     const now = state.doc.toString();
     const entries = p.part ? partEntries(actions, p) : [entryFor(wrapping(actions), p.element, p.attributes)];
     let problem = "";
@@ -111,10 +114,9 @@ export async function checkProposals(dir, source, json) {
       results.push({ id: p.id, problem, line: `<${p.element}> ${short(p.text)}: ${problem}` });
     }
   }
-  for (const p of read.placed) if (!seen.has(p.id)) results.push({ id: p.id, problem: "withdrawn", line: `<${p.element}> ${short(p.text)}: accepting another proposal withdraws it` });
   for (const { id, why } of read.refused) results.push({ id, problem: why, line: why });
   const leave = (/** @type {{ id: string, text: string }[]} */ list, /** @type {string} */ why) => list.forEach((p) => results.push({ id: p.id, problem: why, line: `${short(p.text)}: ${why}` }));
-  leave(read.stale, "not found in the text, or at several places without a context or occurrence that decides");
+  leave(read.stale, "not found in the text, or its context or occurrence fits none of its places");
   leave(read.marked, "already marked with this element");
   leave(read.overlapping, "overlaps a proposal before it in the file");
   return results;
@@ -127,10 +129,10 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
     process.exit(2);
   }
   try {
-    const results = await checkProposals(dir, readFileSync(file, "utf8"), JSON.parse(readFileSync(proposals, "utf8")));
+    const results = await checkProposals(dir, readFileSync(file, "utf8"), JSON.parse(readFileSync(proposals, "utf8").replace(/^\ufeff/, "")));
     for (const r of results) console.log(`${r.problem ? "problem" : "ok     "}  ${r.id ? `${r.id}: ` : ""}${r.line}`);
     const count = results.filter((r) => r.problem).length;
-    console.log(count ? `${count} of ${results.length} lines need attention` : `${results.length} proposal${results.length === 1 ? "" : "s"}, each can be accepted`);
+    console.log(count ? `${count} of ${results.length} lines need attention` : !results.length ? "the file holds no proposals" : `${results.length} proposal${results.length === 1 ? "" : "s"}, each can be accepted`);
     if (count) process.exitCode = 1;
   } catch (err) {
     console.error(`problem  ${err instanceof Error ? err.message : err}`);

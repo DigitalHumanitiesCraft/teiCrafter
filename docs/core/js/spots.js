@@ -6,7 +6,7 @@
 
 import { StateEffect, StateField } from "../vendor/codemirror/codemirror.js";
 
-/** @typedef {{ from: number, to: number, key: string }} Spot */
+/** @typedef {{ from: number, to: number, key: string, id?: string }} Spot `id` names the proposal of a spot that is one */
 /**
  * @typedef {{ found: Spot[], changes: import("../vendor/codemirror/codemirror.js").ChangeSet | null, now: Spot[] | null }} Followed
  *   The spots of the last answer, the edits since then as one change, and

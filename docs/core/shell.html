@@ -105,7 +105,7 @@
     <p class="edit-only">{{start.introOpen}}<span class="new-only">{{start.introNew}}</span>{{start.introChoose}}</p>
     <p class="reading-only">{{start.introReading}}</p>
     <div class="start-actions">
-      <button id="start-open" type="button" class="primary edit-only"><svg class="icon"><use href="#i-open"/></svg>{{start.open}}</button>
+      <button id="start-open" type="button" class="primary edit-only"><svg class="icon"><use href="#i-open"/></svg><span id="start-open-label">{{start.openAny}}</span></button>
       <button id="start-new" type="button" class="edit-only new-only" aria-haspopup="dialog"><svg class="icon"><use href="#i-new"/></svg>{{newdoc.title}}</button>
       <button id="start-docs" type="button"><svg class="icon"><use href="#i-docs"/></svg>{{start.collections}}</button>
     </div>
@@ -335,6 +335,7 @@
   <dialog id="mark-dialog" class="person-dialog mark-dialog" aria-labelledby="mark-title" aria-describedby="mark-text">
     <form id="mark-form" method="dialog">
       <h2 id="mark-title"></h2>
+      <div class="dialog-body">
       <p id="mark-text" class="mark-text"></p>
       <div id="mark-choose" class="mark-choose" hidden>
         <label class="field"><span class="field-label">{{dialog.findElement}}</span><input id="mark-element-query" type="search" autocomplete="off" placeholder="{{dialog.findElementPlaceholder}}"></label>
@@ -343,6 +344,7 @@
       </div>
       <div id="mark-fields" class="mark-fields"></div>
       <label id="mark-attribute-row" class="field" hidden><span class="field-label">{{dialog.attribute}}</span><select id="mark-attribute"></select></label>
+      </div>
       <p id="mark-status" class="status" role="status"></p>
       <p id="mark-preview" class="preview"></p>
       <div class="toolbar dialog-actions">
@@ -390,7 +392,14 @@
     <form id="new-form" method="dialog" novalidate>
       <h2 id="new-title">{{newdoc.title}}</h2>
       <p id="new-source" class="dialog-hint" hidden></p>
-      <div id="new-fields" class="new-fields"></div>
+      <div class="dialog-body">
+        <div class="new-from-text">
+          <button id="new-text" type="button" aria-describedby="new-text-hint"><svg class="icon" aria-hidden="true"><use href="#i-open"/></svg>{{newdoc.chooseText}}</button>
+          <span id="new-text-hint" class="dialog-hint">{{newdoc.chooseTextHint}}</span>
+          <input id="new-text-file" type="file" accept=".txt,text/plain" hidden>
+        </div>
+        <div id="new-fields" class="new-fields"></div>
+      </div>
       <p id="new-error" class="status" data-state="error" role="alert"></p>
       <div class="toolbar dialog-actions">
         <button id="new-cancel" type="button">{{common.cancel}}</button>

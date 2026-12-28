@@ -136,6 +136,9 @@ export const selectionProblem = (text, from, to, rules) => passageAt(text, from,
  *   wrap?: (action: import("./actions.js").LoadedAction, from: number, to: number, kept: [number, number]) => { from: number, to: number, insert: string }[],
  *   placeProblem?: (action: import("./actions.js").LoadedAction, from: number, to: number) => string,
  *   hint?: (from: number, to: number) => string,
+ *   signsAround?: (action: import("./actions.js").LoadedAction, from: number, to: number) => { from: number, to: number }[],
+ *   settle?: () => void,
+ *   wholeSigns?: (from: number, to: number) => { from: number, to: number },
  * }} options `onDialog` opens the annotation dialog of an action, `onNext` selects
  * the next open spot, `report` names a refusal in a calm tone, `markupNote`
  * says in the words of the current view why a selection is no passage, given
@@ -158,9 +161,14 @@ export const selectionProblem = (text, from, to, rules) => passageAt(text, from,
  * command of its own at that place; `onShow` is called whenever the menu appears;
  * `wrap` gives the changes that write an action in the form of the edition,
  * `placeProblem` says why an action does not stand at a passage, which leaves
- * it out of the menu, and `hint` how the selection could be made narrower
+ * it out of the menu, `hint` how the selection could be made narrower,
+ * `signsAround` the open spots of an action around a range, innermost first,
+ * `settle` takes back a selection that ends before the first text of the
+ * next block, called before the menu reads the selection, and `wholeSigns`
+ * widens a range that would cut a sign of the transcription, whose marks the
+ * text view hides
  */
-export function createActionMenu({ editor, onDialog, onNext, report, markupNote, passage = {}, checkPlace, match, spotAction = () => null, onOther, parts, around, onShow = () => {}, wrap = (action, from, to, kept) => wrapChanges(from, to, tags(action), kept), placeProblem = () => "", hint = () => "" }) {
+export function createActionMenu({ editor, onDialog, onNext, report, markupNote, passage = {}, checkPlace, match, spotAction = () => null, onOther, parts, around, onShow = () => {}, wrap = (action, from, to, kept) => wrapChanges(from, to, tags(action), kept), placeProblem = () => "", hint = () => "", signsAround = () => [], settle = () => {}, wholeSigns = (from, to) => ({ from, to }) }) {
   const menu = $("actions");
   const box = $("actions-items");
   /** @type {import("./actions.js").LoadedAction[]} */
@@ -308,10 +316,44 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
   const cache = scanCache(passage.root?.shown);
   const rules = { ...passage, root: passage.root ? { name: passage.root.name, shown: cache.shown } : null };
 
-  /** The passage of the current selection with its problem (passageAt). */
+  /** The passage of a range with its problem (passageAt). @param {number} from @param {number} to */
+  const passageOf = (from, to) => passageAt(cache.scan(editor.state.doc, () => editor.docText()), from, to, rules);
+
+  /** The passage of the current selection. White space at its edges, as a selection by words takes along, stays outside, unless there is nothing else. */
   function current() {
-    const { from, to } = editor.selection();
-    return passageAt(cache.scan(editor.state.doc, () => editor.docText()), from, to, rules);
+    const { from, to, text } = editor.selection();
+    const held = text.replace(/^[ \t\r\n]+/, "");
+    if (!held) return passageOf(from, to);
+    const whole = wholeSigns(to - held.length, to - held.length + held.replace(/[ \t\r\n]+$/, "").length);
+    return passageOf(whole.from, whole.to);
+  }
+
+  /** Whether the marker of an action does not match a text, so all of it stays. @param {Extract<Matched, { ok: true }>} answer @param {import("./actions.js").LoadedAction} action @param {string} text */
+  const keepsAll = (answer, action, text) => {
+    const [from, to] = answer.kept[action.id] ?? [0, text.length];
+    return from === 0 && to === text.length;
+  };
+
+  /**
+   * The sign of an action around exactly its content, as the letters before a
+   * „[?]“, with the part of it that stays. The content counts as selected also
+   * where the view draws it the same, since it hides the marks of a sign inside.
+   * @param {import("./actions.js").LoadedAction} action @param {{ from: number, to: number }} sel
+   * @returns {Promise<{ from: number, to: number, text: string, kept: [number, number] } | null>}
+   */
+  async function signOf(action, sel) {
+    const { state } = editor;
+    for (const { from, to } of signsAround(action, sel.from, sel.to)) {
+      const text = editor.slice(from, to);
+      const answer = await match(text, [action]);
+      if (editor.state.doc !== state.doc) return null;
+      if (!answer.ok || keepsAll(answer, action, text)) continue;
+      const kept = answer.kept[action.id];
+      const [start, end] = [from + kept[0], from + kept[1]];
+      const drawn = drawnQuote(state, start, end);
+      if ((start === sel.from && end === sel.to) || (drawn && drawn === drawnQuote(state, sel.from, sel.to))) return { from, to, text, kept };
+    }
+    return null;
   }
 
   /** The refusal for the current selection in the words of the view, "empty" or "". */
@@ -381,14 +423,15 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
     // A late pointer event must not reopen a menu the keyboard is working in,
     // which would drop its note and suggestion.
     if (!withFocus && !menu.hidden && menu.contains(document.activeElement)) return true;
-    const { from: selFrom, to: selTo } = editor.selection();
-    const place = parts && (partItems.length || restore) ? parts.at(selFrom, selTo) : { fits: false, restore: false };
+    settle();
+    const { from: selFrom, to: selTo, text } = editor.selection();
+    // A click while reading asks for nothing; from the keyboard the caret is enough.
+    const requested = withFocus || !!text.trim();
+    const place = parts && requested ? parts.at(selFrom, selTo) : { fits: false, restore: false };
     for (const b of partItems) b.hidden = !place.fits;
     restore.hidden = !place.restore;
     partGroup.hidden = !place.fits && !place.restore;
-    const { text } = editor.selection();
-    // A click while reading asks for nothing; from the keyboard the caret is enough.
-    if (withFocus || text.trim()) findAround(selFrom, selTo);
+    if (requested) findAround(selFrom, selTo);
     else {
       aroundItems = [];
       draw();
@@ -398,7 +441,7 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
     // offered and only the passages follow the rule for marks. A refused
     // selection still says why, also where an element stands around it.
     const passages = refusal();
-    const elsewhere = place.fits || place.restore;
+    const elsewhere = place.fits || (withFocus && place.restore);
     const near = withFocus && aroundItems.length > 0;
     const problem = elsewhere || (near && passages === "empty") ? "" : passages;
     // A pointer selection across markup is ordinary while reading; the menu
@@ -568,7 +611,7 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
       return;
     }
     const selected = editor.selection();
-    const sel = chosen();
+    let sel = chosen();
     const elsewhere = placeProblem(action, sel.from, sel.to);
     if (elsewhere) {
       close();
@@ -584,6 +627,7 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
       // pattern of another action cannot cost this one.
       const known = asked && asked.text === sel.text && asked.list === actions && asked.answer?.ok ? asked.answer : null;
       const answer = known ?? (await match(sel.text, [action]));
+      const sign = answer.ok && keepsAll(answer, action, sel.text) ? await signOf(action, sel) : null;
       // Closed while the pattern ran, as by Escape: the person took the action back.
       if (takenBack || (mine === opening && menu.hidden)) return;
       const now = editor.selection();
@@ -600,6 +644,11 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
         return;
       }
       kept = answer.kept[action.id] ?? kept;
+      const whole = sign && passageOf(sign.from, sign.to);
+      if (sign && whole && !whole.problem && whole.from === sign.from && whole.to === sign.to && !placeProblem(action, sign.from, sign.to)) {
+        sel = { from: sign.from, to: sign.to, text: sign.text, markup: whole.markup };
+        kept = sign.kept;
+      }
       if (keptProblem(sel.text, kept)) {
         say(t("menu.notMarked", { reason: t("menu.markerMarkup") }));
         return;

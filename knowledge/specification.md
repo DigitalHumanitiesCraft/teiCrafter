@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/specification
 status: active
 created: 2026-02-05
-updated: 2026-12-25
+updated: 2026-12-28
 language: en
 topics: ["[[Requirements Engineering]]", "[[TEI XML]]", "[[Decision Records]]"]
 related: [project, data, architecture, design, testing, derivation, plan, journal]
@@ -279,8 +279,9 @@ Annotation actions come from the edition's action registry ([format](data.md#act
 - `pair` names the element and the label of a second reading. The action writes the selected text and a reading the person types side by side in the element named by `within`. The registry refuses the entry when the schema does not allow both elements there.
 - `holds` names an element of which the passage holds exactly one, with no text beside it. The menu leaves the action out elsewhere, and its letter says why.
 - `open` on an attribute rule makes its `values` suggestions beside which any other text the schema allows may be typed. A list the schema closes stays closed.
+- Where the selection is exactly the content of a marker the chosen action `resolves`, as drawn or as in the source, the action takes the whole marker, as when the marker itself is selected. Every other action, and a selection of only part of the content, stays inside the marker.
 - A letter pressed while an earlier mark is still being checked waits, which the status area says, and is carried out for its own selection afterwards. Escape takes it back. Where the selection changed or a dialog opened meanwhile, the editor says that it was not carried out.
-- Accepted by `test/browser/word-letters.test.mjs`, `test/browser/pairs.test.mjs` and `test/browser/passages.test.mjs`.
+- Accepted by `test/browser/word-letters.test.mjs`, `test/browser/pairs.test.mjs`, `test/browser/passages.test.mjs` and `test/browser/editing-gestures.test.mjs`.
 
 #### TC-EDT-03 Selections across markup
 
@@ -288,13 +289,15 @@ An action may wrap a passage in which every contained element is complete. It in
 
 - Comments, processing instructions and CDATA sections count as complete, and CDATA text counts as character data. A passage must contain non-whitespace character data, so a selection of only a line break, anchor or empty word is refused as empty.
 - Selection boundaries separated from text only by tags shift first inward over boundary-adjacent tags (whitespace between an inward-shifted boundary and the next element stays outside) and then outward over tags of any element still cut. They never cross text or land inside a character or entity reference. A selection up to the end of an element whose tags stand on lines of their own takes the element whole, as where the tags stand side by side.
+- White space at the edges of a selection stays outside the new element.
+- When the menu opens in the text view, a selection that passes the border of a block or cell at one of its edges and reaches no text there is taken back to the text inside. A triple click therefore selects its paragraph and also offers the parts of TC-EDT-12.
 - A selection that still cuts an element, contains an unmatched end tag, or spans a text-view block, cell, page break or column break is refused with a reason naming the element or mismatch.
 - A passage containing markup must lie within the text view's displayed region (excluding a `body` inside `teiHeader` or `floatingText`), and unreadable source up to the end of that region is refused with the reading error.
 - Wrapping a passage that holds markup beyond the line-break element requires prior schema approval in the worker. On timeout, the dialog states the reason and offers writing without the check while retaining marker-replaced text. When no schema check is available, nothing is written. After a checked wrap, the caret stands after the new element.
 - Partial passage writes, such as the date slice offered by the date editor, follow the same rule and are named as drawn. Replaced marker syntax may contain no markup or partial reference, and its remaining text must hold character data.
 - The slot `passages` may restrict the markup a passage holds. Disallowed markup is refused with the allowed list even when it also cuts an element, while root, block and schema checks still apply. The SZD test edition permits only its line-break element.
 - The slot `writtenForm` sets how a new element stands in the file. `attributeOrder: "alphabetical"` orders its attributes and places an added attribute among those of an existing tag. `block: true` gives the tags lines of their own around whole words or punctuation marks that fill their lines. Removing the element removes these lines only where nothing but blanks shares them with the tags, and otherwise the tags alone, so white space between two words always stays.
-- Accepted when wrapping two complete elements under a test edition yields the expected file (`test/unit/passages.test.mjs`, `test/browser/passages.test.mjs`).
+- Accepted when wrapping two complete elements under a test edition yields the expected file (`test/unit/passages.test.mjs`, `test/browser/passages.test.mjs`), and for the edges of a selection by `test/browser/editing-gestures.test.mjs`.
 
 #### TC-EDT-04 Positions
 
@@ -353,7 +356,7 @@ Beside the registry actions, the action menu offers any element of the edition's
 A registry entry with `replaces` and `within` converts a selection covering the entire text of one paragraph into a structural part inside its parent, such as a salutation inside `opener`. It creates the parent or joins an adjacent one. The core encodes no genre.
 
 - Only tags change, in one undo step and validated against the schema before writing. Partial selections or invalid orders are refused with reasons, and an order refusal states the valid marking order from front and back of the registry.
-- Removing the part restores the paragraph and removes an empty parent. It is refused with a reason where attributes of the parent would be lost.
+- Removing the part restores the paragraph and removes an empty parent. It is refused with a reason where attributes of the parent or a responsibility the editor did not write would be lost.
 - Accepted by `TC-PRT-01` to `TC-PRT-04` in `test/browser/parts.test.mjs`.
 
 #### TC-EDT-13 Attributes of enclosing elements
@@ -362,7 +365,7 @@ From the caret or a selection, the action menu offers, for each enabled registry
 
 - Choosing an entry opens the single dialog, updates only the start tag in one undo step, and writes nothing when unchanged.
 - An entry with `wraps: false` applies solely to enclosing elements and is never written by selection wrapping or proposals.
-- An unmarkable selection still explains why, and enclosing elements stay reachable from the keyboard. A plain click never opens the menu.
+- An unmarkable selection still explains why, and enclosing elements stay reachable from the keyboard. A plain click never opens the menu, also not inside a part, which is restored from the caret with `Ctrl+.`.
 - Accepted when setting, editing and removing attributes on a stanza and a table row (selected across cells in a CRLF file) modifies only the target tag.
 
 #### TC-EDT-14 Manuscript layout
@@ -690,6 +693,8 @@ Withdrawn as a requirement. The validator interface belongs to [architecture.md]
 
 A mark missing a required attribute, or missing all attributes of a `requireOne` group, counts as open work until populated. Accepted when a mark without its required attribute appears as open work under a test registry without legacy name/date rules, while a date carrying one attribute of its group does not.
 
+F8 goes to the open place that begins at the caret, or else to the next one, and pressed again it goes on. A placeholder of the template in the header is shown in the XML view. The next place in the shown text brings the text view back where F8 had left it, and the note on the placeholder goes. A view the person chooses meanwhile stays. Accepted by `test/browser/editing-gestures.test.mjs`.
+
 #### TC-VAL-07 Pointers into other documents
 
 The slot `externalTargets` declares a rule placing `@facs` and `@resp` pointers in external documents. Without the rule, every pointer must resolve inside the open document.
@@ -755,13 +760,13 @@ An edition declares only the TEI elements and attributes its texts need, and the
 
 #### TC-FAC-01 Edition-declared facsimile source
 
-The edition declares how document pages are located (an IIIF manifest from an ID pattern and URL template, or TEI `facsimile/surface` elements per TC-FAC-02). Resolution tries a user-entered URL first, then the edition manifest, then TEI surfaces. Unloadable pages are reported while text and annotation stay usable.
+The edition declares how document pages are located (an IIIF manifest from an ID pattern and URL template, or TEI `facsimile/surface` elements per TC-FAC-02). Resolution tries a user-entered URL first, then the edition manifest, then TEI surfaces. Unloadable pages are reported while text and annotation stay usable. A corrected document identifier loads the manifest it names, unless the person entered another address.
 
 #### TC-FAC-02 Local page images
 
 Images named by `facsimile/surface/graphic` and linked via `pb/@facs` or `surface/@start` can load from a user-opened local folder alongside IIIF.
 
-- A corrected document identifier loads the images it names, and a facsimile added to the open document is shown without opening it again.
+- A facsimile added to the open document is shown without opening it again.
 - Graphic paths resolve by the longest matching path suffix inside the folder without reading outside it, reporting missing or ambiguous files.
 - For served-list documents, relative graphic paths resolve against the document URL. Document URLs are untrusted input limited to `http` or `https`, and object URLs created for local files are revoked when pages rebuild.
 - Accepted when a two-surface fixture displays its second page image and reports a missing one.
@@ -859,6 +864,7 @@ Where an attribute points into a register, the dialog proposes entries from the 
 - Entries linked before to the same spelling stand first, each with the number of its links in the open document and in the others. Several entries for one spelling stand together, the one with the nearest link first, each with its kind, its identifier and the words around its nearest link.
 - Spellings are compared by letters and digits alone, without case, marks, spaces and line breaks. Notes do not count, and of a `choice` the expansion, the regularised or the corrected form does.
 - A new spelling gets the entries whose name, a word of it, or a linked spelling is close to it after letters for the same sound are made equal. Where none is close, the entries linked last stand ready.
+- The search of the registers below the proposals answers the query completely, so an entry proposed above stands among its hits as well.
 - An identifier without an entry and the link being changed are not proposed.
 - Alt+Enter chooses the first entry for the same or a close spelling and sets its kind, and the focus moves to the button that writes. The entries linked last are chosen by arrow keys or pointer only. Nothing is chosen or written without the person.
 - The search field opens with its content selected, so typing replaces it. The proposals belong to the marked text. With another query in the field they leave the dialog, and the arrow keys start at the hits of that query.
@@ -885,9 +891,10 @@ Once a folder is open (TC-EDT-17), the register panel shows beside each entry ho
 
 External annotations load as a [proposal file](data.md#proposal-file) bound to a document and are accepted or rejected individually, unless the edition disables the proposal layer.
 
-- A proposal wraps its passage or, where its element is a [part of a text](#tc-edt-12-parts-of-a-text), takes the place of a whole paragraph. Accepting either is one undo step, and what the schema refuses is not written and stays pending with the reason.
-- After a decision the next proposal follows in reading order. Adjoining parts at the start of a text come from the front and parts at its end from the back, so that each one is valid when it is written.
-- A part and the names inside it are decided independently of each other.
+- A proposal wraps its passage or, where its element is a [part of a text](#tc-edt-12-parts-of-a-text), takes the place of a whole paragraph. Accepting either is one undo step. Each acceptance is checked against the schema, and what it refuses is not written and stays pending with the reason. Where the check gives no answer, the person decides whether to write without it.
+- An edit while the schema is asked takes the acceptance back, and nothing is written at the old place.
+- After a decision the next proposal follows, and F8 keeps the same order also past proposals left undecided. It is that of the text, except that adjoining parts at the end of a text come from the back, also in front of a postscript, so that each one is valid when it is written.
+- A part and the names inside it are decided independently of each other, and undoing one of these decisions leaves the others pending.
 - Loading says which proposals were left out and why. Another file replaces pending proposals or an unsaved review log only after a question.
 - Undecided proposals never reach the saved file. Accepted proposals record both the producing and reviewing roles and name the decided proposal.
 - An edit inside a proposal's passage withdraws it. An edit touching its edge withdraws it when the passage merges into a word or another element.
@@ -998,7 +1005,7 @@ In-place saving requires a Chromium-based browser. Other browsers save by downlo
 
 #### TC-NFR-03 No model service
 
-The browser calls no LLM or external model service and accepts no key for one. One deterministic starter converts UTF-8 plain text to TEI, recognising paragraphs by blank lines and pages by a marker line or form feed while writing headings, lists, hyphenation and verse as plain lines.
+The browser calls no LLM or external model service and accepts no key for one. One deterministic starter converts UTF-8 plain text to TEI, recognising paragraphs by blank lines and pages by a marker line or form feed while writing headings, lists, hyphenation and verse as plain lines. It takes a text file that is opened, dropped or chosen in the form of a new document.
 
 #### TC-NFR-04 Stated limits
 
@@ -1012,9 +1019,10 @@ Every function is keyboard-reachable, and automated accessibility checks on the 
 - The header and each pane have one row of controls on a laptop screen, and the page scrolls to no side at 1024 pixels and at 200 percent zoom.
 - At half desktop window width under any system font, the text-pane toolbar stays on one row with check-button labels truncating first via ellipsis while remaining in tooltips and accessible names. In narrower panes the row wraps without overlap, overflow or controls shrinking below icon and target size.
 - Every function in a menu is reached by keyboard, and a menu closes on Escape with the focus back on its button.
+- In a low window the fields of the annotation dialog and of the form of a new document scroll, while title, messages and buttons stay in view.
 - Findings present at opening take one line until they are asked for, and a message below the text does not move the line of the caret out of view.
 - `textView.first` names the view a document opens in, `readingVersion` the touch screens that read.
-- Accepted by `test/browser/workplace.test.mjs`, `test/browser/controls.test.mjs`, `test/browser/toolbar.test.mjs` and the case of folded findings in `test/browser/manuscript-findings.test.mjs`.
+- Accepted by `test/browser/workplace.test.mjs`, `test/browser/controls.test.mjs`, `test/browser/toolbar.test.mjs`, the case of a low window in `test/browser/editing-gestures.test.mjs` and the case of folded findings in `test/browser/manuscript-findings.test.mjs`.
 
 #### TC-NFR-06 Contextual explanations
 

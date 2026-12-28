@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { EditorState, history, historyKeymap } from "../../docs/core/vendor/codemirror/codemirror.js";
 import { checkAgainstSchema, loadActions, wrapChanges } from "../../docs/core/js/actions.js";
-import { declarationEdits, dropProposal, proposalField, readProposals, setProposals, walkFrom } from "../../docs/core/js/proposals.js";
+import { declarationEdits, dropProposal, proposalField, readProposals, setProposals, walkOrder } from "../../docs/core/js/proposals.js";
 import { schemaReader } from "../../docs/core/js/schema.js";
 import { valuesProblem } from "../../docs/core/js/valueeditors.js";
 import source from "../editions/szd/edition/edition.js";
@@ -448,6 +448,8 @@ test("TC-PRO-01 a passage that already stands in the proposed element is counted
   assert.deepEqual([read.placed.map((p) => p.id), read.marked.map((p) => p.id), read.overlapping.map((p) => p.id), read.stale], [["b"], ["a"], ["c"], []]);
 });
 
+/** The ids in the order of the walk. @param {import("../../docs/core/js/proposals.js").Proposal[]} placed */
+const walk = (placed) => walkOrder(placed, placed).map((p) => p.id);
 const PARTS_LETTER = withTitle("<div><p>\n<lb/>Nizza, den 4. Januar</p>\n<p>\n<lb/>Liebe Frau Meingast!</p>\n<p>Text</p>\n<p>Mit Gruss</p>\n<p>Stefan Zweig</p></div>");
 const PARTS_PROPOSED = [
   { id: "date", text: "Nizza, den 4. Januar", element: "dateline" },
@@ -467,11 +469,10 @@ test("TC-PRO-01 a proposal for a part of the text takes its whole paragraph, sta
   assert.equal(placed[0].part, true);
   assert.equal(placed[1].part, undefined);
   // Parts at the end of the text join their parent from the back, so the walk begins with the last of them.
-  assert.equal(walkFrom(placed, placed[2]).id, "sign");
-  assert.equal(walkFrom(placed, placed[0]).id, "date");
+  assert.deepEqual(walk(placed), ["date", "nizza", "sign", "name", "greet"]);
   const front = readIn(PARTS_LETTER, [PARTS_PROPOSED[0], { id: "salute", text: "Liebe Frau Meingast!", element: "salute" }]).placed;
-  assert.equal(walkFrom(front, front[1]).id, "date", "parts that begin the text join from the front");
-  assert.equal(walkFrom(placed.filter((p) => p.id !== "sign"), placed[2]).id, "greet");
+  assert.deepEqual(walk(front), ["date", "salute"], "parts that begin the text join from the front");
+  assert.deepEqual(walk(placed.filter((p) => p.id !== "sign")), ["date", "nizza", "greet", "name"]);
 });
 
 test("TC-PRO-01 deciding a part leaves the names in it, and deciding a name leaves the part around it", () => {
@@ -485,4 +486,55 @@ test("TC-PRO-01 deciding a part leaves the names in it, and deciding a name leav
   const nizza = text().indexOf("Nizza");
   state = state.update({ changes: [{ from: nizza, insert: "<placeName>" }, { from: nizza + 5, insert: "</placeName>" }], effects: dropProposal.of("nizza") }).state;
   assert.ok(shown().includes("date:<placeName>Nizza</placeName>, den 4. Januar:true"), shown().join("\n"));
+});
+
+test("TC-PRO-01 parts at the end come from the back also before a postscript, a page break or a comment, and a letter of parts alone begins at the front", () => {
+  const ends = [
+    { id: "greet", text: "Mit Gruss", element: "salute", within: "closer" },
+    { id: "sign", text: "Stefan", element: "signed" },
+  ];
+  const all = [...actions, { ...actions.find((a) => a.element === "signed"), id: "postscript", element: "p", within: "postscript" }];
+  const read = (/** @type {string} */ body, /** @type {any[]} */ proposals) => readProposals({ proposals }, withTitle(body), { documentId: "", actions: /** @type {any} */ (all) });
+  for (const tail of ["<postscript><p>PS</p></postscript>", '<pb n="2"/>', "<!-- Ende -->"]) assert.deepEqual(walk(read(`<p>Text</p><p>Mit Gruss</p><p>Stefan</p>${tail}`, ends).placed), ["sign", "greet"], tail);
+  const parts = [{ id: "date", text: "Nizza", element: "dateline" }, { id: "salute", text: "Liebe Anna", element: "salute", within: "opener" }];
+  const ps = [{ id: "ps1", text: "PS Komm", element: "p", within: "postscript" }, { id: "ps2", text: "Bald", element: "p", within: "postscript" }];
+  const full = read("<p>Nizza</p><p>Liebe Anna</p><p>Mit Gruss</p><p>Stefan</p><p>PS Komm</p><p>Bald</p>", [...parts, ...ends, ...ps]);
+  assert.deepEqual(walk(full.placed), ["date", "salute", "ps2", "ps1", "sign", "greet"]);
+  assert.deepEqual(read("<p>Text</p><postscript><p>PS Komm</p></postscript>", ps.slice(0, 1)).marked.map((p) => p.id), ["ps1"]);
+});
+
+test("TC-PRO-01 the context decides also where one place runs over a line end, and occurrences count all places", () => {
+  const text = withTitle("<p>Gruss an Frau Meingast heute. Ich sah Frau\n<lb/>Meingast in Rom, Frau Meingast.</p>");
+  const at = (/** @type {any} */ more) => readIn(text, [{ id: "a", text: "Frau Meingast", element: "persName", ...more }]).placed.map((p) => text.slice(p.from - 4, p.from));
+  assert.deepEqual(at({ context: { before: "Ich sah ", after: " in Rom" } }), ["sah "]);
+  assert.deepEqual(at({ occurrence: 3 }), ["Rom,".slice(1) + " "]);
+  assert.deepEqual(at({ occurrence: 7 }), []);
+  assert.deepEqual(readIn(withTitle("<p>Ein Roman</p>"), [{ id: "a", text: "Rom", context: { before: "nach " }, element: "placeName" }]).stale.length, 1);
+  assert.deepEqual(readIn(withTitle("<p>Herr Fuchs</p>"), [{ id: "a", text: 'Herr <gap reason="illegible"/> Fuchs', element: "persName" }]).stale.length, 1);
+});
+
+test("TC-PRO-01 undoing an acceptance leaves the part around it and the name inside it, and a paragraph made a part by hand as well", () => {
+  const { placed } = readIn(PARTS_LETTER, PARTS_PROPOSED);
+  const start = EditorState.create({ doc: PARTS_LETTER, extensions: [proposalField] }).update({ effects: setProposals.of(placed) }).state;
+  const ids = (/** @type {any} */ state) => state.field(proposalField).map((/** @type {any} */ p) => p.id);
+  /** Writes changes and takes them back. @param {any} changes @param {string} [decided] */
+  const there = (changes, decided) => {
+    const tr = start.update({ changes, effects: decided ? dropProposal.of(decided) : [] });
+    return { after: ids(tr.state), back: ids(tr.state.update({ changes: tr.changes.invert(start.doc) }).state) };
+  };
+  const nizza = PARTS_LETTER.indexOf("Nizza");
+  assert.deepEqual(there([{ from: nizza, insert: "<placeName>" }, { from: nizza + 5, insert: "</placeName>" }], "nizza").back, ["date", "greet", "sign", "name"]);
+  const at = PARTS_LETTER.indexOf("<p>Stefan");
+  const part = [{ from: at, to: at + 3, insert: "<closer><signed>" }, { from: at + 15, to: at + 19, insert: "</signed></closer>" }];
+  assert.deepEqual(there(part, "sign").back, ["date", "nizza", "greet", "name"]);
+  assert.ok(there(part).after.includes("name"));
+  assert.ok(!there([{ from: at + 3, insert: "<persName>" }, { from: at + 15, insert: "</persName>" }]).after.includes("name"), "a mark written around the passage by hand withdraws it");
+});
+
+test("TC-PRO-01 many places of one name are read once for all proposals", () => {
+  const text = withTitle(Array.from({ length: 4000 }, (_, i) => `<p>Absatz ${i} sagt Fuchs in ${i} Worten, und so geht es eine Weile fort, bis die Zeile voll ist.</p>`).join("\n"));
+  const proposals = Array.from({ length: 50 }, (_, i) => ({ id: `n${i}`, text: "Fuchs", element: "persName", context: { before: `Absatz ${i * 50} sagt ` } }));
+  const began = performance.now();
+  assert.equal(readIn(text, proposals).placed.length, 50);
+  assert.ok(performance.now() - began < 3000, `${performance.now() - began} ms`);
 });

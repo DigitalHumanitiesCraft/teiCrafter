@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/integration
 status: active
 created: 2026-10-30
-updated: 2026-12-22
+updated: 2026-12-28
 language: en
 topics: ["[[TEI XML]]", "[[Software Architecture]]"]
 related: [project, specification, architecture, data, plan, journal, variant-common-core]

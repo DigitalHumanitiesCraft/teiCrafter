@@ -35,7 +35,7 @@ These rules are addressed to the agent.
 
 ## What you need
 
-- The texts of the edition as TEI files, or as plain text that the agent converts to TEI in step 1.
+- The texts of the edition as TEI files, or as plain text, which the agent converts in step 1 or which you open in the editor as a new document.
 - The people who decide editorial questions, such as which names are marked and how a doubtful reading is recorded.
 - A coding agent with access to a folder on your computer, and Chrome or Edge, two browsers built on Chromium. The agent also uses Node.js, which runs the checks and the local server, and Git, which records every version of your files, and it can help you install both.
 - A choice of language for the interface of the editor, English or German. The labels of your own actions are written in the language you choose.
@@ -97,12 +97,12 @@ The agent copies `docs/core/` from teiCrafter unchanged, copies `docs/editor.htm
 - The slot `numbering` is for texts counted in chapters and verses or in other numbered passages. It adds a view in which a person clicks the first word of each passage and the editor writes the passage with its number. `counts` takes the expected number of passages where the people have decided on a count. `test/editions/counted/` in the clone of teiCrafter shows the slot.
 - The slot `writtenForm` fits new markup to files that already follow a form, with `attributeOrder: "alphabetical"` for the order of attributes and `block: true` for tags on lines of their own around words that fill their lines.
 - The slot `documentDate` gives the date of a document, from which a date without a year, such as “Dec 31”, is completed, and `dateWords` adds names of months the core does not read.
-- A part that takes the place of a whole paragraph, such as the salutation or the date line of a letter, is an entry with `replaces`, the elements it replaces, and `within`, the parent it stands in, as `"element": "salute", "replaces": ["p"], "within": "opener"`. The person selects the whole text of the paragraph, and the editor writes the parent or joins the one beside it, after checking the result against the schema. Parts that begin the text are marked from the front and parts that end it from the back. Letters often go on after the signature, and nothing but a postscript may follow the closing there, so such an edition also needs `{ "id": "postscript", "label": "Postscript", "key": "n", "element": "p", "replaces": ["p"], "within": "postscript", "views": ["xml", "text"], "enabled": true }`. Two entries that write one element into different parents share one entry in `annotation.md`.
+- A part that takes the place of a whole paragraph, such as the salutation or the date line of a letter, is an entry with `replaces`, the elements it replaces, and `within`, the parent it stands in, as `"element": "salute", "replaces": ["p"], "within": "opener"`. The person selects the whole text of the paragraph, and the editor writes the parent or joins the one beside it, after checking the result against the schema. Parts that begin the text are marked from the front and parts that end it from the back. Letters often go on after the signature. The schema allows no further paragraph after the closing, so such an edition also needs an entry for the postscript, `{ "id": "postscript", "label": "Postscript", "key": "n", "element": "p", "replaces": ["p"], "within": "postscript", "views": ["xml", "text"], "enabled": true }`. Two entries that write one element into different parents share one entry in `annotation.md`.
 - The agent sets `otherElements: false`, which keeps the action menu to the entries of `actions.json`. Only when the people want to mark passages with elements that `annotation.md` does not describe does the agent leave it out. The menu then also offers any other element of the schema, written only where the schema allows it at that place.
 - Registers, such as a list of persons, are named in the slot `registers` and are either lists in the documents themselves or JSON files in `docs/edition/`. A list in the document is named by its element and the child that holds the name, as `{ "label": "Persons of the document", "element": "person", "name": "persName" }`, and a reference to an entry is written `#` and its `xml:id`. Such a reference needs an element with that `xml:id` in the same TEI file, for instance in a `listPerson` of its header or `standOff`. A register file holds a list `entries` of objects with `id`, `name`, optionally `dates`, and `search`, the words the entry is found by, in lower case and without diacritics. Its identifiers are written as they stand, so a TEI file that points into such a register needs full addresses, which the function `ref` of the register writes, or a `prefixDef` in its header that resolves a short form such as `per:anna`. `test/editions/szd/edition/edition.js` shows register files and an authority search.
 - The slot `newDocument` sets how a new document begins. Left out, a new document takes the template of the core, a title, a short header and one empty paragraph, and `false` switches new documents off. An edition template is an XML file with `{{title}}`, a place `{{name}}` for each field the form asks for, and one line `{{text}}` where the text goes. A plain text file opened in the editor becomes a new document from the same template. Each line begins with a line break element, and an empty line, one with nothing but spaces or tabs, ends a paragraph. A line that holds only `[Page 2]` or `[Seite 2]` begins a page, and so does each form feed at the start of a line, the page separator that `pdftotext` writes, also before text on that line. `text.lineBreaks: false` writes prose without line break elements, and `text.pageMarker` names another page marker.
 - The slot `review` lets people load proposals that an agent wrote outside the editor ([step 8](#8-let-an-agent-propose)). It names the two roles an accepted proposal points to and tells which document a proposal file belongs to, as `review: { producer: { id: "agent-annotation", xml: "<respStmt xml:id=\"agent-annotation\"><resp>Annotation proposed by an LLM agent</resp><name>…</name></respStmt>" }, reviewer: { id: "editor-review", xml: "<respStmt xml:id=\"editor-review\"><resp>Proposal reviewed and accepted</resp><name>…</name></respStmt>" }, documentId: (idnos) => idnos.objectId ?? "" }`. `idnos` holds the `idno` elements of the header by their `type`. Without the slot the editor offers no proposals.
-- A mark whose `ref` points to an authority such as the GND needs the slot `authorities`, or the editor refuses the reference. `template/edition/authorities.js` holds the search in the GND and in Wikidata and is copied into `docs/edition/`.
+- A mark whose `ref` points to an authority such as the GND needs two settings, the slot `authorities` and, in `actions.json`, the key `authorities` at the attribute, as `"authorities": { "gnd": "Person" }`. Without the slot the editor switches the action off. `template/edition/authorities.js` holds the search in the GND and in Wikidata and is copied into `docs/edition/`. It writes addresses of the GND with `https`, and a proposal with another form is refused.
 - A transcription with signs for doubtful, deleted or added text, such as `word[?]`, gets an entry with `resolves`, which names the pattern of the sign and takes the sign away when a person marks the passage. The signs still in the text count as open places. `test/editions/szd/edition/actions.json` shows three of them.
 - The slot `projectRules` names a Schematron file with rules of the project that the schema cannot express. The core reads rules written for XSLT 1.0 or XPath 1.0 and refuses others when it starts. `test/editions/codex/` in the clone of teiCrafter shows the slot.
 - The slot `facsimileZones` draws the zones of a page over its image, where the TEI files describe them, and its `kinds` add further kinds of zones to look at. The slot `pageNavigation` adds a field that goes to a page by its label and keeps the place in the address.
@@ -128,7 +128,9 @@ The agent runs it from a clone of teiCrafter. The check compares the copy of the
 ```
 ok       core: ../letters/docs/core matches its MANIFEST.sha256 and keeps the boundary of the core
 ok       slots: edition.js fills 10 slots, each as edition.schema.json allows
+ok       rules: the edition names no project rules
 ok       registry: 3 actions, checked against TEI All (P5 4.11.0), a fallback that allows almost everything
+ok       template: edition/letter-template.xml fits its 3 fields and is well-formed. The first new document shows whether it is valid
 ok       annotation: 3 entries of ../letters/knowledge/annotation.md match the registry
 ok       documents: data/index.json is in step with its documents
 ../letters: the edition passes every check
@@ -157,29 +159,29 @@ You recognise a right result when the action menu, which opens when you select a
 
 ## 8. Let an agent propose
 
-An agent can suggest the marks of a document, and a person decides on each one in the editor. The editor itself calls no Large Language Model (LLM) and sends no text anywhere. The agent works on the saved file outside the editor and hands over a proposal file, whose form [knowledge/data.md](knowledge/data.md#proposal-file) describes. For a letter the proposals can give the date line, the salutation, the closing and the signature their elements as well as mark the names and dates in them.
+An agent can suggest the marks of a document, and you decide on each one in the editor. The editor calls no Large Language Model (LLM) and sends nothing to a service for the proposals. The agent reads the saved file outside the editor, and with it the letter goes to the provider of its LLM. It writes a proposal file, whose form [knowledge/data.md](knowledge/data.md#proposal-file) describes. In a letter it can propose the date line, the salutation, the closing, the signature and the postscript, and the names and dates anywhere in the text. The edition needs the slot `review` of step 5 for this.
 
-1. Save the document as TEI, because the agent reads the passages from that file.
-2. Write to the agent “Read `knowledge/annotation.md` and `docs/data/LETTER.tei.xml`. Propose the parts of the letter and the persons, places and dates that our rules name, in a proposal file `proposals/LETTER.json` after the section Proposal file of `knowledge/data.md` in the clone of teiCrafter. Copy each passage from the file and give the words before and after it. Give a reason for each proposal and a doubt where you are not sure. Leave a reference out where you have not looked it up. Then run `tools/check-proposals.mjs` and correct the file until each proposal can be accepted.”
-3. Open the document in the editor and load the file with “AI proposals …” in the menu More. The passages get a dashed outline, and the text stays as it is.
-4. Press F8 to go to the first proposal. The card shows what would be marked, the reason and the doubt. Enter accepts, Delete rejects, and Change opens the dialog of the action. The editor goes on to the next one by itself.
-5. Save the document, and the review log if you want to keep your decisions.
+1. Save the document as TEI in `docs/data/` ([step 10](#10-save-and-review-the-changes)).
+2. Write to the agent the following text, with the name of your file in place of LETTER. “Read `knowledge/annotation.md` and `docs/data/LETTER.tei.xml`. Propose the parts of the letter and the persons, places and dates that our rules name. Write them into `proposals/LETTER.json` in the form that the section Proposal file of `knowledge/data.md` in the clone of teiCrafter describes. Copy each passage from the file and give the words before and after it. Give a reason for each proposal and a doubt where you are not sure. Leave a reference out where you have not looked it up. Then run `tools/check-proposals.mjs` and correct the file until each proposal can be accepted.”
+3. Open the document in the editor, choose “AI proposals …” in the menu More and select the file. The proposed passages get a dashed outline, and the text stays as it is.
+4. Press F8 until the card of a proposal opens. F8 also stops at other open places, such as a name without a reference. The card shows what would be marked, the reason and the doubt. Enter accepts and Delete rejects, and the next proposal opens by itself. For a name or a date, Change opens the dialog of the action, and F8 then leads on.
+5. Save the document. “Save review log” in the menu More keeps a list of your decisions.
 
-The check of point 2 runs from the clone of teiCrafter.
+The agent checks its file from the clone of teiCrafter with this command.
 
 ```
 node tools/check-proposals.mjs PATH/TO/EDITION-REPOSITORY PATH/TO/LETTER.tei.xml PATH/TO/PROPOSALS.json
 ```
 
-It accepts the proposals one after the other in the order of the editor, says for each one whether the document stays valid, and names those that find no passage, stand on a passage marked already or overlap another one.
+The command accepts the proposals one after the other in the order of the editor and says for each one whether the document stays valid. It names those that find no passage, stand on a passage marked already or overlap another one.
 
-You recognise a right result when each mark that came from a proposal names in `resp` both the agent that proposed it and the review by a person, and when a rejected proposal has left no trace in the file.
-
-The same agent can extend the header of documents that exist already, for instance with a `correspDesc` that names sender, recipient, place and date. It changes the template and the files in `docs/data/`, checks them against the schema and shows the people `git diff`.
+You recognise a right result when each mark you accepted names in `resp` the agent that proposed it and the review by a person. A mark you changed counts as your own and has no `resp`. A rejected proposal has left no trace in the file.
 
 ## 9. Correct
 
 Every observation ends in one of four places. A wrong or missing rule goes into `knowledge/annotation.md` and then into `docs/edition/`. A decision goes into `knowledge/decisions.md`. A step of this guide that misled goes back to teiCrafter as an issue. A need that `docs/edition/` cannot express also goes to teiCrafter as an [issue](https://github.com/DigitalHumanitiesCraft/teiCrafter/issues), with a short TEI example, and becomes a slot or a correction of the core there. The agent never changes `docs/core/` to work around it.
+
+A need may also concern documents that exist already, for instance a `correspDesc` in the header that names sender, recipient, place and date. The agent then extends the template and the files in `docs/data/`, checks them against the schema and describes to you what changed.
 
 You recognise a right result when the check of step 6 passes again and the journal names what was changed and why.
 

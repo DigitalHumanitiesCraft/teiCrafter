@@ -49,13 +49,15 @@ Each version has a section with its number, its date and its review state. The r
 ### Changes
 
 - Proposals may name parts of a text, such as the date line, salutation, closing and signature of a letter. Accepting one writes the part into its parent after a check against the schema, and the editor leads through adjoining parts in an order in which each is valid. Before, such a proposal wrapped the text inside its paragraph and left an invalid document (TC-PRO-01, TC-EDT-12).
-- Accepting any proposal is checked against the schema. A refusal keeps the proposal and says why.
+- Accepting any proposal is checked against the schema. A refusal keeps the proposal and says why, and an edit made during the check takes the acceptance back.
+- F8 passes a proposal left undecided and comes to each one once. Undoing an acceptance leaves the other proposals pending.
+- Another action on a word whose view hides marks of the transcription, such as `H~~amb~~`, takes these marks along instead of cutting the sign.
 - Proposals are sought from the start of the body on, over line ends and never in tags or comments. A name that also stands in the header is found in the text, and a context that fits no place no longer leads to the first one. `occurrence` now counts from the body on.
 - Loading a proposal file names the proposals without a passage, those already marked and those that overlap. Loading another file asks before it replaces pending proposals or an unsaved review log.
 - A proposal for an action with `resolves` takes the sign of the transcription away.
 - F8 goes to a proposal before the open place it stands on.
-- Removing a part is refused where attributes of its parent would be lost, and marking a part keeps two parents apart where the second has attributes of its own.
-- A new document from a plain text counts its page breaks once and continues the numbers of its page markers. Its template is read before the last question of the form.
+- Removing a part is refused where attributes of its parent or a responsibility the editor did not write would be lost, and marking a part keeps two parents apart where the second has attributes of its own.
+- A new document from a plain text counts its page breaks once and continues the numbers of its page markers. The question about unsaved work comes after its template is loaded, so text typed meanwhile is not lost.
 - A corrected document identifier loads its own page images, and a facsimile added to the open document appears at once.
 - `tools/check-proposals.mjs` checks a proposal file outside the browser, and `tools/check-edition.mjs` checks the template of a new document against the fields of its form. The [guide](guide.md#8-let-an-agent-propose) has a step for proposals of an agent.
 - The first save of a document of the site, or of a file given without a place on the disk, says before the save dialog opens when that source has changed since it was opened. The browser empties a file chosen in the dialog at once, so the newer text would be gone before a comparison (TC-SAV-06).
@@ -155,6 +157,13 @@ Each version has a section with its number, its date and its review state. The r
 - Well-formedness, RELAX NG validation and Schematron evaluation (`wellformed.js`, `validate-worker.js`, `schematron.js`) pass `XML_PARSE_NONET | XML_PARSE_HUGE | XML_PARSE_BIG_LINES | XML_PARSE_SKIP_IDS` to libxml2, lifting nesting and size limits, keeping the line numbers of well-formedness faults accurate past 65,535, and letting duplicate `xml:id` values defer to schema validation.
 - Word-model and text-view editing deletes whole-word selections unit by unit while preserving intervening comments, line breaks and trailing spaces before comments, handles nested word elements and indented `<choice>`/`<supplied>` whitespace inside words, protects punctuation elements against typing, snaps backward pointer drags cleanly to whole words, handles `Mod-Backspace`, `Mod-Delete`, `Tab` and `Shift-Tab` under the word model, lets the caret rest before the first word on leading dividers or `Ctrl+Home`, keeps pair-form empty `<lb></lb>` at line end outside markup, and skips hidden markup and attribute matches during `Replace All` inside the shown root while reporting skipped matches.
 - Accessibility and feedback refinements keep the inactive word-attribute toolbar field keyboard-focusable with `aria-disabled`, a tooltip, a status reason and two-step `Escape` (revert, then return focus), ensure 24 by 24 CSS pixel minimum pointer targets on line numbers and page or column dividers with at least 4.5:1 muted contrast, phrase refusal messages in plain language without raw tags, and throttle repeated refusals while keeping a standing refusal visible across clean background checks.
+- The action of a sign takes the whole sign where exactly its content is selected, so marking a reading before „[?]“ as uncertain leaves no „[?]“ behind the new element (TC-EDT-02).
+- A plain click inside a letter part opens the card of a mark and no action menu. The part is restored from the caret with Ctrl+. (TC-EDT-13).
+- The form of a new document offers a text file (.txt), and the button of the start page that opens files names text files where the edition allows new documents (TC-NFR-03).
+- A triple click selects the text of its paragraph, so the menu opens and offers the parts of a letter too. Before, the selection reached into the next paragraph and was refused (TC-EDT-03).
+- White space at the edges of a selection, as selecting by words takes along, stays outside the new element (TC-EDT-03).
+- The buttons of the annotation dialog and of the form of a new document stay in view in a low window while the fields scroll (TC-NFR-05).
+- F8 takes the open place that begins at the caret first, returns to the text view after a placeholder in the header and takes the note on the placeholder away (TC-VAL-06).
 - With a system font wider than Segoe UI, as on many Linux systems, the bar of the text and the bar of the image keep one row at 1366 and 1280 px, where a button moved to a second row before. The choices above the list of comments keep a height of at least 24 px with every font (TC-NFR-05).
 
 ## 0.4.0

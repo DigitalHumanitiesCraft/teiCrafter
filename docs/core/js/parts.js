@@ -152,9 +152,10 @@ export function partChanges(text, at, { element, within, open: tag = `<${element
  * @param {string} text @param {number} from @param {number} to
  * @param {{ element: string, within: string }[]} parts the parts of the registry
  * @param {string} paragraph the element a part becomes again
+ * @param {string} [review] the @resp an accepted proposal carries, which goes with the part
  * @returns {{ element: string, within: string, changes: Change[] } | { reason: string } | null}
  */
-export function restoreAt(text, from, to, parts, paragraph) {
+export function restoreAt(text, from, to, parts, paragraph, review = "") {
   const s = scan(text);
   if (s.error || !parts.length) return null;
   const pairs = pairsOf(s.tokens);
@@ -167,7 +168,7 @@ export function restoreAt(text, from, to, parts, paragraph) {
   const pOpen = s.tokens[parent.open];
   const pClose = s.tokens[parent.close];
   // Who proposed and reviewed the part says nothing once it is a paragraph again; any other attribute would be lost.
-  if (Object.keys(attributesOf(text.slice(open.from, open.to))).some((n) => n !== "resp")) return { reason: PARTS.attributes(open.name) };
+  if (Object.entries(attributesOf(text.slice(open.from, open.to))).some(([n, v]) => n !== "resp" || v !== review)) return { reason: PARTS.attributes(open.name) };
   // Anything but whitespace beside the part inside the parent is another part or text, which stays in the parent.
   const first = !hasText(text, s.tokens, pOpen.to, open.from) && !s.tokens.some((t) => t.from >= pOpen.to && t.to <= open.from);
   const last = !hasText(text, s.tokens, close.to, pClose.from) && !s.tokens.some((t) => t.from >= close.to && t.to <= pClose.from);

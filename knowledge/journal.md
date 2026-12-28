@@ -53,11 +53,15 @@ Entries up to 2026-12-21 are condensed into phase summaries. Those of 2026-12-22
 
 The operator wants to show how a plain text becomes an edited letter, first by proposals of an agent and then by hand. Agents walked this way in the browser as an editor and as a new project that followed the [guide](../guide.md) alone. They found that the way broke at the proposals, so it was corrected before anything was filmed.
 
-A proposal for a salutation put the element inside the paragraph, which no TEI schema allows, and the acceptance was written without a check. Two answers were possible: refuse such proposals, or let them use the parts the menu already writes (TC-EDT-12). The second was built, because the structure of a letter is what an agent recognises most reliably and a person marks most tediously. The schema decides the order. A salutation may not stand in an opener before a paragraph that holds the date line, so parts at the start of a text are led through from the front and those at its end from the back.
+A proposal for a salutation put the element inside the paragraph, which TEI All does not allow, and the acceptance was written without a check. Two answers were possible: refuse such proposals, or let them use the parts the menu already writes (TC-EDT-12). The second was built, because the structure of a letter is what an agent recognises most reliably and a person marks most tediously. The schema decides the order. An opener may not follow a paragraph, so the salutation is refused as long as the date line above it is still one. Parts at the start of a text are therefore led through from the front and those at its end from the back.
 
 The search for a passage started at the first character of the file and found names in the header. It now starts at the body, which changes the meaning of `occurrence` ([data](data.md#proposal-file)). A context that fits none of several places leaves the proposal out, because a mark at the wrong place is harder to notice than a missing one.
 
+Two readers with a fresh context examined the first version. Four faults they reproduced would have harmed a text or stopped a person: an acceptance went on at old positions after an edit during the check of the schema, a name was written without that check, F8 returned to the same undecided part, and a passage over a line end lost to an equal one elsewhere. A postscript could not be proposed, which would have left the closing of many letters to the hand. Each correction has a test. A document with a prefix for the TEI namespace still places no proposals.
+
 The guide had not mentioned proposals. It now has a step for them, and `tools/check-proposals.mjs` lets the agent find its own mistakes before a person loads the file.
+
+The same walk showed gestures that did something else than the person pointed at. The action of a sign wrapped its content and left the sign, a triple click took the start of the next paragraph along, a click in a part of a letter opened a menu, and the buttons of a dialog lay outside a low window. The form of a new document gave no way to a text file. They were corrected in the shared functions of the menu and the views ([specification](specification.md#tc-edt-02-registry-driven-actions)).
 
 ### 2026-12-27 | Corrected | A browser case that read the list of comments too early
 

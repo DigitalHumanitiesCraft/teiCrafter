@@ -45,6 +45,9 @@ const says = (page, pattern) => page.waitForFunction((p) => new RegExp(p).test(d
 const card = (page, title) =>
   page.waitForFunction((t) => !document.getElementById("proposal-card")?.hidden && document.getElementById("proposal-card-title")?.textContent === t, title, { timeout: 15000 });
 
+/** The texts of the last paragraphs of the body. @param {string} text @param {number} count */
+const lastParagraphs = (text, count) => [...text.slice(text.indexOf("<body>")).matchAll(/<p>([\s\S]*?)<\/p>/g)].slice(-count).map((m) => m[1].trim());
+
 const PARTS = [
   { id: "date", text: "11 Portland Place London, den 30.Juni 1934.", element: "dateline" },
   { id: "london", text: "London", element: "placeName", attributes: { ref: "http://d-nb.info/gnd/4074335-4" } },
@@ -131,6 +134,120 @@ test("TC-PRO-01 a part the schema refuses is not written, and the refusal names 
     await says(page, /Nicht ausgezeichnet: Gruß darf hier nicht in <closer> stehen\. Danach steht noch der Absatz „Stefan/);
     assert.equal(await editorText(page), was);
     assert.equal(await page.locator(".cm-proposal").count() > 0, true, "the proposal stays open");
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+/** Changes the text as an edit beside the acceptance. @param {import("playwright").Page} page @param {string} from @param {string} to */
+const edit = (page, from, to) =>
+  page.evaluate(
+    async ([a, b]) => {
+      const { EditorView } = await import("./core/vendor/codemirror/codemirror.js");
+      const view = /** @type {any} */ (EditorView.findFromDOM(/** @type {HTMLElement} */ (document.querySelector(".cm-editor"))));
+      const at = view.state.sliceDoc().indexOf(a);
+      view.dispatch({ changes: { from: at, to: at + a.length, insert: b } });
+    },
+    [from, to],
+  );
+
+test("TC-PRO-01 F8 passes a part left undecided and comes to every proposal once", { timeout: 60000 }, async () => {
+  const app = await openLetter(browser, szd.origin, { bytes: Buffer.from(LETTER, "utf8"), name: "o_szd.1207.tei.xml", expected: [manifestOf("1207")] });
+  try {
+    const { page } = app;
+    await load(page, PARTS);
+    await says(page, /^6 Vorschläge geladen/);
+    await selectText(page, "11 Portland", 0, 0);
+    const shown = [];
+    for (let i = 0; i < 40 && new Set(shown).size < 6; i++) {
+      await page.keyboard.press("F8");
+      await page.waitForTimeout(120);
+      if (await page.isVisible("#proposal-card")) shown.push(await label(page, "#proposal-card-title"));
+      await page.keyboard.press("Escape");
+    }
+    assert.deepEqual(shown, ["Ort und Datum", "Ort", "Anrede", "Person", "Unterschrift", "Gruß"]);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("TC-PRO-01 an edit while the schema is asked takes the acceptance back: nothing is written at the old place", { timeout: 60000 }, async () => {
+  const app = await openLetter(browser, szd.origin, { bytes: Buffer.from(LETTER, "utf8"), name: "o_szd.1207.tei.xml", expected: [manifestOf("1207")] });
+  try {
+    const { page } = app;
+    // Without a parent both entries are tried one after the other.
+    await load(page, [{ id: "s", text: "Mit den besten Grüssen Ihr", element: "salute" }]);
+    await says(page, /^1 Vorschlag geladen/);
+    await selectText(page, "Mit den besten", 0, 0);
+    await page.keyboard.press("F8");
+    await card(page, "Anrede / Gruß");
+    await page.keyboard.press("Enter");
+    await edit(page, "Liebe Frau", "Werte Frau");
+    await edit(page, "Mit den besten", "Mit sehr guten");
+    const was = await editorText(page);
+    await says(page, /passt nicht mehr zum Text/);
+    assert.equal(await editorText(page), was);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("TC-PRO-01 a name the schema refuses at its place is not written", { timeout: 60000 }, async () => {
+  const app = await openEditor(browser, szd.origin, { expected: [manifestOf("1207")] });
+  try {
+    const { page } = app;
+    const text = LETTER.replace(/\r\n/g, "\n").replace("Liebe Frau Meingast", "Liebe Frau <code>Meingast</code>");
+    await page.setInputFiles("#tei-file", { name: "brief.xml", mimeType: "text/xml", buffer: Buffer.from(text) });
+    await page.waitForFunction(() => /Meingast/.test(document.querySelector(".cm-content")?.textContent ?? ""));
+    await load(page, [{ id: "n", text: "Meingast", context: { before: "Liebe Frau " }, element: "persName", attributes: { ref: "#SZDPER.1575" } }]);
+    await says(page, /^1 Vorschlag geladen/);
+    await selectText(page, "Liebe Frau", 0, 0);
+    await page.keyboard.press("F8");
+    await card(page, "Person");
+    await page.click("#proposal-accept");
+    await says(page, /TEI erlaubt <persName> an dieser Stelle nicht/);
+    assert.equal(await editorText(page), text);
+  } finally {
+    await app.close();
+  }
+});
+
+test("TC-PRO-01 a postscript is proposed like the other parts and taken before the closing in front of it", { timeout: 90000 }, async () => {
+  const app = await openLetter(browser, szd.origin, {
+    bytes: Buffer.from(POSTSCRIPT, "utf8"),
+    expected: [LETTER_MANIFEST],
+    prepare: async (context) => {
+      await context.route("**/edition/actions.json", async (route) => {
+        const registry = await (await route.fetch()).json();
+        registry.actions.push({ id: "postscript", label: "Nachschrift", key: "n", element: "p", replaces: ["p"], within: "postscript", views: ["xml", "text"], enabled: true });
+        await route.fulfill({ json: registry });
+      });
+    },
+  });
+  try {
+    const { page } = app;
+    const paragraphs = lastParagraphs(POSTSCRIPT.replace(/\r\n/g, "\n"), 4);
+    await load(page, [
+      { id: "g", text: paragraphs[0], element: "salute", within: "closer" },
+      { id: "s", text: paragraphs[1], element: "signed" },
+      { id: "p1", text: paragraphs[2], element: "p", within: "postscript" },
+      { id: "p2", text: paragraphs[3], element: "p", within: "postscript" },
+    ]);
+    await says(page, /^4 Vorschläge geladen/);
+    await selectText(page, "Mit besten", 0, 0);
+    await page.keyboard.press("F8");
+    for (const title of ["Nachschrift", "Nachschrift", "Unterschrift", "Gruß"]) {
+      await card(page, title);
+      const was = await editorText(page);
+      await page.keyboard.press("Enter");
+      for (let i = 0; i < 200 && (await editorText(page)) === was; i++) await page.waitForTimeout(50);
+    }
+    await says(page, /Alle Vorschläge sind entschieden/);
+    assert.match(await editorText(page), /<closer><salute[^>]*>[\s\S]*<signed[^>]*>[\s\S]*<\/closer>\s*<postscript><p [^>]*>[\s\S]*<\/p>\s*<p [^>]*>[\s\S]*<\/p><\/postscript>/);
+    assert.equal(await validate(page), "TEI-konform");
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();

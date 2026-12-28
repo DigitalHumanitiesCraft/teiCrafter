@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/data
 status: active
 created: 2026-12-16
-updated: 2026-12-22
+updated: 2026-12-28
 language: en
 topics: ["[[TEI XML]]"]
 related: [specification, architecture, derivation, testing]
@@ -84,8 +84,9 @@ A proposal is placed at its offset when the text there is unchanged, else by con
 
 - Passages are sought from the start of the `body` on and never inside a tag or a comment. `occurrence` counts from there as well, beginning with 1.
 - White space and line-break elements count as one space in `text` and `context`, so a passage may run over a line end without the tag of the line break.
-- A passage that stands as a whole word comes before one inside a longer word. Where a text stands at several places and the given context fits none of them, the proposal is not placed.
+- Where a text stands at several places, the given context decides, then `occurrence`, and without both the first place that is a whole word is taken. A context that fits none of the places, or an occurrence the text does not have, leaves the proposal out. So does a context that does not fit the only place where that lies inside a longer word.
 - An element whose registry entry has `replaces` and `within`, such as `salute`, is a part (TC-EDT-12). Its text is the whole text of one paragraph. Without `within` the first entry the schema allows at that place decides.
+- A part whose entry writes the element of the paragraph itself, such as `p` in a `postscript`, is proposed in the same way with `within`.
 - A part may hold proposals for names or dates inside its text, in any order in the file. Any other two passages must not overlap, and the one that comes first in the file is kept.
 - An action with `resolves` takes the sign of the transcription away when its proposal is accepted, so `text` includes the sign.
 - A proposal without `id` or with a repeated one receives an identifier of its own.

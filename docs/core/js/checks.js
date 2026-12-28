@@ -378,7 +378,7 @@ export function createChecks({
     const pending = editor.state.field(proposalField, false) ?? [];
     if (!pending.length) return spots;
     // A proposal on an open spot comes before it, since it offers an answer to it.
-    return [...pending.map((p) => ({ from: p.from, to: p.to, key: "proposal" })), ...spots].sort((a, b) => a.from - b.from || b.to - a.to);
+    return [...pending.map((p) => ({ from: p.from, to: p.to, key: "proposal", id: p.id })), ...spots].sort((a, b) => a.from - b.from || b.to - a.to);
   }
 
   /**

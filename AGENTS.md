@@ -32,7 +32,8 @@ Run from the root after `npm ci`. Python with `lxml` is needed for the fidelity 
 | `node test/predecessor.mjs DIR` | Compares scripted edits with the SZD editor in the clone `DIR` ([testing](knowledge/testing.md#predecessor-comparison)) |
 | `node tools/letter-table.mjs FILE EDITION_JS` | Learns a table for `words.normalised.letters` from a document and measures it |
 | `node test/try-store.mjs github OWNER/NAME BRANCH` or `gitlab GROUP/NAME BRANCH https://ADDRESS` | Writes example texts into a new folder of a real repository, as several persons handing in. Only on a repository made for it, after its owner agreed |
-| `node tools/check-edition.mjs [DIR] [--annotation FILE] [--require-annotation]` | Checks an edition repository or folder: core, slots, registry against schema and annotation document, document index. Exit code 1 on a problem |
+| `node tools/check-edition.mjs [DIR] [--annotation FILE] [--require-annotation]` | Checks an edition repository or folder: core, slots, registry against schema and annotation document, template of a new document, document index. Exit code 1 on a problem |
+| `node tools/check-proposals.mjs EDITION DOCUMENT PROPOSALS` | Checks a proposal file against a saved document in the order of the editor. Exit code 1 where a proposal needs attention |
 | `npm run edition` | The same check for the example edition under `docs/` with `template/example/knowledge/annotation.md` |
 | `node tools/update-core.mjs TARGET [--dry-run]` | Replaces `docs/core/` of an edition repository by this core, and stops on a changed, missing or added core file |
 

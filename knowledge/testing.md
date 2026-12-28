@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/testing
 status: active
 created: 2026-12-16
-updated: 2026-12-25
+updated: 2026-12-28
 language: en
 topics: ["[[Software Testing]]", "[[TEI XML]]"]
 related: [specification, architecture, plan, journal]

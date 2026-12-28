@@ -125,8 +125,10 @@ test("a part between two parents joins the second only where that loses no attri
 test("a part whose only attribute says who proposed and reviewed it becomes a paragraph again", () => {
   const proposed = '<div><opener><salute resp="#a #b">C</salute></opener></div>';
   const at = proposed.indexOf("C<");
-  const found = restoreAt(proposed, at, at + 1, SHAPES, "p");
+  const found = restoreAt(proposed, at, at + 1, SHAPES, "p", "#a #b");
   assert.ok(found && "changes" in found);
+  const others = restoreAt(proposed, at, at + 1, SHAPES, "p", "#c #d");
+  assert.match(String(others && "reason" in others && others.reason), /Attribute/, "a responsibility the editor did not write is kept");
   assert.equal(applied(proposed, found.changes), "<div><p>C</p></div>");
 });
 

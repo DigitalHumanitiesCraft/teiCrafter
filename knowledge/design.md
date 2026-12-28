@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/design
 status: active
 created: 2026-12-16
-updated: 2026-12-25
+updated: 2026-12-28
 language: en
 topics: ["[[Interface Design]]", "[[TEI XML]]"]
 related: [project, specification, architecture, testing]
@@ -71,6 +71,7 @@ Of the principles of the frozen application, these hold for the core.
 - The editor code is requested on the first save or acceptance rather than on opening.
 - Leaving the editor by keyboard uses `Escape` followed by `Tab` (documented in the shortcuts overview in the menu More), because `Tab` indents in the XML view and in the text view either does nothing or, under the word model, explains that indentation belongs to the XML view. In the field of `words.field`, `Escape` works in two steps (reverts unapplied input first, then returns focus to the editor), and leaving it by pointer writes nothing and says so.
 - On small touch screens, a document opens read-only because saving in place requires a desktop browser. An edition can extend this to every touch device (`readingVersion`), where a large screen shows text and page beside each other.
+- The start page and the form of a new document both name the text file. The button that opens files says so where the edition allows new documents, and the form begins with the choice of a text file, because a letter pasted into an empty paragraph loses its lines and pages.
 - Dialogs that protect work, including opening another document over unsaved work and overwriting a file changed on disk, place the safe choice first with initial focus on it.
 
 ## Open design items
