@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { checkEditionFolder, compareAnnotation, readAnnotation } from "../../tools/check-edition.mjs";
+import { checkProposals } from "../../tools/check-proposals.mjs";
 import { CORE, manifestOf, manifestProblems } from "../../tools/core-manifest.mjs";
 import { catFiles, knownLists, updateCore } from "../../tools/update-core.mjs";
 
@@ -45,6 +46,41 @@ test("check-edition: the example edition passes, and so does the SZD test editio
   assert.ok(annotation.skipped);
   assert.match(annotation.notes[0], /no annotation document/);
   assert.match(problemsOf(await checkEditionFolder(join(REPO, "test", "editions", "szd"), { requireAnnotation: true })).join("\n"), /annotation: there is no annotation document/);
+});
+
+test("check-edition: a template with a place no field fills and one that is not well-formed are problems", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "teicrafter-template-"));
+  try {
+    for (const part of ["edition", "data"]) cpSync(join(REPO, "test", "editions", "szd", part), join(dir, part), { recursive: true });
+    const file = join(dir, "edition", "template.tei.xml");
+    const template = readFileSync(file, "utf8");
+    const templateProblemsNow = async () => problemsOf(await checkEditionFolder(dir)).filter((p) => p.startsWith("template:"));
+    assert.deepEqual(await templateProblemsNow(), []);
+    writeFileSync(file, template.replace("{{shelfmark}}", "{{signature}}"));
+    assert.match((await templateProblemsNow()).join("\n"), /signature/);
+    writeFileSync(file, template.replace("</teiHeader>", "</header>"));
+    assert.match((await templateProblemsNow()).join("\n"), /not well-formed/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("check-proposals: it accepts the proposals in the order of the editor and names each one that needs attention", async () => {
+  const letter = readFileSync(join(REPO, "test", "editions", "szd", "data", "korrespondenzen", "o_szd.1207.tei.xml"), "utf8");
+  const proposals = [
+    { id: "salute", text: "Liebe Frau Meingast!", element: "salute", within: "opener" },
+    { id: "date", text: "11 Portland Place London, den 30.Juni 1934.", element: "dateline" },
+    { id: "anna", text: "Meingast", context: { before: "Liebe Frau " }, element: "persName" },
+    { id: "greeting", text: "Mit den besten Grüssen Ihr", element: "salute", within: "closer" },
+    { id: "signed", text: "Stefan Zweig", element: "signed" },
+    { id: "gone", text: "Dieser Satz steht nicht im Brief", element: "persName" },
+    { id: "middle", text: "wird auch bald Ihre Mühe sein.", element: "signed" },
+  ];
+  const results = await checkProposals(join(REPO, "test", "editions", "szd"), letter, { document: "o_szd.1207", proposals });
+  assert.deepEqual(results.filter((r) => !r.problem).map((r) => r.id), ["date", "salute", "anna", "signed", "greeting"]);
+  assert.deepEqual(results.filter((r) => r.problem).map((r) => r.id), ["middle", "gone"]);
+  const alone = await checkProposals(join(REPO, "test", "editions", "szd"), letter, { proposals: proposals.slice(0, 1) });
+  assert.match(alone[0].problem, /the schema refuses <salute> in <opener>/, "the salutation cannot stand before a date line that stays a paragraph");
 });
 
 test("check-edition: the command reports in sentences and exits with 1 on a problem", async () => {

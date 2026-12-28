@@ -79,7 +79,7 @@ test("3: a passage counts from the start tag of the first body, in a group and i
   assert.deepEqual(propose(`${H}<text><group><text><body><p>Anna</p></body></text><text><body><p>Berta</p></body></text></group></text></TEI>`, ["Anna", "Berta"]).placed.map((p) => p.text), ["Anna", "Berta"]);
   assert.deepEqual(propose(`${H}<text><body><p>Anna</p></body><back><p>Berta</p></back></text></TEI>`, ["Anna", "Berta"]).placed.map((p) => p.text), ["Anna", "Berta"]);
   const header = propose("<TEI><teiHeader><fileDesc><titleStmt><title>Anna</title></titleStmt></fileDesc></teiHeader><text><body><p>Anna</p></body></text></TEI>", ["Anna"]);
-  assert.deepEqual([header.placed, header.stale.map((p) => p.text)], [[], ["Anna"]], "the first occurrence lies in the header, before the body");
+  assert.deepEqual([header.placed.map((p) => p.text), header.stale], [["Anna"], []], "a word of the header is no occurrence, the one in the body is");
 });
 
 test("3: a stray < in the body keeps the proposals before it, and those after it are refused with the line", () => {

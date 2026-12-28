@@ -78,9 +78,21 @@ An outside producer, such as a Large Language Model (LLM) agent, hands its annot
 
 - `document`, the identifier of the target document, compared when both the file and the open document provide one (derived for the open document via `review.documentId`)
 - `producer` or `run`, whose `kind` and `model` the review card displays
-- `proposals`, each with `id`, `text` as in the source, `element` and `attributes` for the start tag, an optional `offset` or `range`, `context` with `before` and `after`, `occurrence`, `basis` as a list of `kind`, `id`, `label` and `source`, and `doubt`
+- `proposals`, each with `id`, `text` as in the source, `element` and `attributes` for the start tag, an optional `offset` or `range`, `context` with `before` and `after`, `occurrence`, `basis` as a list of `kind`, `id`, `label` and `source`, `doubt`, and for a part of a text optionally `within`, the parent it stands in
 
-A proposal is placed at its offset when the text there is unchanged, else by context, else by occurrence. A supplied state outside `proposed`, `proposed-open`, `propose` and `needs_expert`, a reviewer field, an attribute `resp` or an attribute outside the action of its element causes the proposal to be refused, and `verdict: "reject"` skips it. An accepted proposal writes its markup with `@resp` pointing to the producer and reviewer role declarations in `titleStmt` (TC-PRO-01). The target adds proposals that set attributes on an existing element, anchored by its `xml:id` where present or else by text anchor and element name. The current code only wraps.
+A proposal is placed at its offset when the text there is unchanged, else by context, else by occurrence.
+
+- Passages are sought from the start of the `body` on and never inside a tag or a comment. `occurrence` counts from there as well, beginning with 1.
+- White space and line-break elements count as one space in `text` and `context`, so a passage may run over a line end without the tag of the line break.
+- A passage that stands as a whole word comes before one inside a longer word. Where a text stands at several places and the given context fits none of them, the proposal is not placed.
+- An element whose registry entry has `replaces` and `within`, such as `salute`, is a part (TC-EDT-12). Its text is the whole text of one paragraph. Without `within` the first entry the schema allows at that place decides.
+- A part may hold proposals for names or dates inside its text, in any order in the file. Any other two passages must not overlap, and the one that comes first in the file is kept.
+- An action with `resolves` takes the sign of the transcription away when its proposal is accepted, so `text` includes the sign.
+- A proposal without `id` or with a repeated one receives an identifier of its own.
+
+A supplied state outside `proposed`, `proposed-open`, `propose` and `needs_expert`, a reviewer field, an attribute `resp` or an attribute outside the action of its element causes the proposal to be refused, and `verdict: "reject"` skips it. The editor says how many proposals found no passage, stand on a passage with the same element already, or overlap another one. An accepted proposal writes its markup with `@resp` pointing to the producer and reviewer role declarations in `titleStmt` (TC-PRO-01). The target adds proposals that set attributes on an existing element, anchored by its `xml:id` where present or else by text anchor and element name. The current code wraps passages and writes parts.
+
+`tools/check-proposals.mjs EDITION DOCUMENT PROPOSALS` applies these rules outside the browser, accepts the proposals one after the other in the order of the editor, and names each one that finds no passage or would leave the document invalid.
 
 `test/editions/szd/tools/proposals-from-copy.mjs` converts an annotated working copy of an SZD document into a proposal file and refuses any copy whose transcription differs from the original.
 

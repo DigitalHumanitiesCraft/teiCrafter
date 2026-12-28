@@ -1769,6 +1769,7 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
     settleData: () => dataFiles.every((f) => f.held?.settle() !== false),
     load,
     mayDiscard,
+    askedAgain,
     openPicked,
     save,
     updateMark,

@@ -48,6 +48,16 @@ Each version has a section with its number, its date and its review state. The r
 
 ### Changes
 
+- Proposals may name parts of a text, such as the date line, salutation, closing and signature of a letter. Accepting one writes the part into its parent after a check against the schema, and the editor leads through adjoining parts in an order in which each is valid. Before, such a proposal wrapped the text inside its paragraph and left an invalid document (TC-PRO-01, TC-EDT-12).
+- Accepting any proposal is checked against the schema. A refusal keeps the proposal and says why.
+- Proposals are sought from the start of the body on, over line ends and never in tags or comments. A name that also stands in the header is found in the text, and a context that fits no place no longer leads to the first one. `occurrence` now counts from the body on.
+- Loading a proposal file names the proposals without a passage, those already marked and those that overlap. Loading another file asks before it replaces pending proposals or an unsaved review log.
+- A proposal for an action with `resolves` takes the sign of the transcription away.
+- F8 goes to a proposal before the open place it stands on.
+- Removing a part is refused where attributes of its parent would be lost, and marking a part keeps two parents apart where the second has attributes of its own.
+- A new document from a plain text counts its page breaks once and continues the numbers of its page markers. Its template is read before the last question of the form.
+- A corrected document identifier loads its own page images, and a facsimile added to the open document appears at once.
+- `tools/check-proposals.mjs` checks a proposal file outside the browser, and `tools/check-edition.mjs` checks the template of a new document against the fields of its form. The [guide](guide.md#8-let-an-agent-propose) has a step for proposals of an agent.
 - The first save of a document of the site, or of a file given without a place on the disk, says before the save dialog opens when that source has changed since it was opened. The browser empties a file chosen in the dialog at once, so the newer text would be gone before a comparison (TC-SAV-06).
 - A document of the site that was saved from this browser and is opened again, as by a reload, says that the version of the site lacks the saved changes, and its next first save asks (TC-SAV-06).
 - The same holds for a second window that opened the document before the first one saved it, and for an old copy of a file given again. After such a question, and for a save as new file after a conflict, the dialog proposes another name. A write refused after the dialog says that the chosen file is empty now, and a browser that cannot remember a save says so (TC-SAV-06).

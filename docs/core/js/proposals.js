@@ -6,15 +6,22 @@
 // an edition: the actions and the declarations come from the caller.
 
 import { Decoration, EditorView, StateEffect, StateField } from "../vendor/codemirror/codemirror.js";
-import { entryFor, wrapping } from "./actions.js";
+import { attributesOf, entryFor, wrapping } from "./actions.js";
 import { findElement, readAttribute, referenceEnd, scan } from "./lib/xmlscan.js";
 import { passageAt } from "./menu.js";
+import { paragraphAt } from "./parts.js";
 import { unreadable } from "./state.js";
 import { t } from "./labels.js";
 
 /**
  * @typedef {{ kind: string, id?: string, label?: string, source?: string }} Basis
- * @typedef {{ id: string, from: number, to: number, element: string, attributes: Record<string, string>, text: string, basis: Basis[], doubt: string }} Proposal
+ * @typedef {{
+ *   id: string, from: number, to: number, element: string, attributes: Record<string, string>, text: string, basis: Basis[], doubt: string,
+ *   part?: boolean, within?: string, run?: { first: number, back: boolean },
+ * }} Proposal `part` marks one that makes its whole paragraph a part of the
+ *   text (js/parts.js), `within` is the parent its producer names for it, and
+ *   `run` names the parts one behind the other it belongs to, by the place of
+ *   the first, and whether they join their parent from the back
  * @typedef {{ id: string, xml: string }} Declaration a respStmt the markup points to
  */
 
@@ -22,6 +29,24 @@ import { t } from "./labels.js";
 export const setProposals = StateEffect.define();
 /** Drops one proposal by its id: a rejection, and the acceptance, which names the proposal it decides. */
 export const dropProposal = StateEffect.define();
+
+/**
+ * The entries that write a proposed part, one for each parent it may stand in.
+ * @param {import("./actions.js").LoadedAction[]} actions @param {{ element: string, within?: string }} p
+ */
+export const partEntries = (actions, p) => actions.filter((a) => a.replaces && !a.refused && a.element === p.element && (!p.within || a.within === p.within));
+
+/**
+ * The proposal to decide first when the walk comes to `p`. Of parts one behind
+ * the other the schema takes each only beside those already in its parent:
+ * from the front where they begin the text, from the back where they end it.
+ * @param {Proposal[]} pending @param {Proposal} p
+ */
+export function walkFrom(pending, p) {
+  if (!p.run) return p;
+  const run = pending.filter((x) => x.run?.first === p.run?.first);
+  return (p.run.back ? run.at(-1) : run[0]) ?? p;
+}
 
 /** A character of a word: a letter, digit or mark. */
 const WORD = /^[\p{L}\p{N}\p{M}]$/u;
@@ -227,6 +252,10 @@ const measured = new WeakMap();
  * and „Graz“ turned into „Grazer“, „Nizza“ joined to a word through a tag, a
  * hyphen or an apostrophe withdraw it.
  *
+ * Deciding a proposal writes tags and no text. So a part that becomes the
+ * element of its paragraph leaves the proposals inside it without judging
+ * their edges, and a mark written inside a pending part leaves the part.
+ *
  * Typing stays cheap with many proposals: what each edge read is kept, and an
  * edge is read again only where an edit lies within what it read, where the
  * scanner stopped in it, or where the edit can move tokens. The text is then
@@ -246,6 +275,8 @@ export const proposalField = StateField.define({
       tr.changes.iterChanges((fromA, toA, _fromB, _toB, inserted) => {
         if (!retokenises) retokenises = RETOKENISES.test(inserted.toString()) || RETOKENISES.test(tr.startState.doc.sliceString(fromA, toA));
       });
+      const decided = list.filter((p) => tr.effects.some((e) => e.is(dropProposal) && e.value === p.id));
+      const partDecided = decided.some((p) => p.part);
       /** @type {Proposal[]} */
       const kept = [];
       /** @type {{ start: Edge, end: Edge }[]} */
@@ -255,6 +286,12 @@ export const proposalField = StateField.define({
         tr.changes.iterChanges((fromA, toA) => {
           if (fromA < p.to && toA > p.from) inside = true;
         });
+        if (p.part && decided.length && !decided.includes(p)) {
+          const [from, to] = [tr.changes.mapPos(p.from, -1), tr.changes.mapPos(p.to, 1)];
+          kept.push({ ...p, from, to, text: tr.newDoc.sliceString(from, to) });
+          keptEdges.push({ start: measure(tr.newDoc, scanned, from, "start", false), end: measure(tr.newDoc, scanned, to, "end", false) });
+          return;
+        }
         if (inside) return;
         const from = tr.changes.mapPos(p.from, 1);
         const to = tr.changes.mapPos(p.to, -1);
@@ -287,8 +324,8 @@ export const proposalField = StateField.define({
         };
         if (nearStart) start = measure(tr.newDoc, scanned, from, "start", true);
         if (nearEnd) end = measure(tr.newDoc, scanned, to, "end", true);
-        if (nearStart && !holds(start, was?.start, characterAt(p.text, 0))) return;
-        if (nearEnd && !holds(end, was?.end, characterBefore(p.text, p.text.length))) return;
+        if (nearStart && !partDecided && !holds(start, was?.start, characterAt(p.text, 0))) return;
+        if (nearEnd && !partDecided && !holds(end, was?.end, characterBefore(p.text, p.text.length))) return;
         kept.push({ ...p, from, to });
         keptEdges.push({ start, end });
       });
@@ -350,105 +387,249 @@ function refusal(raw, actions, values) {
   }
   const action = typeof raw.element === "string" ? entryFor(wrapping(actions), raw.element, attrs) : undefined;
   if (!action) return t("proposals.noAction", { element: String(raw.element) });
+  if (action.replaces && !partEntries(actions, raw).length) return t("proposals.noParent", { element: raw.element, parent: String(raw.within) });
   if (values) return values(action, attrs);
   const unknown = Object.keys(attrs).find((name) => !(action.attributes ?? []).some((a) => a.name === name) && !Object.hasOwn(action.fixed ?? {}, name));
   return unknown ? t("proposals.foreignAttribute", { name: unknown, element: raw.element }) : "";
 }
 
+/** Text of a proposal file with line breaks as \n, "" for anything but text. @param {unknown} s */
+const lf = (s) => (typeof s === "string" ? s.replace(/\r\n?/g, "\n") : "");
+/** Text beside a passage as it is compared: without tags, also one cut at the edge, each white space as one space. @param {string} s */
+const plain = (s) => s.replace(/^[^<>]*>/, "").replace(/<[^<>]*$/, "").replace(/<[^<>]*>/g, "").replace(/\s+/g, " ");
+
+/** Whether a character of a word stands on both sides of a position. @param {string} text @param {number} pos */
+const cutsWord = (text, pos) => pos > 0 && pos < text.length && WORD.test(characterBefore(text, pos)) && WORD.test(characterAt(text, pos));
+
 /**
- * Where a proposal stands in the text: at its offsets when the text there is
- * still the proposed one, else at the occurrence whose context matches best,
- * else at its numbered occurrence. A passage counts from the start tag of the
- * first body on, so a later text of a group and the back count as well. It
- * is placed where an action could wrap it as a selection, by the rule of
- * passages (passageAt), so its boundaries move over the tags of the elements
- * it would cut and the markup it holds is what the edition admits; one that
- * is no passage is not placed, and one the scanner cannot read up to gets the
- * reason instead.
- * @param {any} raw @param {string} text with line breaks as \n
- * @param {{ scanned: import("./lib/xmlscan.js").Scan, bodyFrom: number, unreadFrom: number, passage: import("./menu.js").PassageRules }} place
- *   the scan of `text`, where the first body's content starts (-1 without
- *   one), where reading stopped before it (-1 if it did not) and the rules of
- *   passages of the edition
- * @returns {{ from: number, to: number } | { why: string } | null}
+ * The places of a text in the document from the first body on, none in a tag
+ * or a comment. Where the text as given stands nowhere, white space is
+ * compared without regard to its kind and to line breaks, which a producer
+ * that reads the text without its markup cannot know.
+ * @param {string} text @param {string} wanted @param {{ scanned: import("./lib/xmlscan.js").Scan, bodyFrom: number, passage: import("./menu.js").PassageRules }} place
+ * @returns {{ from: number, to: number }[]}
  */
-function anchor(raw, text, { scanned, bodyFrom, unreadFrom, passage }) {
-  const lf = (/** @type {unknown} */ s) => (typeof s === "string" ? s.replace(/\r\n?/g, "\n") : "");
-  const wanted = lf(raw.text);
-  const offsets = raw.offset ?? raw.range;
-  let from = -1;
-  if (offsets && text.slice(offsets.from, offsets.from + wanted.length) === wanted) from = offsets.from;
-  else {
-    const found = [];
-    for (let i = text.indexOf(wanted); i >= 0; i = text.indexOf(wanted, i + 1)) found.push(i);
-    const before = lf(raw.context?.before);
-    const after = lf(raw.context?.after);
-    const score = (/** @type {number} */ i) =>
-      Number(!!before && text.slice(Math.max(0, i - before.length), i) === before) + Number(!!after && text.slice(i + wanted.length, i + wanted.length + after.length) === after);
-    const best = Math.max(0, ...found.map(score));
-    const candidates = best ? found.filter((i) => score(i) === best) : found;
-    const nth = Number.isInteger(raw.occurrence) ? raw.occurrence - 1 : 0;
-    from = candidates.length === 1 ? candidates[0] : best ? candidates[0] : found[nth] ?? -1;
-  }
-  if (from < 0) return null;
-  const to = from + wanted.length;
-  if (unreadFrom >= 0) return { why: unreadable(text, unreadFrom) };
-  if (bodyFrom < 0 || from < bodyFrom) return null;
-  if (scanned.error && to > scanned.error.at) return { why: unreadable(text, scanned.error.at) };
-  const p = passageAt(scanned, from, to, passage);
-  return p.problem ? null : { from: p.from, to: p.to };
+function placesOf(text, wanted, { scanned, bodyFrom, passage }) {
+  const outside = (/** @type {{ from: number, to: number }} */ p) => !tokensAt(scanned, p.from, "start").inside && !tokensAt(scanned, p.to, "end").inside;
+  const found = [];
+  for (let i = text.indexOf(wanted, bodyFrom); i >= 0; i = text.indexOf(wanted, i + 1)) found.push({ from: i, to: i + wanted.length });
+  const exact = found.filter(outside);
+  if (exact.length || !/\s/.test(wanted)) return exact;
+  const escaped = (/** @type {string} */ s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const breaks = (passage.only ?? [passage.lineBreak || "lb"]).map(escaped).join("|");
+  const gap = `(?:\\s${breaks ? `|<(?:${breaks})(?:\\s[^<>]*)?/>` : ""})+`;
+  const pattern = new RegExp(wanted.split(/(?:\s|<[^<>]*\/>)+/).map(escaped).join(gap), "g");
+  pattern.lastIndex = bodyFrom;
+  return [...text.matchAll(pattern)].map((m) => ({ from: m.index, to: m.index + m[0].length })).filter(outside);
 }
 
 /**
- * Reads a proposal file for the open document.
+ * Where a proposal stands in the text: at its offsets when the text there is
+ * still the proposed one, else at the place whose context matches best, else
+ * at its numbered occurrence among all places, else at the first place that is
+ * a whole word. Among several places, a context that fits none of them says
+ * that the wanted one is gone. White space at the edges stays outside.
+ * A passage counts from the start tag of the first body on, so a later text of
+ * a group and the back count as well.
+ * @param {any} raw @param {string} text with line breaks as \n
+ * @param {Parameters<typeof placesOf>[2]} place
+ * @returns {{ from: number, to: number } | null}
+ */
+function anchor(raw, text, place) {
+  const given = lf(raw.text);
+  const lead = given.length - given.trimStart().length;
+  const wanted = given.trim();
+  const offsets = raw.offset ?? raw.range;
+  if (offsets && Number.isInteger(offsets.from) && text.slice(offsets.from, offsets.from + given.length) === given) return { from: offsets.from + lead, to: offsets.from + lead + wanted.length };
+  const found = placesOf(text, wanted, place);
+  if (found.length < 2) return found[0] ?? null;
+  const before = plain(lf(raw.context?.before)).trimEnd();
+  const after = plain(lf(raw.context?.after)).trimStart();
+  // Enough of the document to hold the context with its indentation and tags.
+  const reach = (/** @type {string} */ s) => 4 * s.length + 400;
+  const score = (/** @type {{ from: number, to: number }} */ p) =>
+    Number(!!before && plain(text.slice(Math.max(0, p.from - reach(before)), p.from)).trimEnd().endsWith(before)) + Number(!!after && plain(text.slice(p.to, p.to + reach(after))).trimStart().startsWith(after));
+  const scores = found.map(score);
+  const best = Math.max(...scores);
+  const candidates = found.filter((_, i) => scores[i] === best);
+  const numbered = Number.isInteger(raw.occurrence) ? found[raw.occurrence - 1] : undefined;
+  if (numbered && (!best || candidates.includes(numbered))) return numbered;
+  if ((before || after) && !best) return null;
+  return candidates.find((p) => !cutsWord(text, p.from) && !cutsWord(text, p.to)) ?? candidates[0];
+}
+
+/**
+ * Whether a passage is already the whole content of the proposed element:
+ * outward from it stand only white space, empty elements and tags that open
+ * before and close behind it, one of them of this name with no value the
+ * proposal gives differently.
+ * @param {import("./lib/xmlscan.js").Scan} s @param {{ from: number, to: number }} at @param {string} element @param {Record<string, string>} attrs
+ */
+function isMarked(s, at, element, attrs) {
+  const { text, tokens } = s;
+  let i = firstFrom(tokens, at.from) - 1;
+  let k = firstFrom(tokens, at.to);
+  let [left, right] = [at.from, at.to];
+  for (;;) {
+    while (tokens[i]?.kind === "empty" && !text.slice(tokens[i].to, left).trim()) left = tokens[i--].from;
+    while (tokens[k]?.kind === "empty" && !text.slice(right, tokens[k].from).trim()) right = tokens[k++].to;
+    const [open, close] = [tokens[i], tokens[k]];
+    if (open?.kind !== "start" || close?.kind !== "end" || text.slice(open.to, left).trim() || text.slice(right, close.from).trim()) return false;
+    if (open.name === element) {
+      const has = attributesOf(text.slice(open.from, open.to));
+      if (Object.entries(attrs).every(([n, v]) => has[n] === undefined || has[n] === v)) return true;
+    }
+    left = open.from;
+    right = close.to;
+    i--;
+    k++;
+  }
+}
+
+/**
+ * Tells each proposed part which run it belongs to: the parts of paragraphs
+ * one behind the other. A run joins from the back where nothing but white
+ * space follows it up to the end tag of the parent, unless it is all the
+ * parent holds.
+ * @param {string} text @param {Map<Proposal, { open: import("./lib/xmlscan.js").Token, close: import("./lib/xmlscan.js").Token }>} paragraphs in document order
+ * @param {import("./lib/xmlscan.js").Scan} s
+ */
+function numberRuns(text, paragraphs, s) {
+  const list = [...paragraphs];
+  /** The token beside a position when only white space lies between. @param {number} pos @param {"start" | "end"} side */
+  const next = (pos, side) => {
+    const i = firstFrom(s.tokens, pos);
+    const token = side === "end" ? s.tokens[i] : s.tokens[i - 1];
+    return token && !(side === "end" ? text.slice(pos, token.from) : text.slice(token.to, pos)).trim() ? token : null;
+  };
+  for (let last = list.length - 1; last >= 0; last--) {
+    let first = last;
+    while (first > 0 && next(list[first][1].open.from, "start") === list[first - 1][1].close) first--;
+    const back = next(list[last][1].close.to, "end")?.kind === "end" && next(list[first][1].open.from, "start")?.kind !== "start";
+    if (first < last) for (let i = first; i <= last; i++) list[i][0].run = { first, back };
+    last = first;
+  }
+}
+
+/**
+ * Reads a proposal file for the open document. A proposal is placed where an
+ * action could wrap it as a selection, by the rule of passages (passageAt), so
+ * its boundaries move over the tags of the elements it would cut and the
+ * markup it holds is what the edition admits. One whose element is a part of
+ * the text is placed on the whole text of a paragraph. One the scanner cannot
+ * read up to gets the reason instead.
  * @param {any} json the parsed file
  * @param {string} text the document with line breaks as \n, whose positions are the editor's
  * @param {{ documentId: string, actions: import("./actions.js").LoadedAction[], values?: ValuesCheck, passage?: import("./menu.js").PassageRules }} options
  *   `passage` the rules of passages as the action menu applies them, by default only the line-break element lb
- * @returns {{ placed: Proposal[], stale: { id: string, text: string }[], refused: { id: string, why: string }[], producer: string }}
+ * @returns {{ placed: Proposal[], stale: Left[], marked: Left[], overlapping: Left[], refused: { id: string, why: string }[], producer: string }}
+ *   beside the placed ones those whose passage stands nowhere or nowhere for
+ *   certain, those that are marked already and those that cross another one
+ * @typedef {{ id: string, text: string }} Left
  */
 export function readProposals(json, text, { documentId, actions, values, passage = { only: ["lb"], blocks: [] } }) {
   if (!json || typeof json !== "object" || !Array.isArray(json.proposals)) throw new Error(t("proposals.notAFile"));
   if (json.document && documentId && json.document !== documentId) throw new Error(t("proposals.otherDocument", { document: json.document, opened: documentId }));
   const scanned = scan(text);
   const body = findElement(scanned, ["body"]);
-  const place = { scanned, bodyFrom: body.element?.start.to ?? -1, unreadFrom: body.element ? -1 : body.at, passage };
+  const bodyFrom = body.element?.start.to ?? -1;
   /** @type {Proposal[]} */
   const placed = [];
+  /** The paragraph of each placed part. @type {Map<Proposal, { open: import("./lib/xmlscan.js").Token, close: import("./lib/xmlscan.js").Token }>} */
+  const paragraphs = new Map();
+  /** @type {Left[]} */
   const stale = [];
+  /** @type {Left[]} */
+  const marked = [];
+  /** @type {Left[]} */
+  const overlapping = [];
   const refused = [];
+  const ids = new Set();
   for (const [i, raw] of json.proposals.entries()) {
-    const id = String(raw?.id ?? `#${i + 1}`);
+    const own = String(raw?.id ?? `#${i + 1}`);
+    let id = own;
+    for (let n = 2; ids.has(id); n++) id = `${own}-${n}`;
+    ids.add(id);
     if (raw?.verdict === "reject") continue;
     const why = refusal(raw, actions, values);
     if (why) {
       refused.push({ id, why });
       continue;
     }
-    const at = anchor(raw, text, place);
-    if (at && "why" in at) {
-      refused.push({ id, why: at.why });
+    const left = { id, text: String(raw.text) };
+    if (!body.element) {
+      if (body.at >= 0 && text.includes(lf(raw.text).trim())) refused.push({ id, why: unreadable(text, body.at) });
+      else stale.push(left);
       continue;
     }
-    // Two proposals on overlapping passages cannot both become markup.
-    if (!at || placed.some((p) => p.from < at.to && at.from < p.to)) {
-      stale.push({ id, text: String(raw.text) });
+    const found = anchor(raw, text, { scanned, bodyFrom, passage });
+    if (!found || found.from < bodyFrom) {
+      stale.push(left);
       continue;
     }
-    placed.push({
+    if (scanned.error && found.to > scanned.error.at) {
+      refused.push({ id, why: unreadable(text, scanned.error.at) });
+      continue;
+    }
+    const attributes = { ...(raw.attributes ?? {}) };
+    if (isMarked(scanned, found, raw.element, attributes)) {
+      marked.push(left);
+      continue;
+    }
+    const [entry] = partEntries(actions, raw);
+    /** @type {{ open: import("./lib/xmlscan.js").Token, close: import("./lib/xmlscan.js").Token } | null} */
+    let paragraph = null;
+    let at = found;
+    if (entry) {
+      const whole = paragraphAt(scanned, found.from, found.to, /** @type {string[]} */ (entry.replaces));
+      if (whole && "reason" in whole) {
+        refused.push({ id, why: whole.reason });
+        continue;
+      }
+      if (whole) paragraph = { open: whole.tokens[whole.pair.open], close: whole.tokens[whole.pair.close] };
+    } else {
+      const p = passageAt(scanned, found.from, found.to, passage);
+      if (!p.problem) at = { from: p.from, to: p.to };
+      else {
+        stale.push(left);
+        continue;
+      }
+    }
+    if (entry && !paragraph) {
+      stale.push(left);
+      continue;
+    }
+    // Two proposals on overlapping passages cannot both become markup, except a part of the text and what stands inside its paragraph.
+    if (placed.some((p) => !!p.part === !!paragraph && p.from < at.to && at.from < p.to)) {
+      overlapping.push(left);
+      continue;
+    }
+    /** @type {Proposal} */
+    const proposal = {
       id,
       ...at,
       element: raw.element,
-      attributes: { ...(raw.attributes ?? {}) },
+      attributes,
       text: text.slice(at.from, at.to),
       basis: Array.isArray(raw.basis) ? raw.basis.filter((b) => b && typeof b === "object") : [],
       doubt: typeof raw.doubt === "string" ? raw.doubt : "",
-    });
+    };
+    if (paragraph) {
+      proposal.part = true;
+      if (typeof raw.within === "string") proposal.within = raw.within;
+      paragraphs.set(proposal, paragraph);
+    }
+    placed.push(proposal);
   }
+  // A part comes before what stands inside it.
+  placed.sort((a, b) => a.from - b.from || Number(!!b.part) - Number(!!a.part));
+  numberRuns(text, new Map([...paragraphs].sort(([a], [b]) => a.from - b.from)), scanned);
   const producer = json.producer ?? json.run ?? {};
   return {
-    placed: placed.sort((a, b) => a.from - b.from),
+    placed,
     stale,
+    marked,
+    overlapping,
     refused,
     producer: [producer.kind, producer.model].filter((s) => typeof s === "string" && s).join(", "),
   };

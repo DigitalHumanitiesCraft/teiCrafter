@@ -184,7 +184,7 @@ A statement produced by a check about a place in the document, carrying a range,
 
 ### Proposal
 
-An edit suggested from outside the editor that the person editing accepts or rejects by applying one action. A wrapping proposal is anchored by text through an offset, surrounding context or occurrence. An attribute-setting proposal is anchored by the element's `xml:id` where present, or else by text anchor and element name, and is withdrawn if the element's start tag changes. Accepting a proposal is an ordinary undoable transaction ([data](data.md#proposal-file)).
+An edit suggested from outside the editor that the person editing accepts or rejects by applying one action. A proposal wraps its passage or writes a part of the text through the same function as the action menu, and is anchored by text through an offset, surrounding context or occurrence. An attribute-setting proposal is anchored by the element's `xml:id` where present, or else by text anchor and element name, and is withdrawn if the element's start tag changes. Accepting a proposal is an ordinary undoable transaction ([data](data.md#proposal-file)).
 
 ### Working state and acceptance
 
@@ -243,7 +243,7 @@ docs/                       runnable editor, served by GitHub Pages
 test/editions/              test and trial editions (including szd/ with its own tools/)
 test/serve.mjs              serves docs/core/ with edition/ and data/ of any edition folder
 tools/                      document index, hash manifest, structure check, edition check,
-                            core update and fidelity comparison
+                            proposal check, core update and fidelity comparison
 ```
 
 An edition repository takes `docs/core/` unchanged and supplies its own `docs/edition/` and `docs/data/`. It uses `docs/editor.html` as its `docs/index.html`, omitting the start page, and may link an edition stylesheet there. All edition paths are relative to that stub. `test/serve.mjs` composes the same tree locally with `core/` from this checkout and `edition/` and `data/` from the chosen edition folder, serving that folder's `index.html` at `/` when it loads `core/js/boot.js`, or `docs/editor.html` otherwise.

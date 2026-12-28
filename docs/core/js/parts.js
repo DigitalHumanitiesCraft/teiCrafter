@@ -7,6 +7,7 @@
 // back into a paragraph and takes the parent with it when it was the only part.
 // Whether the result may stand there the schema decides, before it is written.
 
+import { attributesOf } from "./actions.js";
 import { scan } from "./lib/xmlscan.js";
 import { t } from "./labels.js";
 
@@ -31,6 +32,7 @@ export const PARTS = {
     return t("parts.partial");
   },
   attributes: (/** @type {string} */ name) => t("parts.attributes", { name }),
+  parentAttributes: (/** @type {string} */ name) => t("parts.parentAttributes", { name }),
   middle: (/** @type {string} */ name, /** @type {string} */ parent) => t("parts.middle", { name, parent }),
   /**
    * A part joins a parent directly before or after it, so the parts of a
@@ -38,8 +40,9 @@ export const PARTS = {
    * parts before the refused one in the registry from the front, the parts
    * after it from the back.
    * @param {string} label @param {string} parent @param {string[]} order the labels of the parts of that parent in the order of the registry
+   * @param {string} [behind] the start of the paragraph that follows, "" without one
    */
-  refused: (label, parent, order) => {
+  refused: (label, parent, order, behind = "") => {
     const k = order.indexOf(label);
     const before = k > 0 ? order.slice(0, k) : [];
     const after = k >= 0 ? order.slice(k + 1) : [];
@@ -49,7 +52,7 @@ export const PARTS = {
       ...(after.length ? [t("parts.fromBack", { parent, order: [...after].reverse().concat(label).join(then) })] : []),
     ];
     const other = ways.length ? `${ways.join(" ")} ${t("parts.otherwise", { parent })}` : t("parts.probably", { parent });
-    return t("parts.refused", { label, parent, ways: other });
+    return t("parts.refused", { label, parent, ways: behind ? `${t("parts.behind", { text: behind })} ${other}` : other });
   },
 };
 
@@ -98,14 +101,15 @@ function around(tokens, pairs, names, from, to) {
 /**
  * The paragraph a selection makes a part of: the element of one of the
  * replaced names around it, when the selection covers its whole text.
- * @param {string} text the document with line breaks as \n
+ * @param {string | import("./lib/xmlscan.js").Scan} source the document with line breaks as \n, or its scan
  * @param {number} from @param {number} to
  * @param {string[]} names the elements parts replace
  * @returns {{ pair: Pair, tokens: Token[], pairs: Map<number, number> } | { reason: string } | null}
  *   null where the selection lies in no such element
  */
-export function paragraphAt(text, from, to, names) {
-  const s = scan(text);
+export function paragraphAt(source, from, to, names) {
+  const s = typeof source === "string" ? scan(source) : source;
+  const { text } = s;
   if (s.error || !names.length) return null;
   const pairs = pairsOf(s.tokens);
   const pair = around(s.tokens, pairs, names, from, to);
@@ -120,22 +124,23 @@ export function paragraphAt(text, from, to, names) {
 /**
  * The changes that make a paragraph a part, joining a parent of the same name directly before or after.
  * @param {string} text @param {{ pair: Pair, tokens: Token[] }} at what paragraphAt found
- * @param {{ element: string, within: string }} part
+ * @param {{ element: string, within: string, open?: string }} part `open` the start tag of the part where it has attributes
  * @returns {Change[]}
  */
-export function partChanges(text, at, { element, within }) {
+export function partChanges(text, at, { element, within, open: tag = `<${element}>` }) {
   const { pair, tokens } = at;
   const open = tokens[pair.open];
   const close = tokens[pair.close];
   const before = tokens[pair.open - 1];
   const after = tokens[pair.close + 1];
   const joinBefore = before?.kind === "end" && before.name === within && !text.slice(before.to, open.from).trim();
-  const joinAfter = after?.kind === "start" && after.name === within && !text.slice(close.to, after.from).trim();
+  // Between two parents the start tag of the second one would go, so the second one stays apart where that tag has attributes.
+  const joinAfter = after?.kind === "start" && after.name === within && !text.slice(close.to, after.from).trim() && !(joinBefore && text.slice(after.from, after.to) !== `<${within}>`);
   /** @type {Change[]} */
   const changes = [];
   if (joinBefore) changes.push({ from: before.from, to: before.to, insert: "" });
   const parentStart = joinAfter ? text.slice(after.from, after.to) : `<${within}>`;
-  changes.push({ from: open.from, to: open.to, insert: `${joinBefore ? "" : parentStart}<${element}>` });
+  changes.push({ from: open.from, to: open.to, insert: `${joinBefore ? "" : parentStart}${tag}` });
   changes.push({ from: close.from, to: close.to, insert: `</${element}>${joinAfter ? "" : `</${within}>`}` });
   if (joinAfter) changes.push({ from: after.from, to: after.to, insert: "" });
   return changes;
@@ -161,10 +166,12 @@ export function restoreAt(text, from, to, parts, paragraph) {
   if (!parent || parent.open === pair.open || !parts.some((p) => p.element === open.name && p.within === s.tokens[parent.open].name)) return null;
   const pOpen = s.tokens[parent.open];
   const pClose = s.tokens[parent.close];
-  if (text.slice(open.from, open.to) !== `<${open.name}>`) return { reason: PARTS.attributes(open.name) };
+  // Who proposed and reviewed the part says nothing once it is a paragraph again; any other attribute would be lost.
+  if (Object.keys(attributesOf(text.slice(open.from, open.to))).some((n) => n !== "resp")) return { reason: PARTS.attributes(open.name) };
   // Anything but whitespace beside the part inside the parent is another part or text, which stays in the parent.
   const first = !hasText(text, s.tokens, pOpen.to, open.from) && !s.tokens.some((t) => t.from >= pOpen.to && t.to <= open.from);
   const last = !hasText(text, s.tokens, close.to, pClose.from) && !s.tokens.some((t) => t.from >= close.to && t.to <= pClose.from);
+  if (first && last && text.slice(pOpen.from, pOpen.to) !== `<${pOpen.name}>`) return { reason: PARTS.parentAttributes(pOpen.name) };
   const start = `<${paragraph}>`;
   const end = `</${paragraph}>`;
   /** @type {Change[]} */

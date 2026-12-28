@@ -112,3 +112,26 @@ test("a refused part names the order that works: the parts before it from the fr
   assert.match(PARTS.refused("B", "x", ["A", "B", "C"]), /von vorn aus \(A, dann B\).*von hinten aus \(C, dann B\)/);
   assert.match(PARTS.refused("A", "x", ["A"]), /Vermutlich steht vor oder nach dem Absatz etwas, neben dem <x> nicht stehen darf/);
 });
+
+test("a part between two parents joins the second only where that loses no attribute, and restoring keeps those of the parent", () => {
+  const between = '<div><opener><dateline>A</dateline></opener><p>B</p><opener n="2"><salute>C</salute></opener></div>';
+  assert.equal(mark(between, "B", SHAPES[0]), '<div><opener><dateline>A</dateline><dateline>B</dateline></opener><opener n="2"><salute>C</salute></opener></div>');
+  const only = '<div><opener n="2"><salute>C</salute></opener></div>';
+  const at = only.indexOf("C");
+  const found = restoreAt(only, at, at + 1, SHAPES, "p");
+  assert.match(String(found && "reason" in found && found.reason), /Attribute/);
+});
+
+test("a part whose only attribute says who proposed and reviewed it becomes a paragraph again", () => {
+  const proposed = '<div><opener><salute resp="#a #b">C</salute></opener></div>';
+  const at = proposed.indexOf("C<");
+  const found = restoreAt(proposed, at, at + 1, SHAPES, "p");
+  assert.ok(found && "changes" in found);
+  assert.equal(applied(proposed, found.changes), "<div><p>C</p></div>");
+});
+
+test("a part is written with the start tag it is given", () => {
+  const text = "<div><p>C</p></div>";
+  const at = paragraphAt(text, 8, 9, ["p"]);
+  assert.equal(applied(text, partChanges(text, /** @type {any} */ (at), { ...SHAPES[1], open: '<salute resp="#a">' })), '<div><opener><salute resp="#a">C</salute></opener></div>');
+});

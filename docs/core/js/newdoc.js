@@ -25,14 +25,16 @@ const FILE = {
  *   lineBreak: string,
  *   pageBreak: string,
  *   mayDiscard: () => Promise<boolean>,
+ *   askedAgain: () => () => Promise<boolean>,
  *   create: (text: string, fileName: string, notice: string, caret: number | null) => void,
  *   report: (state: "ok" | "error" | "", message: string) => void,
  * }} options `lineBreak` and `pageBreak` are the elements of the text view
  *   of the edition, `mayDiscard` asks about unsaved work of the open
- *   document, and `create` shows the new document with the caret at the
+ *   document, `askedAgain` gives a question that comes again where the
+ *   person worked on since it was called, and `create` shows the new document with the caret at the
  *   given offset, or where opening puts it when null
  */
-export function createNewDocument({ slot, lineBreak, pageBreak, mayDiscard, create, report }) {
+export function createNewDocument({ slot, lineBreak, pageBreak, mayDiscard, askedAgain, create, report }) {
   const dialog = /** @type {HTMLDialogElement} */ ($("new-dialog"));
   const form = /** @type {HTMLFormElement} */ ($("new-form"));
   /** The template as read, kept for the session once it passed its check. @type {Promise<string> | null} */
@@ -77,6 +79,8 @@ export function createNewDocument({ slot, lineBreak, pageBreak, mayDiscard, crea
    */
   async function start(source) {
     let made;
+    // The question about unsaved work stands last before the form, so nothing typed while the template loads goes unseen.
+    const ready = source ? askedAgain() : mayDiscard;
     if (source) {
       try {
         made = bodyFromText(source.text, { lineBreak, pageBreak, ...slot.text });
@@ -84,13 +88,14 @@ export function createNewDocument({ slot, lineBreak, pageBreak, mayDiscard, crea
         report("error", t("newdoc.sourceRefused", { name: source.name, error: err instanceof Error ? err.message : String(err) }));
         return;
       }
-    } else if (!(await mayDiscard())) return;
+    }
     try {
       await readTemplate();
     } catch (err) {
       report("error", t("newdoc.failed", { error: err instanceof Error ? err.message : String(err) }));
       return;
     }
+    if (!(await ready())) return;
     const title = source ? source.name.replace(/\.txt$/i, "") : "";
     const counted = made && [made.pages && t("newdoc.pages", { count: made.pages }), t("newdoc.paragraphs", { count: made.paragraphs }), t("newdoc.lines", { count: made.lines })].filter(Boolean).join(", ");
     $("new-source").hidden = !source;

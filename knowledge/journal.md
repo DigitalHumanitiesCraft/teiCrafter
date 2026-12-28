@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/journal
 status: active
 created: 2026-02-05
-updated: 2026-12-27
+updated: 2026-12-28
 language: en
 topics: ["[[Decision Log]]", "[[Promptotyping]]"]
 related: [project, specification, architecture, data, design, testing, derivation, plan]
@@ -48,6 +48,16 @@ The entries record the triggers, decisions and reasons that explain teiCrafter's
 ## Entries
 
 Entries up to 2026-12-21 are condensed into phase summaries. Those of 2026-12-22 stand in full except the one on pattern checks, because they hold the reasons, rejected alternatives and measurements of the abilities added that day. The full texts of the entries of 2026-12-17 to 2026-12-21, except three corrections of 2026-12-21 that stand here only in condensed form, are in this file at commit `2a7bdc0`. Full texts of entries up to 2026-12-15 stand in the [journal archive](https://github.com/DigitalHumanitiesCraft/teiCrafter/blob/73332944b5f3c9667bf0bb8184d2cc16572ac273/knowledge/journal-archive.md) at commit `7333294`.
+
+### 2026-12-28 | Corrected | From a plain text to a letter with proposals
+
+The operator wants to show how a plain text becomes an edited letter, first by proposals of an agent and then by hand. Agents walked this way in the browser as an editor and as a new project that followed the [guide](../guide.md) alone. They found that the way broke at the proposals, so it was corrected before anything was filmed.
+
+A proposal for a salutation put the element inside the paragraph, which no TEI schema allows, and the acceptance was written without a check. Two answers were possible: refuse such proposals, or let them use the parts the menu already writes (TC-EDT-12). The second was built, because the structure of a letter is what an agent recognises most reliably and a person marks most tediously. The schema decides the order. A salutation may not stand in an opener before a paragraph that holds the date line, so parts at the start of a text are led through from the front and those at its end from the back.
+
+The search for a passage started at the first character of the file and found names in the header. It now starts at the body, which changes the meaning of `occurrence` ([data](data.md#proposal-file)). A context that fits none of several places leaves the proposal out, because a mark at the wrong place is harder to notice than a missing one.
+
+The guide had not mentioned proposals. It now has a step for them, and `tools/check-proposals.mjs` lets the agent find its own mistakes before a person loads the file.
 
 ### 2026-12-27 | Corrected | A browser case that read the list of comments too early
 

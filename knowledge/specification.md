@@ -353,7 +353,7 @@ Beside the registry actions, the action menu offers any element of the edition's
 A registry entry with `replaces` and `within` converts a selection covering the entire text of one paragraph into a structural part inside its parent, such as a salutation inside `opener`. It creates the parent or joins an adjacent one. The core encodes no genre.
 
 - Only tags change, in one undo step and validated against the schema before writing. Partial selections or invalid orders are refused with reasons, and an order refusal states the valid marking order from front and back of the registry.
-- Removing the part restores the paragraph and removes an empty parent.
+- Removing the part restores the paragraph and removes an empty parent. It is refused with a reason where attributes of the parent would be lost.
 - Accepted by `TC-PRT-01` to `TC-PRT-04` in `test/browser/parts.test.mjs`.
 
 #### TC-EDT-13 Attributes of enclosing elements
@@ -761,6 +761,7 @@ The edition declares how document pages are located (an IIIF manifest from an ID
 
 Images named by `facsimile/surface/graphic` and linked via `pb/@facs` or `surface/@start` can load from a user-opened local folder alongside IIIF.
 
+- A corrected document identifier loads the images it names, and a facsimile added to the open document is shown without opening it again.
 - Graphic paths resolve by the longest matching path suffix inside the folder without reading outside it, reporting missing or ambiguous files.
 - For served-list documents, relative graphic paths resolve against the document URL. Document URLs are untrusted input limited to `http` or `https`, and object URLs created for local files are revoked when pages rebuild.
 - Accepted when a two-surface fixture displays its second page image and reports a missing one.
@@ -884,6 +885,10 @@ Once a folder is open (TC-EDT-17), the register panel shows beside each entry ho
 
 External annotations load as a [proposal file](data.md#proposal-file) bound to a document and are accepted or rejected individually, unless the edition disables the proposal layer.
 
+- A proposal wraps its passage or, where its element is a [part of a text](#tc-edt-12-parts-of-a-text), takes the place of a whole paragraph. Accepting either is one undo step, and what the schema refuses is not written and stays pending with the reason.
+- After a decision the next proposal follows in reading order. Adjoining parts at the start of a text come from the front and parts at its end from the back, so that each one is valid when it is written.
+- A part and the names inside it are decided independently of each other.
+- Loading says which proposals were left out and why. Another file replaces pending proposals or an unsaved review log only after a question.
 - Undecided proposals never reach the saved file. Accepted proposals record both the producing and reviewing roles and name the decided proposal.
 - An edit inside a proposal's passage withdraws it. An edit touching its edge withdraws it when the passage merges into a word or another element.
   - The check looks past tags, comments and processing instructions of any length to the nearest character data. It withdraws on adjacent letters, digits, combining marks, or hyphens/apostrophes joining to a letter, as well as a start tag at the start, an end tag at the end, or an unclassifiable neighbour.
@@ -1163,7 +1168,7 @@ The table lists genuinely unmet requirements, defects and missing checks in the 
 | TC-REG-07 | A second window that opens the folder during a change calls it interrupted |
 | TC-REG-07 | An index that writes a file name in other letters than the disk can name one file twice, which stops a change |
 | TC-REG-07 | A record of a check in a work file, which the interface does not write yet (TC-COL-02), would count as changed after a change of a link it covers |
-| TC-PRO-01 | Proposals only wrap (attribute-setting proposals are not built) |
+| TC-PRO-01 | Proposals that set attributes on an existing element are not built |
 | TC-PRO-01 | Withdrawn proposals are not restored by undo, and undoing an acceptance removes markup while leaving the proposal decided in the review log |
 | TC-PRO-01 | A proposal file without a document identifier loads into the open document (reproduced), and document identifiers come from the browser parser, yielding none when that parser refuses the document |
 | TC-COL-01 to TC-COL-05 | An independent reading showed cases in which a hand-in loses work or stops without a way out ([journal](journal.md#open)) |

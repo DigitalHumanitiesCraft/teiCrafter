@@ -96,7 +96,10 @@ export const EMPTY_BODY = ["<p></p>"];
  * paragraph running over a page is not split. A form feed is a marker too,
  * alone on its line or, as pdftotext writes it, before the first line of a
  * page. Where the text marks pages and does not begin with a marker, its
- * first page gets a page break too.
+ * first page gets a page break too. A page counts once: the marker of page 1
+ * below a title names the page that already began, and a marker behind a form
+ * feed names the page the form feed began. Pages without a number of their own
+ * count on from the last one.
  * @param {string} text the decoded file
  * @param {{ lineBreak: string, pageBreak: string, lineBreaks: boolean, pageMarker: { pattern: string, flags?: string } }} rules
  *   the element names of line and page break in the text view of the edition, whether each line gets a line break element, and the page marker
@@ -125,14 +128,33 @@ export function bodyFromText(text, { lineBreak, pageBreak, lineBreaks, pageMarke
   let lines = 0;
   const pb = (/** @type {string} */ n) => `${open ? "  " : ""}<${pageBreak} n="${escapeAttribute(n)}"/>`;
   const first = all.find((l) => startsPage(l) || !blank(l.line));
-  if (all.some(startsPage) && first && !startsPage(first)) body.push(pb(String(++pages)));
+  let number = 0;
+  /** Where the page break of a form feed stands that no line of text follows yet, -1 for none. */
+  let fed = -1;
+  const turn = (/** @type {string} */ n) => {
+    pages++;
+    number = /^\d+$/.test(n) ? Number(n) : number + 1;
+    return body.push(pb(n)) - 1;
+  };
+  let titled = all.some(startsPage) && !!first && !startsPage(first);
+  if (titled) turn("1");
   for (const [i, { feeds, line }] of all.entries()) {
+    for (let k = 0; k < feeds; k++) {
+      fed = turn(String(number + 1));
+      titled = false;
+    }
     if (isMarker(line)) {
-      pages++;
-      body.push(pb(marker.exec(line)?.[1] ?? String(pages)));
+      const n = marker.exec(line)?.[1];
+      if (fed >= 0) {
+        if (n) {
+          body[fed] = body[fed].replace(/ n="[^"]*"/, () => ` n="${escapeAttribute(n)}"`);
+          if (/^\d+$/.test(n)) number = Number(n);
+        }
+      } else if (!(titled && n === "1")) turn(n ?? String(number + 1));
+      titled = false;
+      fed = -1;
       continue;
     }
-    for (let k = 0; k < feeds; k++) body.push(pb(String(++pages)));
     if (blank(line)) {
       if (feeds) continue;
       if (open) body.push("</p>");
@@ -140,6 +162,7 @@ export function bodyFromText(text, { lineBreak, pageBreak, lineBreaks, pageMarke
     } else {
       const bad = forbiddenCharacter(line);
       if (bad) throw new Error(t("template.lineCharacter", { line: i + 1, character: bad }));
+      fed = -1;
       if (!open) {
         body.push("<p>");
         open = true;
@@ -178,13 +201,16 @@ export function fileNameProblem(name) {
  * @param {string} title
  */
 export function proposedFileName(title) {
-  const base = title
+  const kept = title
     .normalize("NFC")
     .replace(new RegExp(REFUSED.source, "g"), "")
     .trim()
     .replace(/\s+/g, "-")
-    .replace(/^[-.]+|[-.]+$/g, "")
+    .replace(/^[-.]+|[-.]+$/g, "");
+  // Cut between characters, so a sign of two code units is never halved.
+  const base = [...kept]
     .slice(0, 100)
+    .join("")
     .replace(/[-.]+$/, "");
   const name = `${base || t("file.base")}.tei.xml`;
   return RESERVED.test(name) ? `${t("file.base")}-${name}` : name;

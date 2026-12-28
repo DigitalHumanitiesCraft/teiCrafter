@@ -2,8 +2,9 @@
 // code 1 on any problem: the copy of the core against its hash list and its
 // boundary, the slots of edition.js, the project rules against the subset of
 // Schematron the editor evaluates and the phases the slots name, the action registry against the schema
-// of the edition, the registry against the annotation document of the
-// project in both directions, and the document index against the documents.
+// of the edition, the template of a new document against the fields of its
+// form, the registry against the annotation document of the project in both
+// directions, and the document index against the documents.
 //
 //   node tools/check-edition.mjs [DIR] [--annotation FILE] [--require-annotation]
 //
@@ -254,6 +255,28 @@ export async function checkEditionFolder(dir, { annotation, requireAnnotation = 
     const forms = Object.entries({ ...slots.insertions.forms, ...(from ? { "exchange.from": { elements: [from] }, "exchange.to": { elements: [to] } } : {}) });
     const problems = reader ? forms.map(([name, form]) => [name, formProblem(form, reader)]).filter(([, why]) => why).map(([name, why]) => `${name}: ${why}`) : [];
     results.push({ check: "insertions", problems, notes: [reader ? `${forms.length} forms of new text, checked against ${chosen.label}` : "no schema of the edition lies in the folder, so the forms of new text were not checked"] });
+  }
+
+  // The template of a new document: its places against the fields of the form, and whether it is well-formed once filled.
+  if (slots.newDocument && !slots.newDocument.template.startsWith("core/")) {
+    const { fillTemplate, templateProblems } = await import(pathToFileURL(join(core, "js", "template.js")).href);
+    const lib = await import(pathToFileURL(join(core, "vendor", "libxml2-wasm", "lib", "index.mjs")).href);
+    const { template, fields, texts } = slots.newDocument;
+    const problems = [];
+    if (!existsSync(fileOf(template))) problems.push(`the template ${template} is missing`);
+    else {
+      const text = readFileSync(fileOf(template), "utf8");
+      problems.push(...templateProblems(text, slots.newDocument).map((/** @type {string} */ m) => `${template}: ${m}`));
+      if (!problems.length) {
+        const values = Object.fromEntries([{ name: "title" }, ...fields].map((/** @type {{ name: string, placeholder?: string }} */ f) => [f.name, f.placeholder ?? "x"]));
+        try {
+          lib.XmlDocument.fromString(fillTemplate(text, { ...texts, ...values }, ["<p/>"]).text).dispose();
+        } catch (err) {
+          problems.push(`${template} is not well-formed: ${(err instanceof Error ? err.message : String(err)).trim()}`);
+        }
+      }
+    }
+    results.push({ check: "template", problems, notes: problems.length ? [] : [`${template} fits its ${fields.length} field${fields.length === 1 ? "" : "s"} and is well-formed. Whether it is valid shows the first new document`] });
   }
 
   // The registry against the annotation document of the project.

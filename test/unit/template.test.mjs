@@ -104,6 +104,15 @@ test("a line of only non-ASCII white space stands as text, and a form feed befor
   assert.equal(pdf.pages, 5);
 });
 
+test("a page counts once: a title before the marker of page 1, a form feed before a marker, and form feeds after a numbered one", () => {
+  const breaks = (/** @type {string} */ text) => bodyFromText(text, RULES).body.filter((l) => l.includes("<pb")).map((l) => /n="(.*?)"/.exec(l)?.[1]);
+  assert.deepEqual(breaks("Brief an X\n\n[Seite 1]\nA\n[Seite 2]\nB"), ["1", "2"]);
+  assert.deepEqual(breaks("A\n\f[Seite 2]\nB\n\f\n\n[Seite 3]\nC"), ["1", "2", "3"]);
+  assert.deepEqual(breaks("[Seite 5]\nA\n\fB"), ["5", "6"]);
+  assert.deepEqual(breaks("A\n\f\f[Seite 3]\nC"), ["1", "2", "3"]);
+  assert.equal(bodyFromText("Brief an X\n\n[Seite 1]\nA", RULES).pages, 1);
+});
+
 test("an empty text and a character XML forbids are refused with the reason", () => {
   for (const empty of ["", " \n\n", "[Seite 1]\n", "\f"]) assert.throws(() => bodyFromText(empty, RULES), /keinen Text/);
   assert.throws(() => bodyFromText("gut\nab\u0001c", RULES), /Zeile 2 enthält das Zeichen U\+0001/);

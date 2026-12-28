@@ -38,7 +38,7 @@ All commands run from the repository root and are listed with their flags in [AG
 
 The job `core` of `.github/workflows/checks.yml` runs the first four on every push. A browser run is never started beside another full run, because both share the machine and the cases have time limits. The first check against TEI All is slow on a loaded computer, so a case that waits for it needs a generous limit.
 
-`npm run edition` checks the example edition against its annotation document via `tools/check-edition.mjs`, and `npm run unit` exercises the same tool on the example edition, the SZD edition, and planted faults alongside `tools/update-core.mjs` on copies of the core. The updater test proves that a repeated update rewrites no file and that a changed state under the same version number is still updated.
+`npm run edition` checks the example edition against its annotation document via `tools/check-edition.mjs`, and `npm run unit` exercises the same tool on the example edition, the SZD edition, and planted faults alongside `tools/check-proposals.mjs` on a letter of that edition and `tools/update-core.mjs` on copies of the core. The updater test proves that a repeated update rewrites no file and that a changed state under the same version number is still updated.
 
 The core boundary check runs inside `npm run unit`. `tools/core-manifest.mjs` fails when a file under `docs/core/` differs from `MANIFEST.sha256`, is missing, or is added, and `tools/check-structure.mjs` fails when any module other than `boot.js` imports the edition or when a core file names an edition, holding, or project-specific authority service. Both are verified to fail on planted faults in a scratch copy of the core.
 

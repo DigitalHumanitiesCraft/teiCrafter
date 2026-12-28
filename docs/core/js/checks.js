@@ -377,7 +377,8 @@ export function createChecks({
     const spots = entries?.places.length ? [...own, ...entries.places.map(({ from, to }) => ({ from, to, key: entries.key }))].sort((a, b) => a.from - b.from || b.to - a.to) : own;
     const pending = editor.state.field(proposalField, false) ?? [];
     if (!pending.length) return spots;
-    return [...spots, ...pending.map((p) => ({ from: p.from, to: p.to, key: "proposal" }))].sort((a, b) => a.from - b.from || b.to - a.to);
+    // A proposal on an open spot comes before it, since it offers an answer to it.
+    return [...pending.map((p) => ({ from: p.from, to: p.to, key: "proposal" })), ...spots].sort((a, b) => a.from - b.from || b.to - a.to);
   }
 
   /**

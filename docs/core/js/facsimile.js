@@ -50,6 +50,8 @@ export function createFacsimile({ opened, manifestFor, imageService, source, onT
   let pageLabels = [];
   /** The document whose facsimile was looked up, so the lookup happens once per document. */
   let facsimileOf = 0;
+  /** The manifest the header of the open document named last, "" for none. */
+  let named = "";
   /** Whether the document or its companions changed in a way that can affect TEI facsimile pages or zones. */
   let teiDirty = true;
   /** Counts the loads, so that a further attempt of an earlier one is dropped. */
@@ -215,14 +217,28 @@ export function createFacsimile({ opened, manifestFor, imageService, source, onT
    * document and only while nobody has entered a manifest by hand: with the
    * first answer of the check that has the facts, also when the opening check
    * ended without them. After that the images the document names are built
-   * again where an edit changed them.
+   * again where an edit changed them, a facsimile added to the document shows,
+   * and a corrected identifier loads its own manifest in place of the one the
+   * earlier identifier named.
    * @param {import("./checks.js").HeaderFacts} facts
    */
   function showFacsimile(facts) {
+    const manifest = manifestFor(facts.idnos) ?? "";
     if (facsimileOf === opened() || iiifInput.value) {
+      // The field still holds what the document named, so nobody chose another image.
+      const own = facsimileOf === opened() && iiifInput.value.trim() === named;
+      if (own && manifest && manifest !== named) {
+        named = iiifInput.value = manifest;
+        clearFacsimile();
+        loadImages(manifest);
+        return;
+      }
       if (!teiDirty) return;
       teiDirty = false;
-      if (teiFacsimile.active) {
+      if (own && !named && !teiFacsimile.active) {
+        const { text, base } = source();
+        if (teiFacsimile.show(text, base, selected().page)) showZones();
+      } else if (teiFacsimile.active) {
         teiFacsimile.refresh(source().text);
         // An edit may have changed the zones of the page shown.
         showZones();
@@ -232,7 +248,7 @@ export function createFacsimile({ opened, manifestFor, imageService, source, onT
     facsimileOf = opened();
     teiDirty = false;
     setStatus(iiifStatus, "", "");
-    const manifest = manifestFor(facts.idnos);
+    named = manifest;
     if (manifest) {
       iiifInput.value = manifest;
       loadImages(manifest);
@@ -428,7 +444,7 @@ export function createFacsimile({ opened, manifestFor, imageService, source, onT
     clear() {
       teiDirty = true;
       clearFacsimile();
-      iiifInput.value = "";
+      iiifInput.value = named = "";
     },
   };
 }

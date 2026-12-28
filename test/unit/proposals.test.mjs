@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { EditorState, history, historyKeymap } from "../../docs/core/vendor/codemirror/codemirror.js";
 import { checkAgainstSchema, loadActions, wrapChanges } from "../../docs/core/js/actions.js";
-import { declarationEdits, dropProposal, proposalField, readProposals, setProposals } from "../../docs/core/js/proposals.js";
+import { declarationEdits, dropProposal, proposalField, readProposals, setProposals, walkFrom } from "../../docs/core/js/proposals.js";
 import { schemaReader } from "../../docs/core/js/schema.js";
 import { valuesProblem } from "../../docs/core/js/valueeditors.js";
 import source from "../editions/szd/edition/edition.js";
@@ -391,4 +391,98 @@ test("TC-EDT-03 a proposal is placed by the rule of passages of the edition: ove
   const broken = 'gro<lb n="2" facs="#z2" break="no"/>ße';
   assert.equal(readProposals({ proposals: [{ id: "b", text: broken, element: "persName" }] }, words, { documentId: "", actions, passage: { only: [], blocks: ["p"] } }).placed.length, 0);
   assert.equal(readProposals({ proposals: [{ id: "b", text: broken, element: "persName" }] }, words, { documentId: "", actions, passage: { only: ["lb"], blocks: ["p"] } }).placed.length, 1);
+});
+
+/** A document whose title repeats words of its body. @param {string} body */
+const withTitle = (body) => `<TEI><teiHeader><fileDesc><titleStmt><title>Brief an Anna Meingast</title></titleStmt></fileDesc></teiHeader><text><body>${body}</body></text></TEI>`;
+/** Reads proposals for a document without a declared identifier. @param {string} text @param {any[]} proposals */
+const readIn = (text, proposals) => readProposals({ proposals }, text, { documentId: "", actions });
+/** The text before each placed passage, to tell equal words apart. @param {string} text @param {import("../../docs/core/js/proposals.js").Proposal[]} placed */
+const beforeEach = (text, placed) => placed.map((p) => text.slice(p.from - 4, p.to));
+
+test("TC-PRO-01 a proposal is looked for in the text alone: not in the header, an attribute or a comment", () => {
+  const text = withTitle('<p n="Meingast"><!-- Meingast -->Frau Meingast</p>');
+  const { placed, stale } = readIn(text, [{ id: "a", text: "Meingast", element: "persName" }]);
+  assert.deepEqual([beforeEach(text, placed), stale], [["rau Meingast"], []]);
+});
+
+test("TC-PRO-01 context and passage are compared without regard to indentation, line breaks and tags, and a context that fits nowhere places nothing among several words", () => {
+  const text = withTitle("<p>\n          <lb/>Herr Fuchs kam.\n          <lb/>Mit <hi>Gruss</hi> Fuchs\n          <lb/>in   Eile</p>");
+  const { placed, stale } = readIn(text, [
+    { id: "a", text: "Fuchs", context: { before: "kam.\n  <lb/>Mit Gruss " }, element: "persName" },
+    { id: "b", text: "Fuchs", context: { before: "Frau " }, element: "persName" },
+    { id: "c", text: "Fuchs in Eile", element: "orgName" },
+  ]);
+  assert.deepEqual(beforeEach(text, placed), ["hi> Fuchs"]);
+  assert.deepEqual(stale.map((s) => s.id), ["b"], "the word stands twice, and neither place has the context");
+  const alone = readIn(text, [{ id: "c", text: "Fuchs in Eile", element: "orgName" }]).placed;
+  assert.equal(alone[0].text, "Fuchs\n          <lb/>in   Eile");
+});
+
+test("TC-PRO-01 a whole word comes before a part of one, and a numbered occurrence decides among places with the same context", () => {
+  const text = withTitle("<p>Im Roman Rom, sagt er, und Rom, sagt sie.</p>");
+  assert.deepEqual(beforeEach(text, readIn(text, [{ id: "a", text: "Rom", element: "placeName" }]).placed), ["man Rom"]);
+  const second = readIn(text, [{ id: "a", text: "Rom", context: { after: ", sagt" }, occurrence: 3, element: "placeName" }]).placed;
+  assert.deepEqual(beforeEach(text, second), ["und Rom"]);
+});
+
+test("TC-PRO-01 white space at the edges of a proposed text stays outside the mark", () => {
+  const text = withTitle("<p>Frau Meingast kam</p>");
+  const { placed } = readIn(text, [{ id: "a", text: " Meingast ", element: "persName" }]);
+  assert.equal(placed[0].text, "Meingast");
+});
+
+test("TC-PRO-01 two proposals with one identifier stay two, so a decision names the one shown", () => {
+  const text = withTitle("<p>Fuchs in Rom</p>");
+  const { placed } = readIn(text, [{ id: "x", text: "Fuchs", element: "persName" }, { id: "x", text: "Rom", element: "placeName" }]);
+  assert.deepEqual(placed.map((p) => p.id), ["x", "x-2"]);
+});
+
+test("TC-PRO-01 a passage that already stands in the proposed element is counted as marked, and overlapping proposals as such", () => {
+  const text = withTitle('<p><persName ref="#SZDPER.1">Fuchs</persName> in Rom am Tiber</p>');
+  const read = readIn(text, [
+    { id: "a", text: "Fuchs", element: "persName", attributes: { ref: "#SZDPER.1" } },
+    { id: "b", text: "Rom am Tiber", element: "placeName" },
+    { id: "c", text: "Rom", element: "placeName" },
+  ]);
+  assert.deepEqual([read.placed.map((p) => p.id), read.marked.map((p) => p.id), read.overlapping.map((p) => p.id), read.stale], [["b"], ["a"], ["c"], []]);
+});
+
+const PARTS_LETTER = withTitle("<div><p>\n<lb/>Nizza, den 4. Januar</p>\n<p>\n<lb/>Liebe Frau Meingast!</p>\n<p>Text</p>\n<p>Mit Gruss</p>\n<p>Stefan Zweig</p></div>");
+const PARTS_PROPOSED = [
+  { id: "date", text: "Nizza, den 4. Januar", element: "dateline" },
+  { id: "nizza", text: "Nizza", element: "placeName" },
+  { id: "greet", text: "Mit Gruss", element: "salute", within: "closer" },
+  { id: "name", text: "Stefan Zweig", element: "persName" },
+  { id: "sign", text: "Stefan Zweig", element: "signed" },
+  { id: "half", text: "Liebe Frau", element: "salute" },
+];
+
+test("TC-PRO-01 a proposal for a part of the text takes its whole paragraph, stands beside the names inside it, and one that leaves text out is refused with the reason", () => {
+  const { placed, refused, overlapping } = readIn(PARTS_LETTER, PARTS_PROPOSED);
+  assert.deepEqual(placed.map((p) => p.id), ["date", "nizza", "greet", "sign", "name"]);
+  assert.deepEqual(overlapping, []);
+  assert.deepEqual(refused.map((r) => r.id), ["half"]);
+  assert.match(refused[0].why, /ganzen Text des Absatzes/);
+  assert.equal(placed[0].part, true);
+  assert.equal(placed[1].part, undefined);
+  // Parts at the end of the text join their parent from the back, so the walk begins with the last of them.
+  assert.equal(walkFrom(placed, placed[2]).id, "sign");
+  assert.equal(walkFrom(placed, placed[0]).id, "date");
+  const front = readIn(PARTS_LETTER, [PARTS_PROPOSED[0], { id: "salute", text: "Liebe Frau Meingast!", element: "salute" }]).placed;
+  assert.equal(walkFrom(front, front[1]).id, "date", "parts that begin the text join from the front");
+  assert.equal(walkFrom(placed.filter((p) => p.id !== "sign"), placed[2]).id, "greet");
+});
+
+test("TC-PRO-01 deciding a part leaves the names in it, and deciding a name leaves the part around it", () => {
+  const { placed } = readIn(PARTS_LETTER, PARTS_PROPOSED);
+  let state = EditorState.create({ doc: PARTS_LETTER, extensions: [proposalField] }).update({ effects: setProposals.of(placed) }).state;
+  const at = PARTS_LETTER.indexOf("<p>Stefan");
+  state = state.update({ changes: [{ from: at, to: at + 3, insert: "<closer><signed>" }, { from: at + 15, to: at + 19, insert: "</signed></closer>" }], effects: dropProposal.of("sign") }).state;
+  const text = () => state.doc.toString();
+  const shown = () => state.field(proposalField).map((p) => `${p.id}:${text().slice(p.from, p.to)}:${p.text === text().slice(p.from, p.to)}`);
+  assert.ok(shown().includes("name:Stefan Zweig:true"), shown().join("\n"));
+  const nizza = text().indexOf("Nizza");
+  state = state.update({ changes: [{ from: nizza, insert: "<placeName>" }, { from: nizza + 5, insert: "</placeName>" }], effects: dropProposal.of("nizza") }).state;
+  assert.ok(shown().includes("date:<placeName>Nizza</placeName>, den 4. Januar:true"), shown().join("\n"));
 });

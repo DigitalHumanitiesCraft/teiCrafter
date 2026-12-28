@@ -2,6 +2,7 @@
 // button, one open spot after the other, each with its action.
 
 import { offered } from "./actions.js";
+import { walkFrom } from "./proposals.js";
 import { $ } from "./ui.js";
 import { t } from "./labels.js";
 
@@ -69,13 +70,16 @@ export function createNextSpot({ editor, checks, registry, views, menu, around, 
     const text = editor.docText();
     const inner = spots.filter((s) => s.key !== "apparatus" && s.to < from && /^(?:<\/[^<>]+>)+$/.test(text.slice(s.to, from))).at(-1);
     const next = inner ?? spots.find((s) => s.from > from) ?? spots[0];
-    editor.select(next.from, next.to);
-    const kind = registry.openWork.find((d) => d.key === next.key);
     if (next.key === "proposal") {
-      const p = review().pending().find((x) => x.from === next.from);
+      const pending = review().pending();
+      const found = pending.find((x) => x.from === next.from);
+      const p = found && walkFrom(pending, found);
+      editor.select(p?.from ?? next.from, p?.to ?? next.to);
       if (p) review().open(p, true);
       return true;
     }
+    editor.select(next.from, next.to);
+    const kind = registry.openWork.find((d) => d.key === next.key);
     if (next.key === "apparatus") {
       const now = editor.selection();
       entry = { at: next.from, from: now.from, to: now.to };

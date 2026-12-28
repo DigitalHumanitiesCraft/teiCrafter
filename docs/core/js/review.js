@@ -5,7 +5,7 @@
 // in the editor state (js/proposals.js).
 
 import { dropProposal, proposalField, readProposals, setProposals } from "./proposals.js";
-import { $, placeAt } from "./ui.js";
+import { $, ask, placeAt } from "./ui.js";
 import { t } from "./labels.js";
 
 /**
@@ -17,12 +17,12 @@ import { t } from "./labels.js";
  *   passage: import("./menu.js").PassageRules,
  *   describe: (p: Proposal) => Promise<{ title: string, detail: string, unlinked: boolean }>,
  *   values: import("./proposals.js").ValuesCheck,
- *   accept: (p: Proposal) => string,
+ *   accept: (p: Proposal) => Promise<string>,
  *   change: (p: Proposal) => void,
  *   report: (state: "" | "ok" | "error", message: string) => void,
  *   onDecided: () => void,
  *   next: () => void,
- * }} options `values` checks the values of a proposal by the rules of the dialog, `accept` writes the markup or says in German why it did not, `change`
+ * }} options `values` checks the values of a proposal by the rules of the dialog, `accept` writes the markup or says why it did not, `change`
  * opens the action's dialog on the passage, `onDecided` refreshes counters and
  * state, `next` moves on to the next proposal
  */
@@ -36,6 +36,10 @@ export function createReview({ editor, documentId, actions, passage, describe, v
   let log = [];
   /** Ids pending after the last look, to notice proposals an edit withdrew. */
   let known = new Set();
+  /** Whether the log holds decisions no saved file has. */
+  let unsaved = false;
+  /** Whether an acceptance waits for the schema, during which no other decision is taken. */
+  let deciding = false;
 
   const pending = () => /** @type {Proposal[]} */ (editor.state.field(proposalField, false) ?? []);
   const byId = (/** @type {string} */ id) => pending().find((p) => p.id === id) ?? null;
@@ -44,7 +48,29 @@ export function createReview({ editor, documentId, actions, passage, describe, v
   function record(id, decision) {
     log.push({ id, decision, at: new Date().toISOString() });
     known.delete(id);
+    unsaved = true;
     $("proposals-log").hidden = false;
+  }
+
+  /** The start of a text on one line, for a message. @param {string} text */
+  const excerpt = (text) => {
+    const line = text.replace(/<[^<>]*>/g, "").replace(/\s+/g, " ").trim();
+    return line.length > 40 ? `${[...line].slice(0, 40).join("")}…` : line;
+  };
+
+  /** Asks before other proposals take the place of open ones or of decisions no file holds. */
+  async function mayReplace() {
+    const open = pending().length;
+    if (!open && !unsaved) return true;
+    const choice = await ask({
+      title: t("proposals.replaceTitle"),
+      text: [open && t("proposals.replaceOpen", { count: open }), unsaved && t("proposals.replaceLog")].filter(Boolean).join(" "),
+      choices: [
+        { value: "", label: t("common.cancel") },
+        { value: "replace", label: t("proposals.replace") },
+      ],
+    });
+    return choice === "replace";
   }
 
   /** @param {File} file */
@@ -58,13 +84,25 @@ export function createReview({ editor, documentId, actions, passage, describe, v
     }
     try {
       const read = readProposals(json, editor.docText(), { documentId: documentId(), actions: actions(), values, passage });
+      // The text may change while the question is open, so the file is read for the text that stands then.
+      const text = editor.docText();
+      if (!(await mayReplace())) return;
+      if (editor.docText() !== text) {
+        await load(file);
+        return;
+      }
+      close();
       editor.dispatch({ effects: setProposals.of(read.placed) });
       loaded = { file: file.name, producer: read.producer, document: documentId() };
       log = [];
+      unsaved = false;
       known = new Set(read.placed.map((p) => p.id));
       $("proposals-log").hidden = true;
       const notes = [t("proposals.loaded", { count: read.placed.length })];
-      if (read.stale.length) notes.push(t("proposals.stale", { count: read.stale.length }));
+      const some = (/** @type {{ text: string }[]} */ left) => ({ count: left.length, text: excerpt(left[0].text) });
+      if (read.stale.length) notes.push(t("proposals.stale", some(read.stale)));
+      if (read.marked.length) notes.push(t("proposals.marked", some(read.marked)));
+      if (read.overlapping.length) notes.push(t("proposals.overlapping", some(read.overlapping)));
       if (read.refused.length) notes.push(t("proposals.refused", { count: read.refused.length, id: read.refused[0].id, reason: read.refused[0].why }));
       report(read.placed.length ? "ok" : "error", t("proposals.loadedNote", { notes: notes.join(", ") }));
       onDecided();
@@ -88,6 +126,7 @@ export function createReview({ editor, documentId, actions, passage, describe, v
       ...p.basis.map((b) => {
         const li = document.createElement("li");
         const words = [b.label, b.id].filter(Boolean).join(", ");
+        const kind = b.kind ? `${b.kind}: ` : "";
         // The basis comes from the producer's file, so a link is offered only
         // for a web address and its text is never read as markup.
         if (typeof b.source === "string" && /^https?:\/\//.test(b.source)) {
@@ -96,14 +135,16 @@ export function createReview({ editor, documentId, actions, passage, describe, v
           a.target = "_blank";
           a.rel = "noopener noreferrer";
           a.textContent = words || b.source;
-          li.append(`${b.kind}: `, a);
-        } else li.textContent = `${b.kind}${words ? `: ${words}` : ""}`;
+          li.append(kind, a);
+        } else li.textContent = words ? kind + words : String(b.kind ?? "");
         return li;
       }),
     );
     list.hidden = !p.basis.length;
     $("proposal-card-doubt").textContent = p.doubt ? t("proposal.doubt", { doubt: p.doubt }) : "";
     $("proposal-card-doubt").hidden = !p.doubt;
+    // The dialog of the action wraps a passage and cannot make a paragraph a part.
+    $("proposal-change").hidden = !!p.part;
     card.hidden = false;
     const at = editor.coordsAt(p.from);
     if (!at) {
@@ -131,13 +172,22 @@ export function createReview({ editor, documentId, actions, passage, describe, v
     return p;
   }
 
-  $("proposal-accept").addEventListener("click", () => {
-    const p = current();
+  $("proposal-accept").addEventListener("click", async () => {
+    const p = !deciding && current();
     if (!p) return;
     // The edit that accepts withdraws the proposal as well; it must not be
     // logged as edited first.
     known.delete(p.id);
-    const why = accept(p);
+    const from = loaded;
+    deciding = true;
+    let why;
+    try {
+      why = await accept(p);
+    } finally {
+      deciding = false;
+    }
+    // Another document or file took the place of this one while the schema was asked.
+    if (loaded !== from) return;
     if (why) {
       known.add(p.id);
       report("error", why);
@@ -149,7 +199,7 @@ export function createReview({ editor, documentId, actions, passage, describe, v
     next();
   });
   const reject = () => {
-    const p = current();
+    const p = !deciding && current();
     if (!p) return;
     editor.dispatch({ effects: dropProposal.of(p.id) });
     record(p.id, "rejected");
@@ -159,7 +209,7 @@ export function createReview({ editor, documentId, actions, passage, describe, v
   };
   $("proposal-reject").addEventListener("click", reject);
   $("proposal-change").addEventListener("click", () => {
-    const p = current();
+    const p = !deciding && current();
     if (!p) return;
     close();
     // What the dialog writes is the person's own annotation; the edit then
@@ -199,6 +249,7 @@ export function createReview({ editor, documentId, actions, passage, describe, v
     a.href = url;
     a.download = t("proposals.logName", { name: loaded.document || t("proposals.logUnnamed") });
     a.click();
+    unsaved = false;
     // Revoked later, since some browsers read the URL after the click returns.
     setTimeout(() => URL.revokeObjectURL(url), 10000);
   });
@@ -219,6 +270,7 @@ export function createReview({ editor, documentId, actions, passage, describe, v
       close();
       loaded = { file: "", producer: "", document: "" };
       log = [];
+      unsaved = false;
       known = new Set();
       $("proposals-log").hidden = true;
     },

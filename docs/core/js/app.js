@@ -34,12 +34,12 @@ import { explanation, WORDS } from "./explain.js";
 import { canWriteInPlace, createFiles, decodeXml } from "./files.js";
 import { createMarkCard, describeMark } from "./markcard.js";
 import { createMarkDialog } from "./markdialog.js";
-import { createActionMenu } from "./menu.js";
+import { createActionMenu, keptProblem, passageAt } from "./menu.js";
 import { attachMenus } from "./menus.js";
 import { createNewDocument } from "./newdoc.js";
 import { createNumberingView } from "./numberingview.js";
 import { createNextSpot } from "./nextspot.js";
-import { declarationEdits, dropProposal, proposalField } from "./proposals.js";
+import { declarationEdits, dropProposal, partEntries, proposalField, walkFrom } from "./proposals.js";
 import { createPseudonym } from "./pseudonym.js";
 import { fold, parseRegisterFile, referenceForms, registerEntries, useLocalRegisters } from "./register.js";
 import { createRegisterChange } from "./registerchange.js";
@@ -47,7 +47,7 @@ import { createRegisterPanel } from "./registerpanel.js";
 import { createRegisterPlaces } from "./registerplaces.js";
 import { createUnfinished } from "./unfinished.js";
 import { createReview } from "./review.js";
-import { applyChecked, createSavePath } from "./savepath.js";
+import { applyChecked, checkedPlan, createSavePath } from "./savepath.js";
 import { acceptanceScope, WHOLE } from "./scope.js";
 import { schemaReader } from "./schema.js";
 import { createSettings } from "./settings.js";
@@ -993,9 +993,10 @@ const parentAt = (pos) => openElementsAt(editor.docText(), pos).at(-1) ?? "";
  * @param {string} element the element the changes write, named in a refusal
  * @param {{ from: number, to: number, insert: string }[]} changes
  * @param {any[] | undefined} effects @param {boolean} force
+ * @param {number} [place] where the element is written, by default the first change
  * @returns {Promise<{ state: "ok" | "refused" | "unchecked" | "stale", message: string, moved?: boolean }>} `moved` where the person selected something else meanwhile
  */
-async function placeChecked(element, changes, effects, force) {
+async function placeChecked(element, changes, effects = undefined, force = false, place = Math.min(...changes.map((c) => c.from))) {
   const plan = editor.plan(changes, effects);
   const { selection } = editor.state;
   if (!force) {
@@ -1005,7 +1006,7 @@ async function placeChecked(element, changes, effects, force) {
     const verdict = await placement.check(editor.text, plan.text, addedLines(editor.docText(), changes));
     if (verdict.state === "ok" && status.mark() === asking) report("", "");
     if (verdict.state === "refused") {
-      const parent = parentAt(Math.min(...changes.map((c) => c.from)));
+      const parent = parentAt(place);
       // Places the document already uses come first, since they are where a person looks.
       const used = new Set(scan(editor.docText()).tokens.map((t) => t.name));
       const places = (registry.reader?.parentsOf(element) ?? []).sort((a, b) => Number(used.has(b)) - Number(used.has(a)));
@@ -1048,6 +1049,25 @@ const partActions = () => offered(registry.actions, views.mode).filter((a) => a.
 const partShapes = () => registry.actions.filter((a) => a.replaces && !a.refused).map((a) => ({ element: a.element, within: /** @type {string} */ (a.within) }));
 const replaced = () => [...new Set(partActions().flatMap((a) => a.replaces ?? []))];
 
+/**
+ * Why the schema refuses a part, with the order in which the parts of its
+ * parent can be marked and the paragraph that still follows, which often is
+ * what the parent may not stand before.
+ * @param {import("./actions.js").LoadedAction} action @param {string} text @param {import("./lib/xmlscan.js").Token} close the end tag of the paragraph
+ * @param {import("./lib/xmlscan.js").Token[]} tokens
+ */
+function partRefused(action, text, close, tokens) {
+  const within = /** @type {string} */ (action.within);
+  const order = partActions().filter((a) => a.within === within).map((a) => a.label);
+  const next = tokens[tokens.indexOf(close) + 1];
+  let behind = "";
+  if (next?.kind === "start" && action.replaces?.includes(next.name)) {
+    const words = text.slice(next.to, text.indexOf(`</${next.name}`, next.to)).replace(/<[^<>]*>/g, "").replace(/\s+/g, " ").trim();
+    behind = [...words].length > 40 ? `${[...words].slice(0, 40).join("")}…` : words;
+  }
+  return PARTS.refused(action.label, within, order, behind);
+}
+
 /** Writes a part over the paragraph the selection covers, or says why not. @param {import("./actions.js").LoadedAction} action */
 async function writePart(action) {
   const { from, to } = editor.selection();
@@ -1056,10 +1076,8 @@ async function writePart(action) {
   if (!at || "reason" in at) return report("", at ? at.reason : PARTS.partial);
   const within = /** @type {string} */ (action.within);
   const result = await placeChecked(action.element, partChanges(text, at, { element: action.element, within }));
-  if (result.state === "refused") {
-    const order = partActions().filter((a) => a.within === within).map((a) => a.label);
-    report("", PARTS.refused(action.label, within, order));
-  } else if (result.state !== "ok") report("", result.message);
+  if (result.state === "refused") report("", partRefused(action, text, at.tokens[at.pair.close], at.tokens));
+  else if (result.state !== "ok") report("", result.message);
 }
 
 /** Turns the part around the selection back into its paragraph. */
@@ -1377,6 +1395,18 @@ function companionsChanged(state, changes) {
 /** The keys that select letters of a word, as this system names them. */
 const lettersKeys = () => ({ alt: isMac() ? "⌥" : t("keys.alt"), keys: LETTER_KEYS.map((k) => keyLabel(k, isMac()).replace("ArrowLeft", "←").replace("ArrowRight", "→")).join(", ") });
 
+/**
+ * What the marker and suggestion patterns of some actions say about a text;
+ * they run in the pattern worker under its time limit.
+ * @param {string} text @param {import("./actions.js").LoadedAction[]} list
+ * @returns {Promise<import("./menu.js").Matched>}
+ */
+async function matchPatterns(text, list) {
+  const ids = new Set(list.map((a) => a.id));
+  const r = await patterns.request({ kind: "match", text, actions: registry.data.filter((a) => ids.has(a.id)) }, { limit: LIMITS.patterns });
+  return r.ok ? { ok: true, ...r.value } : { ok: false, reason: whyUnchecked(patternCheck(r), r) };
+}
+
 const menu = createActionMenu({
   editor,
   // An open menu and the card of a mark would lie on each other, so the menu closes the card.
@@ -1419,12 +1449,7 @@ const menu = createActionMenu({
       },
   // The reading version writes nothing.
   around: reading ? undefined : { at: (from, to) => around(from, to).map((a) => ({ id: a.entry.id, label: a.entry.label, element: a.entry.element, key: a.entry.wraps === false ? a.entry.key : "", value: valuesShown(a) })).concat(exchangeEntry(from, to)), onChoose: (id) => (id === EXCHANGE ? runExchange() : changeAround(id)) },
-  // The marker and suggestion patterns of the registry run in the pattern worker under its time limit.
-  async match(text, list) {
-    const ids = new Set(list.map((a) => a.id));
-    const r = await patterns.request({ kind: "match", text, actions: registry.data.filter((a) => ids.has(a.id)) }, { limit: LIMITS.patterns });
-    return r.ok ? { ok: true, ...r.value } : { ok: false, reason: whyUnchecked(patternCheck(r), r) };
-  },
+  match: matchPatterns,
   // A selection that cannot be annotated endangers nothing, so the tone is neutral.
   report: (message) => report("", message),
   markupNote: (problem, element) =>
@@ -1764,35 +1789,66 @@ const review = createReview({
     const extra = Object.entries(p.attributes).filter(([n]) => !described.has(n)).map(([n, v]) => `@${n}: ${v}`);
     // One value stands alone, as on the card of a mark.
     const lines = facts.lines.length === 1 && !extra.length ? [facts.lines[0].value] : [...facts.lines.map((l) => `${l.label}: ${l.value}`), ...extra];
-    return { title: facts.title, detail: lines.join(" | "), unlinked: facts.unlinked };
+    // A part that may stand in more than one parent shows what each would make of it, until the schema decides.
+    const title = p.part ? [...new Set(partEntries(registry.actions, p).map((a) => a.label))].join(" / ") : facts.title;
+    return { title, detail: lines.join(" | "), unlinked: facts.unlinked };
   },
-  accept(p) {
+  async accept(p) {
     // What is known about the text now decides how strictly the edit is checked before it is written.
-    const known = checks.guardWellFormed();
-    const action = entryWriting(p.element, p.attributes);
+    const wasWellFormed = checks.guardWellFormed().wellFormed;
     const text = editor.docText();
-    if (!action || text.slice(p.from, p.to) !== p.text) return t("proposal.noLongerFits");
-    // Checked again on acceptance: the registry or a register of the document may have changed since loading.
-    const refused = valuesCheck(action, p.attributes);
-    if (refused) return t("proposal.notTaken", { reason: refused });
-    const elsewhere = placeProblemOf(action, p.from, p.to, false);
-    if (elsewhere) return t("proposal.notTaken", { reason: elsewhere });
+    const entries = p.part ? partEntries(registry.actions, p) : [entryWriting(p.element, p.attributes)].filter((a) => a !== undefined);
+    const paragraph = p.part && entries.length ? paragraphAt(text, p.from, p.to, entries[0].replaces ?? []) : null;
+    if (!entries.length || text.slice(p.from, p.to) !== p.text || (p.part && (!paragraph || "reason" in paragraph))) return t("proposal.noLongerFits");
     const { producer, reviewer } = edition.review;
     // Markup whose @resp points to undeclared roles is not written at all.
     const declared = declarationEdits(text, [producer, reviewer]);
     if (declared.reason) return t("proposal.rolesRefused", { reason: declared.reason });
-    let written;
-    try {
-      written = tags(action, { ...p.attributes, resp: `#${producer.id} #${reviewer.id}` }, attributeOrder);
-    } catch (err) {
-      return t("proposal.notTaken", { reason: String(err instanceof Error ? err.message : err) });
+    let why = "";
+    // A part may stand in more than one parent, as a salutation at the start and at the end; the schema says which one takes it here.
+    for (const action of entries) {
+      // Checked again on acceptance: the registry or a register of the document may have changed since loading.
+      const refused = valuesCheck(action, p.attributes) || placeProblemOf(action, p.from, p.to, false);
+      if (refused) return t("proposal.notTaken", { reason: refused });
+      let written;
+      try {
+        written = tags(action, { ...p.attributes, resp: `#${producer.id} #${reviewer.id}` }, attributeOrder);
+      } catch (err) {
+        return t("proposal.notTaken", { reason: String(err instanceof Error ? err.message : err) });
+      }
+      const at = paragraph && !("reason" in paragraph) ? paragraph : null;
+      // An action that resolves a marker of the transcription takes the marker away, as when a person chooses it.
+      /** @type {[number, number] | undefined} */
+      let kept;
+      if (action.resolves) {
+        const answer = await matchPatterns(p.text, [action]);
+        if (!answer.ok) return t("proposal.notTaken", { reason: answer.reason });
+        if (editor.docText() !== text) return t("proposal.noLongerFits");
+        kept = answer.kept[action.id];
+        if (kept && keptProblem(p.text, kept)) return t("proposal.notTaken", { reason: t("menu.markerMarkup") });
+      }
+      const changes = at ? partChanges(text, at, { element: action.element, within: /** @type {string} */ (action.within), open: written.open }) : wrapWritten(p.from, p.to, written, kept);
+      // Markup and declarations in one transaction, so one undo takes both back, and only once the roles it points to pass the check.
+      // The transaction names the proposal it decides, so exactly that one is withdrawn.
+      const edits = [...declared.edits, ...changes].sort((a, b) => a.from - b.from);
+      const effects = [dropProposal.of(p.id)];
+      const expected = { wasWellFormed, pointers: [producer.id, reviewer.id] };
+      const { problem } = checkedPlan(editor, edits, expected, effects);
+      if (problem) return t("proposal.checkFailed", { problem });
+      // As for an action of the menu, the schema decides on a part and on a passage that holds markup.
+      if (!at && !passageAt(text, p.from, p.to, passageRules).markup) {
+        applyChecked(editor, edits, expected, effects);
+        why = "";
+      } else {
+        const result = await placeChecked(action.element, edits, effects, false, p.from);
+        why = result.state === "refused" && at ? partRefused(action, text, at.tokens[at.pair.close], at.tokens) : result.message;
+        if (result.state === "refused") continue;
+        if (result.state !== "ok") return why;
+      }
+      checks.check();
+      return "";
     }
-    // Markup and declarations in one transaction, so one undo takes both back, and only once the roles it points to pass the check.
-    // The transaction names the proposal it decides, so exactly that one is withdrawn.
-    const problem = applyChecked(editor, [...declared.edits, ...wrapWritten(p.from, p.to, written)], { wasWellFormed: known.wellFormed, pointers: [producer.id, reviewer.id] }, [dropProposal.of(p.id)]);
-    if (problem) return t("proposal.checkFailed", { problem });
-    checks.check();
-    return "";
+    return why;
   },
   change(p) {
     const action = entryWriting(p.element, p.attributes);
@@ -1815,11 +1871,16 @@ const review = createReview({
     acceptance.updateDocState();
   },
   next: () => {
-    const p = review.pending().find((x) => x.from >= editor.selection().from) ?? review.pending()[0];
-    if (p) {
+    const list = review.pending();
+    const next = list.find((x) => x.from >= editor.selection().from) ?? list[0];
+    if (next) {
+      const p = walkFrom(list, next);
       editor.select(p.from, p.to);
       review.open(p, true);
-    } else report("ok", t("proposal.allDecided"));
+    } else {
+      // A note, since the check of the last edit writes its findings over a report.
+      note(t("proposal.allDecided"));
+    }
   },
 });
 
@@ -1966,6 +2027,7 @@ const newDocument =
         lineBreak: edition.textView.lineBreak,
         pageBreak: edition.textView.pageBreak,
         mayDiscard: () => files.mayDiscard(),
+        askedAgain: () => files.askedAgain(),
         create(text, name, notice, caret) {
           // The caret waits in the empty paragraph, in the XML view and in the text view alike.
           if (files.create(text, name, notice) && caret !== null) editor.select(caret, caret);
