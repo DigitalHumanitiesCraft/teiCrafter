@@ -22,8 +22,11 @@
     --line: light-dark(oklch(86% 0 0), oklch(38% 0 0));
     --blue: light-dark(oklch(47% 0.15 255), oklch(76% 0.12 245));
     --orange: light-dark(oklch(55% 0.16 50), oklch(78% 0.14 60));
-    /* Violet marks what an outside producer proposed and nobody has decided yet. */
-    --violet: light-dark(oklch(48% 0.17 300), oklch(76% 0.12 300));
+    /* Each kind of name has one colour, proposed and accepted. Orange stays free, because it means open work. */
+    --kind-person: var(--blue);
+    --kind-place: light-dark(oklch(47% 0.1 165), oklch(77% 0.11 165));
+    --kind-organisation: light-dark(oklch(49% 0.18 340), oklch(76% 0.13 340));
+    --kind-date: light-dark(oklch(48% 0.09 105), oklch(79% 0.1 105));
     --accent: var(--blue);
     --ok: light-dark(oklch(45% 0.12 150), oklch(75% 0.13 150));
     --error: light-dark(oklch(50% 0.19 28), oklch(72% 0.16 28));
@@ -1117,8 +1120,8 @@
   /* The way to the enclosing mark reads as a link, apart from the actions on this one. */
   .link-button { align-self: flex-start; border: 0; padding: 0; min-block-size: 0; background: none; color: var(--blue); text-decoration: underline; font-size: 0.85rem; }
   .mark-card-note { font-size: 0.8rem; color: var(--muted); }
-  .proposal-card { border-color: var(--violet); }
-  .proposal-card-label { font-size: 0.75rem; color: var(--violet); font-weight: 600; }
+  .proposal-card { border: 1px dashed var(--muted); }
+  .proposal-card-label { font-size: 0.75rem; color: var(--muted); font-weight: 600; }
   .proposal-card-basis { font-size: 0.8rem; margin: 0; padding-inline-start: 1.1rem; }
 
   /* The rows of the counted passages stand in place of the editor (js/numberingview.js). */

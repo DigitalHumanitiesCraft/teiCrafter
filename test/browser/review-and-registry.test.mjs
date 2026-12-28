@@ -45,7 +45,7 @@ test("proposals: F8 walks to them, Delete rejects, Enter accepts with producer a
     await page.waitForTimeout(400);
     const loaded = await label(page, "#xml-status");
     check("a proposal file loads its proposals and refuses one that claims a review", loaded.startsWith("2 Vorschläge geladen") && loaded.includes("1 abgewiesen"), loaded);
-    check("proposals show in violet without changing the text", (await page.locator(".cm-proposal").count()) >= 2 && (await editorText(page)) === before);
+    check("proposals are framed without changing the text", (await page.locator(".cm-proposal").count()) >= 2 && (await editorText(page)) === before);
     check("pending proposals count as open spots", (await label(page, "#work-label")) === "9 offene Stellen", await label(page, "#work-label"));
     await page.keyboard.press("F8");
     await page.waitForTimeout(400);

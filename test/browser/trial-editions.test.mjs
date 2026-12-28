@@ -182,10 +182,11 @@ test("a mark of an element without a look of its own is drawn quietly in both sc
       }
       assert.equal(looks.person?.style, "solid", `${colorScheme}: a person keeps its own line`);
       assert.equal(looks.person?.thickness, "2px");
-      // A mark still to be linked is grey and wavy over the line of its kind, a deletion and an unclear passage too.
+      // A mark still to be linked is wavy in the colour of its kind, a deletion and an unclear passage too.
       const [del, unclear, person] = /** @type {any[]} */ (looks.unlinked);
       assert.deepEqual([del.line, unclear.line, person.line], ["line-through", "underline", "underline"], colorScheme);
-      for (const l of [del, unclear, person]) assert.deepEqual([l.style, l.thickness, l.color], ["wavy", "1px", looks.measure?.color], `${colorScheme} ${JSON.stringify(l)}`);
+      for (const l of [del, unclear, person]) assert.deepEqual([l.style, l.thickness], ["wavy", "1px"], `${colorScheme} ${JSON.stringify(l)}`);
+      assert.equal(person.color, looks.person?.color, `${colorScheme}: a person not yet linked keeps the colour of persons`);
       assert.equal(looks.structure, 0);
       assert.deepEqual(app.errors, []);
     } finally {

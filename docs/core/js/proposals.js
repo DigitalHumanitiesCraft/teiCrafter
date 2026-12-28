@@ -371,7 +371,7 @@ export const proposalField = StateField.define({
   provide: (field) =>
     EditorView.decorations.from(field, (list) =>
       Decoration.set(
-        list.map((p) => Decoration.mark({ class: "cm-proposal", attributes: { "data-proposal": p.id } }).range(p.from, p.to)),
+        list.map((p) => Decoration.mark({ class: `cm-proposal cm-proposal-${p.part ? "part" : p.element}`, attributes: { "data-proposal": p.id } }).range(p.from, p.to)),
         true,
       ),
     ),

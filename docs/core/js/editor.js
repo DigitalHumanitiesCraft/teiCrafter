@@ -60,11 +60,11 @@ const highlight = HighlightStyle.define([
 // CSS; colours inside the editor therefore come through its own theme.
 /** The line under the marks of an element in the text view, which the action menu shows under the label of the action that writes it. @type {Record<string, Record<string, string>>} */
 export const MARK_LINES = {
-  persName: { textDecorationLine: "underline", textDecorationStyle: "solid", textDecorationColor: "var(--blue)", textDecorationThickness: "2px" },
-  placeName: { textDecorationLine: "underline", textDecorationStyle: "double", textDecorationColor: "var(--blue)", textDecorationThickness: "1px" },
+  persName: { textDecorationLine: "underline", textDecorationStyle: "solid", textDecorationColor: "var(--kind-person)", textDecorationThickness: "2px" },
+  placeName: { textDecorationLine: "underline", textDecorationStyle: "double", textDecorationColor: "var(--kind-place)", textDecorationThickness: "1px" },
   // Organisations: a broad translucent underline, apart from persons by its shape.
-  orgName: { textDecorationLine: "underline", textDecorationStyle: "solid", textDecorationColor: "color-mix(in oklch, var(--blue) 45%, transparent)", textDecorationThickness: "4px" },
-  date: { textDecorationLine: "underline", textDecorationStyle: "solid", textDecorationColor: "var(--muted)", textDecorationThickness: "1px" },
+  orgName: { textDecorationLine: "underline", textDecorationStyle: "solid", textDecorationColor: "color-mix(in oklch, var(--kind-organisation) 55%, transparent)", textDecorationThickness: "4px" },
+  date: { textDecorationLine: "underline", textDecorationStyle: "solid", textDecorationColor: "var(--kind-date)", textDecorationThickness: "1px" },
   unclear: { textDecorationLine: "underline", textDecorationStyle: "dotted", textDecorationColor: "var(--text)", textDecorationThickness: "2px" },
 };
 
@@ -175,9 +175,9 @@ const chrome = EditorView.theme({
   ".tv-el-add": { textDecorationLine: "none", position: "relative", top: "-0.45em", fontSize: "0.85em" },
   // The second reading of a pair, as an expansion: a note beside the text that the manuscript has, so grey, slanted and between two thin lines.
   ".tv-second": { color: "var(--muted)", fontStyle: "italic", fontSize: "0.9em", borderInline: "1px solid var(--muted)", paddingInline: "2px", marginInline: "1px" },
-  // Not yet linked: grey and wavy over the line of its kind, so the difference does not rest on colour alone. It follows the kinds, so that it wins over them.
-  ".tv-unlinked": { textDecorationColor: "var(--muted)", textDecorationStyle: "wavy", textDecorationThickness: "1px" },
-  // Orange always means still open in the text view.
+  // Not yet linked: wavy in the colour of its kind. It follows the kinds, so that its line wins over theirs.
+  ".tv-unlinked": { textDecorationStyle: "wavy", textDecorationThickness: "1px" },
+  // Orange means a reading still open in the text view.
   ".tv-open": {
     textDecorationLine: "underline",
     textDecorationStyle: "dashed",
@@ -186,6 +186,10 @@ const chrome = EditorView.theme({
     textUnderlineOffset: "0.22em",
     backgroundColor: "color-mix(in oklch, var(--orange) 10%, transparent)",
   },
+  // A name that is open only because it is not linked keeps the colour of its
+  // kind: its wavy line and a light ground say that something is still to do.
+  ".tv-open:has(> .tv-unlinked)": { textDecorationLine: "none", backgroundColor: "transparent" },
+  ".tv-open > .tv-unlinked": { backgroundColor: "color-mix(in oklch, var(--kind, var(--muted)) 11%, transparent)" },
   ".tv-open-remark": { fontStyle: "italic" },
   // A word with a badge, whose line may not break beside the badge or at a
   // hidden delimiter: CodeMirror sets an empty image there for the caret,
@@ -252,15 +256,22 @@ const chrome = EditorView.theme({
     borderRadius: "2px",
   },
   // A proposal of an outside producer, not yet decided (js/proposals.js):
-  // violet and dashed with a framed outline, in both views, so it reads as
-  // proposed without relying on colour.
+  // a dashed frame in both views says that it is proposed, and the colour says
+  // which kind it would be. A part of the letter holds other proposals, so it
+  // has a grey frame without a ground.
   ".cm-proposal": {
-    outline: "1px dashed var(--violet)",
+    "--kind": "var(--muted)",
+    outline: "1px dashed var(--kind)",
     outlineOffset: "1px",
     borderRadius: "2px",
-    backgroundColor: "color-mix(in oklch, var(--violet) 12%, transparent)",
+    backgroundColor: "color-mix(in oklch, var(--kind) 13%, transparent)",
     cursor: "pointer",
   },
+  ".cm-proposal-persName, .tv-el-persName": { "--kind": "var(--kind-person)" },
+  ".cm-proposal-placeName, .tv-el-placeName": { "--kind": "var(--kind-place)" },
+  ".cm-proposal-orgName, .tv-el-orgName": { "--kind": "var(--kind-organisation)" },
+  ".cm-proposal-date, .tv-el-date": { "--kind": "var(--kind-date)" },
+  ".cm-proposal-part": { backgroundColor: "transparent", outlineOffset: "3px" },
   ".tv-badge": {
     display: "inline-block",
     marginInline: "0.15em",

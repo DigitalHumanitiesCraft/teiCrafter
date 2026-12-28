@@ -61,6 +61,7 @@ Each version has a section with its number, its date and its review state. The r
 - Loading a proposal file names the proposals without a passage, those already marked and those that overlap. Loading another file asks before it replaces pending proposals or an unsaved review log.
 - A proposal for an action with `resolves` takes the sign of the transcription away.
 - F8 goes to a proposal before the open place it stands on.
+- Persons, places, organisations and dates each have one colour, which a mark keeps from the proposal to the link. A dashed frame shows that a mark is only proposed, and a wavy line on a light ground that it is not linked yet.
 - Removing a part is refused where attributes of its parent or a responsibility the editor did not write would be lost, and marking a part keeps two parents apart where the second has attributes of its own.
 - A new document from a plain text counts its page breaks once and continues the numbers of its page markers. The question about unsaved work comes after its template is loaded, so text typed meanwhile is not lost.
 - A corrected document identifier loads its own page images, and a facsimile added to the open document appears at once.
