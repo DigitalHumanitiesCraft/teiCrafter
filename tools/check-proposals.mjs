@@ -16,7 +16,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { checkAgainstSchema, entryFor, loadActions, tags, wrapChanges, wrapping } from "../docs/core/js/actions.js";
 import { withDefaults } from "../docs/core/js/edition-check.js";
-import { paragraphAt, partChanges } from "../docs/core/js/parts.js";
+import { likelyFirst, paragraphAt, partChanges } from "../docs/core/js/parts.js";
 import { declarationEdits, dropProposal, partEntries, proposalField, readProposals, setProposals, walkOrder } from "../docs/core/js/proposals.js";
 import { schemaFindings } from "../docs/core/js/relaxng.js";
 import { schemaReader } from "../docs/core/js/schema.js";
@@ -89,7 +89,8 @@ export async function checkProposals(dir, source, json) {
     const entries = p.part ? partEntries(actions, p) : [entryFor(wrapping(actions), p.element, p.attributes)];
     let problem = "";
     let accepted = null;
-    for (const action of entries) {
+    const stands = p.part ? paragraphAt(now, p.from, p.to, entries[0]?.replaces ?? []) : null;
+    for (const action of stands && !("reason" in stands) ? likelyFirst(entries, stands) : entries) {
       const written = tags(/** @type {any} */ (action), { ...p.attributes, resp: `#${producer.id} #${reviewer.id}` });
       const at = p.part ? paragraphAt(now, p.from, p.to, action?.replaces ?? []) : null;
       if (p.part && (!at || "reason" in at)) {

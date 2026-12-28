@@ -17,12 +17,12 @@ import { t } from "./labels.js";
  *   passage: import("./menu.js").PassageRules,
  *   describe: (p: Proposal) => Promise<{ title: string, detail: string, unlinked: boolean }>,
  *   values: import("./proposals.js").ValuesCheck,
- *   accept: (p: Proposal) => Promise<{ why: string, moved: boolean }>,
+ *   accept: (p: Proposal, wanted: () => boolean) => Promise<{ why: string, moved: boolean, withdrawn?: boolean }>,
  *   change: (p: Proposal) => void,
  *   report: (state: "" | "ok" | "error", message: string) => void,
  *   onDecided: () => void,
  *   next: (p: Proposal | null) => void,
- * }} options `values` checks the values of a proposal by the rules of the dialog, `accept` writes the markup or says why it did not, and whether the person went on elsewhere meanwhile, `change`
+ * }} options `values` checks the values of a proposal by the rules of the dialog, `accept` writes the markup or says why it did not, and whether the person went on elsewhere meanwhile; it asks `wanted` before it writes and answers `withdrawn` where the person took the acceptance back, `change`
  * opens the action's dialog on the passage, `onDecided` refreshes counters and
  * state, `next` moves on to the given proposal, or says that none is left
  */
@@ -38,8 +38,10 @@ export function createReview({ editor, documentId, actions, passage, describe, v
   let known = new Set();
   /** Whether the log holds decisions no saved file has. */
   let unsaved = false;
-  /** The acceptance that waits for the schema, during which no other decision is taken and no other file is read. @type {{ id: string, done: Promise<void> } | null} */
+  /** The acceptance that waits for the schema, during which no other decision is taken and no other file is read. @type {{ id: string, done: Promise<void>, wanted: boolean } | null} */
   let deciding = null;
+  /** Whether a card is on its way while the one before it still shows. Until it stands, no key decides anything. */
+  let coming = false;
 
   const pending = () => /** @type {Proposal[]} */ (editor.state.field(proposalField, false) ?? []);
   const byId = (/** @type {string} */ id) => pending().find((p) => p.id === id) ?? null;
@@ -116,7 +118,13 @@ export function createReview({ editor, documentId, actions, passage, describe, v
   /** @param {Proposal} p @param {boolean} withFocus */
   async function open(p, withFocus) {
     const asked = ++generation;
-    const facts = await describe(p);
+    coming = true;
+    let facts;
+    try {
+      facts = await describe(p);
+    } finally {
+      if (asked === generation) coming = false;
+    }
     if (asked !== generation) return;
     shown = p;
     $("proposal-card-label").textContent = loaded.producer ? t("proposal.uncheckedBy", { producer: loaded.producer }) : t("proposal.unchecked");
@@ -159,13 +167,15 @@ export function createReview({ editor, documentId, actions, passage, describe, v
 
   function close(refocus = false) {
     generation++;
+    coming = false;
     shown = null;
     card.hidden = true;
     if (refocus) editor.focus();
   }
 
-  /** The shown proposal as it stands now, or null when an edit withdrew it meanwhile. */
+  /** The shown proposal as it stands now, or null when an edit withdrew it meanwhile or the next card is on its way. */
   function current() {
+    if (coming) return null;
     const p = shown && byId(shown.id);
     if (!p) {
       close(true);
@@ -195,10 +205,10 @@ export function createReview({ editor, documentId, actions, passage, describe, v
     const from = loaded;
     const after = following(p);
     let finish = () => {};
-    deciding = { id: p.id, done: new Promise((resolve) => (finish = () => resolve(undefined))) };
+    const run = (deciding = { id: p.id, wanted: true, done: new Promise((resolve) => (finish = () => resolve(undefined))) });
     let answer;
     try {
-      answer = await accept(p);
+      answer = await accept(p, () => run.wanted);
     } catch (err) {
       answer = { why: t("proposal.notTaken", { reason: err instanceof Error ? err.message : String(err) }), moved: false };
     } finally {
@@ -207,6 +217,10 @@ export function createReview({ editor, documentId, actions, passage, describe, v
     }
     // Another document took the place of this one while the schema was asked.
     if (loaded !== from) return;
+    if (answer.withdrawn) {
+      if (!byId(p.id)) sync();
+      return;
+    }
     if (answer.why) {
       report("error", answer.why);
       if (!byId(p.id)) sync();
@@ -215,8 +229,8 @@ export function createReview({ editor, documentId, actions, passage, describe, v
     record(p.id, "accepted");
     onDecided();
     // Who went on elsewhere while the schema was asked stays there.
-    if (answer.moved) close();
-    else goOn(after());
+    if (!answer.moved) goOn(after());
+    else if (!coming && shown?.id === p.id) close();
   });
   const reject = () => {
     const p = !deciding && current();
@@ -240,6 +254,8 @@ export function createReview({ editor, documentId, actions, passage, describe, v
   card.addEventListener("keydown", (/** @type {KeyboardEvent} */ e) => {
     if (e.key === "Escape") {
       e.preventDefault();
+      // As in the action menu, Escape takes back what still waits for the schema.
+      if (deciding && shown?.id === deciding.id) deciding.wanted = false;
       close(true);
     } else if (e.key === "Delete") {
       e.preventDefault();
@@ -279,8 +295,9 @@ export function createReview({ editor, documentId, actions, passage, describe, v
   function sync() {
     const now = new Set(pending().map((p) => p.id));
     for (const id of known) if (!now.has(id) && id !== deciding?.id) record(id, "edited");
-    known = now;
-    if (shown && !now.has(shown.id) && shown.id !== deciding?.id) close();
+    // The one being decided stays known, so an edit that withdrew it is logged once the acceptance has failed.
+    known = deciding && known.has(deciding.id) ? now.add(deciding.id) : now;
+    if (shown && !now.has(shown.id) && shown.id !== deciding?.id) close(card.contains(document.activeElement));
   }
 
   return {

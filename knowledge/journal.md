@@ -63,6 +63,12 @@ The guide had not mentioned proposals. It now has a step for them, and `tools/ch
 
 The same walk showed gestures that did something else than the person pointed at. The action of a sign wrapped its content and left the sign, a triple click took the start of the next paragraph along, a click in a part of a letter opened a menu, and the buttons of a dialog lay outside a low window. The form of a new document gave no way to a text file. They were corrected in the shared functions of the menu and the views ([specification](specification.md#tc-edt-02-registry-driven-actions)).
 
+A third reader with a fresh context examined the acceptance and the walk again and reproduced further faults. A key pressed while the next card waited for its register reached the text and deleted the passage. A mark across two crossing signs cut one of them. A part without a named parent was offered for the wrong end of the letter where the schema gave no answer. A name that is the whole signature withdrew the signature. They are corrected, each with a test that fails on the code before. One consequence stays open ([design](design.md#open-design-items)): a word marked as a name without its „[?]“ leaves the sign behind, where nothing counts it.
+
+The operator looked at the way on screen before the film and asked for fewer words and clearer lists ([feedback](design.md#operator-feedback)). For the menu two answers were possible, the row with the suggestion in front or fixed places in named columns. The columns were built as a draft for the operator to decide, because a suggestion that moves the entries makes a person read the menu each time.
+
+Recording the film found one more fault. F8 pressed at once after a click in the text opened the action menu under the card of the proposal, because the timer that follows a released pointer ran after the key. The acceptance then took the open menu for a person who had moved on and ended the walk. A key now cancels that timer.
+
 ### 2026-12-27 | Corrected | A browser case that read the list of comments too early
 
 The case for notes without a wanted text (TC-EDT-19) failed on the Linux runner, because it counted the rows of the list as soon as the card stood. F8 opens the form from the document itself, also before the comments are read. When the reading answers later, the card is drawn at once, while the rows follow when the browser reports them in view. Holding back both answers in the browser reproduced the failure. The case now waits for the rows, and the editor is unchanged.

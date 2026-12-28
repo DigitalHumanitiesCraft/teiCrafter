@@ -77,18 +77,21 @@ The registry holds no executable code. The actions dialog edits `enabled`, `labe
 An outside producer, such as a Large Language Model (LLM) agent, hands its annotations for one document as a JSON file. `teicrafter-proposals/0.2` is the declared format of the core, and this section is its single description. The core reads no version field. A proposal file carries the fields below.
 
 - `document`, the identifier of the target document, compared when both the file and the open document provide one (derived for the open document via `review.documentId`)
+- `format`, the name of the format, which the core does not read
 - `producer` or `run`, whose `kind` and `model` the review card displays
-- `proposals`, each with `id`, `text` as in the source, `element` and `attributes` for the start tag, an optional `offset` or `range`, `context` with `before` and `after`, `occurrence`, `basis` as a list of `kind`, `id`, `label` and `source`, `doubt`, and for a part of a text optionally `within`, the parent it stands in
+- `proposals`, each with `id`, `text` as in the source, `element` and `attributes` for the start tag, an optional `offset` or `range`, `context` with `before` and `after`, `occurrence`, `basis` as a list of `kind`, `id`, `label` and `source` (the card shows `kind` as it is written, so it is a word a person understands, and links `source` only where it is a web address), `doubt`, and for a part of a text optionally `within`, the parent it stands in
 
 A proposal is placed at its offset when the text there is unchanged, else by context, else by occurrence.
 
 - Passages are sought from the start of the `body` on and never inside a tag or a comment. `occurrence` counts from there as well, beginning with 1.
-- White space and line-break elements count as one space in `text` and `context`, so a passage may run over a line end without the tag of the line break.
-- Where a text stands at several places, the given context decides, then `occurrence`, and without both the first place that is a whole word is taken. A context that fits none of the places, or an occurrence the text does not have, leaves the proposal out. So does a context that does not fit the only place where that lies inside a longer word.
-- An element whose registry entry has `replaces` and `within`, such as `salute`, is a part (TC-EDT-12). Its text is the whole text of one paragraph. Without `within` the first entry the schema allows at that place decides.
+- White space and line-break elements count as one space in `text`, so a passage may run over a line end without the tag of the line break. `context` is compared without white space and tags.
+- Where a text stands at several places, the given context decides, then `occurrence`, and without both the first place that is a whole word is taken. A context that fits none of the places, also with an `occurrence`, or an occurrence the text does not have, leaves the proposal out. So does a context that does not fit the only place where that lies inside a longer word.
+- An element whose registry entry has `replaces` and `within`, such as `salute`, is a part (TC-EDT-12). Its text is the whole text of one paragraph. Without `within` the first entry the schema allows at that place decides, tried from the first in the registry in the first half of a text and from the last in the second half.
 - A part whose entry writes the element of the paragraph itself, such as `p` in a `postscript`, is proposed in the same way with `within`.
 - A part may hold proposals for names or dates inside its text, in any order in the file. Any other two passages must not overlap, and the one that comes first in the file is kept.
 - An action with `resolves` takes the sign of the transcription away when its proposal is accepted, so `text` includes the sign.
+- An attribute the registry requires may be missing, as when the producer finds no entry for a name. The accepted mark then counts as open work.
+- The file sets no order. The editor leads through the proposals in the order of the text, with adjoining parts at its end from the back (TC-PRO-01).
 - A proposal without `id` or with a repeated one receives an identifier of its own.
 
 A supplied state outside `proposed`, `proposed-open`, `propose` and `needs_expert`, a reviewer field, an attribute `resp` or an attribute outside the action of its element causes the proposal to be refused, and `verdict: "reject"` skips it. The editor says how many proposals found no passage, stand on a passage with the same element already, or overlap another one. An accepted proposal writes its markup with `@resp` pointing to the producer and reviewer role declarations in `titleStmt` (TC-PRO-01). The target adds proposals that set attributes on an existing element, anchored by its `xml:id` where present or else by text anchor and element name. The current code wraps passages and writes parts.

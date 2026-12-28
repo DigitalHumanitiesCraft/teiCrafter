@@ -99,16 +99,16 @@ test("saving without a code is chosen once and holds for the session", async () 
   }
 });
 
-/** The menu items in document order, the suggested one marked with a star. @param {import("playwright").Page} page */
-const menuOrder = (page) => page.evaluate(() => [...document.querySelectorAll("#actions-items > button[data-action]")].map((b) => /** @type {HTMLElement} */ (b).dataset.action + (b.hasAttribute("data-suggested") ? "*" : "")));
-/** Whether the items are drawn in document order, row by row. @param {import("playwright").Page} page */
+/** The menu items of the passages in document order, the suggested one marked with a star. @param {import("playwright").Page} page */
+const menuOrder = (page) => page.evaluate(() => [...document.querySelectorAll("#actions-items .actions-group:not([aria-label='Ganzer Absatz']) button[data-action]")].map((b) => /** @type {HTMLElement} */ (b).dataset.action + (b.hasAttribute("data-suggested") ? "*" : "")));
+/** Whether the items are drawn in document order, column by column. @param {import("playwright").Page} page */
 const drawnInOrder = (page) =>
   page.evaluate(() => {
-    const boxes = [...document.querySelectorAll("#actions-items > button[data-action]")].map((b) => b.getBoundingClientRect());
-    return boxes.every((b, i) => i === 0 || b.top > boxes[i - 1].top + 2 || (Math.abs(b.top - boxes[i - 1].top) <= 2 && b.left > boxes[i - 1].left));
+    const boxes = [...document.querySelectorAll("#actions-items .actions-group:not([aria-label='Ganzer Absatz']) button[data-action]")].map((b) => b.getBoundingClientRect());
+    return boxes.every((b, i) => i === 0 || b.left > boxes[i - 1].left + 2 || (Math.abs(b.left - boxes[i - 1].left) <= 2 && b.top > boxes[i - 1].top));
   });
 
-test("at an open spot the menu puts its action first and marked, in document and drawn order, and the keys follow that order", async () => {
+test("at an open spot the menu marks its action in its place, which has the focus, and the keys follow the columns", async () => {
   const app = await openLetter(browser, server.origin);
   try {
     const { page } = app;
@@ -120,11 +120,16 @@ test("at an open spot the menu puts its action first and marked, in document and
     await page.keyboard.press("F8");
     await page.waitForSelector("#actions:not([hidden])");
     const order = await menuOrder(page);
-    assert.ok(order[0].endsWith("*") && order.filter((o) => o.endsWith("*")).length === 1, `the first item is not the one suggested: ${order}`);
+    const at = order.findIndex((o) => o.endsWith("*"));
+    assert.deepEqual(order.map((o) => o.replace("*", "")), ["person", "place", "organisation", "date", "del", "unclear", "add"], "an entry left its place");
+    assert.equal(order.filter((o) => o.endsWith("*")).length, 1);
     assert.equal(await drawnInOrder(page), true, "the drawn order differs from the document order");
-    assert.equal(await page.evaluate(() => /** @type {HTMLElement} */ (document.activeElement).dataset.action), order[0].slice(0, -1), "the suggested action does not have the focus");
+    assert.equal(await page.evaluate(() => /** @type {HTMLElement} */ (document.activeElement).dataset.action), order[at].slice(0, -1), "the suggested action does not have the focus");
+    await page.keyboard.press("ArrowLeft");
+    assert.equal(await page.evaluate(() => /** @type {HTMLElement} */ (document.activeElement).dataset.action), order[at - 4].replace("*", ""), "the arrow does not lead to the entry beside it");
     await page.keyboard.press("ArrowRight");
-    assert.equal(await page.evaluate(() => /** @type {HTMLElement} */ (document.activeElement).dataset.action), order[1]);
+    await page.keyboard.press("ArrowDown");
+    assert.equal(await page.evaluate(() => /** @type {HTMLElement} */ (document.activeElement).dataset.action), order[at + 1]);
     await page.keyboard.press("Escape");
     assert.equal(await page.isHidden("#actions"), true);
     assert.deepEqual(app.errors, []);
@@ -133,8 +138,8 @@ test("at an open spot the menu puts its action first and marked, in document and
   }
 });
 
-test("a suggestion that answers late moves nothing under the pointer, and moves first where the pointer is not on the menu", async () => {
-  // Person last in the registry, so its suggestion would move it; the patterns answer after 600 ms.
+test("a suggestion that answers late is marked and moves nothing", async () => {
+  // Person last in the registry; the patterns answer after 600 ms.
   const registry = JSON.parse(ACTIONS_TEXT);
   registry.actions.push(...registry.actions.splice(registry.actions.findIndex((/** @type {any} */ a) => a.id === "person"), 1));
   const app = await openLetter(browser, server.origin, {
@@ -154,17 +159,18 @@ test("a suggestion that answers late moves nothing under the pointer, and moves 
     await doubleClickWord(page, "Herr Reichner", "Reichner");
     await page.waitForSelector("#actions:not([hidden])");
     const before = await menuOrder(page);
-    assert.equal(before.at(-1), "person", `the registry order is not shown before the answer: ${before}`);
+    assert.ok(before.includes("person"), `the entries are not shown before the answer: ${before}`);
+    const marked = before.map((id) => (id === "person" ? "person*" : id));
     await page.hover("#actions-items button >> nth=1");
     await page.waitForTimeout(1200);
-    assert.deepEqual(await menuOrder(page), [...before.slice(0, -1), "person*"], "the order changed under the pointer");
+    assert.deepEqual(await menuOrder(page), marked, "the order changed under the pointer");
     await page.keyboard.press("Escape");
     await page.mouse.move(5, 5);
     await doubleClickWord(page, "Liebe Frau Meingast!", "Meingast");
     await page.mouse.move(5, 5);
     await page.waitForTimeout(1200);
     const after = await menuOrder(page);
-    assert.equal(after[0], "person*", `the late suggestion did not move first: ${after}`);
+    assert.deepEqual(after, marked, "the late suggestion moved an entry");
     assert.equal(await drawnInOrder(page), true);
     assert.deepEqual(app.errors, []);
   } finally {

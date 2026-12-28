@@ -492,27 +492,33 @@ function referenceEditor(f, ctx) {
       const sections = await Promise.all(
         registers.map(async (r) => {
           const hits = isFileRegister(r) ? await searchRegister(r, query.value, r.ignore) : searchEntries(documentEntries(ctx.sources.docText(), /** @type {any} */ (r)), query.value, r.ignore);
-          return { r, hits };
+          return { r, hits, above: false };
         }),
       );
       if (mine !== asked) return;
       registerLists.style.minHeight = "";
+      const first = query.value === opening ? orderByLinks(sections) : false;
       // Without any hit the status line says so in one sentence, in place of a heading per register.
       const none = !sections.some((x) => x.hits.length) && !!query.value.trim();
       const missing = none || !query.value.trim() ? registers.map(missingFile).filter(Boolean) : [];
       const elsewhere = none && searching.length ? ` ${t("reference.enterSearches", { where })}` : "";
       // The proposals answer the search the dialog opens with, so they are said in place of its outcome.
-      if (proposed && query.value === opening) setStatus(status, "", proposed);
+      const says = !!proposed && query.value === opening;
+      // The key at the entry shows the proposal; the sentence is for the screen reader.
+      status.classList.toggle("visually-hidden", says);
+      if (says) setStatus(status, "", proposed);
       else if (missing.length) setStatus(status, "", `${t("register.fileMissing", { file: list(missing) })} ${t("reference.typeId")}${elsewhere}`);
       else setStatus(status, "", none ? `${t("reference.noHits", { query: query.value.trim(), registers: list(registers.map((r) => r.label)) })}${elsewhere}` : "");
       registerLists.replaceChildren(
-        ...sections.filter(() => !none).flatMap(({ r, hits }) => {
+        // A register whose hits all stand among the links above adds nothing.
+        ...sections.filter((x) => !none && !(x.above && !x.hits.length)).flatMap(({ r, hits }) => {
           const results = el("ul", { className: "results", id: fieldId(f.name, `register-${r.key}`) });
           const heading = el("h3", { className: "results-heading", textContent: hits.length ? r.label : t("reference.registerNoHits", { label: r.label }) });
           renderResults(results, box, hits.map((h) => itemOf(r, h)), pick);
           return [heading, results];
         }),
       );
+      if (first) markFirst(registerLists.querySelector(".result"));
     } catch (err) {
       setStatus(status, "error", err instanceof Error ? err.message : String(err));
     }
@@ -539,6 +545,39 @@ function referenceEditor(f, ctx) {
       setStatus(status, "error", err instanceof Error ? err.message : String(err));
     }
   }
+  /** The key that takes the first proposal, at that entry. @param {Element | null} result */
+  const markFirst = (result) => {
+    for (const k of box.querySelectorAll(".result kbd")) k.remove();
+    result?.querySelector("strong")?.append(" ", el("kbd", { textContent: keyLabel(PROPOSAL_KEY, isMac()) }));
+  };
+  /**
+   * Shows each entry once where links and registers both name it. Entries
+   * linked before for this spelling stay above the registers. Similar ones are
+   * a second guess, so what the register finds goes before them, the best of
+   * the similar ones first. Says whether the first proposal stands in a register.
+   * @param {{ r: any, hits: any[], above: boolean }[]} sections
+   */
+  function orderByLinks(sections) {
+    if (!links.list.length) return false;
+    const has = (/** @type {any} */ r, /** @type {any} */ h) => links.list.some((p) => p.register === r.key && p.entry.id === h.id && p.entry.kind === h.kind);
+    if (links.kind === "same") {
+      for (const s of sections) {
+        s.above = s.hits.some((h) => has(s.r, h));
+        s.hits = s.hits.filter((h) => !has(s.r, h));
+      }
+      return false;
+    }
+    // What was linked last says nothing about this name, so the hits of the search stand first and in their own order.
+    const best = links.kind === "similar" ? links.list[0] : null;
+    const found = best && sections.find((s) => s.r.key === best.register);
+    const at = found ? found.hits.findIndex((h) => h.id === best.entry.id && h.kind === best.entry.kind) : -1;
+    if (found && at > 0) found.hits.unshift(...found.hits.splice(at, 1));
+    drawLinks(links.list.filter((p) => !sections.some((s) => s.r.key === p.register && s.hits.some((h) => h.id === p.entry.id && h.kind === p.entry.kind))));
+    if (at >= 0 || (!best && sections.some((s) => s.hits.length))) registerLists.after(linkedList);
+    return at >= 0;
+  }
+  /** What earlier links propose for the marked text, and how it matched. @type {{ kind: string, list: import("./linkhistory.js").Proposal[] }} */
+  let links = { kind: "", list: [] };
   /** The marked text as the dialog opens with it. */
   const opening = query.value;
   /** What the status line says about the first proposal, "" without one. */
@@ -547,12 +586,23 @@ function referenceEditor(f, ctx) {
   const itemOf = (r, h, more = []) => ({ id: r.choiceOf?.(h) ?? h.id, title: h.name, meta: [...(r.metaOf?.(h) ?? [r.kinds ? kindLabel(r, h.kind) : "", h.dates, h.id]), ...more].filter(Boolean).join(", "), kind: h.kind, attribute: r.kinds?.attribute });
   /** Shows what earlier links propose for the marked text above the hits of the search. */
   async function propose() {
-    const { links } = ctx.sources;
-    if (!links || !registers.length) return;
+    const history = ctx.sources.links;
+    if (!history || !registers.length) return;
     const of = await Promise.all(registers.map(async (r) => ({ key: r.key, entries: isFileRegister(r) ? await registerEntries(r).catch(() => []) : documentEntries(ctx.sources.docText(), /** @type {any} */ (r)) })));
-    const found = links.proposals(of, ctx.sel);
+    const found = history.proposals(of, ctx.sel);
     const [kind, list] = /** @type {[string, import("./linkhistory.js").Proposal[]]} */ (Object.entries(found).find(([, l]) => l.length) ?? ["", []]);
     if (!list.length) return;
+    links = { kind, list };
+    drawLinks(list);
+    // The entries linked last say nothing about this name, so no key takes the first of them.
+    if (kind === "recent") return;
+    markFirst(linkedList.querySelector(".result"));
+    proposed = t("linked.first", { name: list[0].entry.name, key: keyLabel(PROPOSAL_KEY, isMac()) });
+  }
+  /** Draws the entries of earlier links. @param {import("./linkhistory.js").Proposal[]} list */
+  function drawLinks(list) {
+    const { kind } = links;
+    linkedList.hidden = !list.length;
     const results = el("ul", { className: "results", id: fieldId(f.name, "proposals") });
     const items = list.map((p) =>
       itemOf(registers.find((r) => r.key === p.register), p.entry, [
@@ -560,21 +610,16 @@ function referenceEditor(f, ctx) {
         p.here ? t("linked.here", { count: p.here }) : "",
         p.elsewhere ? t("linked.elsewhere", { count: p.elsewhere, documents: p.documents.length > 1 ? t("linked.moreDocuments", { count: p.documents.length }) : p.documents[0] }) : "",
         // Where one spelling names several, the words beside the nearest link say which is meant.
-        kind === "same" && list.length > 1 && p.nearest >= 0 ? links.place(p.nearest) : "",
+        kind === "same" && list.length > 1 && p.nearest >= 0 ? (ctx.sources.links?.place(p.nearest) ?? "") : "",
       ]),
     );
     renderResults(results, box, items, pick);
     linkedList.replaceChildren(el("div", { className: "linked-head" }, [el("h3", { className: "results-heading", textContent: kind === "same" ? t("linked.same") : kind === "similar" ? t("linked.similar") : t("linked.recent") }), explanation(t("linked.topic"), t("linked.how"))]), results);
-    // The entries linked last say nothing about this name, so no key takes the first of them.
-    if (kind === "recent") return;
-    const key = keyLabel(PROPOSAL_KEY, isMac());
-    results.querySelector(".result strong")?.append(" ", el("kbd", { textContent: key }));
-    proposed = t("linked.first", { name: list[0].entry.name, key });
   }
   box.addEventListener("keydown", (/** @type {KeyboardEvent} */ e) => {
     if (e.key !== "Enter" || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
     e.preventDefault();
-    if (proposed && linkedList.isConnected) /** @type {HTMLElement | null} */ (linkedList.querySelector(".result"))?.click();
+    if (proposed && query.value === opening) /** @type {HTMLElement | null} */ (box.querySelector(".result:has(kbd)"))?.click();
   });
   let timer = 0;
   query.addEventListener("input", () => {

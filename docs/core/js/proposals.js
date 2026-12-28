@@ -304,6 +304,8 @@ export const proposalField = StateField.define({
         const [from0, to0] = [tr.changes.mapPos(p.from, -1), tr.changes.mapPos(p.to, 1)];
         const now = p.part && !decided.includes(p) ? tr.newDoc.sliceString(from0, to0) : "";
         // A decided mark may take a sign of the transcription away with it.
+        // A name that fills its paragraph gets its tags at the very edges of the part, which stand inside it all the same.
+        if (!inside && p.part) inside = decided.some((d) => d !== p && d.from >= p.from && d.to <= p.to);
         if (now && (decided.length ? inside : inside && untagged(now) === untagged(p.text))) {
           const [from, to] = [from0, to0];
           kept.push({ ...p, from, to, text: now });
@@ -414,8 +416,8 @@ function refusal(raw, actions, values) {
 
 /** Text of a proposal file with line breaks as \n, "" for anything but text. @param {unknown} s */
 const lf = (s) => (typeof s === "string" ? s.replace(/\r\n?/g, "\n") : "");
-/** Text beside a passage as it is compared: without tags, also one cut at the edge, each white space as one space. @param {string} s */
-const plain = (s) => s.replace(/^[^<>]*>/, "").replace(/<[^<>]*$/, "").replace(/<[^<>]*>/g, "").replace(/\s+/g, " ");
+/** Text beside a passage as it is compared: without tags, also one cut at the edge, without white space, since a producer cannot know whether a line break ends a word. @param {string} s */
+const plain = (s) => s.replace(/^[^<>]*>/, "").replace(/<[^<>]*$/, "").replace(/<[^<>]*>/g, "").replace(/\s+/g, "");
 
 /** Whether a character of a word stands on both sides of a position. @param {string} text @param {number} pos */
 const cutsWord = (text, pos) => pos > 0 && pos < text.length && WORD.test(characterBefore(text, pos)) && WORD.test(characterAt(text, pos));
@@ -450,8 +452,8 @@ const BESIDE = 600;
 
 /**
  * Where a proposal stands in the text: at its offsets when the text there is
- * still the proposed one, else at the place whose context matches best, else
- * at its numbered occurrence among all places, else at the first place that is
+ * still the proposed one, else at the place whose context matches best, among
+ * several of them at its numbered occurrence, else at the first place that is
  * a whole word. A context that fits none of several places, or that does not
  * fit the only one, where that lies inside a longer word, says that the wanted
  * one is gone, and so does the number of an occurrence the text does not have.
@@ -469,8 +471,8 @@ function anchor(raw, text, place) {
   if (offsets && Number.isInteger(offsets.from) && text.slice(offsets.from, offsets.from + given.length) === given) return { from: offsets.from + lead, to: offsets.from + lead + wanted.length };
   const found = placesOf(text, wanted, place);
   if (!found.length) return null;
-  const before = plain(lf(raw.context?.before)).trimEnd();
-  const after = plain(lf(raw.context?.after)).trimStart();
+  const before = plain(lf(raw.context?.before));
+  const after = plain(lf(raw.context?.after));
   // The text beside a place is read once for all proposals, since a name may stand in every paragraph.
   const beside = (/** @type {number} */ from, /** @type {number} */ to) => {
     const key = `${from} ${to}`;
@@ -482,14 +484,14 @@ function anchor(raw, text, place) {
   };
   const reach = Math.max(BESIDE, 4 * Math.max(before.length, after.length) + 400);
   const whole = (/** @type {{ from: number, to: number }} */ p) => !cutsWord(text, p.from) && !cutsWord(text, p.to);
-  const score = (/** @type {{ from: number, to: number }} */ p) => Number(!!before && beside(p.from - reach, p.from).trimEnd().endsWith(before)) + Number(!!after && beside(p.to, p.to + reach).trimStart().startsWith(after));
+  const score = (/** @type {{ from: number, to: number }} */ p) => Number(!!before && beside(p.from - reach, p.from).endsWith(before)) + Number(!!after && beside(p.to, p.to + reach).startsWith(after));
   const scores = before || after ? found.map(score) : found.map(() => 0);
   const best = scores.reduce((a, b) => Math.max(a, b), 0);
   const candidates = found.filter((_, i) => scores[i] === best);
   const numbered = Number.isInteger(raw.occurrence) ? found[raw.occurrence - 1] : undefined;
+  if (!best && (before || after) && (found.length > 1 || !whole(found[0]))) return null;
   if (numbered && (!best || candidates.includes(numbered))) return numbered;
   if (!best && Number.isInteger(raw.occurrence)) return null;
-  if (!best && (before || after) && (found.length > 1 || !whole(found[0]))) return null;
   return candidates.find(whole) ?? candidates[0];
 }
 

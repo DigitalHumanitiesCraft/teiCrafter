@@ -205,3 +205,23 @@ export function restoreAt(text, from, to, parts, paragraph, review = "") {
   else return { reason: PARTS.middle(open.name, pOpen.name) };
   return { element: open.name, within: pOpen.name, changes };
 }
+
+/**
+ * Whether more of the paragraphs parts replace follow a paragraph than precede it.
+ * @param {{ pair: { open: number, close: number }, tokens: import("./lib/xmlscan.js").Token[] }} at what paragraphAt found
+ */
+export function isInFirstHalf({ pair, tokens }) {
+  const { name } = tokens[pair.open];
+  const starts = tokens.flatMap((token, i) => (token.kind === "start" && token.name === name ? [i] : []));
+  const body = tokens.findIndex((token) => token.kind === "start" && token.name === "body");
+  const before = starts.filter((i) => i > body && i < pair.open).length;
+  return before < starts.filter((i) => i > pair.close).length;
+}
+
+/**
+ * The entries of a part that may stand in more than one parent, the likely
+ * one first: the parent named first in the registry stands at the start of a
+ * text, the last at its end.
+ * @template T @param {T[]} entries @param {Parameters<typeof isInFirstHalf>[0]} at
+ */
+export const likelyFirst = (entries, at) => (isInFirstHalf(at) ? entries : [...entries].reverse());

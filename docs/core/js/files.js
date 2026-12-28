@@ -816,10 +816,9 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
    * unsaved work of the open document is the caller's, before this.
    * @param {string} text with LF line breaks and without byte order mark
    * @param {string} fileName proposed to the save picker and the download
-   * @param {string} notice what making it found, shown until the text changes
    * @returns {boolean} whether the document replaced the open one
    */
-  function create(text, fileName, notice) {
+  function create(text, fileName) {
     if (refuseWhileSaving()) return false;
     generation++;
     loading++;
@@ -844,8 +843,8 @@ export function createFiles({ editor, fallbackName, report, readOnly = false, co
     savedText = "";
     savedBy = "creating";
     updateMark();
-    onOpened(notice, "ok");
-    report("ok", notice);
+    onOpened("");
+    report("", "");
     return true;
   }
 

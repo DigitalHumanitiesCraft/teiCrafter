@@ -198,11 +198,11 @@ for (const language of ["de", "en"]) for (const wide of [false, true]) {
       const { page } = app;
       if (wide) await page.addStyleTag({ content: WIDE });
       await page.waitForFunction((w) => document.getElementById("work-label")?.textContent === w, word(language, "work.count", { count: 7 }), { timeout: 10000 });
-      // Every label the check buttons show (js/checks.js, setCheck). A label's box does not follow its words, so only a
+      // Every label the check button shows beside its icon; before a check the icon stands alone (js/checks.js, setCheck). A label's box does not follow its words, so only a
       // change to words whose first three characters are wider can leave a box too narrow: per button, the
       // narrowest of them is fitted by the window width, then the widest put in while the width stays.
       const words = {
-        "check-button": [["check.button"], ["check.again"], ["check.running"], ["check.notChecked"], ["check.errorLine", { line: 39 }], ["check.notWellFormed"], ["conflict.line", { line: 1 }], ["check.valid"], ["check.schemaErrors", { count: 12 }], ["check.notCheckable"], ["check.checkFailed"]].map(([key, values]) => word(language, /** @type {string} */ (key), /** @type {any} */ (values))),
+        "check-button": [["check.running"], ["check.notChecked"], ["check.errorLine", { line: 39 }], ["check.notWellFormed"], ["conflict.line", { line: 1 }], ["check.valid"], ["check.schemaErrors", { count: 12 }], ["check.notCheckable"], ["check.checkFailed"]].map(([key, values]) => word(language, /** @type {string} */ (key), /** @type {any} */ (values))),
       };
       // The words are written as setCheck writes them, label and tooltip, which is all a change of a check does to the bar.
       const pairs = await page.evaluate((words) => {
@@ -230,6 +230,7 @@ for (const language of ["de", "en"]) for (const wide of [false, true]) {
             const button = /** @type {HTMLElement} */ (document.getElementById(id));
             /** @type {HTMLElement} */ (button.querySelector(".label")).textContent = w;
             button.dataset.tip = w;
+            button.removeAttribute("data-quiet");
           }
         }, which);
       const narrowest = Object.fromEntries(Object.entries(pairs).map(([id, [a]]) => [id, a]));

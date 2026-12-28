@@ -218,10 +218,11 @@ test("TC-REG-04 linking a passage searches every kind, sets the kind of the entr
     await selectText(page, "Musterstadt</rs>", 0, "Musterstadt".length);
     await page.keyboard.press("Control+.");
     await page.click('#actions button[data-action="link"]');
+    // The entry this text was linked to before stands first and only there.
     await page.waitForSelector("#mark-ref-registers .result");
-    const hits = await page.locator("#mark-ref-registers .result").allInnerTexts();
-    assert.deepEqual(hits.map((h) => h.replace(/\s+/g, " ")), ["Musterstadt an der Probe Ort, Musterstadt", "Hans von Musterstadt Person, Musterstadt"]);
-    await page.locator("#mark-ref-registers .result", { hasText: "Ort" }).click();
+    const hits = await page.locator("#mark-ref-linked .result, #mark-ref-registers .result").allInnerTexts();
+    assert.deepEqual(hits.map((h) => h.replace(/\s+/g, " ")), ["Musterstadt an der Probe Alt+Enter Ort, Musterstadt, 1-mal hier", "Hans von Musterstadt Person, Musterstadt"]);
+    await page.locator("#mark-ref-linked .result", { hasText: "Ort" }).click();
     assert.equal(await page.inputValue("#mark-type"), "place");
     await page.keyboard.press("Escape");
 
@@ -701,7 +702,7 @@ test("TC-EDT-02 TC-EDT-07 a link that is removed and set again leaves the bytes 
     await selectText(page, "Hans von Musterstadt</rs>", "Hans von ".length, "Musterstadt".length);
     await page.keyboard.press("Control+.");
     await page.click('#actions button[data-action="link"]');
-    await page.locator("#mark-ref-registers .result", { hasText: "Ort" }).click();
+    await page.locator("#mark-dialog .result", { hasText: "Ort" }).click();
     await page.click("#mark-apply");
     await page.waitForSelector("#mark-dialog", { state: "hidden" });
     assert.equal(await documentText(page), LETTER);

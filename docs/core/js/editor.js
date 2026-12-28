@@ -58,6 +58,16 @@ const highlight = HighlightStyle.define([
 
 // CodeMirror injects its base styles unlayered, so they beat the app's layered
 // CSS; colours inside the editor therefore come through its own theme.
+/** The line under the marks of an element in the text view, which the action menu shows under the label of the action that writes it. @type {Record<string, Record<string, string>>} */
+export const MARK_LINES = {
+  persName: { textDecorationLine: "underline", textDecorationStyle: "solid", textDecorationColor: "var(--blue)", textDecorationThickness: "2px" },
+  placeName: { textDecorationLine: "underline", textDecorationStyle: "double", textDecorationColor: "var(--blue)", textDecorationThickness: "1px" },
+  // Organisations: a broad translucent underline, apart from persons by its shape.
+  orgName: { textDecorationLine: "underline", textDecorationStyle: "solid", textDecorationColor: "color-mix(in oklch, var(--blue) 45%, transparent)", textDecorationThickness: "4px" },
+  date: { textDecorationLine: "underline", textDecorationStyle: "solid", textDecorationColor: "var(--muted)", textDecorationThickness: "1px" },
+  unclear: { textDecorationLine: "underline", textDecorationStyle: "dotted", textDecorationColor: "var(--text)", textDecorationThickness: "2px" },
+};
+
 const chrome = EditorView.theme({
   "&": { color: "var(--text)", backgroundColor: "var(--surface)" },
   ".cm-scroller": { fontFamily: "var(--font-code)", lineHeight: "1.5" },
@@ -160,14 +170,9 @@ const chrome = EditorView.theme({
   // seg: a thin grey dotted underline, quieter than the kinds below and apart
   // from the orange of open work. Each kind below sets every part of its line.
   ".tv-mark": { textUnderlineOffset: "0.22em", textDecorationLine: "underline", textDecorationStyle: "dotted", textDecorationColor: "var(--muted)", textDecorationThickness: "1px" },
-  ".tv-el-persName": { textDecorationLine: "underline", textDecorationStyle: "solid", textDecorationColor: "var(--blue)", textDecorationThickness: "2px" },
-  ".tv-el-placeName": { textDecorationLine: "underline", textDecorationStyle: "double", textDecorationColor: "var(--blue)", textDecorationThickness: "1px" },
-  // Organisations: a broad translucent underline, apart from persons by its shape.
-  ".tv-el-orgName": { textDecorationLine: "underline", textDecorationStyle: "solid", textDecorationColor: "color-mix(in oklch, var(--blue) 45%, transparent)", textDecorationThickness: "4px" },
-  ".tv-el-date": { textDecorationLine: "underline", textDecorationStyle: "solid", textDecorationColor: "var(--muted)", textDecorationThickness: "1px" },
+  ...Object.fromEntries(Object.entries(MARK_LINES).map(([element, line]) => [`.tv-el-${element}`, line])),
   ".tv-el-del": { textDecorationLine: "line-through", textDecorationStyle: "solid", textDecorationColor: "currentColor", textDecorationThickness: "1px" },
   ".tv-el-add": { textDecorationLine: "none", position: "relative", top: "-0.45em", fontSize: "0.85em" },
-  ".tv-el-unclear": { textDecorationLine: "underline", textDecorationStyle: "dotted", textDecorationColor: "var(--text)", textDecorationThickness: "2px" },
   // The second reading of a pair, as an expansion: a note beside the text that the manuscript has, so grey, slanted and between two thin lines.
   ".tv-second": { color: "var(--muted)", fontStyle: "italic", fontSize: "0.9em", borderInline: "1px solid var(--muted)", paddingInline: "2px", marginInline: "1px" },
   // Not yet linked: grey and wavy over the line of its kind, so the difference does not rest on colour alone. It follows the kinds, so that it wins over them.
@@ -526,6 +531,9 @@ export function createEditor(parent, { elements, keys, onChange, onCaret, onZoom
   const sizeTheme = (/** @type {number} */ percent) =>
     EditorView.theme({ "&": { fontSize: `${(0.9 * percent) / 100}rem` } });
 
+  /** The turn of the event loop after which a released pointer opens the menu. */
+  let released = 0;
+
   /**
    * A fresh state per document, so undo history and diagnostics never reach
    * across documents; the view settings carry over.
@@ -580,7 +588,8 @@ export function createEditor(parent, { elements, keys, onChange, onCaret, onZoom
           // The action menu follows a selection made with the pointer, not
           // every selection change (search, undo, keyboard movement).
           mouseup() {
-            setTimeout(onPointerSelect, 0);
+            clearTimeout(released);
+            released = setTimeout(onPointerSelect, 0);
             return false;
           },
           wheel(event) {
@@ -594,6 +603,12 @@ export function createEditor(parent, { elements, keys, onChange, onCaret, onZoom
     });
 
   const view = new EditorView({ parent, state: stateFor("", "\n") });
+
+  // A key pressed at once after the click can be handled before the timer. The selection then
+  // belongs to the key, as when F8 leads to a proposal, and no menu may open on it.
+  window.addEventListener("keydown", (e) => {
+    if (!["Control", "Shift", "Alt", "Meta"].includes(e.key)) clearTimeout(released);
+  }, true);
 
   // Scroll events do not bubble, so they are taken from the scroll container.
   view.scrollDOM.addEventListener("scroll", onScroll, { passive: true });

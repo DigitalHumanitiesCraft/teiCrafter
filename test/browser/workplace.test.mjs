@@ -114,9 +114,9 @@ test("the action menu ends with its selection: a press in the text, a dialog, an
       await doubleClickWord(page, "Herr Reichner", "Reichner");
       await menu.waitFor({ state: "visible" });
     };
-    // After a selection by pointer a letter goes to the text, and the menu says so and how to get into it.
+    // After a selection by pointer a letter goes to the text, as anywhere, so the menu speaks of letters only once it has the focus.
     await select();
-    assert.match(await page.locator("#actions-keys").innerText(), /Tippen ersetzt den markierten Text\. Strg\+\. /);
+    assert.equal(await page.locator("#actions-keys").innerText(), "");
     await page.keyboard.press("Control+.");
     assert.match(await page.locator("#actions-keys").innerText(), /Buchstaben wählen hier eine Aktion/);
     await page.keyboard.press("Escape");

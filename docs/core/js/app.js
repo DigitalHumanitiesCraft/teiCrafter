@@ -61,7 +61,7 @@ import { createWorkerClient } from "./lib/worker-client.js";
 import { createWorkNotes, notesOf } from "./worknotes.js";
 import { openWorkFor } from "./openwork.js";
 import { changePair, idsOutside, pairAt, pairTarget, readingIn, removePair, setPair, suggestSecond } from "./pairs.js";
-import { paragraphAt, PARTS, partChanges, restoreAt } from "./parts.js";
+import { likelyFirst, isInFirstHalf, paragraphAt, PARTS, partChanges, restoreAt } from "./parts.js";
 import { addedLines, createPlacementCheck, openElementsAt, TEXT as PLACEMENT } from "./placement.js";
 import { edition } from "./slots.js";
 import { attachSplit } from "./split.js";
@@ -997,7 +997,7 @@ const parentAt = (pos) => openElementsAt(editor.docText(), pos).at(-1) ?? "";
  * @param {number} [place] where the element is written, by default the first change
  * @returns {Promise<{ state: "ok" | "refused" | "unchecked" | "stale", message: string, moved?: boolean }>} `moved` where the person selected something else meanwhile
  */
-async function placeChecked(element, changes, effects = undefined, force = false, place = Math.min(...changes.map((c) => c.from))) {
+async function placeChecked(element, changes, effects = undefined, force = false, place = Math.min(...changes.map((c) => c.from)), wanted = () => true) {
   const plan = editor.plan(changes, effects);
   const { selection } = editor.state;
   if (!force) {
@@ -1005,7 +1005,8 @@ async function placeChecked(element, changes, effects = undefined, force = false
     report("", t("placement.checking", { element }));
     const asking = status.mark();
     const verdict = await placement.check(editor.text, plan.text, addedLines(editor.docText(), changes));
-    if (verdict.state === "ok" && status.mark() === asking) report("", "");
+    if ((verdict.state === "ok" || !wanted()) && status.mark() === asking) report("", "");
+    if (!wanted()) return { state: "withdrawn", message: "" };
     if (verdict.state === "refused") {
       const parent = parentAt(place);
       // Places the document already uses come first, since they are where a person looks.
@@ -1051,18 +1052,6 @@ const partShapes = () => registry.actions.filter((a) => a.replaces && !a.refused
 /** The @resp of an accepted proposal, "" without the slot review. */
 const reviewedBy = () => (edition.review ? `#${edition.review.producer.id} #${edition.review.reviewer.id}` : "");
 const replaced = () => [...new Set(partActions().flatMap((a) => a.replaces ?? []))];
-
-/**
- * Whether more of the paragraphs parts replace follow a paragraph than precede it.
- * @param {{ pair: { open: number, close: number }, tokens: import("./lib/xmlscan.js").Token[] }} at what paragraphAt found
- */
-function isInFirstHalf({ pair, tokens }) {
-  const { name } = tokens[pair.open];
-  const starts = tokens.flatMap((token, i) => (token.kind === "start" && token.name === name ? [i] : []));
-  const body = tokens.findIndex((token) => token.kind === "start" && token.name === "body");
-  const before = starts.filter((i) => i > body && i < pair.open).length;
-  return before < starts.filter((i) => i > pair.close).length;
-}
 
 /**
  * Why the schema refuses a part, with the order in which the parts of its
@@ -1453,12 +1442,23 @@ const menu = createActionMenu({
   wholeSigns(from, to) {
     // The XML view shows the marks of a sign, so there a person cuts one knowingly.
     if (views.mode !== "text") return { from, to };
-    const keys = registry.openWork.filter((d) => d.action).map((d) => d.key);
-    for (const s of openSpotsIn(editor.state).filter((x) => keys.includes(x.key))) {
-      if (s.from < from && from < s.to && s.to < to) from = s.from;
-      else if (from < s.from && s.from < to && to < s.to) to = s.to;
+    // The view hides the marks of a sign also where its action is switched off.
+    const keys = registry.actions.flatMap((a) => (a.resolves ? [a.resolves.kind] : []));
+    const signs = openSpotsIn(editor.state).filter((s) => keys.includes(s.key));
+    const around = signs.filter((s) => s.from <= from && to <= s.to);
+    const given = { from, to };
+    // Taking one sign whole can cut the next, so the range grows until it cuts none.
+    for (let cut = true; cut; ) {
+      cut = false;
+      for (const s of signs) {
+        if (s.from < from && from < s.to && s.to < to) from = s.from;
+        else if (from < s.from && s.from < to && to < s.to) to = s.to;
+        else continue;
+        cut = true;
+      }
     }
-    return { from, to };
+    // A range inside a sign that would have to leave it stays there, as the words of a deletion whose last one is uncertain.
+    return around.every((s) => s.from <= from && to <= s.to) ? { from, to } : given;
   },
   settle() {
     const { from, to, anchor, head } = editor.state.selection.main;
@@ -1827,7 +1827,7 @@ const review = createReview({
     const title = p.part ? [...new Set(partEntries(registry.actions, p).map((a) => a.label))].join(" / ") : facts.title;
     return { title, detail: lines.join(" | "), unlinked: facts.unlinked };
   },
-  async accept(p) {
+  async accept(p, wanted) {
     // What is known about the text now decides how strictly the edit is checked before it is written.
     const wasWellFormed = checks.guardWellFormed().wellFormed;
     const text = editor.docText();
@@ -1846,7 +1846,7 @@ const review = createReview({
     /** @type {string[]} */
     const reasons = [];
     // A part may stand in more than one parent, as a salutation at the start and at the end; the schema says which one takes it here.
-    for (const action of entries) {
+    for (const action of at ? likelyFirst(entries, at) : entries) {
       // Checked again on acceptance: the registry or a register of the document may have changed since loading.
       const refused = valuesCheck(action, p.attributes) || placeProblemOf(action, p.from, p.to, false);
       if (refused) return answer(t("proposal.notTaken", { reason: refused }));
@@ -1873,13 +1873,15 @@ const review = createReview({
       const effects = [dropProposal.of(p.id)];
       const { problem } = checkedPlan(editor, edits, { wasWellFormed, pointers: [producer.id, reviewer.id] }, effects);
       if (problem) return answer(t("proposal.checkFailed", { problem }));
-      let result = await placeChecked(action.element, edits, effects, false, p.from);
+      let result = await placeChecked(action.element, edits, effects, false, p.from, wanted);
+      if (result.state === "withdrawn") return { why: "", moved: true, withdrawn: true };
       // The positions belong to the text at the click, and the schema may answer seconds later.
       if (result.state !== "ok" && editor.state.doc !== doc) return gone;
       if (result.state === "unchecked") {
         const choice = await ask({
           title: t("proposal.uncheckedTitle"),
-          text: result.message,
+          // Nobody has decided between the parents of a part then, so the question names the one that would be written.
+          text: entries.length > 1 ? `${result.message} ${t("proposal.uncheckedPart", { label: action.label, parent: action.within })}` : result.message,
           choices: [
             { value: "", label: t("common.cancel") },
             { value: "write", label: t("placement.writeUnchecked") },
@@ -1896,8 +1898,7 @@ const review = createReview({
       if (result.state !== "refused") return answer(result.message);
       reasons.push(at ? partRefused(action, text, at) : result.message);
     }
-    // Of several parents the one named first in the registry stands at the start of a text, the last at its end.
-    return answer((at && isInFirstHalf(at) ? reasons[0] : reasons.at(-1)) ?? "");
+    return answer(reasons[0] ?? "");
   },
   change(p) {
     const action = entryWriting(p.element, p.attributes);
@@ -2075,9 +2076,9 @@ const newDocument =
         pageBreak: edition.textView.pageBreak,
         mayDiscard: () => files.mayDiscard(),
         askedAgain: () => files.askedAgain(),
-        create(text, name, notice, caret) {
+        create(text, name, caret) {
           // The caret waits in the empty paragraph, in the XML view and in the text view alike.
-          if (files.create(text, name, notice) && caret !== null) editor.select(caret, caret);
+          if (files.create(text, name) && caret !== null) editor.select(caret, caret);
         },
         openText: (file) => files.openPicked([{ file }]).catch((err) => report("error", t("files.openFailed", { reason: err instanceof Error ? err.message : String(err) }))),
         report,

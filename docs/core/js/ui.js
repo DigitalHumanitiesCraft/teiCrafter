@@ -130,7 +130,8 @@ export function renderResults(list, scope, items, onPick) {
   for (const item of items) {
     const b = Object.assign(document.createElement("button"), { type: "button", className: "result" });
     b.dataset.id = item.id;
-    b.append(Object.assign(document.createElement("strong"), { textContent: item.title }), Object.assign(document.createElement("span"), { textContent: item.meta, title: item.meta }));
+    // The years of a full date tell two entries apart; the whole fact shows on hover.
+    b.append(Object.assign(document.createElement("strong"), { textContent: item.title }), Object.assign(document.createElement("span"), { textContent: item.meta.replace(/\b(\d{4})-\d\d(?:-\d\d)?\b/g, "$1"), title: item.meta }));
     b.addEventListener("click", () => {
       for (const other of scope.querySelectorAll(".result")) other.removeAttribute("aria-pressed");
       b.setAttribute("aria-pressed", "true");

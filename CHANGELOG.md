@@ -50,8 +50,13 @@ Each version has a section with its number, its date and its review state. The r
 
 - Proposals may name parts of a text, such as the date line, salutation, closing and signature of a letter. Accepting one writes the part into its parent after a check against the schema, and the editor leads through adjoining parts in an order in which each is valid. Before, such a proposal wrapped the text inside its paragraph and left an invalid document (TC-PRO-01, TC-EDT-12).
 - Accepting any proposal is checked against the schema. A refusal keeps the proposal and says why, and an edit made during the check takes the acceptance back.
-- F8 passes a proposal left undecided and comes to each one once. Undoing an acceptance leaves the other proposals pending.
-- Another action on a word whose view hides marks of the transcription, such as `H~~amb~~`, takes these marks along instead of cutting the sign.
+- F8 passes a proposal left undecided and comes to each one once. Undoing an acceptance leaves the other proposals pending. Two open places with an end tag between them no longer lead to each other.
+- Escape while the schema is asked takes an acceptance back, and a key pressed before the next card stands decides nothing.
+- F8 pressed at once after a click in the text no longer opens the action menu under the card of the proposal, which ended the walk after the first acceptance.
+- The action menu stands in named columns in which every entry keeps its place. The suggestion is filled and named at the foot instead of moved to the front, the parts come first for a whole paragraph, and the names show the line each mark has in the text.
+- The hits of a register or authority take one line each, and an entry stands once where earlier links and the register both name it (TC-REG-06).
+- The check button shows its icon alone until there is a result, and a new document no longer brings a message.
+- Another action on a word whose view hides marks of the transcription, such as `H~~amb~~`, takes these marks along instead of cutting the sign, also where the action of the sign is switched off or two signs cross (TC-EDT-02).
 - Proposals are sought from the start of the body on, over line ends and never in tags or comments. A name that also stands in the header is found in the text, and a context that fits no place no longer leads to the first one. `occurrence` now counts from the body on.
 - Loading a proposal file names the proposals without a passage, those already marked and those that overlap. Loading another file asks before it replaces pending proposals or an unsaved review log.
 - A proposal for an action with `resolves` takes the sign of the transcription away.

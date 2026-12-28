@@ -421,6 +421,8 @@ export function createChecks({
     // A running validation keeps its button, unless an edit meanwhile left an error to go to.
     holdCheckButton();
     if ($("check-label").textContent !== words) $("check-label").textContent = words;
+    // Before a result the icon says enough, and its tooltip names it; a result stands in words.
+    checkButton.toggleAttribute("data-quiet", wf.state === "busy" || (wf.state === "ok" && valid.state === "stale"));
     checkButton.dataset.tip = tip;
     // Not checked has a mark of its own shape, so an icon alone does not show it as an error.
     const icon = shown.state === "ok" ? "#i-ok" : shown.state === "error" ? "#i-error" : shown.state === "unchecked" ? "#i-unchecked" : "#i-validate";

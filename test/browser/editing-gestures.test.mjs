@@ -26,9 +26,9 @@ after(async () => {
   await server?.close();
 });
 
-/** The letter in one of the two views. @param {"text" | "xml"} [view] @param {string} [text] */
-async function letter(view = "text", text = LETTER) {
-  const app = await openLetter(browser, server.origin, { bytes: Buffer.from(text, "utf8") });
+/** The letter in one of the two views. @param {"text" | "xml"} [view] @param {string} [text] @param {any} [more] */
+async function letter(view = "text", text = LETTER, more = {}) {
+  const app = await openLetter(browser, server.origin, { bytes: Buffer.from(text, "utf8"), ...more });
   await app.page.click(`#view-${view}`);
   await app.page.waitForFunction((v) => document.getElementById("workspace")?.dataset.view === v, view);
   await app.page.waitForFunction(() => /^\d/.test(document.getElementById("work-label")?.textContent ?? ""));
@@ -126,6 +126,68 @@ test("TC-EDT-02 another action on a word with a struck part takes the hidden mar
     await page.locator("#mark-dialog button", { hasText: "Ohne Verknüpfung" }).click();
     assert.match(await changed(page, was), /<orgName>H~~amb~~<\/orgName>\[\?\]/);
     assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("TC-EDT-02 the hidden marks of a sign are taken along also where its action is switched off", async () => {
+  const prepare = (/** @type {import("playwright").BrowserContext} */ c) =>
+    c.route("**/edition/actions.json", async (route) => {
+      const json = await (await route.fetch()).json();
+      for (const a of json.actions) if (["del", "unclear"].includes(a.id)) a.enabled = false;
+      await route.fulfill({ json });
+    });
+  const app = await letter("text", LETTER, { prepare });
+  try {
+    const { page } = app;
+    const was = await editorText(page);
+    await selectText(page, "H~~amb~~[?]", 0, 6);
+    await page.keyboard.press("Control+.");
+    await choose(page, "Organisation");
+    await page.waitForSelector("#mark-dialog[open]");
+    await page.locator("#mark-dialog button", { hasText: "Ohne Verknüpfung" }).click();
+    assert.match(await changed(page, was), /<orgName>H~~amb~~<\/orgName>\[\?\]/);
+  } finally {
+    await app.close();
+  }
+});
+
+test("TC-EDT-02 where two signs cross, none is cut: the words of a deletion whose last one is uncertain stay in it, and a selection reaching out of it takes both", async () => {
+  const text = LETTER.replace("gleichwertig[?]", "am ~~3. Mai~~[?]");
+  const app = await letter("text", text);
+  try {
+    const { page } = app;
+    for (const [offset, length, label, expected] of /** @type {[number, number, string, string][]} */ ([
+      [5, 6, "Streichung", "am <del>3. Mai</del>[?]"],
+      [5, 6, "Ergänzung", "am ~~<add>3. Mai</add>~~[?]"],
+      [0, 7, "Ergänzung", "<add>am ~~3. Mai~~[?]</add>"],
+    ])) {
+      await selectText(page, "am ~~3. Mai~~[?]", offset, length);
+      await page.keyboard.press("Control+.");
+      await choose(page, label);
+      assert.equal(await changed(page, text), text.replace("am ~~3. Mai~~[?]", expected), `${label} ${offset}`);
+      await page.keyboard.press("Control+z");
+      assert.equal(await editorText(page), text);
+    }
+  } finally {
+    await app.close();
+  }
+});
+
+test("TC-VAL-06 F8 passes two spots with an end tag between them and reaches the one behind", async () => {
+  const text = LETTER.replace("gleichwertig[?]", "<hi>gleichwertig[?]</hi>~~und~~ {sonst}");
+  const app = await letter("text", text);
+  try {
+    const { page } = app;
+    await caretAt(page, "gleichwertig[?]");
+    const seen = [];
+    for (let i = 0; i < 3; i++) {
+      await page.keyboard.press("F8");
+      const { from, to } = await selection(page);
+      seen.push(text.slice(from, to));
+    }
+    assert.deepEqual(seen, ["gleichwertig[?]", "~~und~~", "{sonst}"]);
   } finally {
     await app.close();
   }

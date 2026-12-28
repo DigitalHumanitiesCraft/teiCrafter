@@ -26,7 +26,7 @@ const FILE = {
  *   pageBreak: string,
  *   mayDiscard: () => Promise<boolean>,
  *   askedAgain: () => () => Promise<boolean>,
- *   create: (text: string, fileName: string, notice: string, caret: number | null) => void,
+ *   create: (text: string, fileName: string, caret: number | null) => void,
  *   openText: (file: File) => void,
  *   report: (state: "ok" | "error" | "", message: string) => void,
  * }} options `lineBreak` and `pageBreak` are the elements of the text view
@@ -41,7 +41,7 @@ export function createNewDocument({ slot, lineBreak, pageBreak, mayDiscard, aske
   const form = /** @type {HTMLFormElement} */ ($("new-form"));
   /** The template as read, kept for the session once it passed its check. @type {Promise<string> | null} */
   let template = null;
-  /** What the open form makes, for the submit handler. @type {{ body: string[], caret: boolean, notice: (name: string) => string } | null} */
+  /** What the open form makes, for the submit handler. @type {{ body: string[], caret: boolean } | null} */
   let pending = null;
 
   /** Reads the template of the edition and refuses one that its fields do not fit. */
@@ -105,10 +105,6 @@ export function createNewDocument({ slot, lineBreak, pageBreak, mayDiscard, aske
     pending = {
       body: made ? made.body : EMPTY_BODY,
       caret: !made,
-      notice: (name) =>
-        source
-          ? t("newdoc.madeFrom", { name, source: source.name, counted })
-          : t("newdoc.made", { name }),
     };
     const fileName = /** @type {HTMLInputElement} */ (input(FILE, proposedFileName(title)).querySelector("input"));
     const fields = [input(TITLE, title), fileName.parentElement, ...slot.fields.map((f) => input(f, ""))];
@@ -155,13 +151,13 @@ export function createNewDocument({ slot, lineBreak, pageBreak, mayDiscard, aske
       })),
     };
     const name = /** @type {HTMLInputElement} */ ($("new-field-file")).value.trim();
-    const { body, caret, notice } = pending;
+    const { body, caret } = pending;
     pending = null;
     dialog.close();
     // Read before: the form opens only once the template was read.
     readTemplate().then((text) => {
       const filled = fillTemplate(text, values, body);
-      create(filled.text, name, notice(name), caret ? filled.bodyAt + "<p>".length : null);
+      create(filled.text, name, caret ? filled.bodyAt + "<p>".length : null);
     });
   });
   const file = /** @type {HTMLInputElement} */ ($("new-text-file"));

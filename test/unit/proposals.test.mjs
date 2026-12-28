@@ -531,6 +531,28 @@ test("TC-PRO-01 undoing an acceptance leaves the part around it and the name ins
   assert.ok(!there([{ from: at + 3, insert: "<persName>" }, { from: at + 15, insert: "</persName>" }]).after.includes("name"), "a mark written around the passage by hand withdraws it");
 });
 
+test("TC-PRO-01 a line break without white space parts the words of a context, and a context that fits nowhere leaves the proposal out, also with an occurrence", () => {
+  const text = withTitle("<p>Fuchs, sagt sie. Aus Wien<lb/>kam Fuchs, sagt er.</p>");
+  const at = (/** @type {any} */ more) => readIn(text, [{ id: "a", text: "Fuchs", element: "persName", ...more }]).placed.map((p) => text.slice(p.from - 4, p.from));
+  assert.deepEqual(at({ context: { before: "Wien kam ", after: ", sagt" } }), ["kam "]);
+  assert.deepEqual(at({ context: { before: "Wien kam " } }), ["kam "]);
+  assert.deepEqual(at({ context: { before: "Frau " }, occurrence: 2 }), []);
+  assert.deepEqual(at({ context: { after: ", sagt" }, occurrence: 2 }), ["kam "]);
+});
+
+test("TC-PRO-01 a name that fills its paragraph leaves the part around it when it is accepted first, and when that is undone", () => {
+  const text = withTitle("<p>Text</p><p>\n<lb/>Stefan[?]\n</p>");
+  const { placed } = readIn(text, [{ id: "sign", text: "Stefan[?]", element: "signed" }, { id: "name", text: "Stefan[?]", element: "persName" }]);
+  assert.equal(placed.length, 2);
+  const start = EditorState.create({ doc: text, extensions: [proposalField] }).update({ effects: setProposals.of(placed) }).state;
+  const at = text.indexOf("Stefan");
+  const tr = start.update({ changes: [{ from: at, insert: "<persName>" }, { from: at + 9, insert: "</persName>" }], effects: dropProposal.of("name") });
+  const left = tr.state.field(proposalField);
+  assert.deepEqual(left.map((/** @type {any} */ p) => p.id), ["sign"]);
+  assert.match(left[0].text, /<persName>Stefan\[\?\]<\/persName>$/);
+  assert.deepEqual(tr.state.update({ changes: tr.changes.invert(start.doc) }).state.field(proposalField).map((/** @type {any} */ p) => p.id), ["sign"]);
+});
+
 test("TC-PRO-01 many places of one name are read once for all proposals", () => {
   const text = withTitle(Array.from({ length: 4000 }, (_, i) => `<p>Absatz ${i} sagt Fuchs in ${i} Worten, und so geht es eine Weile fort, bis die Zeile voll ist.</p>`).join("\n"));
   const proposals = Array.from({ length: 50 }, (_, i) => ({ id: `n${i}`, text: "Fuchs", element: "persName", context: { before: `Absatz ${i * 50} sagt ` } }));

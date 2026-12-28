@@ -131,7 +131,7 @@
         </form>
         <button id="apparatus-button" class="word-button" type="button" data-tip="{{comments.buttonTip}}" hidden><span id="apparatus-label"></span></button>
         <span class="toolbar-gap"></span>
-        <button id="check-button" class="check" type="button" aria-describedby="check-facts">
+        <button id="check-button" class="check" type="button" data-quiet aria-describedby="check-facts">
           <svg class="icon" aria-hidden="true"><use href="#i-validate"/></svg><span id="check-label" class="label">{{check.button}}</span>
         </button>
         <span id="check-facts" class="visually-hidden"><span id="wf-label">{{check.notChecked}}</span>, <span id="valid-label">{{check.validate}}</span></span>
@@ -299,7 +299,7 @@
   </footer>
 
   <div id="actions" class="actions" role="menu" aria-label="{{menu.label}}" tabindex="-1" hidden>
-    <div id="actions-quote" class="actions-quote" aria-live="polite"></div>
+    <div id="actions-quote" class="visually-hidden" aria-live="polite"></div>
     <p id="actions-note" class="actions-note" aria-live="polite" hidden></p>
     <div id="actions-items" class="actions-items"></div>
     <p id="actions-hint" class="actions-note actions-hint" hidden></p>
@@ -334,9 +334,8 @@
 
   <dialog id="mark-dialog" class="person-dialog mark-dialog" aria-labelledby="mark-title" aria-describedby="mark-text">
     <form id="mark-form" method="dialog">
-      <h2 id="mark-title"></h2>
+      <div class="mark-head"><h2 id="mark-title"></h2><p id="mark-text" class="mark-text"></p></div>
       <div class="dialog-body">
-      <p id="mark-text" class="mark-text"></p>
       <div id="mark-choose" class="mark-choose" hidden>
         <label class="field"><span class="field-label">{{dialog.findElement}}</span><input id="mark-element-query" type="search" autocomplete="off" placeholder="{{dialog.findElementPlaceholder}}"></label>
         <p id="mark-element-status" class="field-hint" role="status"></p>

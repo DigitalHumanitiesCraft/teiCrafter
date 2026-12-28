@@ -279,7 +279,7 @@ Annotation actions come from the edition's action registry ([format](data.md#act
 - `pair` names the element and the label of a second reading. The action writes the selected text and a reading the person types side by side in the element named by `within`. The registry refuses the entry when the schema does not allow both elements there.
 - `holds` names an element of which the passage holds exactly one, with no text beside it. The menu leaves the action out elsewhere, and its letter says why.
 - `open` on an attribute rule makes its `values` suggestions beside which any other text the schema allows may be typed. A list the schema closes stays closed.
-- Where the selection is exactly the content of a marker the chosen action `resolves`, as drawn or as in the source, the action takes the whole marker, as when the marker itself is selected. Every other action, and a selection of only part of the content, stays inside the marker.
+- Where the selection is exactly the content of a marker the chosen action `resolves`, as drawn or as in the source, the action takes the whole marker, as when the marker itself is selected. Every other action, and a selection of only part of the content, stays inside the marker. In the text view, which hides the marks, a selection that would cut a marker takes it whole, also where its action is switched off. Where two markers cross, as in `~~3. Mai~~[?]`, a selection inside one of them stays inside it.
 - A letter pressed while an earlier mark is still being checked waits, which the status area says, and is carried out for its own selection afterwards. Escape takes it back. Where the selection changed or a dialog opened meanwhile, the editor says that it was not carried out.
 - Accepted by `test/browser/word-letters.test.mjs`, `test/browser/pairs.test.mjs`, `test/browser/passages.test.mjs` and `test/browser/editing-gestures.test.mjs`.
 
@@ -693,7 +693,7 @@ Withdrawn as a requirement. The validator interface belongs to [architecture.md]
 
 A mark missing a required attribute, or missing all attributes of a `requireOne` group, counts as open work until populated. Accepted when a mark without its required attribute appears as open work under a test registry without legacy name/date rules, while a date carrying one attribute of its group does not.
 
-F8 goes to the open place that begins at the caret, or else to the next one, and pressed again it goes on. A placeholder of the template in the header is shown in the XML view. The next place in the shown text brings the text view back where F8 had left it, and the note on the placeholder goes. A view the person chooses meanwhile stays. Accepted by `test/browser/editing-gestures.test.mjs`.
+F8 goes to the open place that begins at the caret, or else to the next one, and pressed again it goes on until each one was reached. A placeholder of the template in the header is shown in the XML view. The next place in the shown text brings the text view back where F8 had left it, and the note on the placeholder goes. A view the person chooses meanwhile stays. Accepted by `test/browser/editing-gestures.test.mjs`.
 
 #### TC-VAL-07 Pointers into other documents
 
@@ -864,7 +864,7 @@ Where an attribute points into a register, the dialog proposes entries from the 
 - Entries linked before to the same spelling stand first, each with the number of its links in the open document and in the others. Several entries for one spelling stand together, the one with the nearest link first, each with its kind, its identifier and the words around its nearest link.
 - Spellings are compared by letters and digits alone, without case, marks, spaces and line breaks. Notes do not count, and of a `choice` the expansion, the regularised or the corrected form does.
 - A new spelling gets the entries whose name, a word of it, or a linked spelling is close to it after letters for the same sound are made equal. Where none is close, the entries linked last stand ready.
-- The search of the registers below the proposals answers the query completely, so an entry proposed above stands among its hits as well.
+- Each entry stands once. An entry linked before to the same spelling stands above the hits of the search and not among them. For a close spelling and for the entries linked last, the hits of the search come first and the proposals below name only what is not among them, with the closest one at the top of its register.
 - An identifier without an entry and the link being changed are not proposed.
 - Alt+Enter chooses the first entry for the same or a close spelling and sets its kind, and the focus moves to the button that writes. The entries linked last are chosen by arrow keys or pointer only. Nothing is chosen or written without the person.
 - The search field opens with its content selected, so typing replaces it. The proposals belong to the marked text. With another query in the field they leave the dialog, and the arrow keys start at the hits of that query.
@@ -892,9 +892,11 @@ Once a folder is open (TC-EDT-17), the register panel shows beside each entry ho
 External annotations load as a [proposal file](data.md#proposal-file) bound to a document and are accepted or rejected individually, unless the edition disables the proposal layer.
 
 - A proposal wraps its passage or, where its element is a [part of a text](#tc-edt-12-parts-of-a-text), takes the place of a whole paragraph. Accepting either is one undo step. Each acceptance is checked against the schema, and what it refuses is not written and stays pending with the reason. Where the check gives no answer, the person decides whether to write without it.
-- An edit while the schema is asked takes the acceptance back, and nothing is written at the old place.
+- An edit or Escape while the schema is asked takes the acceptance back, and nothing is written. A proposal the edit withdrew stands in the review log as edited.
+- Until the next card stands, a key pressed on the card before it decides nothing and never reaches the text. Who goes on with F8 while the schema is asked keeps the card gone to.
+- A part that names no parent takes the first one the schema allows, beginning with the likely one for its place. Where the schema gives no answer, the question names the parent.
 - After a decision the next proposal follows, and F8 keeps the same order also past proposals left undecided. It is that of the text, except that adjoining parts at the end of a text come from the back, also in front of a postscript, so that each one is valid when it is written.
-- A part and the names inside it are decided independently of each other, and undoing one of these decisions leaves the others pending.
+- A part and the names inside it are decided independently of each other, and undoing one of these decisions leaves the others pending. This also holds for a name that fills its paragraph, as a signature does.
 - Loading says which proposals were left out and why. Another file replaces pending proposals or an unsaved review log only after a question.
 - Undecided proposals never reach the saved file. Accepted proposals record both the producing and reviewing roles and name the decided proposal.
 - An edit inside a proposal's passage withdraws it. An edit touching its edge withdraws it when the passage merges into a word or another element.
@@ -1017,7 +1019,7 @@ Every function is keyboard-reachable, and automated accessibility checks on the 
 
 - Interactive line numbers, page dividers and column dividers in the text view keep at least 24 by 24 CSS pixel pointer targets, and muted labels keep at least 4.5:1 contrast in both colour schemes.
 - The header and each pane have one row of controls on a laptop screen, and the page scrolls to no side at 1024 pixels and at 200 percent zoom.
-- At half desktop window width under any system font, the text-pane toolbar stays on one row with check-button labels truncating first via ellipsis while remaining in tooltips and accessible names. In narrower panes the row wraps without overlap, overflow or controls shrinking below icon and target size.
+- At half desktop window width under any system font, the text-pane toolbar stays on one row with check-button labels truncating first via ellipsis while remaining in tooltips and accessible names. Before a result the check button shows its icon alone. In narrower panes the row wraps without overlap, overflow or controls shrinking below icon and target size.
 - Every function in a menu is reached by keyboard, and a menu closes on Escape with the focus back on its button.
 - In a low window the fields of the annotation dialog and of the form of a new document scroll, while title, messages and buttons stay in view.
 - Findings present at opening take one line until they are asked for, and a message below the text does not move the line of the caret out of view.

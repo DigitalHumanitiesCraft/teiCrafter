@@ -8,6 +8,7 @@ import { asks, tags, wrapChanges } from "./actions.js";
 import { passageRange, scan } from "./lib/xmlscan.js";
 import { unreadable } from "./state.js";
 import { drawnQuote } from "./textview.js";
+import { MARK_LINES } from "./editor.js";
 import { explanation, WORDS } from "./explain.js";
 import { PARTS } from "./parts.js";
 import { isMac, keyLabel } from "./shortcuts.js";
@@ -188,26 +189,57 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
   restore.setAttribute("role", "menuitem");
   restore.dataset.restore = "";
   restore.dataset.tip = PARTS.restoreTip;
-  const partGroup = Object.assign(document.createElement("span"), { className: "actions-group", hidden: true });
-  partGroup.setAttribute("role", "group");
-  partGroup.setAttribute("aria-label", PARTS.group);
+  /** A row of the menu: its name, which the screen reader hears as the name of the group, and its entries. @param {string} label */
+  const group = (label) => {
+    const row = Object.assign(document.createElement("div"), { className: "actions-group", hidden: true });
+    row.setAttribute("role", "group");
+    row.setAttribute("aria-label", label);
+    const name = Object.assign(document.createElement("span"), { className: "actions-group-name", textContent: label });
+    name.setAttribute("aria-hidden", "true");
+    const entries = Object.assign(document.createElement("div"), { className: "actions-group-entries" });
+    row.append(name, entries);
+    return { row, entries };
+  };
+  // An entry keeps its place whatever is marked, so a person finds it again without reading;
+  // what the selection calls for is filled in its place.
+  const passageGroup = group(t("menu.passages"));
+  const signGroup = group(t("menu.signs"));
+  const partGroup = group(PARTS.group);
   /** The elements around the selection, built anew whenever the menu opens. @type {HTMLButtonElement[]} */
   let aroundItems = [];
-  const aroundGroup = Object.assign(document.createElement("span"), { className: "actions-group", hidden: true });
-  aroundGroup.setAttribute("role", "group");
-  aroundGroup.setAttribute("aria-label", t("around.group"));
-  /** Every entry in the order of the arrow keys. */
-  const entries = () => [...items, ...partItems, restore, ...aroundItems, ...(other ? [other] : [])].filter((b) => !b.hidden);
+  const aroundGroup = group(t("around.group"));
+  /** Whether the selection is a whole paragraph, which more often asks for a part of the text than for a mark inside it. */
+  let partsFirst = false;
+  /** Every entry in the order of the arrow keys, which is the order drawn. */
+  const entries = () => {
+    const parts = [...partItems, restore];
+    return [...(partsFirst ? parts : []), ...items, ...(partsFirst ? [] : parts), ...aroundItems, ...(other ? [other] : [])].filter((b) => !b.hidden);
+  };
   /** The entry the keyboard starts on, or the menu itself where every entry is disabled. */
-  const firstEnabled = () => entries().find((b) => !b.disabled) ?? menu;
+  const firstEnabled = () => items.find((b) => !b.hidden && !b.disabled) ?? entries().find((b) => !b.disabled) ?? menu;
   /** How the suggestion comes about, shown while an entry is suggested; Tab reaches it, the arrow keys pass it. */
   const why = explanation(WORDS.suggestion.topic, WORDS.suggestion.text);
+  // Says in a word what the highlighted entry is, since colour alone would not.
+  const suggestion = Object.assign(document.createElement("span"), { className: "actions-suggestion", textContent: t("menu.suggested") });
+  why.prepend(suggestion);
   const draw = () => {
-    partGroup.replaceChildren(...partItems, restore);
-    aroundGroup.replaceChildren(...aroundItems);
-    aroundGroup.hidden = !aroundItems.length;
-    box.replaceChildren(...items, partGroup, aroundGroup, ...(other ? [other] : []), why);
+    // The registry says what an action is: one that resolves a sign of the transcription stands apart from the others.
+    const signs = items.filter((b) => actions.find((a) => a.id === b.dataset.action)?.resolves);
+    signGroup.entries.replaceChildren(...signs);
+    passageGroup.entries.replaceChildren(...items.filter((b) => !signs.includes(b)));
+    partGroup.entries.replaceChildren(...partItems, restore);
+    aroundGroup.entries.replaceChildren(...aroundItems);
+    aroundGroup.row.hidden = !aroundItems.length;
+    const rows = [passageGroup.row, signGroup.row];
+    const foot = Object.assign(document.createElement("div"), { className: "actions-foot" });
+    foot.append(...(other ? [other] : []), why);
+    box.replaceChildren(...(partsFirst ? [partGroup.row, ...rows] : [...rows, partGroup.row]), aroundGroup.row, foot);
+    trim();
     marked();
+  };
+  /** Takes the rows without an entry out. */
+  const trim = () => {
+    for (const { row, entries } of [passageGroup, signGroup]) row.hidden = ![...entries.children].some((b) => !(/** @type {HTMLElement} */ (b).hidden));
   };
   const marked = () => {
     why.hidden = !items.some((b) => b.hasAttribute("data-suggested"));
@@ -218,14 +250,14 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
    * while the menu has the focus, as after Ctrl+. or F8. After a pointer
    * selection the focus stays in the editor, where a letter types as anywhere
    * else. This is the one place that decides it. The menu shows no letters
-   * (decided 2026-10-30) but says where typing goes; the key of an action stands in its tooltip and is
+   * (decided 2026-10-30); the key of an action stands in its tooltip and is
    * announced as a shortcut only while it works.
    */
   const lettersWork = () => !menu.hidden && menu.contains(document.activeElement);
   const showLetters = () => {
     const on = lettersWork();
-    // A letter goes to the text or to the menu, so the menu says to which.
-    $("actions-keys").textContent = on ? t("menu.typesHere") : t("menu.typesInText", { key: keyLabel("Mod-.", isMac()) });
+    // A letter usually goes to the text; where it chooses an action instead, the menu says so.
+    $("actions-keys").textContent = on ? t("menu.typesHere") : "";
     for (const b of items) {
       if (on) b.setAttribute("aria-keyshortcuts", /** @type {string} */ (b.dataset.key));
       else b.removeAttribute("aria-keyshortcuts");
@@ -234,6 +266,15 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
   menu.addEventListener("focusin", showLetters);
   // The focus may move from one item to the next, so the check waits for where it lands.
   menu.addEventListener("focusout", () => setTimeout(showLetters));
+
+  /** The entry in the next column on one side, the one nearest in height, or null at the edge. @param {HTMLElement[]} list @param {HTMLElement} from @param {1 | -1} side */
+  function beside(list, from, side) {
+    const at = from.getBoundingClientRect();
+    const away = (/** @type {DOMRect} */ r) => (side > 0 ? r.left - at.right : at.left - r.right);
+    const near = list.map((b) => ({ b, r: b.getBoundingClientRect() })).filter(({ r }) => away(r) >= 0);
+    near.sort((x, y) => away(x.r) - away(y.r) || Math.abs(x.r.top - at.top) - Math.abs(y.r.top - at.top));
+    return near[0]?.b ?? null;
+  }
 
   /**
    * Shows the given actions as menu items, each with its letter.
@@ -248,7 +289,9 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
       b.dataset.action = a.id;
       b.dataset.key = a.key;
       if (a.icon) b.append(icon(a.icon));
-      b.append(a.label);
+      // The label carries the line its mark has in the text, so the menu is also the key to the marks.
+      b.append(Object.assign(document.createElement("span"), { className: "actions-label", textContent: a.label }));
+      Object.assign(/** @type {HTMLElement} */ (b.lastChild).style, a.views.includes("text") && !a.replaces ? (MARK_LINES[a.element] ?? {}) : {});
       b.dataset.tip = `${a.label}\n${t("menu.keyTip", { key: a.key.toUpperCase() })}`;
       return b;
     };
@@ -274,6 +317,7 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
       const action = actions.find((a) => a.id === b.dataset.action);
       b.hidden = !refused && !!action && !!placeProblem(action, from, to);
     }
+    trim();
   }
   /** The item of an action the menu shows now. @param {string | null} id */
   const shownItem = (id) => items.find((b) => b.dataset.action === id && !b.hidden);
@@ -296,19 +340,12 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
   }
 
   /**
-   * Puts the suggested action first and marks it, the others in the order of
-   * the registry after it, so the order in the document is the order shown and
-   * the arrow keys follow it. Without a suggestion the registry order returns.
+   * Marks the suggested action in its place.
    * @param {string | null} id
    */
   function suggest(id) {
-    const first = shownItem(id);
-    const order = first ? [first, ...items.filter((b) => b !== first)] : [...items].sort((a, b) => actions.findIndex((x) => x.id === a.dataset.action) - actions.findIndex((x) => x.id === b.dataset.action));
-    for (const b of items) b.toggleAttribute("data-suggested", b === first);
-    if (order.some((b, i) => b !== items[i])) {
-      items = order;
-      draw();
-    }
+    const suggested = shownItem(id);
+    for (const b of items) b.toggleAttribute("data-suggested", b === suggested);
     marked();
   }
 
@@ -430,7 +467,8 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
     const place = parts && requested ? parts.at(selFrom, selTo) : { fits: false, restore: false };
     for (const b of partItems) b.hidden = !place.fits;
     restore.hidden = !place.restore;
-    partGroup.hidden = !place.fits && !place.restore;
+    partGroup.row.hidden = !place.fits && !place.restore;
+    partsFirst = place.fits && !!text.trim();
     if (requested) findAround(selFrom, selTo);
     else {
       aroundItems = [];
@@ -467,13 +505,11 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
     // replacing the selected text.
     if (problem) note = problem;
     allow(passages);
-    // The marked text is quoted in the menu, so the judgement is made on what is
-    // actually selected even where the menu covers part of the line.
     const { from, to, text: wrapped } = chosen();
     const matched = note || passages ? null : ask(wrapped);
     const mine = ++opening;
     enterWaits = false;
-    // The text view quotes what it draws, without markers; the XML view the source.
+    // The marked text shows what is chosen; a screen reader hears it, in the text view as drawn, in the XML view as the source.
     const quoted = drawnQuote(editor.state, from, to) ?? wrapped;
     $("actions-quote").textContent = t("common.quoted", { text: quoted.length > 90 ? `${quoted.slice(0, 87)}…` : quoted });
     $("actions-quote").hidden = !quoted.trim();
@@ -492,7 +528,7 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
     // moves it; a note keeps it there; else the keyboard starts on the first
     // entry it can use.
     const focus = () => {
-      if (withFocus) /** @type {HTMLElement} */ ((known && items[0]) || (matched || note ? menu : firstEnabled())).focus();
+      if (withFocus) /** @type {HTMLElement} */ ((known && shownItem(known)) || (matched || note ? menu : firstEnabled())).focus();
       showLetters();
     };
     if (position()) focus();
@@ -526,14 +562,10 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
       }
       // What the open spot named stays; a late answer moves nothing under the pointer or the focus.
       if (known) return;
-      const settled = !menu.matches(":hover") && !items.includes(/** @type {any} */ (document.activeElement));
-      if (settled) {
-        suggest(answer.suggested);
-        // The suggestion and its (i) can add a row, and a menu above the selection would then cover it.
+      suggest(answer.suggested);
+      if (!menu.matches(":hover") && !items.includes(/** @type {any} */ (document.activeElement))) {
+        // The (i) of the suggestion can add a row, and a menu above the selection would then cover it.
         position();
-      } else {
-        for (const b of items) b.toggleAttribute("data-suggested", b === shownItem(answer.suggested));
-        marked();
       }
       if (!withFocus || document.activeElement !== menu) return;
       // Without a suggestion the focus stays on the menu, so an Enter pressed before the answer applies nothing.
@@ -733,12 +765,15 @@ export function createActionMenu({ editor, onDialog, onNext, report, markupNote,
     } else if (byKey) {
       e.preventDefault();
       run(byKey.id);
-    } else if (["ArrowRight", "ArrowDown"].includes(e.key) && list.length) {
+    } else if (e.key === "ArrowDown" && list.length) {
       e.preventDefault();
       list[(i + 1) % list.length].focus();
-    } else if (["ArrowLeft", "ArrowUp"].includes(e.key) && list.length) {
+    } else if (e.key === "ArrowUp" && list.length) {
       e.preventDefault();
       list[(i - 1 + list.length) % list.length].focus();
+    } else if (["ArrowRight", "ArrowLeft"].includes(e.key) && list.length) {
+      e.preventDefault();
+      (i < 0 ? list[0] : beside(list, list[i], e.key === "ArrowRight" ? 1 : -1))?.focus();
     } else if (e.key === "F8") {
       e.preventDefault();
       e.stopPropagation();

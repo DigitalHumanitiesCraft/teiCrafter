@@ -350,3 +350,154 @@ test("TC-FAC-02 a facsimile added to the open document shows without opening it 
     await app.close();
   }
 });
+
+/** Opens the letter with open signs, loads proposals and goes to the first. @param {any[]} proposals @param {string} first @param {any} [more] */
+async function walkFrom(proposals, first, more = {}) {
+  const app = await openLetter(browser, szd.origin, { expected: [LETTER_MANIFEST], ...more });
+  const { page } = app;
+  await page.waitForFunction(() => /^\d/.test(document.getElementById("work-label")?.textContent ?? ""));
+  await load(page, proposals);
+  await says(page, /geladen/);
+  await selectText(page, first, 0, 0);
+  await page.keyboard.press("F8");
+  await page.waitForSelector("#proposal-card:not([hidden])");
+  return app;
+}
+// The first check of a session takes seconds, which is the time the next tests act in.
+const REICHNER = { id: "r", text: "Reichner", element: "persName", attributes: { ref: "#SZDPER.2188" } };
+const focused = (/** @type {import("playwright").Page} */ page) => page.evaluate(() => document.activeElement?.id || (document.activeElement?.closest(".cm-editor") ? "editor" : document.activeElement?.tagName));
+/** @param {import("playwright").Page} page */
+async function logged(page) {
+  const [file] = await Promise.all([page.waitForEvent("download"), page.evaluate(() => document.getElementById("proposals-log")?.click())]);
+  return JSON.parse(await readFile(await file.path(), "utf8")).decisions.map((/** @type {any} */ d) => `${d.id} ${d.decision}`);
+}
+
+test("TC-PRO-01 a key pressed before the next card stands reaches neither the text nor a proposal", { timeout: 60000 }, async () => {
+  let free = () => {};
+  const held = new Promise((resolve) => (free = () => resolve(undefined)));
+  const prepare = (/** @type {import("playwright").BrowserContext} */ c) => c.route("**/register/szd-persons.json", async (route) => { await held; await route.continue().catch(() => {}); });
+  const app = await walkFrom([{ id: "u", text: "Stefan[?]", element: "unclear" }, { id: "n", text: "Meingast", element: "persName", attributes: { ref: "#SZDPER.1575" } }], "Stefan[?]", { prepare });
+  try {
+    const { page } = app;
+    const before = await editorText(page);
+    for (let i = 0; i < 3; i++) await page.keyboard.press("Delete");
+    await page.waitForTimeout(300);
+    assert.equal(await editorText(page), before);
+    assert.doesNotMatch(await label(page, "#xml-status"), /entfallen/);
+    free();
+    await card(page, "Person");
+    assert.equal(await editorText(page), before);
+    assert.deepEqual(await logged(page), ["u rejected"]);
+  } finally {
+    await app.close();
+  }
+});
+
+test("TC-PRO-01 Escape while the schema is asked takes the acceptance back, and the proposal stays open", { timeout: 60000 }, async () => {
+  const app = await walkFrom([REICHNER, { id: "z", text: "Nizza", element: "placeName" }], "Reichner");
+  try {
+    const { page } = app;
+    const before = await editorText(page);
+    await page.keyboard.press("Enter");
+    await says(page, /^Prüfe/);
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => !/^Prüfe/.test(document.getElementById("xml-status")?.textContent ?? ""), null, { timeout: 30000 });
+    await page.waitForTimeout(300);
+    assert.equal(await editorText(page), before);
+    assert.equal(await page.isVisible("#proposal-card"), false);
+    assert.equal(await focused(page), "editor");
+    assert.equal(await page.locator('[data-proposal="r"]').count() > 0, true, "the proposal is gone");
+  } finally {
+    await app.close();
+  }
+});
+
+test("TC-PRO-01 going on with F8 while the schema is asked keeps the card gone to", { timeout: 60000 }, async () => {
+  const app = await walkFrom([REICHNER, { id: "h", text: "hat", context: { before: "Reichner " }, element: "orgName" }], "Reichner");
+  try {
+    const { page } = app;
+    await page.keyboard.press("Enter");
+    await says(page, /^Prüfe/);
+    await page.keyboard.press("F8");
+    await card(page, "Organisation");
+    for (let i = 0; i < 200 && !(await editorText(page)).includes(">Reichner</persName>"); i++) await page.waitForTimeout(100);
+    assert.match(await editorText(page), />Reichner<\/persName>/);
+    await page.waitForTimeout(200);
+    assert.equal(await label(page, "#proposal-card-title"), "Organisation");
+    assert.equal(await page.isVisible("#proposal-card"), true);
+    assert.equal(await focused(page), "proposal-accept");
+  } finally {
+    await app.close();
+  }
+});
+
+test("TC-PRO-01 a proposal an edit withdraws while the schema is asked stands in the log, and the caret goes back to the text", { timeout: 60000 }, async () => {
+  const app = await walkFrom([REICHNER], "Reichner");
+  try {
+    const { page } = app;
+    await page.keyboard.press("Enter");
+    await says(page, /^Prüfe/);
+    await page.evaluate(async () => {
+      const { EditorView } = await import("./core/vendor/codemirror/codemirror.js");
+      const view = /** @type {any} */ (EditorView.findFromDOM(/** @type {HTMLElement} */ (document.querySelector(".cm-editor"))));
+      const at = view.state.sliceDoc().indexOf("Reichner");
+      view.dispatch({ changes: { from: at, to: at + 8, insert: "Reichmer" } });
+    });
+    await says(page, /passt nicht mehr/);
+    assert.deepEqual(await logged(page), ["r edited"]);
+    assert.equal(await focused(page), "editor");
+  } finally {
+    await app.close();
+  }
+});
+
+test("TC-PRO-01 F8 from a proposal to a sign closes its card", { timeout: 60000 }, async () => {
+  const app = await walkFrom([REICHNER], "Reichner");
+  try {
+    await app.page.keyboard.press("F8");
+    await app.page.waitForSelector("#actions:not([hidden])");
+    assert.equal(await app.page.isVisible("#proposal-card"), false);
+  } finally {
+    await app.close();
+  }
+});
+
+test("TC-PRO-01 a part without a named parent takes the likely one where the schema gives no answer, and the question names it", { timeout: 60000 }, async () => {
+  const app = await walkFrom([{ id: "g", text: "Mit besten Grüssen Ihr", element: "salute" }], "Mit besten", { limits: { validation: 1 } });
+  try {
+    const { page } = app;
+    await page.keyboard.press("Enter");
+    await page.waitForSelector("#ask-dialog[open]");
+    assert.match(await label(page, "#ask-dialog"), /„Gruß“ stünde dann in <closer>/);
+    await page.locator("#ask-actions button[value=write]").click();
+    for (let i = 0; i < 50 && !(await editorText(page)).includes("<closer>"); i++) await page.waitForTimeout(50);
+    assert.match(await editorText(page), /<closer><salute [^>]*>\s*<lb\/>Mit besten Grüssen Ihr/);
+  } finally {
+    await app.close();
+  }
+});
+
+test("TC-PRO-01 F8 pressed at once after a click in the text opens the card alone, and the walk goes on after the acceptance", { timeout: 90000 }, async () => {
+  const app = await walkFrom([REICHNER, { id: "z", text: "Nizza", element: "placeName" }], "Nizza");
+  try {
+    const { page } = app;
+    await page.keyboard.press("Escape");
+    await selectText(page, "Reichner", 0, 0);
+    // The key arrives before the timer that follows the released pointer, as it does on a busy machine; here that timer is slowed.
+    await page.evaluate(() => {
+      const text = /** @type {HTMLElement} */ (document.querySelector("#editor .cm-content"));
+      const timer = window.setTimeout;
+      window.setTimeout = /** @type {any} */ ((/** @type {() => void} */ run) => timer(run, 600));
+      text.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+      window.setTimeout = timer;
+      text.dispatchEvent(new KeyboardEvent("keydown", { key: "F8", bubbles: true, cancelable: true }));
+    });
+    await card(page, "Person");
+    await page.waitForTimeout(900);
+    assert.equal(await page.isVisible("#actions"), false, "the menu stands under the card");
+    await page.keyboard.press("Enter");
+    await card(page, "Ort");
+  } finally {
+    await app.close();
+  }
+});

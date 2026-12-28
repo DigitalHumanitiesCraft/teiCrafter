@@ -112,7 +112,7 @@ test("TC-NFR-03 a new document from the template of the core: escaped title, pro
     assert.equal(made.text, EMPTY);
     assert.equal(made.caret, EMPTY.indexOf("<p></p>") + 3, "the caret is not in the empty paragraph");
     assert.equal(await saveState(app.page), "Neu, noch nicht gespeichert");
-    assert.match(await status(app.page), /^Neues Dokument brief\.tei\.xml angelegt\./);
+    assert.equal(await status(app.page), "", "a new document needs no message, its state stands in the bar");
     // The placeholders of the header are open work, so the document is not ready for acceptance.
     await app.page.waitForFunction(() => /2 offene Stellen/.test(document.getElementById("work-button")?.textContent ?? ""), null, { timeout: 10000 });
     // F8 goes to the first placeholder, in the header, and comes back to the paragraph with a click.
@@ -273,7 +273,6 @@ test("TC-NFR-03 a dropped text file becomes a new document by fixed rules, with 
     assert.equal(await app.text(), coreDocument("brief", TEXT_BODY));
     // The checks of the new text answer after the message and keep it.
     await app.page.waitForFunction(() => document.getElementById("wf-label")?.textContent === "Wohlgeformt", null, { timeout: 10000 });
-    assert.match(await status(app.page), /^Neues Dokument brief\.tei\.xml aus brief\.txt: 3 Seiten, 3 Absätze, 5 Zeilen\./);
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();

@@ -66,7 +66,8 @@ test("proposals: F8 walks to them, Delete rejects, Enter accepts with producer a
       await label(page, "#proposal-card-detail"),
     );
     await page.keyboard.press("Enter");
-    await page.waitForTimeout(400);
+    // The first acceptance waits for the schema, which takes seconds to load.
+    await page.waitForFunction(() => !document.querySelector(".cm-proposal"), null, { timeout: 20000 }).catch(() => {});
     const expected = before
       .replace("Liebe Frau Meingast!", `Liebe Frau <persName ref="#SZDPER.1575" resp="#${producer.id} #${reviewer.id}">Meingast</persName>!`)
       .replace("      </titleStmt>", `        ${producer.xml}\n        ${reviewer.xml}\n      </titleStmt>`);
@@ -190,7 +191,7 @@ test("TC-FID-04 accepting a proposal withdraws exactly that one, and „Alle ers
     }
     assert.equal(await page.textContent("#proposal-card-title"), "Person");
     await page.keyboard.press("Enter");
-    await page.waitForFunction(() => document.getElementById("work-label")?.textContent === "9 offene Stellen", null, { timeout: 5000 }).catch(() => {});
+    await page.waitForFunction(() => document.getElementById("work-label")?.textContent === "9 offene Stellen", null, { timeout: 20000 }).catch(() => {});
     assert.match(await app.text(), /Liebe Frau\u00a0<persName ref="#SZDPER\.1575" resp="[^"]+">Meingast<\/persName>!/);
     assert.equal(await page.textContent("#work-label"), "9 offene Stellen", "another proposal was withdrawn with the accepted one");
     const [download] = await Promise.all([page.waitForEvent("download"), press(page, "#proposals-log")]);
@@ -256,7 +257,7 @@ test("TC-PRO-01 accepting a proposal, or deciding it through „Ändern“, leav
     await page.locator('[data-proposal="A"]').first().click();
     await page.waitForSelector("#proposal-card:not([hidden])");
     await page.click("#proposal-accept");
-    await page.waitForFunction(() => !document.querySelector('[data-proposal="A"]'), null, { timeout: 5000 }).catch(() => {});
+    await page.waitForFunction(() => !document.querySelector('[data-proposal="A"]'), null, { timeout: 20000 }).catch(() => {});
     assert.match(await app.text(), /Hotel <placeName resp="[^"]+">Westminster<\/placeName>/);
     assert.deepEqual(await pendingIds(page), ["B"], "accepting A withdrew the adjacent B");
     // B, decided through the place dialog, writes its end tag right before the start tag of A.
@@ -287,7 +288,7 @@ test("TC-PRO-01 undoing an acceptance leaves the adjacent proposal pending, sinc
     await page.locator('[data-proposal="A"]').first().click();
     await page.waitForSelector("#proposal-card:not([hidden])");
     await page.click("#proposal-accept");
-    await page.waitForFunction(() => !document.querySelector('[data-proposal="A"]'), null, { timeout: 5000 });
+    await page.waitForFunction(() => !document.querySelector('[data-proposal="A"]'), null, { timeout: 20000 });
     assert.deepEqual(await pendingIds(page), ["B"]);
     await page.focus(".cm-content");
     // The acceptance writes the markup and the declarations in one transaction, so one undo takes it back.
@@ -324,6 +325,7 @@ test("TC-FID-04 accepting, and „Ändern“ through the person, place and date 
     await page.locator('[data-proposal="f1"]').first().click();
     await page.waitForSelector("#proposal-card:not([hidden])");
     await page.click("#proposal-accept");
+    for (let i = 0; i < 400 && (await pendingIds(page)).includes("f1"); i++) await page.waitForTimeout(50);
     assert.match(await app.text(), /Herrn <persName resp="[^"]+">Fuchs<\/persName>/);
     assert.deepEqual(await page.evaluate(() => /** @type {any} */ (window).__named.at(-1)), ["f1"], "the acceptance was written without naming its proposal");
     const steps = [

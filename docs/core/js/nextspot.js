@@ -95,12 +95,15 @@ export function createNextSpot({ editor, checks, registry, views, menu, around, 
     // action of the uncertain reading wrapped it, and comes next; else the
     // caret behind the end tag would pass it.
     const text = editor.docText();
-    const inner = spots.filter((s) => s.key !== "apparatus" && s.to < from && /^(?:<\/[^<>]+>)+$/.test(text.slice(s.to, from))).at(-1);
+    // Coming from a spot, the walk goes on behind it, since otherwise two spots with an end tag between them would lead to each other.
+    const innermost = () => spots.filter((s) => s.key !== "apparatus" && s.to < from && /^(?:<\/[^<>]+>)+$/.test(text.slice(s.to, from))).at(-1);
     const pending = review().pending();
     // Parts at the end of a text are taken from the back, so the order of the walk differs from that of the text there.
     const order = walkOrder(spots, pending);
     const came = last ? order.findIndex((s) => s.key === last?.key && s.id === last.id && s.from === last.from && s.to === last.to) : -1;
-    const next = inner ?? (came >= 0 ? order[came + 1] : order.find((s) => s.from > from || beginsAt(s, from))) ?? order[0];
+    const next = (came >= 0 ? order[came + 1] : (innermost() ?? order.find((s) => s.from > from || beginsAt(s, from)))) ?? order[0];
+    // The card of a proposal belongs to its passage and does not stay beside the menu of another spot.
+    if (next.key !== "proposal") review().close();
     if (next.key !== "placeholder") backToText(next);
     editor.select(next.from, next.to);
     last = next;
