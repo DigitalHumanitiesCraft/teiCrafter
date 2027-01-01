@@ -12,7 +12,7 @@ template:
   url: https://dhcraft.org/Promptotyping/promptotyping-document/testing
 status: active
 created: 2026-12-16
-updated: 2026-12-28
+updated: 2027-01-01
 language: en
 topics: ["[[Software Testing]]", "[[TEI XML]]"]
 related: [specification, architecture, plan, journal]
@@ -79,6 +79,8 @@ Every test edition except `docs/`, `test/editions/apparatus/` and `test/editions
 
 The browser suites require no network. Image and authority services of the SZD and codex editions are stubbed inside the test context, and any other external request is aborted and recorded, failing the suite. Saving writes to an in-page file-handle stand-in whose disk is a byte array so suites compare the exact bytes written. A check fails when the SZD document index is stale against its files.
 
+For TC-FAC-01, [the browser test](../test/browser/limits.test.mjs) holds back the red page image of a letter until a second letter shows its blue page. It samples the centre of the viewer in screenshots before and after the red image arrives. The centre must stay blue. Opening the first letter again must turn it red. The IIIF manifests name whole images, so the case leaves individual tiles of a zoomed page untested.
+
 `npm run size` measures the editor at growing document sizes with the SZD edition served and is a measurement rather than a pass/fail check.
 
 The zone tests compare the selected line with the target returned from the image. Include a missing pointer after a valid line, a line break with an explicit end tag, indented word markup and an empty line before another target. The browser case exercises recovery after returning to a resolved line.
@@ -124,7 +126,6 @@ A package that changes where or when the editor writes is read by a reader with 
 ## Not checked today
 
 - Browsers other than Chromium, and the download path in Firefox (TC-NFR-02). Runs of the former application with the same validation library found the first validation against TEI All several times slower in Firefox than in Chromium, on one Linux run of 2026-09-11 about 59 s against 10 s. The core ends a validation after 60 s, so a first validation in Firefox may be reported as not checked, and the time is to be measured there before the limit is fixed.
-- That a page image is drawn. The cases of the facsimile pane assert the HTTP answers and the absence of a message, and neither shows that an image appears.
 - Real file and folder handles of the File System Access API, among them a save over several files into a folder. The folder store runs on the origin private file system only.
 - The stores for GitLab and GitHub against a real server, including the sign-in and the headers a browser needs from another address.
 - Input methods on a real keyboard and a real pointer drag.

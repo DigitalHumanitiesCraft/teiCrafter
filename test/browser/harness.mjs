@@ -16,7 +16,7 @@ import { serve, SZD } from "../serve.mjs";
 
 /** The public letter the cases open, as bytes on disk. */
 export const LETTER = await readFile(join(SZD, "data", "o_szd.1222.tei.xml"));
-/** The IIIF manifest the letter asks for once it is open; aborted, since no case needs the images. */
+/** The IIIF manifest the letter asks for once it is open. Image tests supply a local response. */
 export const LETTER_MANIFEST = "https://gams.uni-graz.at/o:szd.1222/sdef:IIIF/getManifest";
 
 /**

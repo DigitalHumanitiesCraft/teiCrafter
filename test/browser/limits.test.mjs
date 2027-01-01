@@ -597,6 +597,71 @@ test("TC-SAV-05 a document opened after another shows its own facsimile, never t
   }
 });
 
+test("TC-FAC-01 a late image of the first letter leaves the second letter's image on screen", { timeout: 60000 }, async () => {
+  const first = `${server.origin}/red.svg`;
+  const second = `${server.origin}/blue.svg`;
+  const held = Promise.withResolvers();
+  const app = await openEditor(browser, server.origin, {
+    expected: [],
+    prepare: async (context) => {
+      for (const [manifest, image, colour] of [
+        [LETTER_MANIFEST, first, "red"],
+        ["https://gams.uni-graz.at/o:szd.1481/sdef:IIIF/getManifest", second, "blue"],
+      ]) {
+        // Only the path to a whole image from https://iiif.io/api/cookbook/recipe/0001-mvm-image/manifest.json
+        await context.route(manifest, (route) => route.fulfill({
+          headers: { "access-control-allow-origin": "*" },
+          json: { items: [{ items: [{ items: [{ body: { id: image } }] }] }] },
+        }));
+        await context.route(image, async (route) => {
+          if (image === first) await held.promise;
+          await route.fulfill({ contentType: "image/svg+xml", body: `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512"><rect width="512" height="512" fill="${colour}"/></svg>` });
+        });
+      }
+    },
+  });
+  try {
+    const { page } = app;
+    await Promise.all([page.waitForRequest(first), page.click("#start-open")]);
+    await chooseFromList(page, "o_szd.1481");
+    // Sample the composited view, including the drawer that OpenSeadragon chooses on this machine.
+    const centre = async () => {
+      const box = await page.locator("#viewer").boundingBox();
+      assert.ok(box);
+      const pixel = await page.screenshot({ clip: { x: Math.floor(box.x + box.width / 2), y: Math.floor(box.y + box.height / 2), width: 1, height: 1 } });
+      return page.evaluate(async (png) => {
+        const image = new Image();
+        image.src = "data:image/png;base64," + png;
+        await image.decode();
+        const context = /** @type {CanvasRenderingContext2D} */ (document.createElement("canvas").getContext("2d"));
+        context.drawImage(image, 0, 0);
+        return [...context.getImageData(0, 0, 1, 1).data];
+      }, pixel.toString("base64"));
+    };
+    const displayed = async (/** @type {number[]} */ rgba) => {
+      const until = Date.now() + 10000;
+      let actual = await centre();
+      while (actual.some((v, i) => v !== rgba[i]) && Date.now() < until) actual = await centre();
+      assert.deepEqual(actual, rgba);
+    };
+    const blue = [0, 0, 255, 255];
+    await displayed(blue);
+    const late = page.waitForResponse(first);
+    held.resolve(undefined);
+    const response = await late;
+    assert.ok(response.ok());
+    assert.equal(await response.finished(), null);
+    for (let sample = 0; sample < 5; sample++) assert.deepEqual(await centre(), blue);
+    // The late response must itself be a picture that the viewer can display.
+    await chooseFromList(page, "o_szd.1222");
+    await displayed([255, 0, 0, 255]);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    held.resolve(undefined);
+    await app.close();
+  }
+});
+
 test("TC-SAV-05 the facsimile is looked up once per document: a later successful check neither reloads it nor fills a field the person emptied", { timeout: 60000 }, async () => {
   const app = await openLetter(browser, server.origin);
   try {
